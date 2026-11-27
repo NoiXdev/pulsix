@@ -78,6 +78,7 @@ func (s execSource) Get(ctx context.Context, path string, args ...string) ([]byt
 	errOut := &cappedWriter{max: 512}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.WaitDelay = waitDelay
+	ownGroup(cmd)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("pvesh get %s: %w", path, ctx.Err())

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -60,5 +62,31 @@ func TestReadFileBounded(t *testing.T) {
 	}
 	if _, err := (execSource{}).ReadFile(p); err == nil {
 		t.Fatal("an oversized file was read")
+	}
+}
+
+// TestPveshTimeoutKillsItsChildren (fix round 1, M3): a child pvesh
+// started (a backup client) dies with it at the deadline.
+func TestPveshTimeoutKillsItsChildren(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	src := execSource{pvesh: fakePvesh(t, `sleep 30 & echo $! > `+pidFile+`; wait`), timeout: 200 * time.Millisecond}
+	if _, err := src.Get(context.Background(), "/nodes/pve1/storage/pbs/content"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v", err)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatal("the child outlived pvesh's deadline")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
