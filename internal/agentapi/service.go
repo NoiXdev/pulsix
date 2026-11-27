@@ -76,14 +76,17 @@ type FactsSink interface {
 // are still acknowledged without being stored — the checks domain can
 // wire in independently of this package shipping.
 type ChecksPort interface {
-	ResolveHost(ctx context.Context, orgID, hostID uuid.UUID) (checks.ResolvedSet, error)
+	// ResolveHostCached is the heartbeat comparison's resolve of one host
+	// (backlog 3.19): the answer ResolveHost would give, from the
+	// organization's inputs cached while the database's resolve
+	// generation says none of them changed.
+	ResolveHostCached(ctx context.Context, orgID, hostID uuid.UUID) (checks.ResolvedSet, error)
 	// ResolveHosts computes several named hosts' configuration in one
 	// pass, and ResolveOrg every monitored host's — both sharing a single
 	// load of the definitions, the groups and each group's expansion
-	// across all of them. PushHosts and PushOrg need them so a change
-	// reaching many hosts costs one resolver pass rather than one per
-	// host; ResolveHost stays for the single-host heartbeat comparison,
-	// which is genuinely about one host.
+	// across all of them, uncached. PushHosts and PushOrg need them so a
+	// change reaching many hosts costs one resolver pass rather than one
+	// per host.
 	ResolveHosts(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID) (map[uuid.UUID]checks.ResolvedSet, error)
 	ResolveOrg(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]checks.ResolvedSet, error)
 	RecordObservations(ctx context.Context, orgID uuid.UUID, obs []checks.Observation) (checks.Ingest, error)

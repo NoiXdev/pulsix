@@ -209,8 +209,16 @@ func TestConvergenceUnrecognisedVersionPushesOnceThenConverges(t *testing.T) {
 	if err != nil || !third.GetAck() || third.GetCheckConfig() != nil {
 		t.Fatalf("third (still converged) heartbeat = %+v, %v, want ack only", third, err)
 	}
+	// One resolve per heartbeat: convergence is compared against what the
+	// host resolves to now, every time. Since backlog 3.19 that resolve is
+	// ResolveHostCached, which answers from the organization's cached
+	// inputs only while the database's resolve generation says nothing
+	// changed; the uncached ResolveHost is never called per heartbeat.
 	if calls := h.checks.resolveHostCalls(); calls != 3 {
-		t.Fatalf("ResolveHost calls = %d, want 3 (one per heartbeat: convergence is compared fresh every time, never cached)", calls)
+		t.Fatalf("heartbeat resolves = %d, want 3 (one per heartbeat: convergence is compared every time)", calls)
+	}
+	if calls := h.checks.uncachedResolveCalls(); calls != 0 {
+		t.Fatalf("uncached ResolveHost calls = %d, want 0: the heartbeat compares against the cached resolve", calls)
 	}
 }
 

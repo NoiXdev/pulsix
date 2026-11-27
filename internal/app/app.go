@@ -416,7 +416,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		checks.WithMatcher(NewChecksHostMatcher(hostsSvc)),
 		checks.WithHostRoster(NewChecksHostRoster(hostsSvc)),
 		checks.WithLocalChecks(NewChecksLocalChecks(agents.NewService(agents.NewSQLStore(appDB)))),
-		checks.WithProbeWrites(cfg.ProbeWriteMethods))
+		checks.WithProbeWrites(cfg.ProbeWriteMethods),
+		// Agent heartbeats resolve from inputs cached per organization
+		// under its resolve generation (backlog 3.19).
+		checks.WithResolveCache(checksStore, checks.DefaultResolveCacheMaxAge))
 	// Why an alert fired (backlog 3.13b): the executor asks the checks
 	// store and service through this port, which is why it is wired only
 	// now, after checksSvc — the same post-construction shape as

@@ -52,10 +52,12 @@ type StreamRegistry struct {
 const maxStreamsPerSerial = 2
 
 // heartbeatResolveInterval is the least time between two resolves one
-// agent's heartbeats cause (backlog 7.25). A resolve reads the whole
-// organization's hosts, definitions and groups, uncached, and agents
-// heartbeat every 30 s by default, so a well-behaved agent never meets
-// this; one sending heartbeats in a loop gets one resolve per interval.
+// agent's heartbeats cause (backlog 7.25). A resolve reads at least the
+// organization's resolve generation, and the whole organization's hosts,
+// definitions and groups whenever one of them changed (backlog 3.19), and
+// agents heartbeat every 30 s by default, so a well-behaved agent never
+// meets this; one sending heartbeats in a loop gets one resolve per
+// interval.
 const heartbeatResolveInterval = 10 * time.Second
 
 // trackedStream is one open stream. Its mu orders every message

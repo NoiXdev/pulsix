@@ -571,6 +571,7 @@ type fakeChecks struct {
 	orgResolved       map[uuid.UUID]map[uuid.UUID]checks.ResolvedSet
 	resolveErr        error
 	resolveCalls      int
+	uncachedCalls     int
 	resolveOrgCount   int
 	resolveHostsCount int
 	knownHosts        map[uuid.UUID]bool
@@ -647,10 +648,24 @@ func (f *fakeChecks) setResolved(hostID uuid.UUID, rs checks.ResolvedSet) {
 	f.resolved[hostID] = rs
 }
 
-func (f *fakeChecks) ResolveHost(_ context.Context, _, hostID uuid.UUID) (checks.ResolvedSet, error) {
+// ResolveHostCached is the heartbeat's resolve (backlog 3.19): it answers
+// from the armed set and counts into resolveCalls.
+func (f *fakeChecks) ResolveHostCached(_ context.Context, _, hostID uuid.UUID) (checks.ResolvedSet, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.resolveCalls++
+	if f.resolveErr != nil {
+		return checks.ResolvedSet{}, f.resolveErr
+	}
+	return f.resolved[hostID], nil
+}
+
+// ResolveHost is the uncached resolve, which the stream must no longer
+// call per heartbeat; uncachedCalls counts it.
+func (f *fakeChecks) ResolveHost(_ context.Context, _, hostID uuid.UUID) (checks.ResolvedSet, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uncachedCalls++
 	if f.resolveErr != nil {
 		return checks.ResolvedSet{}, f.resolveErr
 	}
@@ -678,14 +693,21 @@ func (f *fakeChecks) RecordObservations(_ context.Context, _ uuid.UUID, obs []ch
 	return res, nil
 }
 
-// resolveHostCalls reports how many times ResolveHost was called — the
-// convergence test's own witness that a converged heartbeat still
-// resolves (it must, since the comparison needs today's version) without
-// that turning into a second push.
+// resolveHostCalls reports how many times the heartbeat's resolve
+// (ResolveHostCached) was called — the convergence test's own witness that
+// a converged heartbeat still resolves (it must, since the comparison
+// needs today's version) without that turning into a second push.
 func (f *fakeChecks) resolveHostCalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.resolveCalls
+}
+
+// uncachedResolveCalls reports how many times ResolveHost was called.
+func (f *fakeChecks) uncachedResolveCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uncachedCalls
 }
 
 // observations returns every Observation ever handed to RecordObservations,

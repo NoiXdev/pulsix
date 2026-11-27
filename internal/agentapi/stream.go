@@ -270,8 +270,10 @@ func (s *Service) processHeartbeat(ctx context.Context, agent agents.AgentIdenti
 	// 7.25): inside it the heartbeat is acknowledged and nothing more. A
 	// mismatch it would have answered is answered by the next heartbeat
 	// outside it, which is the same convergence a failed resolve below
-	// relies on; a cached answer instead could be older than a push the
-	// agent already applied, and would move it back. The probe
+	// relies on; an answer cached for a while instead could be older
+	// than a push the agent already applied, and would move it back (the
+	// resolve's own cache below is keyed by the database's resolve
+	// generation, so it never is). The probe
 	// assignment read shares the interval: it is one indexed query, but a
 	// heartbeat loop must not buy one per message either.
 	if !s.streams.allowResolve(agent.Serial, s.deps.Clock()) {
@@ -283,22 +285,28 @@ func (s *Service) processHeartbeat(ctx context.Context, agent agents.AgentIdenti
 	if s.deps.Checks == nil {
 		return rep, nil
 	}
-	resolved, err := s.deps.Checks.ResolveHost(ctx, agent.OrgID, agent.HostID)
+	// The comparison is against what the host resolves to now, on every
+	// heartbeat, never against a record of what was pushed. Since backlog
+	// 3.19 the resolve answers from the organization's cached inputs
+	// while the database's resolve generation — replaced by every write
+	// to any of them, through any manager — is the one they were loaded
+	// under, so a converged fleet costs one primary-key read per
+	// heartbeat instead of the organization's hosts, definitions, groups
+	// and one selector query per group; the answer is the one an
+	// uncached resolve would give.
+	resolved, err := s.deps.Checks.ResolveHostCached(ctx, agent.OrgID, agent.HostID)
 	if err != nil {
 		// Logged and dropped, never fatal to the stream — the same
 		// verdict the push path reaches for the identical failure
 		// (internal/api's pushAffected: "the agents' own re-assert will
 		// repair it"), and for the same reason: convergence heals, so
 		// the next heartbeat delivers whatever this one could not. The
-		// asymmetry mattered. This resolve reads the organization's
-		// hosts, its definitions, its groups and one selector query per
-		// group, twice a minute per agent at the defaults (the version
-		// rides every heartbeat and the comparison happens after this
-		// resolve, never instead of it — backlog 3.19), so a statement
-		// timeout, pool exhaustion or a failover blip would otherwise
-		// end EVERY stream in the installation at once and send the
-		// whole fleet reconnecting into the database that is already
-		// failing. The heartbeat's own record above still decides the
+		// asymmetry mattered. This resolve runs twice a minute per agent
+		// at the defaults and reads the database at least once, so a
+		// statement timeout, pool exhaustion or a failover blip would
+		// otherwise end EVERY stream in the installation at once and
+		// send the whole fleet reconnecting into the database that is
+		// already failing. The heartbeat's own record above still decides the
 		// stream's fate: that one is a single row, and failing it means
 		// the registry itself is gone.
 		slog.ErrorContext(ctx, "resolve host checks for heartbeat; the agent keeps its stream and the next heartbeat retries",
