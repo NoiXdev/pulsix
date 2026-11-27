@@ -46,6 +46,10 @@ message AgentMessage {
     CheckResults check_results = 3; // check measurement results
     // Results of the probes the manager assigned to this agent (ProbeConfig).
     ProbeResults probe_results = 4;
+    // The virtualization cluster a check sees from this host (backlog
+    // 3.133): its nodes, this node's guests and the storages it sees. An
+    // older manager acknowledges and drops it.
+    VirtualizationInventory virtualization_inventory = 5;
   }
 }
 
@@ -196,4 +200,85 @@ message ProbeResult {
     string label = 7;
     string error = 8; // the probe failed; no sample is stored
   }
+}
+
+// VirtualizationInventory is one check's snapshot of the virtualization
+// cluster this host is a node of (backlog 3.133): the cluster's identity,
+// its members as this node sees them, the guests this node owns and the
+// storages it sees. It replaces the previous inventory of the same check
+// key; the manager forgets the items of guests, storages, members and
+// replication jobs it no longer lists. Every text is redacted on the agent
+// like check results.
+message VirtualizationInventory {
+  string check_key = 1;
+  google.protobuf.Timestamp at = 2;
+  string kind = 3; // "proxmox"
+  // The cluster's identity within the organization and kind, opaque to the
+  // manager: for Proxmox "sha256:<root CA fingerprint>/cluster:<name>", or
+  // "/node:<name>" for a standalone node.
+  string identity = 4;
+  string name = 5; // display name: the cluster's, or a standalone node's
+  bool standalone = 6;
+  string node_name = 7; // this node's name in the cluster
+  repeated VirtMember members = 8;
+  repeated VirtGuest guests = 9;
+  repeated VirtStorage storages = 10;
+  // The kind's own state; set for kind "proxmox".
+  ProxmoxState proxmox = 11;
+}
+
+// VirtMember is one cluster member as the reporting node sees it.
+message VirtMember {
+  string name = 1;
+  bool online = 2;
+}
+
+// VirtGuest is one guest the reporting node owns.
+message VirtGuest {
+  string id = 1; // unique within the cluster (the Proxmox VMID)
+  string type = 2; // "qemu" or "lxc"
+  string name = 3;
+  string status = 4; // as the platform states it ("running", "stopped", …)
+  bool should_run = 5; // starts on boot, HA wants it started, or the check lists it
+  string ha_state = 6; // HA's current state; "" when HA does not manage it
+  double cpu = 7; // share of its cores in use, 0..1
+  double cpus = 8; // cores it may use
+  uint64 memory_bytes = 9;
+  uint64 memory_max_bytes = 10;
+  int64 uptime_seconds = 11;
+  google.protobuf.Timestamp last_backup = 12; // absent: no backup known
+  string smbios_uuid = 13; // a VM's SMBIOS UUID, lowercase; "" for others
+  repeated string macs = 14; // a container's MAC addresses, lowercase
+}
+
+// VirtStorage is one storage as the reporting node sees it.
+message VirtStorage {
+  string name = 1;
+  string type = 2;
+  bool shared = 3;
+  bool active = 4;
+  uint64 used_bytes = 5;
+  uint64 total_bytes = 6;
+}
+
+// ProxmoxState is the Proxmox VE state the reporting node adds.
+message ProxmoxState {
+  string version = 1; // pve-manager version
+  bool quorate = 2; // as this node sees it; true on a standalone node
+  string subscription = 3; // "active", "notfound", …; "" unknown
+  int32 updates_pending = 4; // -1 unknown
+  int32 ha_resources = 5;
+  int32 ha_errors = 6;
+  string ceph_health = 7; // "" without Ceph
+  repeated ProxmoxReplication replication = 8; // this node's jobs
+}
+
+// ProxmoxReplication is one replication job of the reporting node.
+message ProxmoxReplication {
+  string id = 1;
+  string guest = 2;
+  string target = 3;
+  google.protobuf.Timestamp last_sync = 4; // absent: never synced
+  int32 fail_count = 5;
+  string error = 6;
 }

@@ -121,6 +121,9 @@ type Scheduler struct {
 	ctx      context.Context
 	sink     func([]Result)
 	wg       sync.WaitGroup
+	// inventorySink receives InventoryPlugins' inventories (inventory.go);
+	// nil drops them.
+	inventorySink func(InventoryReport)
 }
 
 // NewScheduler wires a Scheduler against reg (ordinarily plugins.Registry(),
@@ -308,22 +311,27 @@ func (s *Scheduler) runCheck(ctx context.Context, key string, plugin Plugin, sc 
 			return
 		case <-sc.ticker.C():
 			at := s.now()
-			obs, advisory := s.collect(ctx, plugin, sc.spec.Params)
+			obs, inv, advisory := s.collectRound(ctx, plugin, sc.spec.Params)
 			if ctx.Err() == nil { // a shutdown's "context canceled" is no advisory
 				sc.advisory.note(advisory)
 			}
-			if len(obs) == 0 {
-				continue // nothing usable this tick
+			if len(obs) > 0 {
+				results := make([]Result, 0, len(obs))
+				for _, o := range obs {
+					o = finite(o)
+					results = append(results, Result{
+						CheckKey: key, Item: o.Item, Metric: o.Metric,
+						Value: o.Value, Label: o.Label, Err: o.Err, At: at,
+					})
+				}
+				sink(results)
 			}
-			results := make([]Result, 0, len(obs))
-			for _, o := range obs {
-				o = finite(o)
-				results = append(results, Result{
-					CheckKey: key, Item: o.Item, Metric: o.Metric,
-					Value: o.Value, Label: o.Label, Err: o.Err, At: at,
-				})
+			// The inventory follows the round's results, so the manager
+			// has stored them before it forgets what the inventory no
+			// longer lists.
+			if inv != nil && s.inventorySink != nil && ctx.Err() == nil {
+				s.inventorySink(InventoryReport{CheckKey: key, At: at, Inventory: *inv})
 			}
-			sink(results)
 		}
 	}
 }

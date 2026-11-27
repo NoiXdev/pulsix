@@ -175,6 +175,9 @@ type Loop struct {
 	// deactivateSender (session.go).
 	routeMu sync.Mutex
 	sender  *streamSender
+	// pendingInventory holds, under routeMu, the latest inventory per
+	// check key produced while no stream was up (inventory.go).
+	pendingInventory map[string]*agentpb.VirtualizationInventory
 	// afterRoute and beforeInstall are test seams, nil in production
 	// (route_test.go). afterRoute runs on a result sink's goroutine once
 	// routeMu is released with the batch routed; beforeInstall runs in
@@ -268,7 +271,7 @@ func NewLoop(cfg Config, dial Dialer, facts Collector, opts ...LoopOption) *Loop
 	}
 	l.scheduler = checks.NewScheduler(l.registry, l.now, l.checksTicker,
 		checks.WithSecrets(secretsSource{l.secrets}), checks.WithCommands(commandsSource{l.secrets}),
-		checks.WithLogger(l.log))
+		checks.WithLogger(l.log), checks.WithInventorySink(l.handleInventory))
 	l.buffer = checks.NewBuffer(bufferWindow, l.now)
 	l.probes = l.newProbeRunner()
 	l.probeBuffer = newProbeBuffer(l.now)

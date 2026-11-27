@@ -388,6 +388,10 @@ func (l *Loop) activateSender(sender *streamSender) error {
 	if err := l.replayProbeResults(sender); err != nil {
 		return fmt.Errorf("replay buffered probe results: %w", err)
 	}
+	// The latest inventories follow the results they describe.
+	if err := l.replayInventory(sender); err != nil {
+		return fmt.Errorf("replay inventories: %w", err)
+	}
 	if l.beforeInstall != nil {
 		l.beforeInstall()
 	}
