@@ -11,7 +11,7 @@ import (
 
 func inventoryReport(key, name string) checks.InventoryReport {
 	return checks.InventoryReport{CheckKey: key, At: time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), Inventory: checks.Inventory{
-		Kind: "proxmox", Identity: "sha256:ab/cluster:" + name, Name: name, NodeName: "pve1",
+		Kind: "proxmox", Identity: "sha256:0123456789abcdef", Name: name, NodeName: "pve1",
 		Members: []checks.InventoryMember{{Name: "pve1", Online: true}},
 		Guests:  []checks.InventoryGuest{{ID: "101", Type: "qemu", Name: "web", Status: "running", ShouldRun: true, SMBIOSUUID: "u"}},
 		Proxmox: &checks.ProxmoxState{Version: "8.2.4", Quorate: true, UpdatesPending: -1,
@@ -81,7 +81,7 @@ func TestLoopRedactsInventoryBeforeSending(t *testing.T) {
 	l.sender = newStreamSender(stream)
 	rep := inventoryReport("pve", leaky("cluster"))
 	inv := &rep.Inventory
-	inv.Identity, inv.NodeName, inv.Kind = leaky("id"), leaky("node"), leaky("kind")
+	inv.NodeName, inv.Kind = leaky("node"), leaky("kind")
 	inv.Members[0].Name = leaky("member")
 	g := &inv.Guests[0]
 	g.ID, g.Type, g.Name, g.Status, g.HAState, g.SMBIOSUUID = leaky("id"), leaky("t"), leaky("n"), leaky("s"), leaky("h"), leaky("u")
@@ -129,5 +129,20 @@ func TestInventoryListsAreCapped(t *testing.T) {
 		len(m.GetGuests()[0].GetMacs()) != maxInvMACs || len(m.GetProxmox().GetReplication()) != maxInvReplication {
 		t.Fatalf("lists = %d %d %d %d %d", len(m.GetMembers()), len(m.GetStorages()), len(m.GetGuests()),
 			len(m.GetGuests()[0].GetMacs()), len(m.GetProxmox().GetReplication()))
+	}
+}
+
+// TestInventoryIdentityIsNotRedacted (fix round 1, M5): the identity is a
+// digest the plugin made; a secret value that happens to occur in its hex
+// leaves it as it is, so every node keeps one key for its cluster.
+func TestInventoryIdentityIsNotRedacted(t *testing.T) {
+	_, l := redactLoop(t)
+	stream := newFakeStream()
+	l.sender = newStreamSender(stream)
+	rep := inventoryReport("pve", "lab")
+	rep.Inventory.Identity = "sha256:00" + secretValue + "ff"
+	l.handleInventory(rep)
+	if got := inventoryMessages(stream)[0].GetIdentity(); got != rep.Inventory.Identity {
+		t.Fatalf("identity = %q", got)
 	}
 }

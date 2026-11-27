@@ -31,10 +31,16 @@ func caFingerprint(src Source) (string, error) {
 // identity is the cluster's key (spec "Cluster identity"): the root CA's
 // fingerprint together with the cluster's name, or for a standalone node
 // the node's name — a node separated from its cluster, or a cloned
-// install, keeps the CA.
+// install, keeps the CA. It is sent as a SHA-256 digest of those parts
+// (fix round 1, M5): a digest says nothing about the names, so the agent
+// sends it unredacted, and every node computes the same key whatever its
+// own agent.yaml secrets are — redacting a name inside the key would
+// split one cluster in two.
 func identity(fingerprint, clusterName, nodeName string) string {
+	part := "cluster\x00" + clusterName
 	if clusterName == "" {
-		return "sha256:" + fingerprint + "/node:" + nodeName
+		part = "node\x00" + nodeName
 	}
-	return "sha256:" + fingerprint + "/cluster:" + clusterName
+	sum := sha256.Sum256([]byte("pve-root-ca\x00" + fingerprint + "\x00" + part))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }

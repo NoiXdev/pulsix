@@ -5,8 +5,8 @@ package agent
 // round's results. It is a snapshot, not history: while no stream is up
 // only the latest per check key is kept, and it is sent after the
 // buffered results on the next connection (activateSender). Its texts are
-// redacted like check results (owner decision 4 of backlog 3.132) and cut
-// to the manager's bounds.
+// redacted like check results (owner decision 4 of backlog 3.132), the
+// cluster identity excepted (a digest), and cut to the manager's bounds.
 
 import (
 	"sort"
@@ -92,7 +92,10 @@ func inventoryProto(rep checks.InventoryReport, r *secrets.Redactor) *agentpb.Vi
 	inv := rep.Inventory
 	m := &agentpb.VirtualizationInventory{
 		CheckKey: rep.CheckKey, At: timestamppb.New(rep.At), Kind: text(inv.Kind),
-		Identity: text(inv.Identity), Name: text(inv.Name), Standalone: inv.Standalone, NodeName: text(inv.NodeName),
+		// The identity is a digest (the plugin hashes it), which carries no
+		// secret and must read the same on every node, so it is not
+		// redacted (fix round 1, M5).
+		Identity: invText(nil, inv.Identity, maxInventoryText), Name: text(inv.Name), Standalone: inv.Standalone, NodeName: text(inv.NodeName),
 	}
 	for _, x := range capped(inv.Members, maxInvMembers) {
 		m.Members = append(m.Members, &agentpb.VirtMember{Name: text(x.Name), Online: x.Online})

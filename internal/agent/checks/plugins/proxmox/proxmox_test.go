@@ -61,7 +61,7 @@ func TestCollectClusteredNode(t *testing.T) {
 		t.Fatal("no inventory")
 	}
 	if inv.Kind != "proxmox" || inv.Name != "lab" || inv.Standalone || inv.NodeName != "pve1" ||
-		!strings.HasPrefix(inv.Identity, "sha256:") || !strings.HasSuffix(inv.Identity, "/cluster:lab") {
+		!strings.HasPrefix(inv.Identity, "sha256:") || len(inv.Identity) != len("sha256:")+64 || strings.Contains(inv.Identity, "lab") {
 		t.Fatalf("inventory head = %+v", inv)
 	}
 	if len(inv.Members) != 3 || inv.Members[2].Name != "pve3" || inv.Members[2].Online {
@@ -97,7 +97,7 @@ func TestStandaloneIdentityUsesNodeName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !inv.Standalone || inv.Name != "lab" || !strings.HasSuffix(inv.Identity, "/node:lab") {
+	if !inv.Standalone || inv.Name != "lab" || inv.Identity != identity(mustFingerprint(t, "standalone"), "", "lab") {
 		t.Fatalf("inventory = %+v", inv)
 	}
 	if !inv.Proxmox.Quorate || inv.Proxmox.Version != "7.4-3" {
@@ -490,5 +490,31 @@ func TestCephOnlyWhereInstalled(t *testing.T) {
 	obs, _, _ = newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
 	if byKey(obs)["cluster pve.ceph_health"].Err == "" {
 		t.Fatal("a Ceph failure was swallowed")
+	}
+}
+
+func mustFingerprint(t *testing.T, dir string) string {
+	t.Helper()
+	fp, err := caFingerprint(newFixture(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fp
+}
+
+// TestIdentityIsADigest (fix round 1, M5): the key is a digest of the CA
+// and the name; every part changes it, none shows in it.
+func TestIdentityIsADigest(t *testing.T) {
+	base := identity("ab", "lab", "pve1")
+	for _, other := range []string{identity("ac", "lab", "pve1"), identity("ab", "lab2", "pve1"), identity("ab", "", "lab")} {
+		if other == base {
+			t.Fatal("a part does not change the identity")
+		}
+	}
+	if identity("ab", "lab", "pve1") != identity("ab", "lab", "pve2") {
+		t.Fatal("the node name changes a cluster's identity")
+	}
+	if strings.Contains(base, "lab") || strings.Contains(base, "ab:") {
+		t.Fatalf("identity shows its parts: %s", base)
 	}
 }
