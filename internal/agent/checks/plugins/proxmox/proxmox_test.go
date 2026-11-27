@@ -2,9 +2,11 @@ package proxmox
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -492,12 +494,13 @@ func TestBackupsFromTheTaskHistory(t *testing.T) {
 	if ages["102"] != 1795740000 || ages["101"] != 1795760000 || ages["203"] != 1795734000 || !inv.Guests[2].LastBackup.IsZero() {
 		t.Fatalf("last backups = %v", ages)
 	}
-	logKey := "/nodes/pve1/tasks/UPID:pve1:0001E240:0ABCDEF0:6747A3B0:vzdump::root@pam:/log --limit 100000"
+	logKey := "/nodes/pve1/tasks/UPID:pve1:0001E240:0ABCDEF0:6747A3B0:vzdump::root@pam:/log --start 0 --limit 5000"
 	now = now.Add(16 * time.Minute)
 	_, _, _ = settled(t, p, nil)
-	// The first read starts 31 days back; the next at the newest task read.
+	// The first read starts 31 days back; the next three days back.
 	first := fmt.Sprintf("/nodes/pve1/tasks --typefilter vzdump --source archive --since %d --limit 1000", fixtureNow.Add(-31*24*time.Hour).Unix())
-	if src.count(first) != 1 || src.count("/nodes/pve1/tasks --typefilter vzdump --source archive --since 1795765000 --limit 1000") != 1 {
+	next := fmt.Sprintf("/nodes/pve1/tasks --typefilter vzdump --source archive --since %d --limit 1000", now.Add(-3*24*time.Hour).Unix())
+	if src.count(first) != 1 || src.count(next) != 1 {
 		t.Fatalf("calls = %v", src.calls)
 	}
 	if src.count(logKey) != 1 {
@@ -607,4 +610,92 @@ func TestConfigReadFailureKeepsTheLastConfiguration(t *testing.T) {
 		t.Fatal("the UUID went with a failed read")
 	}
 	wantValue(t, byKey(obs), "qemu/101 pve.should_run", 1)
+}
+
+// TestLongJobFinishingAfterALaterTaskCounts (fix round 2, N1): the nightly
+// job to NFS starts at 21:00 and ends at 00:30; a manual backup starts at
+// 23:00 and ends at 23:20. The refresh at 23:30 sees only the manual one;
+// the refresh after midnight must still see the long job.
+func TestLongJobFinishingAfterALaterTaskCounts(t *testing.T) {
+	day := time.Date(2026, 11, 26, 0, 0, 0, 0, time.UTC)
+	at := func(h, m int) int64 { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).Unix() }
+	manual := fmt.Sprintf(`{"upid":"UPID:pve1:1:1:1:vzdump:101:root@pam:","type":"vzdump","id":"101","status":"OK","starttime":%d,"endtime":%d}`, at(23, 0), at(23, 20))
+	nightly := fmt.Sprintf(`{"upid":"UPID:pve1:2:2:2:vzdump::root@pam:","type":"vzdump","id":"","status":"OK","starttime":%d,"endtime":%d}`, at(21, 0), at(24, 30))
+	src := &taskListSource{fixtureSource: newFixture(t, "clustered"), lists: []string{"[" + manual + "]", "[" + nightly + "," + manual + "]"},
+		log: `[{"n":1,"t":"INFO: Finished Backup of VM 102 (03:30:00)"}]`}
+	now := day.Add(23*time.Hour + 30*time.Minute)
+	p := newTestPlugin(src, &now)
+	_, _, _ = settled(t, p, nil)
+	now = day.Add(24*time.Hour + 45*time.Minute)
+	_, inv, _ := settled(t, p, nil)
+	for _, g := range inv.Guests {
+		if g.ID == "102" && g.LastBackup.Unix() != at(24, 30) {
+			t.Fatalf("102's backup by the long job = %v", g.LastBackup)
+		}
+	}
+}
+
+// TestHugeTaskLogIsPaged (fix round 2, N6): a job log of more lines than
+// one answer may hold is read a page at a time, to its end.
+func TestHugeTaskLogIsPaged(t *testing.T) {
+	now := fixtureNow
+	src := &taskListSource{fixtureSource: newFixture(t, "clustered"), logLines: 12001}
+	_, inv, err := settled(t, newTestPlugin(src, &now), nil)
+	if err != nil && strings.Contains(err.Error(), "log") {
+		t.Fatalf("err = %v", err)
+	}
+	if inv.Guests[1].LastBackup.Unix() != 1795740000 { // 102, named on the last line
+		t.Fatalf("102 = %v", inv.Guests[1].LastBackup)
+	}
+	if got := src.pages; got != 3 {
+		t.Fatalf("pages read = %d, want 3", got)
+	}
+}
+
+// taskListSource answers the task list from lists (one per call, the last
+// repeating) and every job log with log, or with logLines generated lines
+// (the last one finishing VM 102), honouring --start and --limit.
+type taskListSource struct {
+	*fixtureSource
+	lists    []string
+	log      string
+	logLines int
+	calls    int
+	pages    int
+}
+
+func (s *taskListSource) Get(ctx context.Context, path string, args ...string) ([]byte, error) {
+	switch {
+	case path == "/nodes/pve1/tasks" && len(s.lists) > 0:
+		// Like Proxmox, --since filters on the task's start.
+		i := min(s.calls, len(s.lists)-1)
+		s.calls++
+		since, _ := strconv.ParseInt(args[5], 10, 64)
+		var all, kept []map[string]any
+		if err := json.Unmarshal([]byte(s.lists[i]), &all); err != nil {
+			return nil, err
+		}
+		for _, t := range all {
+			if int64(t["starttime"].(float64)) >= since {
+				kept = append(kept, t)
+			}
+		}
+		return json.Marshal(kept)
+	case strings.HasSuffix(path, "/log") && s.log != "":
+		return []byte(s.log), nil
+	case strings.HasSuffix(path, "/log") && s.logLines > 0:
+		s.pages++
+		start, _ := strconv.Atoi(args[1])
+		limit, _ := strconv.Atoi(args[3])
+		var rows []string
+		for n := start + 1; n <= min(start+limit, s.logLines); n++ {
+			line := "INFO:  50% (16.0 GiB of 32.0 GiB) in 1m, read: 270.7 MiB/s, write: 104.3 MiB/s"
+			if n == s.logLines {
+				line = "INFO: Finished Backup of VM 102 (00:30:00)"
+			}
+			rows = append(rows, fmt.Sprintf(`{"n":%d,"t":%q}`, n, line))
+		}
+		return []byte("[" + strings.Join(rows, ",") + "]"), nil
+	}
+	return s.fixtureSource.Get(ctx, path, args...)
 }

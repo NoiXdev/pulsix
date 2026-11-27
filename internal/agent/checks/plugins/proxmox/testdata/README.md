@@ -40,7 +40,7 @@ history.
 | `content_nas-backups.json` | the same for the CIFS storage (recorded, never read by the plugin) | recorded |
 | `qemu-<vmid>.conf` | `/etc/pve/nodes/{node}/qemu-server/<vmid>.conf` | recorded |
 | `tasks.json` | `/nodes/{node}/tasks --typefilter vzdump --source archive --since … --limit 1000` | recorded (trimmed) |
-| `tasklog_<upid>.json` | `/nodes/{node}/tasks/{upid}/log --limit 100000` (`:` in the UPID as `_`) | recorded |
+| `tasklog_<upid>.json` | `/nodes/{node}/tasks/{upid}/log --start N --limit 5000` (`:` in the UPID as `_`; recorded with `--limit 100000`) | recorded |
 | `members.json` | `/etc/pve/.members` (not recorded by the spike) | schema-derived |
 | `loadavg` | `/proc/loadavg` | schema-derived |
 | `pve-root-ca.pem` | `/etc/pve/pve-root-ca.pem` | throwaway |
