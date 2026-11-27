@@ -83,6 +83,12 @@ need a person, and keep the picture right while guests move between nodes.
    link by MAC address, Ceph health and replication jobs where present,
    backup age from the storages' backup entries, polled about every 15
    minutes.
+8. **Cluster alerts are their own alert subject** (asked after the builder
+   check). Today every alert belongs to one host (`alerts.host_id` is NOT
+   NULL, `00049_alerts.sql`), and routes and maintenance windows are looked
+   up by host (`internal/alertroutes/follow_escalate.go`). The owner chose
+   a cluster as a real alert subject over pinning cluster alarms to one
+   chosen node. See "Cluster alerts".
 
 ## Generic cluster model
 
@@ -113,6 +119,21 @@ agent; for Proxmox every node does.
   The plugin reads the local Proxmox API through `pvesh … --output-format json`.
   No API token, no Proxmox user, nothing to set up in Proxmox. *(Owner
   approved; this also settles the backlog's PVEAuditor question.)*
+- **Hardened service unit.** The agent's unit
+  (`deploy/agent/systemd/pulsix-agent.service`) runs with
+  `ProtectSystem=strict`, `ProtectHome` and its own mount namespace. Some
+  Proxmox calls (a storage's status, listing its content) activate the
+  storage first, which for NFS or CIFS means mounting it. Inside the
+  sandbox that would fail, or mount where the host cannot see it, or hang
+  on a dead NFS server. *My call:* the unit is not loosened. The plugin
+  uses sources that never activate a storage: `/cluster/resources`
+  (pvestatd's view, filtered to this node) for guest and storage state,
+  and backup listings only from storages that need no mount (Proxmox
+  Backup Server, local directories). **The plan's first task is a spike on
+  a real Proxmox node** under the real unit that confirms every call works
+  there, including the pmxcfs socket under `/run`. If a call cannot work
+  without a unit change, the plan says so and comes back to the owner
+  before building on it.
 - Each node reports:
   - **itself:** Proxmox version, CPU, memory and load as Proxmox sees them,
     subscription state, number of pending package updates;
@@ -127,14 +148,22 @@ agent; for Proxmox every node does.
     (when there are any).
 - **Cluster identity.** *My call:* the cluster's identity key is the
   SHA-256 fingerprint of the cluster's root CA certificate
-  (`/etc/pve/pve-root-ca.pem`). Every node of a cluster shares it, and two
-  clusters never do, even when both are named `pve`. The cluster name is
-  only the display name. A standalone node is a cluster of one, keyed the
-  same way and named after the node.
+  (`/etc/pve/pve-root-ca.pem`) **together with the cluster name**. Every
+  node of a cluster shares both. The fingerprint alone is not enough: a
+  node separated from its cluster without reinstalling (Proxmox admin
+  guide, pvecm, "Separate a Node Without Reinstalling") and a cloned
+  install keep the old CA. The name is also the display name. A standalone
+  node is a cluster of one, keyed by fingerprint plus node name and named
+  after the node.
 - **Backups.** The last backup per guest comes from the backup entries
-  (`content backup`) of the storages the node sees, Proxmox Backup Server
-  storages included. Listing them can be slow, so the plugin refreshes it
-  about every 15 minutes and reports the cached age in between.
+  (`content backup`) of the storages the node sees that need no mount (see
+  above), Proxmox Backup Server storages included. Listing them can be
+  slow, so the plugin refreshes it about every 15 minutes and reports the
+  cached age in between.
+  *My call, a known limit:* backups are matched by VMID. When several
+  clusters share one Proxmox Backup Server datastore without namespaces,
+  another cluster's VM 100 makes ours look backed up. The user docs say so
+  and recommend one namespace per cluster, as Proxmox does.
 - **Not a Proxmox node.** The check assigned to a host that is not a
   Proxmox node reports one collection error, "not a Proxmox VE node",
   rather than nothing.
@@ -166,11 +195,16 @@ shape that lets a seeded rule express "should run and is not running".
 
 - A guest is identified by cluster plus VMID. When it moves from node A to
   node B, the cluster view shows it on B, once.
-- The guest's row leaves node A's host page as soon as A no longer
-  reports it. It must not linger there as "no longer reported" for a day,
-  and it must not raise an alert. *Left to the builder:* how this squares
-  with the item ageing of backlog 3.55. The inventory is authoritative for
-  which guests a node has.
+- The guest's row and its items leave node A as soon as A's inventory no
+  longer lists the guest. This is required, not optional. Automatic item
+  expiry (`PULSIX_ITEM_EXPIRY`, backlog 3.12b) defaults to 168 h, so
+  without it a migrated guest would linger on the old node for a week.
+  Worse, a busy node's leftovers would eventually fill the cap of 4096
+  values per host (`internal/checks/samples.go`), and new guests' values
+  would then be dropped silently. Leaving must not raise an alert. The
+  inventory is authoritative for which guests a node has. *Left to the
+  builder:* the mechanism, for example forgetting the guest's items on
+  that host when the inventory drops it.
 - Guest metrics keep their history per guest across the move. *My call:*
   if keeping one graph across nodes costs more than it is worth, the
   builder may keep the history per node and say so in the plan.
@@ -187,9 +221,15 @@ shape that lets a seeded rule express "should run and is not running".
   the container reports its MAC addresses as a new fact, `macs`.
 - **The match:** the manager links a guest to a host of the **same
   organization** when the UUID matches, or, for a container, a MAC matches.
-  An ambiguous match, such as two hosts with the same UUID from a cloned
-  template, links nothing and shows "ambiguous" on the guest row. A wrong
-  link is worse than none.
+  A wrong link is worse than none:
+  - **Two hosts match one guest** (a cloned template): no link, and the
+    guest row shows "ambiguous".
+  - **Two guests match one host** (a restored or disaster-recovery copy
+    keeps the VM's SMBIOS UUID by default). *My call:* the link stays
+    where it is while that guest still matches. Otherwise it goes to the
+    one running match. With no single running match, there is no link, and
+    the host shows "ambiguous". This keeps a test restore from flipping the
+    production VM's link.
 - **Where it shows:** the guest row links to the host. The host page shows
   "runs on node X in cluster Y", following the guest when it migrates.
 - *Risk for the builder:* SMBIOS UUIDs have a known byte-order quirk in
@@ -220,15 +260,46 @@ called a "hint" (Hinweis) is warn.
 
 - **Pending updates:** shown on the node, no seeded rule. The operator can
   add one.
-- **One alert per cluster for cluster-wide state.** Quorum, member offline,
-  HA and Ceph are reported by every node. They must alert once for the
-  cluster, not once per node. *Left to the builder:* how that fits the
-  rule engine, which today evaluates per host. The cluster view must show
-  which node reported what when the nodes disagree, for example in a split
-  brain.
+- **Where each alert belongs** (see "Cluster alerts"):
+  - **The offline node itself:** "member node offline", so that node's own
+    maintenance window mutes it during a planned reboot.
+  - **The node:** a storage not active on that node, and usage of a
+    storage that is local to it.
+  - **The cluster:** quorum, HA, Ceph, replication, and usage of a shared
+    storage. A full shared storage alerts once, not once per node.
+  - **The cluster, keyed by guest:** guest alerts ("should run", backup
+    age). *My call:* a guest alert does not end and fire again when the
+    guest migrates.
 - **A guest that never had a backup** reports no backup age and raises no
   backup alert. The guest row says "no backup". *My call:* guests left out
   of backups are usually left out on purpose.
+
+## Cluster alerts
+
+- An alert's subject is either a host, as today, or a cluster. A cluster
+  alert carries the cluster and, where it concerns one, the guest or
+  storage as its item.
+- Cluster alerts behave like host alerts in everything else: rules, the
+  alert list, acknowledgement, escalation, notifications and history.
+- **Alert routes** can select clusters: all clusters, or chosen ones.
+  *Left to the builder:* how this sits next to the routes' host selection.
+  An existing route must keep exactly what it matches today. Whether an
+  existing catch-all route also catches cluster alerts is the plan's call,
+  argued from the routes code. The default must not leave a cluster alert
+  silently undelivered.
+- **Maintenance windows** can cover a cluster. A guest alert is also
+  muted by a window covering the node the guest is on at that moment.
+- **When nodes disagree:** a cluster-wide condition fires when any node
+  reports it. In a split brain, for example, the minority side reports no
+  quorum. The alert shows which nodes reported what. *My call:* missing a
+  real quorum loss is worse than an alarm during a split brain.
+- **Rule evaluation:** rules evaluate per host today. *Left to the
+  builder:* how cluster-scoped rules see the cluster's merged state. The
+  seeded rules of "Default alerts" must be expressible and editable like
+  the others.
+- **Schema:** the change stays additive under `docs/upgrades.md`. If that
+  rule rules out relaxing `alerts.host_id`, the plan picks an additive
+  shape and argues it.
 
 ## Turning it on
 
@@ -278,8 +349,10 @@ called a "hint" (Hinweis) is warn.
 - Migrations are additive only (`docs/upgrades.md`).
 - Proto changes are additive. An older manager ignores the new message,
   and an older agent sends nothing.
-- Secrets never leave the host. The plugin reads no secret, and the
-  redaction of 3.132 applies to its errors like any other.
+- Secrets never leave the host. The plugin reads no secret. The
+  redaction of 3.132 (`internal/agent/redact.go`) covers check results,
+  probe results and facts. **The new inventory message must be redacted
+  the same way**, and a test pins it.
 - Tests never touch a real Proxmox: `pvesh` sits behind a provider
   interface with JSON fixtures recorded from a real node (VM, container,
   stopped guest, HA guest, Ceph, a replication job, a PBS storage, a
