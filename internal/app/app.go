@@ -126,6 +126,8 @@ type App struct {
 	stopInviteReaper func()
 	// stopItemExpiry stops the item expiry loop (backlog 3.12b).
 	stopItemExpiry func()
+	// stopVirtSweep stops the virtualization sweep (backlog 3.133).
+	stopVirtSweep func()
 	// stopRetentionPurge stops the per-organization retention purge
 	// (backlog 3.15).
 	stopRetentionPurge func()
@@ -214,6 +216,9 @@ func (a *App) Close() {
 	}
 	if a.stopRetest != nil {
 		a.stopRetest()
+	}
+	if a.stopVirtSweep != nil {
+		a.stopVirtSweep()
 	}
 	if a.stopItemExpiry != nil {
 		a.stopItemExpiry()
@@ -852,6 +857,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// period of 0 disables it.
 	// Stopped in Close.
 	itemExpiryStop := startLoop(checks.NewExpiryLoop(checksSvc, schedule.NewAdvisoryLocker(lockDB.Pool(), checks.ExpiryAdvisoryKey), cfg.ItemExpiry, checks.DefaultExpiryInterval, slog.Default()).Run)
+	// The virtualization sweep (backlog 3.133): nodes whose proxmox check is
+	// gone, or that have been silent for the item expiry period, leave
+	// their cluster; links are re-decided. Stopped in Close.
+	virtSweepStop := startLoop(virt.NewSweepLoop(virtSvc, schedule.NewAdvisoryLocker(lockDB.Pool(), virt.SweepLockKey), cfg.ItemExpiry, virt.SweepInterval, slog.Default()).Run)
 
 	// The retention purge (backlog 3.15): once per hour, one manager
 	// deletes the measurements and state history of every organization
@@ -1054,7 +1063,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 
 	return &App{
 		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, db: appDB, locks: lockDB,
-		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopRetentionPurge: retentionPurgeStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
+		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
 		items: itemsSvc, backups: backupsSvc, stopBackupTicker: backupTickerStop, background: accountsSvc,
 	}, nil
 }

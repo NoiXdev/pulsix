@@ -57,6 +57,23 @@ func (q *Queries) DeleteVirtHostLinks(ctx context.Context, orgID uuid.UUID) erro
 	return err
 }
 
+const deleteVirtNode = `-- name: DeleteVirtNode :execrows
+DELETE FROM virt_nodes WHERE org_id = $1 AND host_id = $2
+`
+
+type DeleteVirtNodeParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	HostID uuid.UUID `json:"host_id"`
+}
+
+func (q *Queries) DeleteVirtNode(ctx context.Context, arg DeleteVirtNodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVirtNode, arg.OrgID, arg.HostID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVirtNodeGuestsElsewhere = `-- name: DeleteVirtNodeGuestsElsewhere :exec
 DELETE FROM virt_guests WHERE org_id = $1 AND node_host_id = $2 AND cluster_id <> $3
 `
@@ -686,6 +703,69 @@ func (q *Queries) ListVirtNodeGuests(ctx context.Context, arg ListVirtNodeGuests
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVirtNodesForSweep = `-- name: ListVirtNodesForSweep :many
+SELECT org_id, host_id, check_key, reported_at FROM virt_nodes ORDER BY org_id, host_id
+`
+
+type ListVirtNodesForSweepRow struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	HostID     uuid.UUID `json:"host_id"`
+	CheckKey   string    `json:"check_key"`
+	ReportedAt time.Time `json:"reported_at"`
+}
+
+// Every node of every organization, for the sweep (instance-level).
+func (q *Queries) ListVirtNodesForSweep(ctx context.Context) ([]ListVirtNodesForSweepRow, error) {
+	rows, err := q.db.Query(ctx, listVirtNodesForSweep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVirtNodesForSweepRow
+	for rows.Next() {
+		var i ListVirtNodesForSweepRow
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.HostID,
+			&i.CheckKey,
+			&i.ReportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVirtOrgsWithLinks = `-- name: ListVirtOrgsWithLinks :many
+SELECT org_id FROM virt_guests UNION SELECT org_id FROM virt_host_links ORDER BY 1
+`
+
+// The organizations with guests or remembered host links, for the sweep's
+// relink (instance-level).
+func (q *Queries) ListVirtOrgsWithLinks(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listVirtOrgsWithLinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var org_id uuid.UUID
+		if err := rows.Scan(&org_id); err != nil {
+			return nil, err
+		}
+		items = append(items, org_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

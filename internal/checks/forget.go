@@ -241,13 +241,20 @@ func (s *Service) ItemsOfCheck(ctx context.Context, orgID, hostID uuid.UUID, che
 // from the manager's definitions or the host's agent.yaml (the host
 // page's "turn Proxmox monitoring on" hint, backlog 3.133).
 func (s *Service) HostRunsPlugin(ctx context.Context, orgID, hostID uuid.UUID, plugin string) (bool, error) {
+	return s.HostRunsCheck(ctx, orgID, hostID, plugin, "")
+}
+
+// HostRunsCheck is HostRunsPlugin narrowed to one check key ("" any): the
+// virtualization sweep keeps a node only while the check that reported it
+// still resolves.
+func (s *Service) HostRunsCheck(ctx context.Context, orgID, hostID uuid.UUID, plugin, key string) (bool, error) {
 	set, err := s.ResolveHostWithLocal(ctx, orgID, hostID)
 	if err != nil {
 		return false, err
 	}
 	for _, list := range [][]Resolved{set.Checks, set.Local} {
 		for _, c := range list {
-			if c.Plugin == plugin {
+			if c.Plugin == plugin && (key == "" || c.Key == key) {
 				return true, nil
 			}
 		}

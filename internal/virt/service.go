@@ -39,6 +39,15 @@ type Store interface {
 	HostNode(ctx context.Context, orgID, hostID uuid.UUID) (*HostNode, error)
 	HostMatches(ctx context.Context, orgID, hostID uuid.UUID) ([]Placement, []LinkState, error)
 	PVEVersion(ctx context.Context, orgID, hostID uuid.UUID) (string, error)
+
+	// SweepNodes lists every node of every organization (sweep.go).
+	SweepNodes(ctx context.Context) ([]SweepNode, error)
+	// DeleteNode removes a node, its guests and storages, and its
+	// cluster when it was the last node; false when it was gone already.
+	DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bool, error)
+	// OrgsWithLinks lists the organizations with guests or remembered
+	// host links.
+	OrgsWithLinks(ctx context.Context) ([]uuid.UUID, error)
 }
 
 // ItemForgetter is the slice of the checks service the migration rule
@@ -54,6 +63,8 @@ type ItemForgetter interface {
 // host's resolved configuration).
 type PluginChecker interface {
 	HostRunsPlugin(ctx context.Context, orgID, hostID uuid.UUID, plugin string) (bool, error)
+	// HostRunsCheck is HostRunsPlugin for one check key.
+	HostRunsCheck(ctx context.Context, orgID, hostID uuid.UUID, plugin, key string) (bool, error)
 }
 
 // Service is the cluster domain.

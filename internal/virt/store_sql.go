@@ -392,3 +392,42 @@ func (st *SQLStore) PVEVersion(ctx context.Context, orgID, hostID uuid.UUID) (st
 	}
 	return v, nil
 }
+
+func (st *SQLStore) SweepNodes(ctx context.Context) ([]SweepNode, error) {
+	rows, err := st.q.ListVirtNodesForSweep(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	out := make([]SweepNode, len(rows))
+	for i, r := range rows {
+		out[i] = SweepNode{OrgID: r.OrgID, HostID: r.HostID, CheckKey: r.CheckKey, ReportedAt: r.ReportedAt}
+	}
+	return out, nil
+}
+
+func (st *SQLStore) DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bool, error) {
+	var deleted bool
+	err := st.InTx(ctx, orgID, func(ctx context.Context) error {
+		if err := st.Lock(ctx, orgID); err != nil {
+			return err
+		}
+		n, err := st.q.DeleteVirtNode(ctx, gen.DeleteVirtNodeParams{OrgID: orgID, HostID: hostID})
+		if err != nil {
+			return fmt.Errorf("delete node: %w", err)
+		}
+		deleted = n > 0
+		if err := st.q.DeleteEmptyVirtClusters(ctx, orgID); err != nil {
+			return fmt.Errorf("delete empty clusters: %w", err)
+		}
+		return nil
+	})
+	return deleted, err
+}
+
+func (st *SQLStore) OrgsWithLinks(ctx context.Context) ([]uuid.UUID, error) {
+	orgs, err := st.q.ListVirtOrgsWithLinks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list organizations: %w", err)
+	}
+	return orgs, nil
+}

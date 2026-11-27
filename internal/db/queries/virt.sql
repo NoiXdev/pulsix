@@ -165,3 +165,15 @@ ORDER BY c.name, g.guest_id;
 
 -- name: HostPVEVersion :one
 SELECT COALESCE(facts ->> 'pve_version', '')::text FROM hosts WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- name: ListVirtNodesForSweep :many
+-- Every node of every organization, for the sweep (instance-level).
+SELECT org_id, host_id, check_key, reported_at FROM virt_nodes ORDER BY org_id, host_id;
+
+-- name: DeleteVirtNode :execrows
+DELETE FROM virt_nodes WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id);
+
+-- name: ListVirtOrgsWithLinks :many
+-- The organizations with guests or remembered host links, for the sweep's
+-- relink (instance-level).
+SELECT org_id FROM virt_guests UNION SELECT org_id FROM virt_host_links ORDER BY 1;

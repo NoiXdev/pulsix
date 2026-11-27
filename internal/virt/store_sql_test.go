@@ -333,3 +333,72 @@ func TestLinksStayInTheirOrganization(t *testing.T) {
 		t.Fatalf("own host = %+v", hv)
 	}
 }
+
+// runsOn answers HostRunsCheck from a set of hosts (the sweep's port).
+type runsOn map[uuid.UUID]bool
+
+func (r runsOn) HostRunsPlugin(_ context.Context, _, host uuid.UUID, _ string) (bool, error) {
+	return r[host], nil
+}
+
+func (r runsOn) HostRunsCheck(_ context.Context, _, host uuid.UUID, plugin, key string) (bool, error) {
+	return r[host] && plugin == virt.KindProxmox && key == "pve", nil
+}
+
+// TestSweepRemovesNodesThatNoLongerBelong (fix round 1, M7): a node whose
+// proxmox check was removed, and a node silent for longer than the stale
+// period, leave their cluster with their guests; a cluster left without
+// nodes goes; a host's link to a removed guest is let go after the grace
+// period.
+func TestSweepRemovesNodesThatNoLongerBelong(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-sweep", "pve1", "pve2", "pve3", "web")
+	setFacts(t, d, h["web"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000101"}`)
+	clock := at0.Add(time.Hour)
+	runs := runsOn{h["pve1"]: true, h["pve2"]: true, h["pve3"]: true}
+	s := virt.NewService(virt.NewSQLStore(d), nil, runs, nil, virt.WithClock(func() time.Time { return clock }))
+	old := inv("pve3", vm("301", "running"))
+	old.At = at0.Add(-30 * 24 * time.Hour)
+	for _, step := range []struct {
+		host uuid.UUID
+		inv  virt.Inventory
+	}{{h["pve1"], inv("pve1", vm("101", "running"))}, {h["pve2"], inv("pve2", vm("201", "running"))}, {h["pve3"], old}} {
+		if err := s.RecordInventory(ctx, org, step.host, step.inv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scoped := db.WithOrgScope(ctx, org)
+	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest == nil {
+		t.Fatal("web not linked to start with")
+	}
+	// pve1's check is removed; pve3 has been silent for 30 days.
+	delete(runs, h["pve1"])
+	removed, err := s.Sweep(ctx, 7*24*time.Hour)
+	if err != nil || removed != 2 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	c := onlyCluster(t, s, org)
+	if c.Nodes != 1 || c.Guests != 1 {
+		t.Fatalf("cluster = %+v", c)
+	}
+	if hv, _ := s.Host(scoped, org, h["pve1"]); hv.Node != nil {
+		t.Fatalf("pve1 still a node: %+v", hv.Node)
+	}
+	// The host is held for its vanished guest, then let go.
+	clock = clock.Add(11 * time.Minute)
+	if _, err := s.Sweep(ctx, 7*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	var links int
+	if err := d.Pool().QueryRow(ctx, `SELECT count(*) FROM virt_host_links WHERE org_id = $1`, org).Scan(&links); err != nil || links != 0 {
+		t.Fatalf("host links left = %d, %v", links, err)
+	}
+	// The last node goes: so does the cluster.
+	delete(runs, h["pve2"])
+	if _, err := s.Sweep(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := s.ListClusters(scoped, org); len(cs) != 0 {
+		t.Fatalf("clusters = %+v", cs)
+	}
+}

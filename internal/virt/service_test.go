@@ -88,6 +88,10 @@ func (f fakePlugins) HostRunsPlugin(context.Context, uuid.UUID, uuid.UUID, strin
 	return bool(f), nil
 }
 
+func (f fakePlugins) HostRunsCheck(context.Context, uuid.UUID, uuid.UUID, string, string) (bool, error) {
+	return bool(f), nil
+}
+
 func sampleInventory() Inventory {
 	return Inventory{
 		CheckKey: "pve", At: time.Unix(1795773600, 0), Kind: KindProxmox, Identity: "sha256:aa/cluster:lab", Name: "lab", NodeName: "pve1",
@@ -249,3 +253,9 @@ func TestMergeMembers(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func (f *fakeStore) SweepNodes(context.Context) ([]SweepNode, error) { return nil, nil }
+func (f *fakeStore) DeleteNode(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, nil
+}
+func (f *fakeStore) OrgsWithLinks(context.Context) ([]uuid.UUID, error) { return nil, nil }

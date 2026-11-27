@@ -1324,6 +1324,9 @@ guest backed up only to NFS or CIFS shows no backup. When a node's inventory no 
 guest, storage, member or replication job, the matching items of that check on that host are
 forgotten at once (open alerts on them close as forgotten), instead of waiting for
 `PULSIX_ITEM_EXPIRY`.
+Every ten minutes one manager (advisory lock 8319) removes the nodes whose host no longer runs
+the `proxmox` check that reported them, and the nodes silent for longer than
+`PULSIX_ITEM_EXPIRY` (0 keeps silent nodes), with their guests and storages.
 
 The `network` check's default interface set on Linux now also skips Proxmox VE's per-guest
 firewall interfaces (`fwbr*`, `fwpr*`, `fwln*`; backlog 3.133). On a node with the guest
