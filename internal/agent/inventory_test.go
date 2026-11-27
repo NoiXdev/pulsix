@@ -84,13 +84,13 @@ func TestLoopRedactsInventoryBeforeSending(t *testing.T) {
 	inv.NodeName, inv.Kind = leaky("node"), leaky("kind")
 	inv.Members[0].Name = leaky("member")
 	g := &inv.Guests[0]
-	g.ID, g.Type, g.Name, g.Status, g.HAState, g.SMBIOSUUID = leaky("id"), leaky("t"), leaky("n"), leaky("s"), leaky("h"), leaky("u")
+	g.Name, g.Status, g.HAState, g.SMBIOSUUID = leaky("n"), leaky("s"), leaky("h"), leaky("u")
 	g.MACs = []string{leaky("mac")}
 	inv.Storages = []checks.InventoryStorage{{Name: leaky("st"), Type: leaky("dir")}}
 	p := inv.Proxmox
 	p.Version, p.Subscription, p.CephHealth = leaky("v"), leaky("sub"), leaky("ceph")
 	j := &p.Replication[0]
-	j.ID, j.Guest, j.Target, j.Error = leaky("j"), leaky("g"), leaky("t"), leaky("e")
+	j.ID, j.Target, j.Error = leaky("j"), leaky("t"), leaky("e")
 	l.handleInventory(rep)
 	assertRedactedOnWire(t, stream)
 	got := inventoryMessages(stream)[0]
@@ -144,5 +144,31 @@ func TestInventoryIdentityIsNotRedacted(t *testing.T) {
 	l.handleInventory(rep)
 	if got := inventoryMessages(stream)[0].GetIdentity(); got != rep.Inventory.Identity {
 		t.Fatalf("identity = %q", got)
+	}
+}
+
+// TestInventoryKeepsVMIDAndTypeVerbatim (fix round 2, N3): a numeric
+// secret that occurs in a VMID, or one equal to a guest type, leaves both
+// as they are — the manager refuses an inventory with an invalid one —
+// while the guest's name is still redacted.
+func TestInventoryKeepsVMIDAndTypeVerbatim(t *testing.T) {
+	lt := newLoopTest(t)
+	writeSecretsFile(t, lt.cfg.SecretsPath, "secrets:\n  pin:\n    password: \"1010\"\n  kind:\n    password: qemu\n")
+	l := lt.newLoop()
+	l.lookAndApplyLocal()
+	stream := newFakeStream()
+	l.sender = newStreamSender(stream)
+	rep := inventoryReport("pve", "lab")
+	g := &rep.Inventory.Guests[0]
+	g.ID, g.Type, g.Name = "1010", "qemu", "vm 1010"
+	rep.Inventory.Proxmox.Replication[0].Guest = "1010"
+	l.handleInventory(rep)
+	got := inventoryMessages(stream)[0]
+	pg := got.GetGuests()[0]
+	if pg.GetId() != "1010" || pg.GetType() != "qemu" || got.GetProxmox().GetReplication()[0].GetGuest() != "1010" {
+		t.Fatalf("guest = %v", pg)
+	}
+	if pg.GetName() != "vm [secret]" {
+		t.Fatalf("name = %q", pg.GetName())
 	}
 }

@@ -101,8 +101,11 @@ func inventoryProto(rep checks.InventoryReport, r *secrets.Redactor) *agentpb.Vi
 		m.Members = append(m.Members, &agentpb.VirtMember{Name: text(x.Name), Online: x.Online})
 	}
 	for _, g := range capped(inv.Guests, maxInvGuests) {
+		// The VMID and the type are digits and an enum the platform
+		// generates; they carry no secret, and a redacted one would make the
+		// manager refuse the whole inventory (fix round 2, N3).
 		pg := &agentpb.VirtGuest{
-			Id: text(g.ID), Type: text(g.Type), Name: text(g.Name), Status: text(g.Status),
+			Id: invText(nil, g.ID, maxInventoryText), Type: invText(nil, g.Type, maxInventoryText), Name: text(g.Name), Status: text(g.Status),
 			ShouldRun: g.ShouldRun, HaState: text(g.HAState), Cpu: g.CPU, Cpus: g.CPUs,
 			MemoryBytes: g.MemoryBytes, MemoryMaxBytes: g.MemoryMaxBytes, UptimeSeconds: g.UptimeSeconds,
 			LastBackup: optTime(g.LastBackup), SmbiosUuid: text(g.SMBIOSUUID),
@@ -126,7 +129,7 @@ func inventoryProto(rep checks.InventoryReport, r *secrets.Redactor) *agentpb.Vi
 		}
 		for _, j := range capped(p.Replication, maxInvReplication) {
 			ps.Replication = append(ps.Replication, &agentpb.ProxmoxReplication{
-				Id: text(j.ID), Guest: text(j.Guest), Target: text(j.Target), LastSync: optTime(j.LastSync),
+				Id: text(j.ID), Guest: invText(nil, j.Guest, maxInventoryText), Target: text(j.Target), LastSync: optTime(j.LastSync),
 				FailCount: j.FailCount, Error: invText(r, j.Error, maxInventoryError),
 			})
 		}
