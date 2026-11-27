@@ -16,8 +16,8 @@ export function GuestTable({ org, guests, showNode }: { org: string; guests: Gue
   const fmt = useFormat();
   const c = t.clusters;
   const columns = showNode
-    ? 'minmax(10rem,2fr) 8rem 7rem 5rem 9rem 9rem minmax(8rem,1.5fr)'
-    : 'minmax(10rem,2fr) 8rem 5rem 9rem 9rem minmax(8rem,1.5fr)';
+    ? 'minmax(10rem,2fr) 8rem 7rem 8rem 9rem 9rem minmax(8rem,1.5fr)'
+    : 'minmax(10rem,2fr) 8rem 8rem 9rem 9rem minmax(8rem,1.5fr)';
   return (
     <Card>
       <GridRow columns={columns} className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -41,7 +41,7 @@ export function GuestTable({ org, guests, showNode }: { org: string; guests: Gue
             {g.should_run && g.status !== 'running' && <span className="text-[11px] text-muted-foreground">{c.shouldRun}</span>}
           </span>
           {showNode && <span className="truncate">{g.node_name}</span>}
-          <span>{g.status === 'running' ? percent(fmt, g.cpu) : '—'}</span>
+          <span>{g.status === 'running' ? c.cpuOfCores(percent(fmt, g.cpu), g.cpus) : g.cpus > 0 ? c.cores(g.cpus) : '—'}</span>
           <span>{g.memory_max_bytes > 0 ? `${bytes(fmt, g.memory_bytes)} / ${bytes(fmt, g.memory_max_bytes)}` : '—'}</span>
           <span title={g.last_backup ? fmt.dateTime(g.last_backup) : undefined}>
             {g.last_backup ? fmt.relative(g.last_backup) : <span className="text-muted-foreground">{c.noBackup}</span>}

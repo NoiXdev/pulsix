@@ -39,6 +39,8 @@ export const enClusters = {
   noHost: 'No Pulsix host',
   guestType: { qemu: 'VM', lxc: 'Container' } as Record<string, string>,
   shouldRun: 'Should run',
+  cpuOfCores: (pct: string, cores: number) => (cores === 1 ? `${pct} of 1 core` : `${pct} of ${cores} cores`),
+  cores: (cores: number) => (cores === 1 ? '1 core' : `${cores} cores`),
   noBackup: 'No backup',
   inactive: 'Not active',
   shared: 'shared',

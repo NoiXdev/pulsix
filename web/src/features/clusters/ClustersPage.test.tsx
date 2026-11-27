@@ -46,6 +46,10 @@ describe('ClusterPage', () => {
     expect(screen.getByRole('link', { name: 'web01.acme' })).toHaveAttribute('href', '/o/acme/hosts/h9');
     expect(screen.getByText('Ambiguous')).toHaveAttribute('title', expect.stringContaining('Several hosts'));
     expect(screen.getByText('Should run')).toBeInTheDocument();
+    // CPU against its cores, memory against its limit (fix round 1, M10).
+    expect(screen.getByText('13% of 4 cores')).toBeInTheDocument();
+    expect(screen.getByText('2 cores')).toBeInTheDocument();
+    expect(screen.getByText('2 GiB / 8 GiB')).toBeInTheDocument();
     expect(screen.getAllByText('No backup').length).toBe(2);
     // Storages and the Proxmox panel.
     expect(screen.getByText('Not active')).toBeInTheDocument();

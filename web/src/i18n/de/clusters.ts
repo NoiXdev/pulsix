@@ -37,6 +37,8 @@ export const deClusters: Messages['clusters'] = {
   noHost: 'Kein Pulsix-Host',
   guestType: { qemu: 'VM', lxc: 'Container' },
   shouldRun: 'Soll laufen',
+  cpuOfCores: (pct: string, cores: number) => (cores === 1 ? `${pct} von 1 Kern` : `${pct} von ${cores} Kernen`),
+  cores: (cores: number) => (cores === 1 ? '1 Kern' : `${cores} Kerne`),
   noBackup: 'Kein Backup',
   inactive: 'Nicht aktiv',
   shared: 'geteilt',
