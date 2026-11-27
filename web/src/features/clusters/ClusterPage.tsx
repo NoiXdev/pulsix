@@ -44,8 +44,10 @@ export function ClusterPage() {
           <h1 className="text-xl font-semibold">{v.cluster.name}</h1>
           <Tag>{labelOf(c.kind, v.cluster.kind)}</Tag>
           {v.cluster.standalone && <Tag>{c.standalone}</Tag>}
-          {(v.nodes ?? []).length === 0 && <Pill tone="unknown">{c.noNodesReporting}</Pill>}
-          {(v.nodes ?? []).length === 0 && may(role, 'hosts.write') && <DeleteClusterButton org={org} id={id} name={v.cluster.name} />}
+          {/* nodes lists the last-reported members too; the count of
+              nodes with a Pulsix host is what says nobody reports. */}
+          {v.cluster.nodes === 0 && <Pill tone="unknown">{c.noNodesReporting}</Pill>}
+          {v.cluster.nodes === 0 && may(role, 'hosts.write') && <DeleteClusterButton org={org} id={id} name={v.cluster.name} />}
         </div>
         <span className="text-[13px] text-muted-foreground">
           {c.membersOnline(v.cluster.members_online, v.cluster.members)} · {c.guestsRunning(v.cluster.guests_running, v.cluster.guests)}

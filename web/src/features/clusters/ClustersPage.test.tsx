@@ -96,7 +96,9 @@ describe('ClusterPage', () => {
     let deleted = false;
     mockApi({
       'GET /api/v1/orgs/acme': org('operator'),
-      'GET /api/v1/orgs/acme/clusters/c1': { ...labView, nodes: [] },
+      // The server's real shape for a kept cluster: no node reports (the
+      // count is 0) while its last-reported members are still listed.
+      'GET /api/v1/orgs/acme/clusters/c1': { ...labView, cluster: { ...labView.cluster, nodes: 0 } },
       'GET /api/v1/orgs/acme/alerts': { alerts: [] },
       'GET /api/v1/orgs/acme/clusters': { clusters: [] },
       'DELETE /api/v1/orgs/acme/clusters/c1': () => {
@@ -111,6 +113,7 @@ describe('ClusterPage', () => {
       ],
       '/o/acme/clusters/c1',
     );
+    expect(await screen.findByText('No nodes reporting')).toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Delete cluster' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/alert history, the alert routes for it and its maintenance windows/)).toBeInTheDocument();
