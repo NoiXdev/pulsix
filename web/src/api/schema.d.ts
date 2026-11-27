@@ -4157,10 +4157,14 @@ export interface components {
             closed_at?: string;
             /** @enum {string} */
             closed_reason?: "resolved" | "stale" | "forgotten";
+            /** @description The virtualization cluster the alert is about: a cluster alert, or a node's member alert */
+            cluster_id?: string;
+            cluster_name?: string;
             /** @description The previous episode of the same subject this alert continues: it re-opened within an hour of that episode closing stale and took over its acknowledgement or snooze. Absent otherwise */
             continues_alert_id?: string;
             /** @description Why the alert fired, as of its opening or latest severity change: a synthetic check's failure reason, or a failed web assertion's expression and the value seen. Absent when there is none */
             detail?: string;
+            /** @description Empty on a cluster alert, which has no host */
             host_id: string;
             host_name: string;
             id: string;
@@ -4206,10 +4210,14 @@ export interface components {
             closed_at?: string;
             /** @enum {string} */
             closed_reason?: "resolved" | "stale" | "forgotten";
+            /** @description The virtualization cluster the alert is about: a cluster alert, or a node's member alert */
+            cluster_id?: string;
+            cluster_name?: string;
             /** @description The previous episode of the same subject this alert continues: it re-opened within an hour of that episode closing stale and took over its acknowledgement or snooze. Absent otherwise */
             continues_alert_id?: string;
             /** @description Why the alert fired, as of its opening or latest severity change: a synthetic check's failure reason, or a failed web assertion's expression and the value seen. Absent when there is none */
             detail?: string;
+            /** @description Empty on a cluster alert, which has no host */
             host_id: string;
             host_name: string;
             id: string;
@@ -4236,6 +4244,8 @@ export interface components {
             opened_at: string;
             /** @enum {string} */
             peak_severity: "warn" | "crit" | "unknown";
+            /** @description On a cluster or member alert: every node's current state of its item and metric */
+            reporters?: components["schemas"]["AlertReporterDTO"][] | null;
             /** @enum {string} */
             scope: "tuple" | "host";
             /** @enum {string} */
@@ -4294,6 +4304,17 @@ export interface components {
              */
             total?: number;
         };
+        AlertReporterDTO: {
+            host_id: string;
+            label?: string;
+            node: string;
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            state: "ok" | "warn" | "crit" | "unknown";
+            /** Format: double */
+            value?: number;
+        };
         AlertRouteBody: {
             /**
              * Format: uri
@@ -4312,8 +4333,8 @@ export interface components {
             /** @description An on-call rotation to resolve the delivery channel from instead of channels */
             rotation_id?: string;
             /** @enum {string} */
-            scope?: "org" | "monitoring_group" | "host";
-            /** @description The monitoring group or host id this route targets; omit for scope org */
+            scope?: "org" | "monitoring_group" | "host" | "clusters" | "cluster";
+            /** @description The monitoring group, host or cluster id this route targets; omit for scope org and clusters */
             scope_id?: string;
             /** @description warn, crit or unknown */
             severities?: string[] | null;
@@ -4338,8 +4359,8 @@ export interface components {
             /** @description An on-call rotation whose current channel replaces this route's fixed channel list; absent means channels is used as given */
             rotation_id?: string;
             /** @enum {string} */
-            scope: "org" | "monitoring_group" | "host";
-            /** @description The monitoring group or host id this route targets; absent for scope org */
+            scope: "org" | "monitoring_group" | "host" | "clusters" | "cluster";
+            /** @description The monitoring group, host or cluster id this route targets; absent for scope org and clusters */
             scope_id?: string;
             /** @description Which alert severities this route fires on: warn, crit or unknown */
             severities: string[] | null;
@@ -6756,10 +6777,10 @@ export interface components {
             reason?: "maintenance" | "silence";
             /** Format: date-time */
             starts_at?: string;
-            /** @description The host or inventory group; omit for the organization */
+            /** @description The host, inventory group or cluster; omit for the organization */
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org";
+            target_kind: "host" | "inventory_group" | "org" | "cluster";
             timezone?: string;
         };
         MaintenanceWindowDTO: {
@@ -6784,7 +6805,7 @@ export interface components {
             starts_at?: string;
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org";
+            target_kind: "host" | "inventory_group" | "org" | "cluster";
             target_name?: string;
             timezone?: string;
             /** Format: date-time */
@@ -13006,6 +13027,8 @@ export interface operations {
                 severity?: string;
                 /** @description Restrict to one host's alerts — the host page's own view */
                 host?: string;
+                /** @description Restrict to one cluster's alerts, its nodes' member alerts included — the cluster page's own view */
+                cluster?: string;
                 /** @description tuple or host */
                 scope?: string;
                 /** @description true or false */

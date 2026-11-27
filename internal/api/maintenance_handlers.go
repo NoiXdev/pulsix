@@ -18,7 +18,7 @@ import (
 type maintenanceWindowDTO struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
-	TargetKind  string     `json:"target_kind" enum:"host,inventory_group,org"`
+	TargetKind  string     `json:"target_kind" enum:"host,inventory_group,org,cluster"`
 	TargetID    string     `json:"target_id,omitempty"`
 	TargetName  string     `json:"target_name,omitempty"`
 	StartsAt    *time.Time `json:"starts_at,omitempty"`
@@ -48,8 +48,8 @@ type maintenanceWindowDTO struct {
 // for a one-off window, or cron, duration and timezone for a recurring one.
 type MaintenanceWindowBody struct {
 	Name       string     `json:"name" minLength:"1" maxLength:"100"`
-	TargetKind string     `json:"target_kind" enum:"host,inventory_group,org"`
-	TargetID   string     `json:"target_id,omitempty" doc:"The host or inventory group; omit for the organization"`
+	TargetKind string     `json:"target_kind" enum:"host,inventory_group,org,cluster"`
+	TargetID   string     `json:"target_id,omitempty" doc:"The host, inventory group or cluster; omit for the organization"`
 	StartsAt   *time.Time `json:"starts_at,omitempty"`
 	EndsAt     *time.Time `json:"ends_at,omitempty"`
 	Cron       string     `json:"cron,omitempty" maxLength:"200"`

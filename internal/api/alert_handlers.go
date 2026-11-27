@@ -32,17 +32,22 @@ import (
 // never "ok" (migration 00049's own CHECK; alert.go's doc comment on Alert
 // says why) — hence the enum.
 type AlertDTO struct {
-	ID     string `json:"id"`
-	HostID string `json:"host_id"`
+	ID string `json:"id"`
+	// HostID and HostName are "" on a cluster alert, which has no host
+	// (backlog 3.133a); ClusterID and ClusterName name its cluster. A
+	// node's member alert carries both.
+	HostID string `json:"host_id" doc:"Empty on a cluster alert, which has no host"`
 	// HostName is joined in by the store (ListAlerts/GetAlert's own SQL,
 	// internal/alerts/store_sql.go) rather than left for the GUI to
 	// resolve from host_id: the alerts list is the operator's front door,
 	// and "which machine is this" is the first thing it has to answer.
-	HostName string `json:"host_name"`
-	Scope    string `json:"scope" enum:"tuple,host"`
-	CheckKey string `json:"check_key,omitempty"`
-	Item     string `json:"item,omitempty"`
-	Metric   string `json:"metric,omitempty"`
+	HostName    string `json:"host_name"`
+	ClusterID   string `json:"cluster_id,omitempty" doc:"The virtualization cluster the alert is about: a cluster alert, or a node's member alert"`
+	ClusterName string `json:"cluster_name,omitempty"`
+	Scope       string `json:"scope" enum:"tuple,host"`
+	CheckKey    string `json:"check_key,omitempty"`
+	Item        string `json:"item,omitempty"`
+	Metric      string `json:"metric,omitempty"`
 
 	OpenedAt time.Time `json:"opened_at"`
 	Severity string    `json:"severity" enum:"warn,crit,unknown"`
@@ -93,9 +98,10 @@ type AlertDTO struct {
 // has no concept of a host name, only alerts.View/Detail do, once
 // Service.List/Get attach it from the store's own join. notSeenSince is
 // View.NotSeenSince, for the same reason.
-func toAlertDTO(a alerts.Alert, hostName string, sup alerts.Suppression, notSeenSince *time.Time) AlertDTO {
+func toAlertDTO(v alerts.View) AlertDTO {
+	a, hostName, sup, notSeenSince := v.Alert, v.HostName, v.Suppression, v.NotSeenSince
 	dto := AlertDTO{
-		ID: a.ID.String(), HostID: a.Subject.HostID.String(), HostName: hostName, Scope: string(a.Subject.Scope),
+		ID: a.ID.String(), HostName: hostName, ClusterName: v.ClusterName, Scope: string(a.Subject.Scope),
 		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric,
 		OpenedAt: a.OpenedAt, Severity: string(a.Severity), Peak: string(a.Peak),
 		ClosedAt: a.ClosedAt, ClosedReason: string(a.ClosedReason),
@@ -105,6 +111,12 @@ func toAlertDTO(a alerts.Alert, hostName string, sup alerts.Suppression, notSeen
 		Muted:       sup.Muted, MuteReason: string(sup.Reason), MutedUntil: sup.Until,
 		NotSeenSince: notSeenSince,
 		Detail:       a.Detail,
+	}
+	if a.Subject.HostID != uuid.Nil {
+		dto.HostID = a.Subject.HostID.String()
+	}
+	if a.Subject.ClusterID != uuid.Nil {
+		dto.ClusterID = a.Subject.ClusterID.String()
 	}
 	if a.AckBy != nil {
 		dto.AckBy = a.AckBy.String()
@@ -190,12 +202,30 @@ type alertDetailDTO struct {
 	// asked one alert at a time, on the page where its full story already
 	// lives.
 	NotificationHold string `json:"notification_hold,omitempty" enum:"deferred,suppressed"`
+	// Reporters is alerts.Detail.Reporters (backlog 3.133a): which node
+	// reports what about a cluster or member alert, read now.
+	Reporters []alertReporterDTO `json:"reporters,omitempty" doc:"On a cluster or member alert: every node's current state of its item and metric"`
+}
+
+// alertReporterDTO is one node's report about a merged alert's subject.
+type alertReporterDTO struct {
+	Node   string    `json:"node"`
+	HostID string    `json:"host_id"`
+	State  string    `json:"state" enum:"ok,warn,crit,unknown"`
+	Since  time.Time `json:"since"`
+	Value  *float64  `json:"value,omitempty"`
+	Label  *string   `json:"label,omitempty"`
 }
 
 func toAlertDetailDTO(d alerts.Detail) alertDetailDTO {
 	out := alertDetailDTO{
-		AlertDTO:         toAlertDTO(d.Alert, d.HostName, d.Suppression, d.NotSeenSince),
+		AlertDTO:         toAlertDTO(d.View),
 		NotificationHold: d.NotificationHold,
+	}
+	for _, r := range d.Reporters {
+		out.Reporters = append(out.Reporters, alertReporterDTO{
+			Node: r.Node, HostID: r.HostID.String(), State: string(r.State), Since: r.Since, Value: r.Value, Label: r.Label,
+		})
 	}
 	out.Timeline = make([]alertTimelineEntryDTO, len(d.Timeline))
 	for i, e := range d.Timeline {
@@ -241,6 +271,7 @@ type alertListInput struct {
 	State        string `query:"state" doc:"open or closed"`
 	Severity     string `query:"severity" doc:"warn, crit or unknown"`
 	Host         string `query:"host" doc:"Restrict to one host's alerts — the host page's own view"`
+	Cluster      string `query:"cluster" doc:"Restrict to one cluster's alerts, its nodes' member alerts included — the cluster page's own view"`
 	Scope        string `query:"scope" doc:"tuple or host"`
 	Acknowledged string `query:"acknowledged" doc:"true or false"`
 	Muted        string `query:"muted" doc:"true or false"`
@@ -341,7 +372,7 @@ func registerAlertRoutes(hapi huma.API, deps Deps) {
 		}
 		out.Body.Alerts = make([]AlertDTO, len(list))
 		for i, v := range list {
-			out.Body.Alerts[i] = toAlertDTO(v.Alert, v.HostName, v.Suppression, v.NotSeenSince)
+			out.Body.Alerts[i] = toAlertDTO(v)
 		}
 		out.Body.NextCursor = next
 		return out, nil
@@ -451,6 +482,11 @@ func parseAlertListFilter(in *alertListInput) (alerts.Filter, error) {
 		return alerts.Filter{}, err
 	}
 	f.HostID = host
+	cluster, err := optionalUUID(in.Cluster, "cluster")
+	if err != nil {
+		return alerts.Filter{}, err
+	}
+	f.ClusterID = cluster
 	switch in.Scope {
 	case "":
 	case string(alerts.ScopeTuple), string(alerts.ScopeHost):

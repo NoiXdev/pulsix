@@ -30,8 +30,8 @@ type AlertRouteDTO struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
-	Scope   string `json:"scope" enum:"org,monitoring_group,host"`
-	ScopeID string `json:"scope_id,omitempty" doc:"The monitoring group or host id this route targets; absent for scope org"`
+	Scope   string `json:"scope" enum:"org,monitoring_group,host,clusters,cluster"`
+	ScopeID string `json:"scope_id,omitempty" doc:"The monitoring group, host or cluster id this route targets; absent for scope org and clusters"`
 	// Severities and Events deliberately carry no enum tag naming every
 	// member: an unrecognized value stored by a future version must still
 	// round-trip through this DTO rather than fail an OpenAPI consumer's
@@ -159,8 +159,8 @@ func toAlertRouteDTO(r alertroutes.Route) AlertRouteDTO {
 type AlertRouteBody struct {
 	Name       string   `json:"name,omitempty" minLength:"1" maxLength:"100"`
 	Enabled    bool     `json:"enabled"`
-	Scope      string   `json:"scope,omitempty" enum:"org,monitoring_group,host"`
-	ScopeID    string   `json:"scope_id,omitempty" doc:"The monitoring group or host id this route targets; omit for scope org"`
+	Scope      string   `json:"scope,omitempty" enum:"org,monitoring_group,host,clusters,cluster"`
+	ScopeID    string   `json:"scope_id,omitempty" doc:"The monitoring group, host or cluster id this route targets; omit for scope org and clusters"`
 	Severities []string `json:"severities,omitempty" doc:"warn, crit or unknown"`
 	Events     []string `json:"events,omitempty" doc:"opened, severity_raised, acknowledged, ack_voided, snoozed, unsnoozed or closed"`
 	Channels   []string `json:"channels,omitempty" doc:"Notification channel ids"`
