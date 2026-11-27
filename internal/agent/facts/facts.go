@@ -1,6 +1,8 @@
 // Package facts collects the host facts the Pulsix agent reports to the
 // manager (v0.3a plan, Task 8): operating system, kernel, architecture,
-// CPU, memory, virtualization, agent version, hostname and IP addresses.
+// CPU, memory, virtualization, agent version, hostname and IP addresses,
+// and for Proxmox VE monitoring the machine's SMBIOS UUID, its MAC
+// addresses and the installed Proxmox VE version (virt.go).
 // The manager stores the map in hosts.facts (merged) and derives the
 // os/arch/virt automatic tags from it.
 //
@@ -139,6 +141,11 @@ type Collector struct {
 	Counts CPUCounter
 	Memory MemoryInfoer
 	Addrs  AddrsProvider
+	// UUID, Ifaces and PVE are the machine_uuid, macs and pve_version
+	// facts' providers (virt.go).
+	UUID   MachineUUIDer
+	Ifaces InterfacesProvider
+	PVE    PVEVersioner
 	// Version becomes the agent_version fact (empty drops it).
 	Version string
 }
@@ -151,6 +158,9 @@ func New(version string) *Collector {
 		Counts:  gopsutilCPU{},
 		Memory:  gopsutilMem{},
 		Addrs:   stdlibAddrs{},
+		UUID:    defaultMachineUUID(),
+		Ifaces:  stdlibInterfaces{},
+		PVE:     defaultPVE(),
 		Version: version,
 	}
 }
@@ -200,6 +210,15 @@ func (c *Collector) Collect(ctx context.Context) (map[string]string, error) {
 		errs = append(errs, err)
 	} else {
 		raw[KeyIPs] = strings.Join(ips, ",")
+	}
+	for key, read := range map[string]func(context.Context) (string, error){
+		KeyMachineUUID: c.machineUUID, KeyMACs: c.macs, KeyPVEVersion: c.pveVersion,
+	} {
+		if v, err := read(ctx); err != nil {
+			errs = append(errs, err)
+		} else {
+			raw[key] = v
+		}
 	}
 	raw[KeyAgentVersion] = c.Version
 	return normalize(raw), errors.Join(errs...)
