@@ -39,8 +39,13 @@ type Store interface {
 	// SweepNodes lists every node of every organization (sweep.go).
 	SweepNodes(ctx context.Context) ([]SweepNode, error)
 	// DeleteNode removes a node, its guests and storages, and its
-	// cluster when it was the last node; false when it was gone already.
-	DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bool, error)
+	// cluster when it was the last node and nothing names it (closing its
+	// open alerts at now); false when it was gone already.
+	DeleteNode(ctx context.Context, orgID, hostID uuid.UUID, now time.Time) (bool, error)
+	// DeleteCluster deletes a cluster no node reports into, with its
+	// alerts, routes and windows: ErrNotFound when the organization has no
+	// such cluster, ErrClusterReporting while a node reports into it.
+	DeleteCluster(ctx context.Context, orgID, id uuid.UUID) error
 	// OrgsWithLinks lists the organizations with guests or remembered
 	// host links.
 	OrgsWithLinks(ctx context.Context) ([]uuid.UUID, error)
@@ -177,6 +182,13 @@ func (s *Service) Cluster(ctx context.Context, orgID, id uuid.UUID) (ClusterView
 	}
 	v.Nodes = mergeMembers(v.Nodes, v.State.Members)
 	return v, nil
+}
+
+// DeleteCluster is an operator's delete of a cluster no node reports into
+// any more (fix round 2, R21): the kept cluster of R18 and everything that
+// names it — its alert history, its routes and its windows — goes.
+func (s *Service) DeleteCluster(ctx context.Context, orgID, id uuid.UUID) error {
+	return s.store.DeleteCluster(ctx, orgID, id)
 }
 
 // mergeMembers adds the members no node with a host reports and the

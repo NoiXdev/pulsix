@@ -6,11 +6,13 @@ package virt
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -108,7 +110,7 @@ func (st *SQLStore) SweepNodes(ctx context.Context) ([]SweepNode, error) {
 	return out, nil
 }
 
-func (st *SQLStore) DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bool, error) {
+func (st *SQLStore) DeleteNode(ctx context.Context, orgID, hostID uuid.UUID, now time.Time) (bool, error) {
 	var deleted bool
 	err := st.InTx(ctx, orgID, func(ctx context.Context) error {
 		if err := st.Lock(ctx, orgID); err != nil {
@@ -119,7 +121,7 @@ func (st *SQLStore) DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bo
 			return fmt.Errorf("delete node: %w", err)
 		}
 		deleted = n > 0
-		return st.dropEmptyClusters(ctx, orgID)
+		return st.dropEmptyClusters(ctx, orgID, now)
 	})
 	return deleted, err
 }
@@ -130,4 +132,27 @@ func (st *SQLStore) OrgsWithLinks(ctx context.Context) ([]uuid.UUID, error) {
 		return nil, fmt.Errorf("list organizations: %w", err)
 	}
 	return orgs, nil
+}
+
+// DeleteCluster implements Store (fix round 2, R21).
+func (st *SQLStore) DeleteCluster(ctx context.Context, orgID, id uuid.UUID) error {
+	return st.InTx(ctx, orgID, func(ctx context.Context) error {
+		if err := st.Lock(ctx, orgID); err != nil {
+			return err
+		}
+		nodes, err := st.q.VirtClusterNodeCount(ctx, gen.VirtClusterNodeCountParams{OrgID: orgID, ID: id})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("cluster nodes: %w", err)
+		}
+		if nodes > 0 {
+			return ErrClusterReporting
+		}
+		if _, err := st.q.DeleteVirtCluster(ctx, gen.DeleteVirtClusterParams{OrgID: orgID, ID: id}); err != nil {
+			return fmt.Errorf("delete cluster: %w", err)
+		}
+		return nil
+	})
 }

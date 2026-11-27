@@ -1,6 +1,7 @@
 package virt_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -98,12 +99,17 @@ func TestEmptiedClusterIsKeptWhileReferenced(t *testing.T) {
 				if alertID != uuid.Nil {
 					var reason string
 					var events int
-					if err := d.Pool().QueryRow(ctx, `SELECT COALESCE(closed_reason, ''),
-						(SELECT count(*) FROM alert_events WHERE alert_id = $1 AND kind = 'closed') FROM alerts WHERE id = $1`, alertID).Scan(&reason, &events); err != nil {
+					var closedAt time.Time
+					if err := d.Pool().QueryRow(ctx, `SELECT COALESCE(closed_reason, ''), closed_at,
+						(SELECT count(*) FROM alert_events WHERE alert_id = $1 AND kind = 'closed') FROM alerts WHERE id = $1`, alertID).Scan(&reason, &closedAt, &events); err != nil {
 						t.Fatal(err)
 					}
 					if reason != "stale" || events != 1 {
 						t.Fatalf("open alert = %q with %d closed events, want stale and one", reason, events)
+					}
+					// Fix round 2: closed at the service's clock, not the wall clock.
+					if !closedAt.Equal(clock.Truncate(time.Microsecond)) {
+						t.Fatalf("closed at %s, want the service clock's %s", closedAt, clock)
 					}
 				}
 				// The same identity again reuses the kept row.
@@ -148,4 +154,48 @@ func reference(t *testing.T, d *db.DB, org, cluster uuid.UUID, kind string) uuid
 		}
 	}
 	return uuid.Nil
+}
+
+// TestDeleteCluster (fix round 2, R21): an operator deletes a cluster no
+// node reports into, and its alerts, routes and windows go with it; a
+// cluster a node still reports into is refused; another organization's
+// cluster is not found.
+func TestDeleteCluster(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-delete-cluster", "pve1")
+	other, _ := seed(t, d, "virt-delete-cluster-other")
+	clock := at0
+	runs := runsOn{h["pve1"]: true}
+	s := virt.NewService(virt.NewSQLStore(d), nil, runs, nil, virt.WithClock(func() time.Time { return clock }))
+	if err := s.RecordInventory(ctx, org, h["pve1"], inv("pve1")); err != nil {
+		t.Fatal(err)
+	}
+	cluster := onlyCluster(t, s, org).ID
+	alertID := reference(t, d, org, cluster, "alert")
+	reference(t, d, org, cluster, "route")
+	reference(t, d, org, cluster, "window")
+
+	if err := s.DeleteCluster(ctx, org, cluster); !errors.Is(err, virt.ErrClusterReporting) {
+		t.Fatalf("deleting a reporting cluster = %v, want ErrClusterReporting", err)
+	}
+	delete(runs, h["pve1"])
+	if _, err := s.Sweep(ctx, 7*24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteCluster(ctx, other, cluster); !errors.Is(err, virt.ErrNotFound) {
+		t.Fatalf("another organization's delete = %v, want ErrNotFound", err)
+	}
+	if err := s.DeleteCluster(ctx, org, cluster); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	for table, col := range map[string]string{"virt_clusters": "id", "alerts": "cluster_id", "alert_routes": "scope_cluster_id", "maintenance_windows": "cluster_id"} {
+		var n int
+		if err := d.Pool().QueryRow(ctx, `SELECT count(*) FROM `+table+` WHERE `+col+` = $1`, cluster).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("%s rows left = %d, %v", table, n, err)
+		}
+	}
+	_ = alertID
+	if err := s.DeleteCluster(ctx, org, cluster); !errors.Is(err, virt.ErrNotFound) {
+		t.Fatalf("deleting again = %v, want ErrNotFound", err)
+	}
 }

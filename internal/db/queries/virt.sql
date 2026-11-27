@@ -216,3 +216,17 @@ DELETE FROM virt_nodes WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(ho
 -- The organizations with guests or remembered host links, for the sweep's
 -- relink (instance-level).
 SELECT org_id FROM virt_guests UNION SELECT org_id FROM virt_host_links ORDER BY 1;
+
+-- name: VirtClusterNodeCount :one
+-- The cluster's nodes, for an operator's delete (fix round 2, R21); no
+-- row when the organization has no such cluster.
+SELECT (SELECT count(*) FROM virt_nodes n WHERE n.cluster_id = c.id)::int AS nodes
+FROM virt_clusters c WHERE c.org_id = sqlc.arg(org_id) AND c.id = sqlc.arg(id);
+
+-- name: DeleteVirtCluster :execrows
+-- An operator's delete of a cluster no node reports into: its alerts,
+-- alert routes and maintenance windows go with it (ON DELETE CASCADE,
+-- migration 00141).
+DELETE FROM virt_clusters c
+WHERE c.org_id = sqlc.arg(org_id) AND c.id = sqlc.arg(id)
+  AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id);

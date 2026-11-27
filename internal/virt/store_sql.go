@@ -158,14 +158,15 @@ func (st *SQLStore) ApplyInventory(ctx context.Context, orgID, hostID uuid.UUID,
 			return fmt.Errorf("insert storages: %w", err)
 		}
 	}
-	return st.dropEmptyClusters(ctx, orgID)
+	return st.dropEmptyClusters(ctx, orgID, inv.At)
 }
 
 // dropEmptyClusters closes the open alerts of the organization's clusters
 // left without nodes, then deletes those of them nothing names (backlog
-// 3.133a fix round 1, I2). Runs in the caller's transaction.
-func (st *SQLStore) dropEmptyClusters(ctx context.Context, orgID uuid.UUID) error {
-	if _, err := st.q.CloseEmptyVirtClusterAlerts(ctx, gen.CloseEmptyVirtClusterAlertsParams{OrgID: orgID, Now: time.Now()}); err != nil {
+// 3.133a fix round 1, I2). Runs in the caller's transaction; now is the
+// service's clock (the inventory's receipt, the sweep's tick).
+func (st *SQLStore) dropEmptyClusters(ctx context.Context, orgID uuid.UUID, now time.Time) error {
+	if _, err := st.q.CloseEmptyVirtClusterAlerts(ctx, gen.CloseEmptyVirtClusterAlertsParams{OrgID: orgID, Now: now}); err != nil {
 		return fmt.Errorf("close empty clusters' alerts: %w", err)
 	}
 	if err := st.q.DeleteEmptyVirtClusters(ctx, orgID); err != nil {

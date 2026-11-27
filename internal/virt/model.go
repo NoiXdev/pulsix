@@ -23,6 +23,9 @@ var (
 	ErrInvalidInput = errors.New("invalid input")
 	// ErrNotFound: no such cluster in the organization.
 	ErrNotFound = errors.New("not found")
+	// ErrClusterReporting: an operator asked to delete a cluster a node
+	// still reports into (fix round 2, R21).
+	ErrClusterReporting = errors.New("a node still reports into this cluster")
 )
 
 // KindProxmox is the one cluster kind built.

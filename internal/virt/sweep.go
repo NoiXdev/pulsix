@@ -64,7 +64,7 @@ func (s *Service) Sweep(ctx context.Context, staleAfter time.Duration) (int, err
 		if !gone {
 			continue
 		}
-		ok, err := s.store.DeleteNode(ctx, n.OrgID, n.HostID)
+		ok, err := s.store.DeleteNode(ctx, n.OrgID, n.HostID, s.now())
 		if err != nil {
 			errs = append(errs, fmt.Errorf("remove node %s: %w", n.HostID, err))
 			continue

@@ -255,6 +255,31 @@ func registerVirtRoutes(hapi huma.API, deps Deps) {
 		return out, nil
 	})
 
+	// An operator deletes a cluster no node reports into any more (fix
+	// round 2, R21): a cluster kept for its alerts, routes or windows (R18),
+	// which go with it. hosts.write, as for deleting a host; 409 while a
+	// node still reports into it.
+	huma.Delete(hapi, "/api/v1/orgs/{org}/clusters/{id}", func(ctx context.Context, in *clusterIDInput) (*okOutput, error) {
+		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermHostsWrite)
+		if err != nil {
+			return nil, err
+		}
+		id, err := parseUUID(in.ID, "cluster id")
+		if err != nil {
+			return nil, err
+		}
+		switch err := deps.Virt.DeleteCluster(ctx, scope.OrgID, id); {
+		case errors.Is(err, virt.ErrNotFound):
+			return nil, huma.Error404NotFound("not found")
+		case errors.Is(err, virt.ErrClusterReporting):
+			return nil, huma.Error409Conflict("a node still reports into this cluster")
+		case err != nil:
+			return nil, virtInternal(ctx, "delete cluster", err)
+		}
+		setAuditObject(ctx, id.String(), "deleted cluster")
+		return &okOutput{}, nil
+	}, withAudit("deleteCluster", "cluster"))
+
 	huma.Get(hapi, "/api/v1/orgs/{org}/hosts/{id}/virtualization", func(ctx context.Context, in *hostGetInput) (*hostVirtOutput, error) {
 		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermHostsRead)
 		if err != nil {

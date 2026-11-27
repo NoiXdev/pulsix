@@ -164,3 +164,43 @@ func TestClusterSurfacesStayInTheirOrganization(t *testing.T) {
 		t.Fatalf("window naming a foreign cluster = %d %s, want 422 or 400", win.Code, win.Body)
 	}
 }
+
+// TestDeleteClusterRoute (fix round 2, R21): hosts.write deletes a cluster
+// no node reports into, its alerts going with it; a reporting cluster is
+// 409, another organization's 404, a viewer 403.
+func TestDeleteClusterRoute(t *testing.T) {
+	f := newAlertFixture(t, "cluster-delete")
+	ctx := context.Background()
+	cluster := uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.s.DB.Pool().Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%.50s: %v", sql, err)
+		}
+	}
+	exec(`INSERT INTO virt_clusters (id, org_id, kind, identity, name) VALUES ($1, $2, 'proxmox', 'sha256:x', 'lab')`, cluster, f.orgID)
+	exec(`INSERT INTO virt_nodes (host_id, org_id, cluster_id, name, check_key, reported_at) VALUES ($1, $2, $3, 'pve1', 'proxmox', now())`, f.hostA, f.orgID, cluster)
+	exec(`INSERT INTO alerts (org_id, cluster_id, scope, check_key, item, metric, opened_at, severity, peak_severity, severity_changed_at)
+		VALUES ($1, $2, 'tuple', 'proxmox', 'cluster', 'pve.quorate', now(), 'crit', 'crit', now())`, f.orgID, cluster)
+	url := f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/clusters/" + cluster.String()
+
+	if resp := requestJSON(t, f.viewerC, http.MethodDelete, url, nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer delete = %d, want 403", resp.StatusCode)
+	}
+	if resp := requestJSON(t, f.operatorC, http.MethodDelete, url, nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("delete while a node reports = %d %s, want 409", resp.StatusCode, mustReadBody(t, resp))
+	}
+	other := newAlertFixture(t, "cluster-delete-other")
+	foreign := other.s.HTTP.URL + "/api/v1/orgs/" + other.orgSlug + "/clusters/" + cluster.String()
+	exec(`DELETE FROM virt_nodes WHERE cluster_id = $1`, cluster)
+	if resp := requestJSON(t, other.operatorC, http.MethodDelete, foreign, nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("another organization's delete = %d, want 404", resp.StatusCode)
+	}
+	if resp := requestJSON(t, f.operatorC, http.MethodDelete, url, nil); resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	var left int
+	if err := f.s.DB.Pool().QueryRow(ctx, `SELECT count(*) FROM alerts WHERE cluster_id = $1`, cluster).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("alerts left = %d, %v", left, err)
+	}
+}

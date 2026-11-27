@@ -66,6 +66,28 @@ func (q *Queries) DeleteEmptyVirtClusters(ctx context.Context, orgID uuid.UUID) 
 	return err
 }
 
+const deleteVirtCluster = `-- name: DeleteVirtCluster :execrows
+DELETE FROM virt_clusters c
+WHERE c.org_id = $1 AND c.id = $2
+  AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+`
+
+type DeleteVirtClusterParams struct {
+	OrgID uuid.UUID `json:"org_id"`
+	ID    uuid.UUID `json:"id"`
+}
+
+// An operator's delete of a cluster no node reports into: its alerts,
+// alert routes and maintenance windows go with it (ON DELETE CASCADE,
+// migration 00141).
+func (q *Queries) DeleteVirtCluster(ctx context.Context, arg DeleteVirtClusterParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVirtCluster, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVirtGuestsGone = `-- name: DeleteVirtGuestsGone :exec
 DELETE FROM virt_guests
 WHERE org_id = $1 AND cluster_id = $2 AND node_host_id = $3
@@ -957,6 +979,25 @@ func (q *Queries) UpsertVirtNode(ctx context.Context, arg UpsertVirtNodeParams) 
 		arg.ReportedAt,
 	)
 	return err
+}
+
+const virtClusterNodeCount = `-- name: VirtClusterNodeCount :one
+SELECT (SELECT count(*) FROM virt_nodes n WHERE n.cluster_id = c.id)::int AS nodes
+FROM virt_clusters c WHERE c.org_id = $1 AND c.id = $2
+`
+
+type VirtClusterNodeCountParams struct {
+	OrgID uuid.UUID `json:"org_id"`
+	ID    uuid.UUID `json:"id"`
+}
+
+// The cluster's nodes, for an operator's delete (fix round 2, R21); no
+// row when the organization has no such cluster.
+func (q *Queries) VirtClusterNodeCount(ctx context.Context, arg VirtClusterNodeCountParams) (int32, error) {
+	row := q.db.QueryRow(ctx, virtClusterNodeCount, arg.OrgID, arg.ID)
+	var nodes int32
+	err := row.Scan(&nodes)
+	return nodes, err
 }
 
 const virtOrgHasGuests = `-- name: VirtOrgHasGuests :one
