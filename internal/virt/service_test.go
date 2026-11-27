@@ -274,3 +274,20 @@ func TestFactsWithoutGuestsKeepAHold(t *testing.T) {
 		t.Fatal("the hold was cleared")
 	}
 }
+
+// TestRedactedItemsAreNotForgotten (re-review R2-1): with a secret "1010"
+// the agent sends VM 1010's items as qemu/[secret] while the inventory
+// lists 1010 verbatim; the forget leaves the redacted item alone instead
+// of forgetting it every round.
+func TestRedactedItemsAreNotForgotten(t *testing.T) {
+	st := &fakeStore{}
+	items := &fakeItems{items: []string{"qemu/[secret]", "storage/nfs-[secret]", "qemu/102"}}
+	inv := sampleInventory()
+	inv.Guests[0].ID = "1010"
+	if err := NewService(st, items, nil, nil).RecordInventory(context.Background(), uuid.New(), uuid.New(), inv); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(items.forgotten, []string{"pve:qemu/102"}) {
+		t.Fatalf("forgotten = %v", items.forgotten)
+	}
+}

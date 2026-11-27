@@ -39,12 +39,19 @@ func keptItems(inv Inventory) map[string]bool {
 	return keep
 }
 
+// redactedMarker is the agent's placeholder for a secret value
+// (internal/agent/secrets.Redacted; a test keeps the two equal).
+const redactedMarker = "[secret]"
+
 // itemsToForget are the host's items under a forget prefix the inventory
 // does not list.
 func itemsToForget(items []string, keep map[string]bool) []string {
 	var out []string
 	for _, it := range items {
-		if keep[it] {
+		// An item the agent redacted (a secret value inside a VMID or a
+		// storage name) cannot be compared with the inventory, which keeps
+		// VMIDs verbatim; it is left to the item expiry (re-review R2-1).
+		if keep[it] || strings.Contains(it, redactedMarker) {
 			continue
 		}
 		for _, p := range forgetPrefixes {
