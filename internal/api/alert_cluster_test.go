@@ -124,3 +124,43 @@ func TestClusterRouteAndWindow(t *testing.T) {
 		t.Fatalf("calendar = %d %s", cal.Code, cal.Body)
 	}
 }
+
+// TestClusterSurfacesStayInTheirOrganization (fix round 1, M2): another
+// organization's cluster filters to nothing, and a route or a window
+// naming it is refused.
+func TestClusterSurfacesStayInTheirOrganization(t *testing.T) {
+	s := apitest.New(t)
+	org, tok := s.OrgWithToken(t)
+	other, _ := s.OrgWithToken(t)
+	ch := s.SeedChannel(t, org)
+	foreign := uuid.New()
+	ctx := context.Background()
+	if _, err := s.DB.Pool().Exec(ctx,
+		`INSERT INTO virt_clusters (id, org_id, kind, identity, name) VALUES ($1, $2, 'proxmox', 'sha256:x', 'theirs')`, foreign, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Pool().Exec(ctx, `INSERT INTO alerts (org_id, cluster_id, scope, check_key, item, metric, opened_at, severity, peak_severity, severity_changed_at)
+		VALUES ($1, $2, 'tuple', 'proxmox', 'cluster', 'pve.quorate', now(), 'crit', 'crit', now())`, other, foreign); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/orgs/" + org.String()
+	list := s.Get(t, tok, base+"/alerts?cluster="+foreign.String())
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), foreign.String()) {
+		t.Fatalf("list = %d %s, want no foreign alert", list.Code, list.Body)
+	}
+	route := s.Post(t, tok, base+"/alert-routes", map[string]any{
+		"name": "theirs", "enabled": true, "scope": "cluster", "scope_id": foreign.String(),
+		"severities": []string{"crit"}, "events": []string{"opened"}, "channels": []string{ch.String()},
+	})
+	if route.Code != http.StatusUnprocessableEntity && route.Code != http.StatusBadRequest {
+		t.Fatalf("route naming a foreign cluster = %d %s, want 422 or 400", route.Code, route.Body)
+	}
+	now := time.Now().UTC()
+	win := s.Post(t, tok, base+"/maintenance-windows", map[string]any{
+		"name": "theirs", "target_kind": "cluster", "target_id": foreign.String(),
+		"starts_at": now.Format(time.RFC3339), "ends_at": now.Add(time.Hour).Format(time.RFC3339),
+	})
+	if win.Code != http.StatusUnprocessableEntity && win.Code != http.StatusBadRequest {
+		t.Fatalf("window naming a foreign cluster = %d %s, want 422 or 400", win.Code, win.Body)
+	}
+}

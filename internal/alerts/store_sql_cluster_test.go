@@ -370,3 +370,20 @@ func TestListFiltersByClusterAndMutesHostlessAlerts(t *testing.T) {
 		}
 	}
 }
+
+// TestWindowsForStaysInItsOrganization (fix round 1, M2): a guest target
+// naming another organization's cluster and guest resolves no node and
+// so none of that organization's windows.
+func TestWindowsForStaysInItsOrganization(t *testing.T) {
+	r := newClusterRig(t)
+	st := alerts.NewSQLStore(r.d)
+	r.exec(t, `INSERT INTO virt_guests (cluster_id, guest_id, org_id, node_host_id, type, name, status, should_run, reported_at)
+		VALUES ($1, '100', $2, $3, 'qemu', 'web', 'running', true, now())`, r.cluster, r.org, r.hosts["pve2"])
+	r.window(t, "host", r.hosts["pve2"])
+	r.window(t, "cluster", r.cluster)
+	other, _ := seedHost(t, r.d)
+	guest := alerts.Subject{ClusterID: r.cluster, Scope: alerts.ScopeTuple, CheckKey: alerts.MergedCheckKey, Item: "qemu/100", Metric: "pve.status"}
+	if ids := windowIDs(t, st, other, guest.MuteTarget(), r.now); len(ids) != 0 {
+		t.Fatalf("another organization's lookup found windows %v", ids)
+	}
+}
