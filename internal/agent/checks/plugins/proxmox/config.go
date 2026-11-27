@@ -52,7 +52,7 @@ func parseGuestConfig(b []byte, typ string) guestConfig {
 		case key == "smbios1" && typ == "qemu":
 			c.uuid = strings.ToLower(optionValue(val, "uuid"))
 		case strings.HasPrefix(key, "net") && typ == "lxc":
-			if mac := optionValue(val, "hwaddr"); mac != "" {
+			if mac := optionValue(val, "hwaddr"); mac != "" && len(c.macs) < maxMACs {
 				c.macs = append(c.macs, strings.ToLower(mac))
 			}
 		}

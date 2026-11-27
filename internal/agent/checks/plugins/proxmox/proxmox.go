@@ -37,8 +37,25 @@ import (
 	"github.com/noixdev/pulsix/internal/agent/checks"
 )
 
-// maxGuests bounds the guests one node reports (the manager's bound).
-const maxGuests = 2000
+// The manager's bounds on one node's inventory (internal/virt): the plugin
+// cuts each list to them, in its sort order, and says so in the advisory
+// error (fix round 1, I1).
+const (
+	maxGuests      = 2000
+	maxStorages    = 256
+	maxMembers     = 128
+	maxReplication = 256
+	maxMACs        = 32
+)
+
+// capList cuts s to n and records why.
+func capList[T any](r *round, s []T, n int, what string) []T {
+	if len(s) <= n {
+		return s
+	}
+	r.errs = append(r.errs, fmt.Errorf("%d %s, only the first %d are reported", len(s), what, n))
+	return s[:n]
+}
 
 // cephConf exists on a node of a cluster with Ceph set up.
 const cephConf = "/etc/pve/ceph.conf"
@@ -167,11 +184,10 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 		}
 	}
 	slices.SortFunc(guests, func(a, b resource) int { return int(a.VMID - b.VMID) })
-	if len(guests) > maxGuests {
-		r.errs = append(r.errs, fmt.Errorf("%d guests on this node, only the first %d are reported", len(guests), maxGuests))
-		guests = guests[:maxGuests]
-	}
+	guests = capList(r, guests, maxGuests, "guests on this node")
 	slices.SortFunc(storages, func(a, b resource) int { return strings.Compare(a.Storage, b.Storage) })
+	storages = capList(r, storages, maxStorages, "storages on this node")
+	r.members = capList(r, r.members, maxMembers, "cluster members")
 	p.refreshSlow(ctx, r.node, storages, r.now)
 
 	state := p.nodeObservations(ctx, r)
@@ -435,6 +451,7 @@ func (p *plugin) replicationObservations(ctx context.Context, r *round, state *c
 		return
 	}
 	slices.SortFunc(jobs, func(a, b replicationJob) int { return strings.Compare(a.ID, b.ID) })
+	jobs = capList(r, jobs, maxReplication, "replication jobs")
 	for _, j := range jobs {
 		item := "replication/" + j.ID
 		if j.ID == "" || !checks.ReportableItem(item) {

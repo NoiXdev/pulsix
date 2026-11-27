@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -296,4 +297,41 @@ func TestCollectDropsInventory(t *testing.T) {
 	}
 	var _ checks.InventoryPlugin = &plugin{}
 	var _ checks.StatefulPlugin = &plugin{}
+}
+
+// TestListsCappedToTheManagersBounds (fix round 1, I1): a node with more
+// replication jobs, storages or members than the manager accepts reports
+// the first ones in order and says so.
+func TestListsCappedToTheManagersBounds(t *testing.T) {
+	now := fixtureNow
+	src := &bigSource{fixtureSource: newFixture(t, "clustered")}
+	_, inv, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if inv == nil || len(inv.Proxmox.Replication) != maxReplication || len(inv.Members) != maxMembers {
+		t.Fatalf("replication = %d, members = %d", len(inv.Proxmox.Replication), len(inv.Members))
+	}
+	if err == nil || !strings.Contains(err.Error(), "replication jobs, only the first 256") || !strings.Contains(err.Error(), "cluster members") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// bigSource answers /nodes/{n}/replication with 300 jobs and
+// /cluster/status with 140 members.
+type bigSource struct{ *fixtureSource }
+
+func (b *bigSource) Get(ctx context.Context, path string, args ...string) ([]byte, error) {
+	switch path {
+	case "/nodes/pve1/replication":
+		var jobs []string
+		for i := 0; i < 300; i++ {
+			jobs = append(jobs, fmt.Sprintf(`{"id":"%d-0","guest":%d,"target":"pve2","fail_count":0}`, 1000+i, 1000+i))
+		}
+		return []byte("[" + strings.Join(jobs, ",") + "]"), nil
+	case "/cluster/status":
+		rows := []string{`{"type":"cluster","name":"lab","nodes":140,"quorate":1}`, `{"type":"node","name":"pve1","local":1,"online":1}`}
+		for i := 2; i <= 140; i++ {
+			rows = append(rows, fmt.Sprintf(`{"type":"node","name":"pve%03d","online":1}`, i))
+		}
+		return []byte("[" + strings.Join(rows, ",") + "]"), nil
+	}
+	return b.fixtureSource.Get(ctx, path, args...)
 }

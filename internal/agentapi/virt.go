@@ -7,22 +7,32 @@ package agentapi
 
 import (
 	"context"
+	"errors"
 
 	"github.com/noixdev/pulsix/internal/agents"
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
 	"github.com/noixdev/pulsix/internal/virt"
 )
 
-// recordInventory hands one inventory to the virt domain. A refusal over
-// the bounds ends the stream as InvalidArgument (receiveMessages), as for
-// facts; a nil port drops it with a log.
+// recordInventory hands one inventory to the virt domain. An inventory
+// over the bounds is dropped with a log and never ends the stream (fix
+// round 1, I1): a node with more replication jobs than the bound is an
+// honest agent, and ending its stream every round would take its checks,
+// probes and heartbeats down with the inventory. A nil port drops it with
+// a log.
 func (s *Service) recordInventory(ctx context.Context, agent agents.AgentIdentity, m *agentpb.VirtualizationInventory) error {
 	if s.deps.Virt == nil {
 		s.logger().WarnContext(ctx, "virtualization inventory received but no virt service is wired; dropping",
 			"serial", agent.Serial, "host_id", agent.HostID)
 		return nil
 	}
-	return s.deps.Virt.RecordInventory(ctx, agent.OrgID, agent.HostID, inventoryOf(m))
+	err := s.deps.Virt.RecordInventory(ctx, agent.OrgID, agent.HostID, inventoryOf(m))
+	if errors.Is(err, virt.ErrInvalidInput) {
+		s.logger().WarnContext(ctx, "virtualization inventory refused and dropped",
+			"serial", agent.Serial, "host_id", agent.HostID, "check_key", m.GetCheckKey(), "err", err)
+		return nil
+	}
+	return err
 }
 
 // relinkAfterFacts relinks the organization's guests when the facts carry

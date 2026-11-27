@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
@@ -107,9 +105,9 @@ func TestInventoryWithoutPortIsDropped(t *testing.T) {
 	}
 }
 
-// TestInventoryOverBoundsEndsStream: the domain's refusal is the agent's
-// fault and ends the stream with InvalidArgument, as for facts.
-func TestInventoryOverBoundsEndsStream(t *testing.T) {
+// TestInventoryOverBoundsIsDropped (fix round 1, I1): the domain's
+// refusal drops the inventory with a log; the stream lives on.
+func TestInventoryOverBoundsIsDropped(t *testing.T) {
 	v := &fakeVirt{err: fmt.Errorf("%w: inventory identity", virt.ErrInvalidInput)}
 	h := newHarnessFull(t, true, nil, nil, nil, "", withVirt(v))
 	_, client := enrollAnAgent(t, h, "pve1")
@@ -120,8 +118,18 @@ func TestInventoryOverBoundsEndsStream(t *testing.T) {
 	if err := stream.Send(inventoryMessage()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := recvWithin(t, stream, recvTimeout); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("err = %v, want InvalidArgument", err)
+	if ack, err := recvWithin(t, stream, recvTimeout); err != nil || !ack.GetAck() {
+		t.Fatalf("ack = %+v, %v", ack, err)
+	}
+	if !strings.Contains(h.logs.String(), "virtualization inventory refused and dropped") {
+		t.Fatalf("log = %s", h.logs.String())
+	}
+	// The next message is still processed.
+	if err := stream.Send(inventoryMessage()); err != nil {
+		t.Fatal(err)
+	}
+	if ack, err := recvWithin(t, stream, recvTimeout); err != nil || !ack.GetAck() {
+		t.Fatalf("second ack = %+v, %v", ack, err)
 	}
 }
 

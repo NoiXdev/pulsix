@@ -20,11 +20,26 @@ import (
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
 )
 
-// The manager's bounds on an inventory's texts (internal/virt).
+// The manager's bounds on an inventory (internal/virt). The plugin cuts
+// its lists first and says so; these cuts are the last line, so an
+// inventory never exceeds what the manager accepts (fix round 1, I1).
 const (
 	maxInventoryText  = 255
 	maxInventoryError = 1024
+	maxInvGuests      = 2000
+	maxInvStorages    = 256
+	maxInvMembers     = 128
+	maxInvReplication = 256
+	maxInvMACs        = 32
 )
+
+// capped returns at most n elements of s.
+func capped[T any](s []T, n int) []T {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
 
 // handleInventory is the scheduler's inventory sink.
 func (l *Loop) handleInventory(rep checks.InventoryReport) {
@@ -79,22 +94,22 @@ func inventoryProto(rep checks.InventoryReport, r *secrets.Redactor) *agentpb.Vi
 		CheckKey: rep.CheckKey, At: timestamppb.New(rep.At), Kind: text(inv.Kind),
 		Identity: text(inv.Identity), Name: text(inv.Name), Standalone: inv.Standalone, NodeName: text(inv.NodeName),
 	}
-	for _, x := range inv.Members {
+	for _, x := range capped(inv.Members, maxInvMembers) {
 		m.Members = append(m.Members, &agentpb.VirtMember{Name: text(x.Name), Online: x.Online})
 	}
-	for _, g := range inv.Guests {
+	for _, g := range capped(inv.Guests, maxInvGuests) {
 		pg := &agentpb.VirtGuest{
 			Id: text(g.ID), Type: text(g.Type), Name: text(g.Name), Status: text(g.Status),
 			ShouldRun: g.ShouldRun, HaState: text(g.HAState), Cpu: g.CPU, Cpus: g.CPUs,
 			MemoryBytes: g.MemoryBytes, MemoryMaxBytes: g.MemoryMaxBytes, UptimeSeconds: g.UptimeSeconds,
 			LastBackup: optTime(g.LastBackup), SmbiosUuid: text(g.SMBIOSUUID),
 		}
-		for _, mac := range g.MACs {
+		for _, mac := range capped(g.MACs, maxInvMACs) {
 			pg.Macs = append(pg.Macs, text(mac))
 		}
 		m.Guests = append(m.Guests, pg)
 	}
-	for _, s := range inv.Storages {
+	for _, s := range capped(inv.Storages, maxInvStorages) {
 		m.Storages = append(m.Storages, &agentpb.VirtStorage{
 			Name: text(s.Name), Type: text(s.Type), Shared: s.Shared, Active: s.Active,
 			UsedBytes: s.UsedBytes, TotalBytes: s.TotalBytes,
@@ -106,7 +121,7 @@ func inventoryProto(rep checks.InventoryReport, r *secrets.Redactor) *agentpb.Vi
 			UpdatesPending: p.UpdatesPending, HaResources: p.HAResources, HaErrors: p.HAErrors,
 			CephHealth: text(p.CephHealth),
 		}
-		for _, j := range p.Replication {
+		for _, j := range capped(p.Replication, maxInvReplication) {
 			ps.Replication = append(ps.Replication, &agentpb.ProxmoxReplication{
 				Id: text(j.ID), Guest: text(j.Guest), Target: text(j.Target), LastSync: optTime(j.LastSync),
 				FailCount: j.FailCount, Error: invText(r, j.Error, maxInventoryError),

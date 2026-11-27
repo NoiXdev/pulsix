@@ -113,3 +113,21 @@ func TestInventoryTextsAreCut(t *testing.T) {
 		t.Fatalf("guest name = %q", m.GetGuests()[0].GetName())
 	}
 }
+
+// TestInventoryListsAreCapped (fix round 1, I1): every list stays within
+// the manager's bounds, whatever the plugin produced.
+func TestInventoryListsAreCapped(t *testing.T) {
+	rep := inventoryReport("pve", "lab")
+	inv := &rep.Inventory
+	inv.Members = make([]checks.InventoryMember, maxInvMembers+5)
+	inv.Storages = make([]checks.InventoryStorage, maxInvStorages+5)
+	inv.Guests = make([]checks.InventoryGuest, maxInvGuests+5)
+	inv.Guests[0].MACs = make([]string, maxInvMACs+5)
+	inv.Proxmox.Replication = make([]checks.ProxmoxReplication, maxInvReplication+5)
+	m := inventoryProto(rep, nil)
+	if len(m.GetMembers()) != maxInvMembers || len(m.GetStorages()) != maxInvStorages || len(m.GetGuests()) != maxInvGuests ||
+		len(m.GetGuests()[0].GetMacs()) != maxInvMACs || len(m.GetProxmox().GetReplication()) != maxInvReplication {
+		t.Fatalf("lists = %d %d %d %d %d", len(m.GetMembers()), len(m.GetStorages()), len(m.GetGuests()),
+			len(m.GetGuests()[0].GetMacs()), len(m.GetProxmox().GetReplication()))
+	}
+}

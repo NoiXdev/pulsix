@@ -28,7 +28,6 @@ import (
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/grpcsrv"
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
-	"github.com/noixdev/pulsix/internal/virt"
 )
 
 // AgentStream implements agentpb.AgentServiceServer.AgentStream. Opening
@@ -121,7 +120,7 @@ func (s *Service) receiveMessages(ctx context.Context, agent agents.AgentIdentit
 			return procErr
 		})
 		if err != nil {
-			if errors.Is(err, agents.ErrInvalidInput) || errors.Is(err, errCheckResultsRejected) || errors.Is(err, virt.ErrInvalidInput) {
+			if errors.Is(err, agents.ErrInvalidInput) || errors.Is(err, errCheckResultsRejected) {
 				// A facts or check-results push over the respective
 				// contract's bounds is the caller's fault, not the
 				// server's — the agent's own collector normalizes, so
