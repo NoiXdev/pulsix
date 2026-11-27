@@ -1339,9 +1339,20 @@ DELETE CASCADE: a deleted cluster takes its alerts, as a deleted host does) and
 host or a cluster; only a tuple alert can lack a host) that every existing row passes, and a
 partial unique index keeps one open alert per cluster subject. `alert_routes` gains
 `scope_cluster_id` and the scopes `clusters` and `cluster`; `maintenance_windows` gains `cluster_id`
-and the target kind `cluster` (both CHECKs widened, no row changes). Nothing is rewritten. **Stop
-every manager instance before the new version starts:** an older manager still running fails to
-read an alert without a host, the first time a cluster alert opens. The backfill writes the
+and the target kind `cluster` (both CHECKs widened, no row changes). Nothing is rewritten. Adding
+the two CHECKs scans `alerts` and the partial indexes are built under a lock on it; alerts have no
+retention, so on a long alert history the first start after the upgrade takes correspondingly
+longer. **Stop every manager instance before the new version starts:** an older manager still
+running alongside does not fail, it reads a cluster alert's missing host as the all-zero id and
+carries on — its sweep closes every open cluster alert `stale` and the new manager reopens it, so
+notifications repeat; its evaluator opens per-node alerts from the seeded rules without merging
+them, each notified; and its reconcile can close a node's member alert or fail that node's
+evaluation on the one-open-alert index. A cluster that loses its last node (a rename, a
+standalone node joining a cluster, its nodes silent or its check unassigned) is kept while an
+alert, a route or a window names it — its open alerts close `stale`, and a node reporting the same
+cluster again reattaches to it with its routes and windows; a cluster nothing names goes, as
+before. The host and monitoring-group routes of a standalone node also deliver its guests'
+alerts. The backfill writes the
 eleven Proxmox VE rules (`Proxmox cluster not quorate`, `Proxmox node offline`, `Proxmox storage
 not active`, `Proxmox storage usage warning` / `critical` (85/80 % and 95/90 %), `Proxmox guest not
 running`, `Proxmox backup too old` (2 days), `Proxmox HA error`, `Ceph health warning` / `error`,

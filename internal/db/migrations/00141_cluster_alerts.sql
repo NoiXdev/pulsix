@@ -15,11 +15,22 @@
 --    can be without a host. Every existing row passes both CHECKs (they all
 --    have a host), nothing is rewritten, and every column a released
 --    version reads keeps its meaning for every row it wrote. An older
---    manager refuses to start on this schema (db.CheckSchemaNotNewer); one
---    still running while the new one migrates fails to read a cluster
---    alert, so stop every manager instance first (docs/upgrades.md).
---    The cluster foreign key cascades like the host one: a deleted
---    cluster (one with no node left) takes its alerts with it.
+--    manager refuses to start on this schema (db.CheckSchemaNotNewer). One
+--    still running while the new one migrates does not fail: it reads a
+--    cluster alert's missing host as the all-zero id and carries on. Its
+--    sweep (no cluster_id filter) closes every open cluster alert stale and
+--    the new manager reopens it, so notifications repeat; its evaluator
+--    opens per-node alerts from the rules seeded below, without merging;
+--    and its reconcile can close a node's member alert or fail that node's
+--    evaluation on alerts_one_open_per_subject. So stop every manager
+--    instance first (docs/upgrades.md).
+--    The cluster foreign key cascades like the host one: an explicitly
+--    deleted cluster takes its alerts with it. A cluster that merely loses
+--    its last node is kept while an alert, a route or a window names it
+--    (internal/virt, DeleteEmptyVirtClusters; fix round 1, I2).
+--    Adding the two CHECKs scans alerts and the two partial indexes are
+--    built under a lock on it; alerts have no retention, so the first start
+--    after the upgrade takes longer on a long alert history.
 --    unreported_since is when the cluster pass last found nobody reporting
 --    a merged subject; the alert closes stale once that has lasted 10
 --    minutes (a migrating guest's report moves between nodes in between).
