@@ -346,6 +346,18 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 				return fmt.Errorf("push facts: %w", err)
 			}
 		case err := <-probeReplayErr:
+			if stream.Context().Err() != nil && ctx.Err() == nil {
+				// The stream ended underneath the replay (its context
+				// ends with the RPC); why it ended — a clean close, a
+				// revocation — is the receive side's to report, not the
+				// replay's "context canceled" (review M1).
+				select {
+				case rerr := <-recvErr:
+					cancel()
+					return rerr
+				case <-time.After(streamDrainWit):
+				}
+			}
 			cancel()
 			l.drainRecv(recvErr)
 			if ctx.Err() != nil {

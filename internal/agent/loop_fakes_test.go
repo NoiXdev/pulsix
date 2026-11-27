@@ -80,6 +80,10 @@ type fakeStream struct {
 	// holdAcks stops Send's auto-ack: the test acknowledges by hand
 	// (pushManagerMessage), so the ack window stays shut until it does.
 	holdAcks bool
+	// sendCtx, when set, is what Context returns instead of the session's
+	// context: the test ends it as a real stream's context ends with its
+	// RPC, apart from what Recv reports.
+	sendCtx context.Context
 }
 
 func newFakeStream() *fakeStream {
@@ -151,7 +155,12 @@ func (s *fakeStream) Recv() (*agentpb.ManagerMessage, error) {
 
 // Context is the stream's own context (the loop cancels it to end the
 // session; the fake mirrors the real gRPC stream's contract).
-func (s *fakeStream) Context() context.Context { return s.ctx }
+func (s *fakeStream) Context() context.Context {
+	if s.sendCtx != nil {
+		return s.sendCtx
+	}
+	return s.ctx
+}
 
 // dead is the manager-side death signal, closed exactly once.
 func (s *fakeStream) dead() <-chan struct{} {

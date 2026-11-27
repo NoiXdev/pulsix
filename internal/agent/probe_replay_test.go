@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/probes"
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
@@ -77,4 +79,41 @@ func heartbeatCount(stream *fakeStream) int {
 		}
 	}
 	return n
+}
+
+// TestAStreamEndingDuringTheProbeReplayEndsTheSessionAsTheManagerSaid
+// (review M1): when the manager ends the stream while the probe replay
+// waits for acknowledgements, the replay fails too; the session ends the
+// way the receive side reports — here a clean end, reconnected without
+// backoff — not as the replay's failure.
+func TestAStreamEndingDuringTheProbeReplayEndsTheSessionAsTheManagerSaid(t *testing.T) {
+	lt := newLoopTest(t)
+	id := lt.withIdentity()
+	stream := newFakeStream()
+	stream.holdAcks = true
+	sendCtx, endSend := context.WithCancel(context.Background())
+	defer endSend()
+	stream.sendCtx = sendCtx
+	lt.dialer.agentConn = &fakeAgentConn{streams: []*fakeStream{stream}}
+	l := lt.newLoop()
+	l.handleProbeResults(manyProbeResults(3*maxResultsPerMessage, lt.now()))
+
+	done := make(chan error, 1)
+	go func() { done <- l.streamSession(context.Background(), id) }()
+	waitFor(t, routeWait, func() bool { return heartbeatCount(stream) == 1 })
+
+	// The RPC ends: its context first, as gRPC does, and the replay
+	// waiting in the window fails and puts its results back...
+	endSend()
+	waitFor(t, routeWait, func() bool { n, _ := l.probeBuffer.Stats(); return n > 0 })
+	// ...then the receive side reads the manager's clean end.
+	stream.closeRecv()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("session = %v, want the clean end the manager sent", err)
+		}
+	case <-time.After(routeWait):
+		t.Fatal("the session did not end")
+	}
 }
