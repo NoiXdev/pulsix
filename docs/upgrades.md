@@ -1303,6 +1303,28 @@ there ("changed after it was approved"); an older manager's approval stores no b
 requests with follow-ups only once every manager runs this version.** Workers and agents are
 not affected.
 
+Proxmox VE monitoring, part 1 (backlog 3.133) adds migration 00140, one additive agent
+message, three facts and the `proxmox` agent plugin. 00140 creates `virt_clusters`,
+`virt_nodes`, `virt_guests` and `virt_storages` (empty, RLS like every organization table,
+carried by a backup); deleting a host deletes its node, the node's guests and storages, and a
+cluster left without nodes is hidden at once and removed by the next inventory of its
+organization. `AgentMessage.virtualization_inventory` (5, `VirtualizationInventory`) carries a
+node's cluster inventory after each round of its `proxmox` check; **skew:** an older manager
+acknowledges the unknown message and drops it (the check's metrics still arrive), an older agent
+never sends one. The new facts `pve_version`, `machine_uuid` (Linux: the DMI product UUID, read as
+root; Windows: `Win32_ComputerSystemProduct.UUID`) and `macs` are ordinary facts: an older agent
+reports none of them, so its host is neither offered the Proxmox check nor linked to a guest
+until it is updated. The `proxmox` plugin behaves like `docker` above for an older agent (it
+skips the check and warns on every configuration push). Nothing is seeded: a host gains the
+check only when someone binds it (the host page offers it on a host that reports
+`pve_version`). The check reads the node through `pvesh` as the agent's root user inside the
+unchanged systemd unit and only from sources that never mount a storage; the guests' last
+backups are read only from Proxmox Backup Server storages and local, unshared directories, so a
+guest backed up only to NFS or CIFS shows no backup. When a node's inventory no longer lists a
+guest, storage, member or replication job, the matching items of that check on that host are
+forgotten at once (open alerts on them close as forgotten), instead of waiting for
+`PULSIX_ITEM_EXPIRY`.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
