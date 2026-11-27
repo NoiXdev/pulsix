@@ -115,7 +115,32 @@ func restoredTableDigest(t *testing.T, pool *pgxpool.Pool, table string) string 
 	if table == "instance_settings" {
 		return digestWhere(t, pool, table, "t.key <> '"+restoremark.Key+"'")
 	}
+	if col, ok := renewedByRestore[table]; ok {
+		return digestWithout(t, pool, table, col)
+	}
 	return tableDigest(t, pool, table)
+}
+
+// renewedByRestore is the column a restore replaces on purpose in each
+// table: a fresh check resolve generation per organization
+// (TestRestoreReplacesResolveGenerations). The round trip compares the
+// rest of the row.
+var renewedByRestore = map[string]string{"organizations": "check_resolve_generation"}
+
+// digestWithout is tableDigest over every column but col.
+func digestWithout(t *testing.T, pool *pgxpool.Pool, table, col string) string {
+	t.Helper()
+	var digest *string
+	if err := pool.QueryRow(context.Background(),
+		"SELECT md5(string_agg(r, '|' ORDER BY r)) FROM (SELECT (to_jsonb(t) - $1)::text AS r FROM "+
+			pgx.Identifier{"public", table}.Sanitize()+" t) s", col,
+	).Scan(&digest); err != nil {
+		t.Fatalf("digest %s: %v", table, err)
+	}
+	if digest == nil {
+		return "<empty>"
+	}
+	return *digest
 }
 
 func digestWhere(t *testing.T, pool *pgxpool.Pool, table, where string) string {
@@ -149,6 +174,9 @@ func restoredDigest(t *testing.T, pool *pgxpool.Pool, table string) string {
 	t.Helper()
 	if endedByRestore[table] {
 		return "<empty>"
+	}
+	if col, ok := renewedByRestore[table]; ok {
+		return digestWithout(t, pool, table, col)
 	}
 	return tableDigest(t, pool, table)
 }

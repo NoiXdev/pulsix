@@ -253,6 +253,9 @@ func load(ctx context.Context, pool *pgxpool.Pool, masterKey [32]byte, open func
 	if err := endSessions(ctx, tx, tables); err != nil {
 		return err
 	}
+	if err := renewResolveGenerations(ctx, tx, tables); err != nil {
+		return err
+	}
 	if err := writeRestoreMarker(ctx, tx, want.Header.CreatedAt); err != nil {
 		return err
 	}
@@ -321,6 +324,24 @@ func endSessions(ctx context.Context, tx pgx.Tx, tables []tableInfo) error {
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM "+qualified("sessions")); err != nil {
 		return fmt.Errorf("load: end the restored sessions: %w", err)
+	}
+	return nil
+}
+
+// renewResolveGenerations gives every restored organization a fresh
+// check resolve generation (migration 00143, backlog 3.19 review N3). A
+// manager caches an organization's check inputs under that token and
+// trusts them while it is unchanged; the archived token could equal one a
+// running manager still holds for inputs that are not the restored ones.
+// A backup from before the column has nothing to renew: the migrations
+// after the load fill it with fresh tokens.
+func renewResolveGenerations(ctx context.Context, tx pgx.Tx, tables []tableInfo) error {
+	i := slices.IndexFunc(tables, func(t tableInfo) bool { return t.name == "organizations" })
+	if i < 0 || !slices.Contains(tables[i].columns, "check_resolve_generation") {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE "+qualified("organizations")+" SET check_resolve_generation = gen_random_uuid()"); err != nil {
+		return fmt.Errorf("load: renew the resolve generations: %w", err)
 	}
 	return nil
 }

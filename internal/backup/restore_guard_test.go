@@ -114,3 +114,45 @@ func TestRestoreEndsAllSessions(t *testing.T) {
 		t.Errorf("%d users after the restore, want the backup's one", n)
 	}
 }
+
+// TestRestoreReplacesResolveGenerations (backlog 3.19 review N3): a restore
+// gives every organization a fresh resolve generation, so a manager that
+// cached an organization's check inputs under the archived token can never
+// take the restored ones for them.
+func TestRestoreReplacesResolveGenerations(t *testing.T) {
+	src := sourceDB(t)
+	fillEveryTable(t, src.Pool())
+	data, _ := dumpBytes(t, src.Pool(), backup.DumpOptions{})
+	target := targetDB(t)
+	if _, err := restoreBytes(target, testKey, data, backup.RestoreOptions{BinarySchemaVersion: schemaVersion(t, src)}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	tokens := func(pool *pgxpool.Pool) map[string]string {
+		t.Helper()
+		rows, err := pool.Query(context.Background(), `SELECT id::text, check_resolve_generation::text FROM organizations`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for rows.Next() {
+			var id, g string
+			if err := rows.Scan(&id, &g); err != nil {
+				t.Fatal(err)
+			}
+			out[id] = g
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before, after := tokens(src.Pool()), tokens(target.Pool())
+	if len(before) == 0 || len(after) != len(before) {
+		t.Fatalf("organizations: %d in the backup, %d restored", len(before), len(after))
+	}
+	for id, g := range before {
+		if after[id] == g {
+			t.Errorf("organization %s kept its archived resolve generation", id)
+		}
+	}
+}
