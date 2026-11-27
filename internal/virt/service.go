@@ -2,17 +2,13 @@ package virt
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/noixdev/pulsix/internal/checks"
 )
 
 // Store is the virt tables. Every method runs in the transaction InTx
@@ -106,47 +102,6 @@ func NewService(store Store, items ItemForgetter, plugins PluginChecker, log *sl
 	return s
 }
 
-// changed records print under key and reports whether it differs from the
-// last one, or the organization has a host held for a missing guest.
-func (s *Service) changed(orgID uuid.UUID, key, print string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.prints[key] != print || s.pending[orgID]
-}
-
-func (s *Service) remember(orgID uuid.UUID, key, print string, pending bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if key != "" {
-		s.prints[key] = print
-	}
-	s.pending[orgID] = pending
-}
-
-func (s *Service) forget(key string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.prints, key)
-}
-
-// guestPrint is what of a node's guests the link rule reads.
-func guestPrint(inv Inventory) string {
-	rows := make([]string, len(inv.Guests))
-	for i, g := range inv.Guests {
-		macs := append([]string(nil), g.MACs...)
-		sort.Strings(macs)
-		rows[i] = strings.Join([]string{g.Type, g.ID, g.Status, strings.ToLower(g.SMBIOSUUID), strings.ToLower(strings.Join(macs, ","))}, "|")
-	}
-	sort.Strings(rows)
-	return inv.Identity + "\n" + strings.Join(rows, "\n")
-}
-
-// forgetPrefixes are the items the inventory is authoritative for: a
-// guest, a storage, a member or a replication job it no longer lists is
-// forgotten on the reporting host at once (spec "Migration"). "node" and
-// "cluster" are never forgotten here.
-var forgetPrefixes = []string{"qemu/", "lxc/", "storage/", "member/", "replication/"}
-
 // RecordInventory stores one node's inventory, relinks the organization's
 // guests and forgets the reporting host's items the inventory no longer
 // lists. A failed forget is logged: the next inventory tries again.
@@ -205,159 +160,6 @@ func statesOf(inv Inventory) (ClusterState, NodeState) {
 		c.Members = []Member{}
 	}
 	return c, n
-}
-
-// keptItems are the items of the forget prefixes the inventory lists.
-func keptItems(inv Inventory) map[string]bool {
-	keep := map[string]bool{}
-	for _, g := range inv.Guests {
-		keep[g.Type+"/"+g.ID] = true
-	}
-	for _, st := range inv.Storages {
-		keep["storage/"+st.Name] = true
-	}
-	for _, m := range inv.Members {
-		keep["member/"+m.Name] = true
-	}
-	if inv.Proxmox != nil {
-		for _, j := range inv.Proxmox.Replication {
-			keep["replication/"+j.ID] = true
-		}
-	}
-	return keep
-}
-
-// itemsToForget are the host's items under a forget prefix the inventory
-// does not list.
-func itemsToForget(items []string, keep map[string]bool) []string {
-	var out []string
-	for _, it := range items {
-		if keep[it] {
-			continue
-		}
-		for _, p := range forgetPrefixes {
-			if strings.HasPrefix(it, p) {
-				out = append(out, it)
-				break
-			}
-		}
-	}
-	return out
-}
-
-func (s *Service) forgetGone(ctx context.Context, orgID, hostID uuid.UUID, inv Inventory) {
-	if s.items == nil {
-		return
-	}
-	items, err := s.items.ItemsOfCheck(ctx, orgID, hostID, inv.CheckKey)
-	if err != nil {
-		s.log.WarnContext(ctx, "list items for the inventory; the next inventory tries again",
-			"org_id", orgID, "host_id", hostID, "check_key", inv.CheckKey, "err", err)
-		return
-	}
-	for _, it := range itemsToForget(items, keptItems(inv)) {
-		if err := s.items.ForgetItem(ctx, orgID, hostID, inv.CheckKey, it); err != nil && !errors.Is(err, checks.ErrNotFound) {
-			s.log.WarnContext(ctx, "forget an item the inventory no longer lists; the next inventory tries again",
-				"org_id", orgID, "host_id", hostID, "check_key", inv.CheckKey, "item", it, "err", err)
-		}
-	}
-}
-
-// HostFactsChanged relinks the organization's guests after a host
-// reported its identifiers (machine_uuid, macs), when they differ from the
-// last ones this process relinked for; nothing happens in an organization
-// without guests.
-func (s *Service) HostFactsChanged(ctx context.Context, orgID, hostID uuid.UUID, machineUUID, macs string) error {
-	key, print := "f:"+hostID.String(), strings.ToLower(machineUUID)+"|"+strings.ToLower(macs)
-	if !s.changed(orgID, key, print) {
-		return nil
-	}
-	has, err := s.store.HasGuests(ctx, orgID)
-	if err != nil {
-		return err
-	}
-	if !has {
-		s.remember(orgID, key, print, false)
-		return nil
-	}
-	return s.Relink(ctx, orgID, key, print)
-}
-
-// Relink runs one link pass over the organization (the sweep, and a
-// changed host); key and print, when key is set, are recorded as relinked.
-func (s *Service) Relink(ctx context.Context, orgID uuid.UUID, key, print string) error {
-	pending := false
-	err := s.store.InTx(ctx, orgID, func(ctx context.Context) error {
-		if err := s.store.Lock(ctx, orgID); err != nil {
-			return err
-		}
-		var err error
-		pending, err = s.relinkLocked(ctx, orgID)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("relink: %w", err)
-	}
-	s.remember(orgID, key, print, pending)
-	return nil
-}
-
-// relinkLocked runs the link rule and writes what changed. It reports
-// whether a host is held for a missing guest, so the next inventories
-// relink until the grace period has decided.
-func (s *Service) relinkLocked(ctx context.Context, orgID uuid.UUID) (bool, error) {
-	guests, hosts, links, err := s.store.LinkInputs(ctx, orgID)
-	if err != nil {
-		return false, err
-	}
-	results, kept := decideLinks(guests, hosts, links, s.now())
-	var changed []LinkResult
-	for i, r := range results {
-		g := guests[i]
-		if r.State != g.State || !sameID(r.Match, g.Match) {
-			changed = append(changed, r)
-		}
-	}
-	if len(changed) > 0 {
-		if err := s.store.UpdateLinks(ctx, orgID, changed); err != nil {
-			return false, err
-		}
-	}
-	pending := false
-	for _, l := range kept {
-		pending = pending || l.MissingSince != nil
-	}
-	if !sameLinks(links, kept) {
-		if err := s.store.SetHostLinks(ctx, orgID, kept); err != nil {
-			return false, err
-		}
-	}
-	return pending, nil
-}
-
-func sameLinks(a, b []HostLink) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	byHost := make(map[uuid.UUID]HostLink, len(a))
-	for _, l := range a {
-		byHost[l.HostID] = l
-	}
-	for _, l := range b {
-		o, ok := byHost[l.HostID]
-		if !ok || o.ClusterID != l.ClusterID || o.GuestID != l.GuestID || (o.MissingSince == nil) != (l.MissingSince == nil) ||
-			(o.MissingSince != nil && !o.MissingSince.Equal(*l.MissingSince)) {
-			return false
-		}
-	}
-	return true
-}
-
-func sameID(a, b *uuid.UUID) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	return *a == *b
 }
 
 // ListClusters lists the organization's clusters.
