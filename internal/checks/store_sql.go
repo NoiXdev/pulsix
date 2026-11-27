@@ -452,3 +452,20 @@ func (s *SQLStore) SeriesForHost(ctx context.Context, orgID, hostID uuid.UUID, c
 	}
 	return Series{Metric: metric, Points: points}, nil
 }
+
+// ResolveGeneration returns orgID's resolve generation (migration 00141,
+// backlog 3.19): a token the database replaces on every write to what the
+// resolve reads. One primary-key read; an unknown organization is
+// ErrNotFound. Plain SQL rather than a generated query: it is the one read
+// of a column no other statement here touches.
+func (s *SQLStore) ResolveGeneration(ctx context.Context, orgID uuid.UUID) (uuid.UUID, error) {
+	var g uuid.UUID
+	err := s.d.QueryRow(ctx, `SELECT check_resolve_generation FROM organizations WHERE id = $1`, orgID).Scan(&g)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("read resolve generation: %w", err)
+	}
+	return g, nil
+}

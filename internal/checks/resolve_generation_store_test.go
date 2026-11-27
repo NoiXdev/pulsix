@@ -1,0 +1,307 @@
+package checks_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/noixdev/pulsix/internal/checks"
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/db/testdb"
+)
+
+// resolveWorld is one organization holding one of every input the resolve
+// reads (backlog 3.19): a monitored host with a manual and a fact tag, a
+// monitoring group, an organization-bound definition, a group-bound one and
+// a projection of a shared definition.
+type resolveWorld struct {
+	d                *db.DB
+	st               *checks.SQLStore
+	q                *gen.Queries
+	org, zone, host  uuid.UUID
+	group, def, gdef uuid.UUID
+	shared, otherOrg uuid.UUID
+	scoped           context.Context
+}
+
+func newResolveWorld(t *testing.T, d *db.DB, slug string) *resolveWorld {
+	t.Helper()
+	w := &resolveWorld{d: d, st: checks.NewSQLStore(d), q: gen.New(d.Pool())}
+	w.org = seedOrg(t, d, slug)
+	w.otherOrg = seedOrg(t, d, slug+"-other")
+	w.scoped = db.WithOrgScope(ctx, w.org)
+	zone, err := w.q.CreateZone(ctx, gen.CreateZoneParams{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Slug: slug, Name: slug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.zone = zone.ID
+	host, err := w.q.CreateHost(ctx, gen.CreateHostParams{
+		ID: uuid.Must(uuid.NewV7()), OrgID: w.org, ZoneID: w.zone, Name: slug, Facts: []byte(`{}`), Monitored: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.host = host.ID
+	if err := w.q.InsertHostTag(ctx, gen.InsertHostTagParams{HostID: w.host, OrgID: w.org, Key: "role", Value: "web", Source: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.q.UpsertFactTag(ctx, gen.UpsertFactTagParams{HostID: w.host, OrgID: w.org, Key: "os", Value: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := w.st.Create(w.scoped, checks.Group{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Name: "web", Selector: "role=web", Priority: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.group = g.ID
+	def, err := w.st.CreateDefinition(w.scoped, orgDefinition(w.org, "cpu"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.def = def.ID
+	gd := orgDefinition(w.org, "cpu-web")
+	gd.BindingKind, gd.GroupID = checks.BindingGroup, &w.group
+	gdef, err := w.st.CreateDefinition(w.scoped, gd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.gdef = gdef.ID
+	w.shared = uuid.Must(uuid.NewV7())
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO shared_check_definitions (id, key, plugin, interval_seconds) VALUES ($1, $2, 'cpu', 60)`,
+		w.shared, "shared-"+slug); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.q.InsertProjectedCheckDefinition(ctx, gen.InsertProjectedCheckDefinitionParams{
+		ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Key: "shared-" + slug, Plugin: "cpu", Params: []byte(`{}`),
+		IntervalSeconds: 60, SharedDefinitionID: pgtype.UUID{Bytes: w.shared, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func (w *resolveWorld) generation(t *testing.T, org uuid.UUID) uuid.UUID {
+	t.Helper()
+	g, err := w.st.ResolveGeneration(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func (w *resolveWorld) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := w.d.Pool().Exec(ctx, sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *resolveWorld) definition(t *testing.T, id uuid.UUID) checks.Definition {
+	t.Helper()
+	d, err := w.st.GetDefinition(w.scoped, w.org, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// TestResolveGenerationMovesOnEveryInputWrite (backlog 3.19, R9): every
+// write to what ResolveHost reads — definitions, shared definitions'
+// projections, monitoring groups, host tags of both sources, hosts and
+// their monitored flag — replaces the organization's resolve generation,
+// in the writing statement's transaction, through the statements the
+// product writes with.
+func TestResolveGenerationMovesOnEveryInputWrite(t *testing.T) {
+	d := testdb.Open(t)
+	cases := []struct {
+		name  string
+		write func(t *testing.T, w *resolveWorld)
+	}{
+		{"definition created", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.CreateDefinition(w.scoped, orgDefinition(w.org, "mem")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"definition params changed", func(t *testing.T, w *resolveWorld) {
+			def := w.definition(t, w.def)
+			def.Params = map[string]any{"percpu": true}
+			if _, err := w.st.UpdateDefinition(w.scoped, def); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"definition interval changed", func(t *testing.T, w *resolveWorld) {
+			def := w.definition(t, w.def)
+			def.Interval = 2 * time.Minute
+			if _, err := w.st.UpdateDefinition(w.scoped, def); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"definition disabled", func(t *testing.T, w *resolveWorld) {
+			def := w.definition(t, w.def)
+			def.Enabled = false
+			if _, err := w.st.UpdateDefinition(w.scoped, def); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"definition rebound to the host", func(t *testing.T, w *resolveWorld) {
+			def := w.definition(t, w.def)
+			def.BindingKind, def.HostID = checks.BindingHost, &w.host
+			if _, err := w.st.UpdateDefinition(w.scoped, def); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"definition deleted", func(t *testing.T, w *resolveWorld) {
+			if err := w.st.DeleteDefinition(w.scoped, w.org, w.def); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"shared definition projected", func(t *testing.T, w *resolveWorld) {
+			other := uuid.Must(uuid.NewV7())
+			w.exec(t, `INSERT INTO shared_check_definitions (id, key, plugin, interval_seconds) VALUES ($1, $2, 'cpu', 60)`, other, "shared-2-"+w.org.String())
+			if err := w.q.InsertProjectedCheckDefinition(ctx, gen.InsertProjectedCheckDefinitionParams{
+				ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Key: "shared-2", Plugin: "cpu", Params: []byte(`{}`),
+				IntervalSeconds: 60, SharedDefinitionID: pgtype.UUID{Bytes: other, Valid: true},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"shared definition edited", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.UpdateProjectedCheckDefinition(ctx, gen.UpdateProjectedCheckDefinitionParams{
+				Key: "shared-edited", Plugin: "cpu", Params: []byte(`{}`), IntervalSeconds: 120,
+				OrgID: w.org, SharedDefinitionID: w.shared,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"shared definition removed", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.DeleteProjectedCheckDefinition(ctx, gen.DeleteProjectedCheckDefinitionParams{
+				OrgID: w.org, SharedDefinitionID: w.shared,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"monitoring group created", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.Create(w.scoped, checks.Group{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Name: "db", Selector: "role=db"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"monitoring group selector changed", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.Update(w.scoped, checks.Group{ID: w.group, OrgID: w.org, Name: "web", Selector: "role=web and os=linux", Priority: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"monitoring group priority changed", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.Update(w.scoped, checks.Group{ID: w.group, OrgID: w.org, Name: "web", Selector: "role=web", Priority: 5}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"monitoring group deleted", func(t *testing.T, w *resolveWorld) {
+			// Its bound definition goes first, as the service does.
+			if err := w.st.DeleteDefinition(w.scoped, w.org, w.gdef); err != nil {
+				t.Fatal(err)
+			}
+			before := w.generation(t, w.org)
+			if err := w.st.Delete(w.scoped, w.org, w.group); err != nil {
+				t.Fatal(err)
+			}
+			if w.generation(t, w.org) == before {
+				t.Fatal("deleting the group alone left the generation")
+			}
+		}},
+		{"manual tags replaced", func(t *testing.T, w *resolveWorld) {
+			if err := w.q.DeleteManualHostTags(ctx, gen.DeleteManualHostTagsParams{OrgID: w.org, HostID: w.host}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.q.InsertHostTag(ctx, gen.InsertHostTagParams{HostID: w.host, OrgID: w.org, Key: "role", Value: "db", Source: "manual"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"manual tags removed", func(t *testing.T, w *resolveWorld) {
+			if err := w.q.DeleteManualHostTags(ctx, gen.DeleteManualHostTagsParams{OrgID: w.org, HostID: w.host}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"fact tag changed", func(t *testing.T, w *resolveWorld) {
+			if err := w.q.UpsertFactTag(ctx, gen.UpsertFactTagParams{HostID: w.host, OrgID: w.org, Key: "os", Value: "windows"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"fact tag added", func(t *testing.T, w *resolveWorld) {
+			if err := w.q.UpsertFactTag(ctx, gen.UpsertFactTagParams{HostID: w.host, OrgID: w.org, Key: "arch", Value: "arm64"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"host created", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.CreateHost(ctx, gen.CreateHostParams{
+				ID: uuid.Must(uuid.NewV7()), OrgID: w.org, ZoneID: w.zone, Name: "second", Facts: []byte(`{}`),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"host unmonitored", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.PatchHostCapabilities(ctx, gen.PatchHostCapabilitiesParams{ID: w.host, OrgID: w.org, Monitored: boolPtr(false)}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"host monitored flag edited", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.UpdateHost(ctx, gen.UpdateHostParams{
+				ID: w.host, OrgID: w.org, ZoneID: w.zone, Name: "renamed", Monitored: false, Revision: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"host deleted with its tags", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.q.DeleteHost(ctx, gen.DeleteHostParams{ID: w.host, OrgID: w.org}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newResolveWorld(t, d, "gen-"+string(rune('a'+i)))
+			before, other := w.generation(t, w.org), w.generation(t, w.otherOrg)
+			tc.write(t, w)
+			if w.generation(t, w.org) == before {
+				t.Fatalf("%s left the organization's resolve generation unchanged", tc.name)
+			}
+			if w.generation(t, w.otherOrg) != other {
+				t.Fatalf("%s moved another organization's resolve generation", tc.name)
+			}
+		})
+	}
+}
+
+// TestResolveGenerationIgnoresWritesThatAreNotInputs: writes the resolve
+// does not read leave the generation alone, so the heartbeat cache
+// survives them — above all the fact tags every facts push rewrites with
+// the value they already hold.
+func TestResolveGenerationIgnoresWritesThatAreNotInputs(t *testing.T) {
+	d := testdb.Open(t)
+	w := newResolveWorld(t, d, "gen-quiet")
+	before := w.generation(t, w.org)
+	if err := w.q.UpsertFactTag(ctx, gen.UpsertFactTagParams{HostID: w.host, OrgID: w.org, Key: "os", Value: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.UpsertHostFacts(ctx, gen.UpsertHostFactsParams{HostID: w.host, OrgID: w.org, Facts: []byte(`{"os":"linux"}`), MaxKeys: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.BumpHostRevision(ctx, gen.BumpHostRevisionParams{ID: w.host, OrgID: w.org}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.UpdateHost(ctx, gen.UpdateHostParams{
+		ID: w.host, OrgID: w.org, ZoneID: w.zone, Name: "renamed", Address: "10.0.0.9", Monitored: true, Revision: 2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.PatchHostCapabilities(ctx, gen.PatchHostCapabilitiesParams{ID: w.host, OrgID: w.org, Managed: boolPtr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.generation(t, w.org); got != before {
+		t.Fatal("a write the resolve does not read moved the resolve generation")
+	}
+}
