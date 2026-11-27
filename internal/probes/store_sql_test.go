@@ -506,3 +506,51 @@ func TestVantageSeriesBucketsOneVantage(t *testing.T) {
 		t.Fatalf("another org's scope read %+v, %v", points, err)
 	}
 }
+
+// TestRecordVantageNeverReplacesANewerReadingWithAnOlderOne (backlog 3.136
+// review I1): a vantage's current reading is the newest by its own time,
+// whatever order the rounds arrive in — an older round stored after a
+// newer one (an agent of any version sending rounds out of order) adds its
+// sample but leaves the current reading alone. A round of the same time
+// still replaces it.
+func TestRecordVantageNeverReplacesANewerReadingWithAnOlderOne(t *testing.T) {
+	ctx := context.Background()
+	d := testdb.Open(t)
+	store := probes.NewSQLStore(d)
+	org, host := seedStoreOrg(t, d, "pv-order")
+	target, agent := host("target"), host("agent")
+	scoped := db.WithOrgScope(ctx, org)
+	vantage := agent.String()
+	newer := time.Now().UTC().Truncate(time.Millisecond)
+	older := newer.Add(-time.Minute)
+	f := func(v float64) *float64 { return &v }
+	record := func(at time.Time, v float64) {
+		t.Helper()
+		if err := store.RecordVantage(scoped, org, vantage, []checks.Observation{
+			{HostID: target, CheckKey: "site", Metric: "tcp.up", At: at, Value: f(v)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := func() probes.VantageRow {
+		t.Helper()
+		rows, err := store.VantageCurrent(scoped, org, target, "site")
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("VantageCurrent = %+v, %v", rows, err)
+		}
+		return rows[0]
+	}
+	record(newer, 1) // up
+	record(older, 0) // an older round, down, arriving late
+	if got := current(); !got.At.Equal(newer) || got.Value == nil || *got.Value != 1 {
+		t.Fatalf("current = %+v, want the newer reading (up at %s)", got, newer)
+	}
+	record(newer, 0) // the same round again replaces it
+	if got := current(); got.Value == nil || *got.Value != 0 {
+		t.Fatalf("current = %+v, want the reading of the same time to replace it", got)
+	}
+	var samples int
+	if err := d.Pool().QueryRow(ctx, `SELECT count(*) FROM probe_samples WHERE host_id = $1`, target).Scan(&samples); err != nil || samples != 3 {
+		t.Fatalf("samples = %d (%v), want all 3 rounds kept as history", samples, err)
+	}
+}

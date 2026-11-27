@@ -48,14 +48,22 @@ VALUES (
 );
 
 -- name: UpsertProbeCurrent :exec
--- Replaces the row wholesale, like UpsertCheckCurrent.
+-- Replaces the row wholesale, like UpsertCheckCurrent, but never with an
+-- older reading (backlog 3.136 review I1): rounds of one slot can reach the
+-- manager out of order (an agent of any version sending several waiting
+-- rounds at once), and the current reading must stay the newest by the
+-- round's own time. A reading of the same time still replaces it. An
+-- agent whose clock stepped back keeps its last reading current until its
+-- clock passes it again, at most the plausibility window's two minutes
+-- into the future.
 INSERT INTO probe_current (org_id, host_id, check_key, vantage, item, metric, value, label, at, error)
 VALUES (
   sqlc.arg(org_id), sqlc.arg(host_id), sqlc.arg(check_key), sqlc.arg(vantage), sqlc.arg(item), sqlc.arg(metric),
   sqlc.arg(value), sqlc.arg(label), sqlc.arg(at), sqlc.arg(error)
 )
 ON CONFLICT (host_id, check_key, vantage, item, metric) DO UPDATE SET
-  value = EXCLUDED.value, label = EXCLUDED.label, at = EXCLUDED.at, error = EXCLUDED.error;
+  value = EXCLUDED.value, label = EXCLUDED.label, at = EXCLUDED.at, error = EXCLUDED.error
+WHERE probe_current.at <= EXCLUDED.at;
 
 -- name: ListProbeCurrent :many
 -- Every per-vantage current row of one check on one host.
