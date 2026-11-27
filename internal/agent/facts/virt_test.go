@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shirou/gopsutil/v4/host"
+
 	"github.com/noixdev/pulsix/internal/agent/facts"
 )
 
@@ -113,5 +115,24 @@ func TestPVEVersionFact(t *testing.T) {
 	got, _ = (&facts.Collector{PVE: fixturePVE("")}).Collect(context.Background())
 	if _, ok := got["pve_version"]; ok {
 		t.Fatal("no Proxmox VE: no pve_version")
+	}
+}
+
+// TestContainerReportsNoMachineUUID (fix round 1, M8): a privileged
+// container reads its node's product UUID, so a container reports none
+// (it links by MAC); a VM and a bare-metal host do.
+func TestContainerReportsNoMachineUUID(t *testing.T) {
+	const u = "4c4c4544-0042-3510-8048-b4c04f4d4e32"
+	for _, tc := range []struct {
+		system, role string
+		want         bool
+	}{{"lxc", "guest", false}, {"docker", "guest", false}, {"kvm", "guest", true}, {"kvm", "host", true}, {"", "", true}} {
+		got, _ := (&facts.Collector{
+			Host: fixtureHost{info: &host.InfoStat{Hostname: "x", VirtualizationSystem: tc.system, VirtualizationRole: tc.role}},
+			UUID: fixtureUUID{uuid: u},
+		}).Collect(context.Background())
+		if _, ok := got["machine_uuid"]; ok != tc.want {
+			t.Errorf("%s/%s: machine_uuid reported = %v", tc.system, tc.role, ok)
+		}
 	}
 }

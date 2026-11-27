@@ -181,9 +181,11 @@ func (c *Collector) Collect(ctx context.Context) (map[string]string, error) {
 	}
 	raw := make(map[string]string, 11)
 	var errs []error
+	role := ""
 	if info, err := c.hostInfo(ctx); err != nil {
 		errs = append(errs, err)
 	} else if info != nil {
+		role = info.VirtualizationRole
 		raw[KeyOS] = info.OS
 		raw[KeyOSVersion] = osVersion(info)
 		raw[KeyKernel] = info.KernelVersion
@@ -211,9 +213,15 @@ func (c *Collector) Collect(ctx context.Context) (map[string]string, error) {
 	} else {
 		raw[KeyIPs] = strings.Join(ips, ",")
 	}
-	for key, read := range map[string]func(context.Context) (string, error){
+	readers := map[string]func(context.Context) (string, error){
 		KeyMachineUUID: c.machineUUID, KeyMACs: c.macs, KeyPVEVersion: c.pveVersion,
-	} {
+	}
+	if inContainer(raw[KeyVirt], role) {
+		// A container reads its host's product UUID (fix round 1, M8): it
+		// would claim the host's identity; containers link by MAC.
+		delete(readers, KeyMachineUUID)
+	}
+	for key, read := range readers {
 		if v, err := read(ctx); err != nil {
 			errs = append(errs, err)
 		} else {

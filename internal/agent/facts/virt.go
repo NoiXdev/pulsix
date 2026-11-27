@@ -233,3 +233,12 @@ func virtualIface(name string) bool {
 	}
 	return false
 }
+
+// containerSystems are the virtualization systems gopsutil names for a
+// container: one shares its host's DMI, so its product UUID is the host's.
+var containerSystems = map[string]bool{
+	"lxc": true, "lxd": true, "docker": true, "podman": true, "openvz": true, "systemd-nspawn": true, "containerd": true,
+}
+
+// inContainer reports whether the host is a container guest.
+func inContainer(system, role string) bool { return role == "guest" && containerSystems[system] }
