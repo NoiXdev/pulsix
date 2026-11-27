@@ -1338,6 +1338,22 @@ firewall on, those items stop reporting after the agent update and age out under
 `PULSIX_ITEM_EXPIRY` (or can be forgotten on the host page); a check that names them in
 `interfaces` keeps reporting them. An older agent keeps reporting them.
 
+The heartbeat resolve cache (backlog 3.19) adds migration 00141 and no proto change: one
+column `organizations.check_resolve_generation` (uuid, filled with a random value per
+organization, so the ADD COLUMN rewrites the small `organizations` table once) and row
+triggers on `check_definitions`, `monitoring_groups`, `host_tags` and `hosts` that replace it
+on every write the check resolution reads (a host's existence and monitored flag, not its
+facts, name or address; a fact tag only when its value changes). Each such write also updates
+its organization's row, so two of them in one organization commit one after the other; they
+are configuration edits, enrolments and fact-tag changes. A backup carries the column with
+`organizations`; a restore's loads fire the triggers harmlessly. Agent heartbeats compare
+against a resolve cached per organization under that token, read once per heartbeat, and
+reloaded when it changes or after a minute; configuration pushes, the GUI and the rule
+evaluation resolve uncached as before. **Skew:** an older manager still running during a
+rolling upgrade writes through the triggers too, so its writes move the token, and it never
+reads it. Workers and agents are not affected. A downgrade needs the usual restore; the column
+and triggers are harmless to an older manager if left in place.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager

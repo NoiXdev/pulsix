@@ -33,15 +33,15 @@
 
 ## Task 1: Generation column and triggers
 **Files:** `internal/db/migrations/00141_check_resolve_generation.sql`, `internal/db/queries/checks.sql` (`GetCheckResolveGeneration`), `internal/db/gen` (regenerated), `internal/checks/store_sql.go` (`ResolveGeneration`), `internal/checks/resolve_generation_store_test.go`.
-- [ ] Failing integration tests; migration; query; store method. Commit `perf(checks): keep a resolve generation per organization`.
+- [x] Failing integration tests; migration; query; store method. Commit `perf(checks): keep a resolve generation per organization`.
 
 ## Task 2: Cached heartbeat resolve
 **Files:** `internal/checks/resolve_cache.go` (+ `resolve_cache_test.go`), `internal/checks/groups.go` (option, field).
-- [ ] Failing tests; cache; `ResolveHostCached`; benchmark. Commit `perf(checks): resolve heartbeats from a cached input bundle`.
+- [x] Failing tests; cache; `ResolveHostCached`; benchmark. Commit `perf(checks): resolve heartbeats from a cached input bundle`.
 
 ## Task 3: Heartbeat wiring
 **Files:** `internal/agentapi/service.go` (port), `stream.go`, `testfakes_test.go`, `checks_test.go`; `internal/app/app.go` (`WithResolveCache`).
-- [ ] Failing test; wiring. Commit `perf(agentapi): compare heartbeats against the cached resolve`.
+- [x] Failing test; wiring. Commit `perf(agentapi): compare heartbeats against the cached resolve`.
 
 ## Task 4: Docs
-- [ ] Backlog 3.19 → done; `docs/upgrades.md` migration note. Commit `docs: backlog 3.19 done`.
+- [x] Backlog 3.19 → done; `docs/upgrades.md` migration note. Commit `docs: backlog 3.19 done`.
