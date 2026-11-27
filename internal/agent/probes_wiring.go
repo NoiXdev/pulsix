@@ -193,10 +193,11 @@ func (l *Loop) replayProbeResults(sender *streamSender) error {
 
 // sendProbeResultsChunked sends results as ProbeResults messages of at
 // most maxResultsPerMessage each — the manager holds probe results to the
-// same batch bound as check results — and reports how many went out.
+// same batch bound as check results — and reports how many went out. Each
+// message waits for the sender's ack window (backlog 3.136).
 func (s *streamSender) sendProbeResultsChunked(results []probes.Result) (int, error) {
 	return sendChunked(results, func(chunk []probes.Result) error {
-		return s.send(&agentpb.AgentMessage{Body: &agentpb.AgentMessage_ProbeResults{
+		return s.sendProbe(&agentpb.AgentMessage{Body: &agentpb.AgentMessage_ProbeResults{
 			ProbeResults: &agentpb.ProbeResults{Results: toProbeResultProtos(chunk)},
 		}})
 	})

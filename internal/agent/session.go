@@ -53,17 +53,54 @@ const maxResultsPerMessage = 200
 // facts sends, a shared mutex is the only thing keeping that promise —
 // the same rule agentapi's trackedStream exists to keep on the other end
 // of this same connection.
+//
+// window, when set, holds probe results messages back while the manager
+// has not acknowledged probeAckWindow messages (backlog 3.136); every
+// other message only counts into it. Only a session whose receive side
+// counts the acknowledgements sets it (windowProbes): a bare sender never
+// waits.
 type streamSender struct {
 	mu     sync.Mutex
 	stream Stream
+	window *ackWindow
 }
 
 func newStreamSender(stream Stream) *streamSender { return &streamSender{stream: stream} }
 
+// windowProbes turns the ack window on; call it before the first send.
+func (s *streamSender) windowProbes(w *ackWindow) { s.window = w }
+
 func (s *streamSender) send(msg *agentpb.AgentMessage) error {
+	if s.window != nil {
+		// Counted before it goes out, so its acknowledgement can never
+		// arrive first.
+		s.window.sent()
+	}
+	return s.sendNow(msg)
+}
+
+// sendProbe sends a probe results message once the ack window has room;
+// it fails, unsent, when the stream ends while it waits.
+func (s *streamSender) sendProbe(msg *agentpb.AgentMessage) error {
+	if s.window != nil {
+		if err := s.window.reserve(s.stream.Context()); err != nil {
+			return err
+		}
+	}
+	return s.sendNow(msg)
+}
+
+func (s *streamSender) sendNow(msg *agentpb.AgentMessage) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stream.Send(msg)
+}
+
+// acked counts one acknowledgement from the manager into the window.
+func (s *streamSender) acked() {
+	if s.window != nil {
+		s.window.acked()
+	}
 }
 
 // closeSend ends the send side under the same mutex every other send-side
@@ -174,8 +211,11 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 		return fmt.Errorf("open agent stream: %w", err)
 	}
 	sender := newStreamSender(stream)
+	// Probe results wait for the manager's acknowledgements, which the
+	// receive goroutine below counts (backlog 3.136).
+	sender.windowProbes(newAckWindow(l.ackTimer, l.log))
 	recvErr := make(chan error, 1)
-	go func() { recvErr <- l.consumeManagerMessages(stream) }()
+	go func() { recvErr <- l.consumeManagerMessages(stream, sender) }()
 
 	// Facts at start: the manager derives the os/arch/virt automatic
 	// tags from them, so they land before the first heartbeat.
@@ -473,13 +513,13 @@ func isEncodeFailure(err error) bool {
 
 // consumeManagerMessages reads the manager's messages until the stream
 // ends: an acknowledgement carries no payload to apply (its arrival is
-// the confirmation); a CheckConfig, when present, is applied to the
+// the confirmation, counted into sender's ack window); a CheckConfig, when present, is applied to the
 // scheduler, and a ProbeConfig to the probe runner (probes_wiring.go).
 // Ack, CheckConfig and ProbeConfig are independent fields on the wire (the
 // proto's documented fallback, since ManagerMessage could not become a
 // oneof without breaking compatibility) — this tests for each one's
 // presence and never switches on which arm is set.
-func (l *Loop) consumeManagerMessages(stream Stream) error {
+func (l *Loop) consumeManagerMessages(stream Stream, sender *streamSender) error {
 	for {
 		m, err := stream.Recv()
 		if err == io.EOF {
@@ -487,6 +527,9 @@ func (l *Loop) consumeManagerMessages(stream Stream) error {
 		}
 		if err != nil {
 			return err
+		}
+		if m.GetAck() {
+			sender.acked()
 		}
 		l.status.contact(l.now(), m.GetAgentNames())
 		if pc := m.GetProbeConfig(); pc != nil {

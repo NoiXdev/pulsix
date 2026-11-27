@@ -185,6 +185,9 @@ type Loop struct {
 	// live, with routeMu held.
 	afterRoute    func()
 	beforeInstall func()
+	// ackTimer is the ack window's timer (ack_window.go); nil is the
+	// wall clock's, tests fire their own.
+	ackTimer ackTimer
 
 	// utf8Warn rate-limits handleResults' warning about dropped results.
 	utf8Warn invalidUTF8Warner
