@@ -1,5 +1,8 @@
-import { Link, useParams } from '@tanstack/react-router';
-import { useCluster } from '../../api/hooks/useClusters.ts';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { useCluster, useDeleteCluster } from '../../api/hooks/useClusters.ts';
+import { Button } from '../../ui/button.tsx';
+import { useConfirm } from '../../ui/confirmContext.ts';
 import { useOrg } from '../../api/hooks/useOrgs.ts';
 import type { ClusterNode, ClusterView, VirtStorage } from '../../api/types.ts';
 import { Pill, Tag } from '../../ui/badge.tsx';
@@ -42,6 +45,7 @@ export function ClusterPage() {
           <Tag>{labelOf(c.kind, v.cluster.kind)}</Tag>
           {v.cluster.standalone && <Tag>{c.standalone}</Tag>}
           {(v.nodes ?? []).length === 0 && <Pill tone="unknown">{c.noNodesReporting}</Pill>}
+          {(v.nodes ?? []).length === 0 && may(role, 'hosts.write') && <DeleteClusterButton org={org} id={id} name={v.cluster.name} />}
         </div>
         <span className="text-[13px] text-muted-foreground">
           {c.membersOnline(v.cluster.members_online, v.cluster.members)} · {c.guestsRunning(v.cluster.guests_running, v.cluster.guests)}
@@ -174,5 +178,38 @@ function ProxmoxPanel({ view }: { view: ClusterView }) {
         {c.proxmox.reportedBy(p.reported_by)} · {fmt.relative(p.reported_at)}
       </span>
     </div>
+  );
+}
+
+/** DeleteClusterButton deletes a cluster no node reports into any more
+ * (backlog 3.133a fix round 2): after a confirmation that says its alert
+ * history, routes and windows go with it. */
+function DeleteClusterButton({ org, id, name }: { org: string; id: string; name: string }) {
+  const c = useT().clusters;
+  const confirm = useConfirm();
+  const remove = useDeleteCluster(org);
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  async function onDelete() {
+    if (!(await confirm({ title: c.deleteTitle(name), message: c.deleteWarning, confirmLabel: c.delete, destructive: true }))) return;
+    setError(null);
+    try {
+      await remove.mutateAsync(id);
+      void navigate({ to: '/o/$org/clusters', params: { org } });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : c.deleteFailed);
+    }
+  }
+  return (
+    <>
+      <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => void onDelete()}>
+        {c.delete}
+      </Button>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
   );
 }

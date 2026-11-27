@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { mockApi } from '../../test/mockApi.ts';
 import { renderRoutes } from '../../test/renderRoutes.tsx';
 import { ClustersPage } from './ClustersPage.tsx';
@@ -89,6 +90,39 @@ describe('ClusterPage', () => {
     expect(screen.getByText('pve1: crit (0) · pve2: ok (1)')).toBeInTheDocument();
     expect(asked?.get('cluster')).toBe('c1');
     expect(asked?.get('state')).toBe('open');
+  });
+
+  it('deletes a cluster no node reports into, after saying what goes with it (fix round 2)', async () => {
+    let deleted = false;
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/clusters/c1': { ...labView, nodes: [] },
+      'GET /api/v1/orgs/acme/alerts': { alerts: [] },
+      'GET /api/v1/orgs/acme/clusters': { clusters: [] },
+      'DELETE /api/v1/orgs/acme/clusters/c1': () => {
+        deleted = true;
+        return {};
+      },
+    });
+    renderRoutes(
+      [
+        { path: '/clusters/$id', component: ClusterPage },
+        { path: '/clusters', component: ClustersPage },
+      ],
+      '/o/acme/clusters/c1',
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete cluster' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/alert history, the alert routes for it and its maintenance windows/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete cluster' }));
+    await waitFor(() => expect(deleted).toBe(true));
+  });
+
+  it('offers no delete while a node reports', async () => {
+    mockApi({ 'GET /api/v1/orgs/acme': org('operator'), 'GET /api/v1/orgs/acme/clusters/c1': labView });
+    renderRoutes([{ path: '/clusters/$id', component: ClusterPage }], '/o/acme/clusters/c1');
+    expect(await screen.findByRole('heading', { name: 'lab' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete cluster' })).toBeNull();
   });
 
   it('reports a cluster that is gone', async () => {

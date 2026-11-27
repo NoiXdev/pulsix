@@ -10,6 +10,11 @@ export const deClusters: Messages['clusters'] = {
   kind: { proxmox: 'Proxmox VE' },
   standalone: 'Einzelner Knoten',
   noNodesReporting: 'Kein Knoten meldet',
+  delete: 'Cluster löschen',
+  deleteTitle: (name: string) => `${name} löschen?`,
+  deleteWarning:
+    'Kein Knoten meldet mehr in diesen Cluster. Mit ihm werden auch sein Alarmverlauf, die Alarmrouten für ihn und seine Wartungsfenster gelöscht. Meldet ein Knoten ihn erneut, wird er neu angelegt.',
+  deleteFailed: 'Der Cluster konnte nicht gelöscht werden.',
   columns: {
     cluster: 'Cluster',
     nodes: 'Knoten',

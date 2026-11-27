@@ -14,6 +14,11 @@ export const enClusters = {
   /** Backlog 3.133a: a cluster kept for its alerts, routes or windows after
    * its last node stopped reporting. */
   noNodesReporting: 'No nodes reporting',
+  delete: 'Delete cluster',
+  deleteTitle: (name: string) => `Delete ${name}?`,
+  deleteWarning:
+    'No node reports into this cluster any more. Deleting it also deletes its alert history, the alert routes for it and its maintenance windows. A node that reports it again creates it anew.',
+  deleteFailed: 'The cluster could not be deleted.',
   columns: {
     cluster: 'Cluster',
     nodes: 'Nodes',

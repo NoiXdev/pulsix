@@ -1390,7 +1390,8 @@ export interface paths {
         get: operations["get-api-v1-orgs-by-org-clusters-by-id"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete API v1 orgs by org clusters by ID */
+        delete: operations["deleteCluster"];
         options?: never;
         head?: never;
         patch?: never;
@@ -13729,6 +13730,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClusterOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteCluster: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
                 };
             };
             /** @description Error */
