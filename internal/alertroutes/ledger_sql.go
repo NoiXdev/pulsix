@@ -97,6 +97,10 @@ type PendingEvent struct {
 	// ClusterID is the alert's cluster (backlog 3.133a): set on a cluster
 	// alert, whose HostID is uuid.Nil, and on a node's member alert.
 	ClusterID uuid.UUID
+	// StandaloneHostID is the one node's host when the alert's cluster is
+	// a standalone node (fix round 1, M5): host and monitoring-group routes
+	// covering that node match its cluster alerts. uuid.Nil otherwise.
+	StandaloneHostID uuid.UUID
 
 	HostName string
 	CheckKey string
@@ -144,6 +148,7 @@ func (s *Store) UndecidedEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID,
 	out := make([]PendingEvent, len(rows))
 	for i, r := range rows {
 		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
+		out[i].StandaloneHostID = r.StandaloneHostID
 	}
 	return out, nil
 }
@@ -164,6 +169,7 @@ func (s *Store) CatchUpEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, l
 	out := make([]PendingEvent, len(rows))
 	for i, r := range rows {
 		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
+		out[i].StandaloneHostID = r.StandaloneHostID
 		out[i].Ledger = LedgerState(r.LedgerState)
 	}
 	return out, nil

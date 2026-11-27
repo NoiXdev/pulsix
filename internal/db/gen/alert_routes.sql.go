@@ -333,6 +333,9 @@ func (q *Queries) GetAlertRoute(ctx context.Context, arg GetAlertRouteParams) (A
 const heldAlertEvents = `-- name: HeldAlertEvents :many
 SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
@@ -351,19 +354,20 @@ type HeldAlertEventsParams struct {
 }
 
 type HeldAlertEventsRow struct {
-	EventID     uuid.UUID   `json:"event_id"`
-	AlertID     uuid.UUID   `json:"alert_id"`
-	HostID      pgtype.UUID `json:"host_id"`
-	ClusterID   pgtype.UUID `json:"cluster_id"`
-	HostName    string      `json:"host_name"`
-	CheckKey    string      `json:"check_key"`
-	Item        string      `json:"item"`
-	Metric      string      `json:"metric"`
-	Severity    string      `json:"severity"`
-	Kind        string      `json:"kind"`
-	At          time.Time   `json:"at"`
-	Detail      *string     `json:"detail"`
-	LedgerState string      `json:"ledger_state"`
+	EventID          uuid.UUID   `json:"event_id"`
+	AlertID          uuid.UUID   `json:"alert_id"`
+	HostID           pgtype.UUID `json:"host_id"`
+	ClusterID        pgtype.UUID `json:"cluster_id"`
+	HostName         string      `json:"host_name"`
+	StandaloneHostID uuid.UUID   `json:"standalone_host_id"`
+	CheckKey         string      `json:"check_key"`
+	Item             string      `json:"item"`
+	Metric           string      `json:"metric"`
+	Severity         string      `json:"severity"`
+	Kind             string      `json:"kind"`
+	At               time.Time   `json:"at"`
+	Detail           *string     `json:"detail"`
+	LedgerState      string      `json:"ledger_state"`
 }
 
 // The follower's catch-up pass: every event the ledger is still HOLDING —
@@ -404,6 +408,7 @@ func (q *Queries) HeldAlertEvents(ctx context.Context, arg HeldAlertEventsParams
 			&i.HostID,
 			&i.ClusterID,
 			&i.HostName,
+			&i.StandaloneHostID,
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,
@@ -717,6 +722,9 @@ func (q *Queries) RecordAlertNotifyState(ctx context.Context, arg RecordAlertNot
 const undecidedAlertEvents = `-- name: UndecidedAlertEvents :many
 SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
@@ -737,18 +745,19 @@ type UndecidedAlertEventsParams struct {
 }
 
 type UndecidedAlertEventsRow struct {
-	EventID   uuid.UUID   `json:"event_id"`
-	AlertID   uuid.UUID   `json:"alert_id"`
-	HostID    pgtype.UUID `json:"host_id"`
-	ClusterID pgtype.UUID `json:"cluster_id"`
-	HostName  string      `json:"host_name"`
-	CheckKey  string      `json:"check_key"`
-	Item      string      `json:"item"`
-	Metric    string      `json:"metric"`
-	Severity  string      `json:"severity"`
-	Kind      string      `json:"kind"`
-	At        time.Time   `json:"at"`
-	Detail    *string     `json:"detail"`
+	EventID          uuid.UUID   `json:"event_id"`
+	AlertID          uuid.UUID   `json:"alert_id"`
+	HostID           pgtype.UUID `json:"host_id"`
+	ClusterID        pgtype.UUID `json:"cluster_id"`
+	HostName         string      `json:"host_name"`
+	StandaloneHostID uuid.UUID   `json:"standalone_host_id"`
+	CheckKey         string      `json:"check_key"`
+	Item             string      `json:"item"`
+	Metric           string      `json:"metric"`
+	Severity         string      `json:"severity"`
+	Kind             string      `json:"kind"`
+	At               time.Time   `json:"at"`
+	Detail           *string     `json:"detail"`
 }
 
 // The follower's forward pass (spec "The follower"): every event in org
@@ -769,7 +778,9 @@ type UndecidedAlertEventsRow struct {
 // virt_clusters are both LEFT JOINed, and host_name falls back to the
 // cluster's name — an inner join on hosts would drop every cluster alert's
 // events here without a trace, which is the silent non-delivery the
-// spec's "Cluster alerts" section rules out.
+// spec's "Cluster alerts" section rules out. standalone_host_id is the one
+// node of a standalone cluster (fix round 1, M5): host and monitoring-group
+// routes covering that node also hear its cluster alerts.
 //
 // The anti-join names the organization on BOTH sides. Migration 00053
 // made a ledger row whose org_id disagrees with its event's impossible —
@@ -795,6 +806,7 @@ func (q *Queries) UndecidedAlertEvents(ctx context.Context, arg UndecidedAlertEv
 			&i.HostID,
 			&i.ClusterID,
 			&i.HostName,
+			&i.StandaloneHostID,
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,

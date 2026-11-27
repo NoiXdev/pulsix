@@ -185,11 +185,12 @@ func (r *resolution) hostGroupsFor(ctx context.Context, hostID uuid.UUID) ([]uui
 // applied to the union would hold a Saturday alert until Monday so the
 // weekday route could have it too, which is a stale page nobody can act on.
 func (r *resolution) route(ctx context.Context, ev PendingEvent) (routing, error) {
-	hostGroups, err := r.hostGroupsFor(ctx, ev.HostID)
+	host := routeHost(ev.HostID, ev.StandaloneHostID)
+	hostGroups, err := r.hostGroupsFor(ctx, host)
 	if err != nil {
 		return routing{}, err
 	}
-	subject := Subject{HostID: ev.HostID, ClusterID: ev.ClusterID, Severity: ev.Severity, Event: ev.Kind}
+	subject := Subject{HostID: host, ClusterID: ev.ClusterID, Severity: ev.Severity, Event: ev.Kind}
 	var told Told
 	if tellsTheTold(ev.Kind) {
 		// The routes that delivered about this alert are owed its resolve

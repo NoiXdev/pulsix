@@ -97,6 +97,17 @@ func owesTheTold(r Route, s Subject) bool {
 	return tellsTheTold(s.Event) && slices.Contains(s.Told, r.ID)
 }
 
+// routeHost is the host an alert is routed by: its own, or for a cluster
+// alert without a host on a standalone node, that node's (fix round 1,
+// M5) — a standalone node is a cluster of one, and the routes an operator
+// gave its host should hear its guests' alerts too.
+func routeHost(hostID, standaloneHostID uuid.UUID) uuid.UUID {
+	if hostID == uuid.Nil {
+		return standaloneHostID
+	}
+	return hostID
+}
+
 // scopeCovers reports whether r's scope reaches an alert on hostID and
 // clusterID, given the monitoring groups hostID belongs to (see
 // MatchRoutes' own doc comment for what that set must include). An alert

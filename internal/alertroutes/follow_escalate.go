@@ -140,11 +140,12 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 		return false, Step{}, alerts.AlertWithHost{}, fmt.Errorf("get alert %s: %w", c.AlertID, err)
 	}
 
-	hostGroups, err := res.hostGroupsFor(ctx, alert.Subject.HostID)
+	host := routeHost(alert.Subject.HostID, alert.StandaloneHostID)
+	hostGroups, err := res.hostGroupsFor(ctx, host)
 	if err != nil {
 		return false, Step{}, alerts.AlertWithHost{}, err
 	}
-	if !scopeCovers(rt, alert.Subject.HostID, alert.Subject.ClusterID, hostGroups) {
+	if !scopeCovers(rt, host, alert.Subject.ClusterID, hostGroups) {
 		// Paused, the same as a severity leaving the route's set: a route
 		// narrowed to a different host or group — or a host moved out of
 		// the group a route was scoped to — must stop this chain's clock

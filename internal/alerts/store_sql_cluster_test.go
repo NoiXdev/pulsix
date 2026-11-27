@@ -387,3 +387,20 @@ func TestWindowsForStaysInItsOrganization(t *testing.T) {
 		t.Fatalf("another organization's lookup found windows %v", ids)
 	}
 }
+
+// TestWindowsForStandaloneClusterAlertIncludeItsNode (fix round 1, M5): a
+// standalone node's cluster alert is also muted by the node's own window.
+func TestWindowsForStandaloneClusterAlertIncludeItsNode(t *testing.T) {
+	r := newClusterRig(t)
+	st := alerts.NewSQLStore(r.d)
+	r.exec(t, `DELETE FROM virt_nodes WHERE host_id <> $1`, r.hosts["pve1"])
+	nodeWin := r.window(t, "host", r.hosts["pve1"])
+	sub := alerts.Subject{ClusterID: r.cluster, Scope: alerts.ScopeTuple, CheckKey: alerts.MergedCheckKey, Item: "storage/nfs", Metric: "pve.used_pct"}
+	if ids := windowIDs(t, st, r.org, sub.MuteTarget(), r.now); ids[nodeWin] {
+		t.Fatalf("a clustered node's window muted its cluster's alert: %v", ids)
+	}
+	r.exec(t, `UPDATE virt_clusters SET standalone = true WHERE id = $1`, r.cluster)
+	if ids := windowIDs(t, st, r.org, sub.MuteTarget(), r.now); !ids[nodeWin] {
+		t.Fatalf("windows = %v, want the standalone node's %s", ids, nodeWin)
+	}
+}

@@ -240,7 +240,10 @@ const getAlert = `-- name: GetAlert :one
 
 SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
-       COALESCE(c.name, '')::text AS cluster_name
+       COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
@@ -281,6 +284,7 @@ type GetAlertRow struct {
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
 	ClusterName          string             `json:"cluster_name"`
+	StandaloneHostID     uuid.UUID          `json:"standalone_host_id"`
 }
 
 // Task 6, spec docs/superpowers/specs/2026-10-06-v0.4a-alerts-design.md,
@@ -342,6 +346,7 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow
 		&i.HostName,
 		&i.AgentLastContact,
 		&i.ClusterName,
+		&i.StandaloneHostID,
 	)
 	return i, err
 }
@@ -1048,7 +1053,9 @@ const listMaintenanceWindowsForTarget = `-- name: ListMaintenanceWindowsForTarge
 WITH RECURSIVE target AS (
   SELECT COALESCE($4::uuid,
     (SELECT g.node_host_id FROM virt_guests g
-     WHERE g.org_id = $1 AND g.cluster_id = $5::uuid AND g.guest_id = $6::text)) AS host_id
+     WHERE g.org_id = $1 AND g.cluster_id = $5::uuid AND g.guest_id = $6::text),
+    (SELECT n.host_id FROM virt_nodes n JOIN virt_clusters sc ON sc.id = n.cluster_id
+     WHERE n.org_id = $1 AND n.cluster_id = $5::uuid AND sc.standalone LIMIT 1)) AS host_id
 ), ancestors AS (
   SELECT g.id, g.parent_id FROM inventory_groups g
     JOIN inventory_memberships m ON m.group_id = g.id
@@ -1120,7 +1127,9 @@ type ListMaintenanceWindowsForTargetParams struct {
 // alert's own, or for a guest's cluster alert the node the guest is on
 // now (virt_guests); a window covering a cluster covers the target's
 // cluster and the cluster the host is a node of. A cluster alert without
-// a guest has no host: only organization and cluster windows reach it.
+// a guest has no host — only organization and cluster windows reach it —
+// unless its cluster is a standalone node, whose host counts (fix round
+// 1, M5).
 func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListMaintenanceWindowsForTargetParams) ([]MaintenanceWindow, error) {
 	rows, err := q.db.Query(ctx, listMaintenanceWindowsForTarget,
 		arg.OrgID,

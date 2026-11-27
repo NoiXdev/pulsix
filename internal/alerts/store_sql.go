@@ -368,6 +368,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 		},
 		HostName:         r.HostName,
 		ClusterName:      r.ClusterName,
+		StandaloneHostID: r.StandaloneHostID,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
 	}
 }

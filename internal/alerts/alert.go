@@ -142,6 +142,10 @@ type AlertWithHost struct {
 	// ClusterName is the name of the alert's cluster (Subject.ClusterID),
 	// "" on a host alert (backlog 3.133a).
 	ClusterName string
+	// StandaloneHostID is the node's host when the alert's cluster is a
+	// standalone node, uuid.Nil otherwise (read by GetAlert only): routes
+	// route such a cluster alert by that host (3.133a fix round 1, M5).
+	StandaloneHostID uuid.UUID
 	// AgentLastContact is the host's agent's last contact as read now
 	// (last_seen, or its registration when it has not touched since),
 	// zero for a host without an agent. Read for NotSeenSince — the

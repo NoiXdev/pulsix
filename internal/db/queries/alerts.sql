@@ -334,7 +334,10 @@ SELECT org_id, id, @now, 'closed' FROM forgotten;
 -- for a host without an agent, as it does there.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
-       COALESCE(c.name, '')::text AS cluster_name
+       COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
@@ -621,11 +624,15 @@ ORDER BY at, from_state, to_state;
 -- alert's own, or for a guest's cluster alert the node the guest is on
 -- now (virt_guests); a window covering a cluster covers the target's
 -- cluster and the cluster the host is a node of. A cluster alert without
--- a guest has no host: only organization and cluster windows reach it.
+-- a guest has no host — only organization and cluster windows reach it —
+-- unless its cluster is a standalone node, whose host counts (fix round
+-- 1, M5).
 WITH RECURSIVE target AS (
   SELECT COALESCE(sqlc.narg(host_id)::uuid,
     (SELECT g.node_host_id FROM virt_guests g
-     WHERE g.org_id = @org_id AND g.cluster_id = sqlc.narg(cluster_id)::uuid AND g.guest_id = @guest_id::text)) AS host_id
+     WHERE g.org_id = @org_id AND g.cluster_id = sqlc.narg(cluster_id)::uuid AND g.guest_id = @guest_id::text),
+    (SELECT n.host_id FROM virt_nodes n JOIN virt_clusters sc ON sc.id = n.cluster_id
+     WHERE n.org_id = @org_id AND n.cluster_id = sqlc.narg(cluster_id)::uuid AND sc.standalone LIMIT 1)) AS host_id
 ), ancestors AS (
   SELECT g.id, g.parent_id FROM inventory_groups g
     JOIN inventory_memberships m ON m.group_id = g.id

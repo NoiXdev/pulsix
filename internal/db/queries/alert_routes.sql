@@ -218,9 +218,14 @@ ORDER BY route_id;
 -- virt_clusters are both LEFT JOINed, and host_name falls back to the
 -- cluster's name — an inner join on hosts would drop every cluster alert's
 -- events here without a trace, which is the silent non-delivery the
--- spec's "Cluster alerts" section rules out.
+-- spec's "Cluster alerts" section rules out. standalone_host_id is the one
+-- node of a standalone cluster (fix round 1, M5): host and monitoring-group
+-- routes covering that node also hear its cluster alerts.
 SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
@@ -270,6 +275,9 @@ LIMIT @lim;
 -- whenever the event was still held would leave the stale reason behind.
 SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
