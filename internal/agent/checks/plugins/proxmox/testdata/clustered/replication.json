@@ -1,4 +1,0 @@
-[
-  {"id": "101-0", "jobnum": 0, "guest": 101, "vmtype": "qemu", "type": "local", "source": "pve1", "target": "pve2", "schedule": "*/15", "last_sync": 1795772700, "last_try": 1795772700, "next_sync": 1795773600, "duration": 4.2, "fail_count": 0},
-  {"id": "203-0", "jobnum": 0, "guest": 203, "vmtype": "lxc", "type": "local", "source": "pve1", "target": "pve2", "schedule": "*/15", "last_sync": 0, "last_try": 1795772700, "fail_count": 3, "error": "command 'zfs snapshot' failed: exit code 1"}
-]

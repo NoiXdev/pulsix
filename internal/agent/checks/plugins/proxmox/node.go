@@ -1,35 +1,36 @@
 package proxmox
 
 import (
-	"context"
 	"strings"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
 )
 
-var nodeMetrics = []string{"pve.version", "pve.cpu_pct", "pve.memory_pct", "pve.load1"}
-
-// nodeObservations reports the node itself and returns its Proxmox state
-// for the inventory.
-func (p *plugin) nodeObservations(ctx context.Context, r *round) *checks.ProxmoxState {
-	state := &checks.ProxmoxState{UpdatesPending: int32(r.slow.updates), Subscription: r.slow.subscription}
-	b, err := p.src.Get(ctx, "/nodes/"+r.node+"/status")
-	var st nodeStatus
-	if err == nil {
-		st, err = decode[nodeStatus](b, "/nodes/"+r.node+"/status")
+// nodeObservations reports the node itself — CPU and memory from its
+// /cluster/resources row, the load from /proc/loadavg, the version,
+// subscription and pending updates from the slow tier — and returns its
+// Proxmox state for the inventory.
+func (p *plugin) nodeObservations(r *round) *checks.ProxmoxState {
+	state := &checks.ProxmoxState{UpdatesPending: int32(r.slow.updates), Subscription: r.slow.subscription, Version: r.slow.version}
+	for _, res := range r.resources {
+		if res.Type != "node" || res.Node != r.node {
+			continue
+		}
+		r.value("node", "pve.cpu_pct", float64(res.CPU)*100)
+		if res.MaxMem > 0 {
+			r.value("node", "pve.memory_pct", float64(res.Mem)/float64(res.MaxMem)*100)
+		}
 	}
-	if err != nil {
-		r.fail("node", nodeMetrics, err)
+	if l, err := p.load1(); err != nil {
+		r.fail("node", []string{"pve.load1"}, err)
 	} else {
-		state.Version = managerVersion(st.PVEVersion)
-		r.label("node", "pve.version", state.Version)
-		r.value("node", "pve.cpu_pct", float64(st.CPU)*100)
-		if st.Memory.Total > 0 {
-			r.value("node", "pve.memory_pct", float64(st.Memory.Used)/float64(st.Memory.Total)*100)
-		}
-		if len(st.LoadAvg) > 0 {
-			r.value("node", "pve.load1", float64(st.LoadAvg[0]))
-		}
+		r.value("node", "pve.load1", l)
+	}
+	switch {
+	case r.slow.versionErr != nil:
+		r.fail("node", []string{"pve.version"}, r.slow.versionErr)
+	default:
+		r.label("node", "pve.version", r.slow.version)
 	}
 	if r.slow.subErr != nil {
 		r.fail("node", []string{"pve.subscription"}, r.slow.subErr)

@@ -1,7 +1,6 @@
 package proxmox
 
 import (
-	"context"
 	"strings"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
@@ -15,7 +14,7 @@ type haGuest struct {
 
 // clusterObservations reports the cluster-wide state every node sees, and
 // returns HA's view of the guests by "<type>/<vmid>".
-func (p *plugin) clusterObservations(ctx context.Context, r *round, state *checks.ProxmoxState) map[string]haGuest {
+func (p *plugin) clusterObservations(r *round, state *checks.ProxmoxState) map[string]haGuest {
 	online := 0
 	for _, m := range r.members {
 		if m.Online {
@@ -34,48 +33,38 @@ func (p *plugin) clusterObservations(ctx context.Context, r *round, state *check
 	r.value("cluster", "pve.nodes", float64(total))
 	r.value("cluster", "pve.nodes_online", float64(online))
 
+	// HA: what it is asked to keep from its configuration file, its
+	// current state per guest from /cluster/resources (hastate).
 	ha := map[string]haGuest{}
-	b, err := p.src.Get(ctx, "/cluster/ha/status/current")
-	var rows []haEntry
-	if err == nil {
-		rows, err = decode[[]haEntry](b, "/cluster/ha/status/current")
-	}
-	if err != nil {
+	if cfg, err := p.haConfig(); err != nil {
 		r.fail("cluster", []string{"pve.ha_resources", "pve.ha_errors"}, err)
 	} else {
-		for _, e := range rows {
-			if e.Type != "service" {
+		state.HAResources = int32(len(cfg))
+		for key, requested := range cfg {
+			ha[key] = haGuest{requested: requested}
+		}
+		for _, res := range r.resources {
+			if (res.Type != "qemu" && res.Type != "lxc") || res.HAState == "" {
 				continue
 			}
-			st := e.CRMState
-			if st == "" {
-				st = e.State
-			}
-			state.HAResources++
-			if st == "error" {
+			key := res.Type + "/" + vmidString(res.VMID)
+			h := ha[key]
+			h.state = res.HAState
+			ha[key] = h
+			if res.HAState == "error" {
 				state.HAErrors++
-			}
-			if key, ok := haKey(e.SID); ok {
-				ha[key] = haGuest{requested: e.RequestState, state: st}
 			}
 		}
 		r.value("cluster", "pve.ha_resources", float64(state.HAResources))
 		r.value("cluster", "pve.ha_errors", float64(state.HAErrors))
 	}
 
-	if p.cephHere() {
-		b, err := p.src.Get(ctx, "/cluster/ceph/status")
-		var cs cephStatus
-		if err == nil {
-			cs, err = decode[cephStatus](b, "/cluster/ceph/status")
-		}
-		switch {
-		case err != nil && cephNotHere(err):
-			// Ceph is set up in the cluster but not on this node.
-		case err != nil:
-			r.fail("cluster", []string{"pve.ceph_health"}, err)
-		default:
-			state.CephHealth = cs.Health.Status
+	// Ceph health comes from the slow tier (one pvesh call per refresh).
+	if r.slow.cephSeen {
+		if r.slow.cephErr != nil {
+			r.fail("cluster", []string{"pve.ceph_health"}, r.slow.cephErr)
+		} else {
+			state.CephHealth = r.slow.ceph
 			r.label("cluster", "pve.ceph_health", state.CephHealth)
 		}
 	}
@@ -109,7 +98,8 @@ func (p *plugin) cephHere() bool {
 }
 
 // cephNotHere recognises the answers of a node without Ceph installed or
-// initialised, which are no Ceph health to report.
+// initialised, which are no Ceph health to report: on Proxmox VE 9.1,
+// "binary not installed: /usr/bin/ceph-mon" (recorded by the spike).
 func cephNotHere(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "not installed") || strings.Contains(msg, "not initialized") || strings.Contains(msg, "not initialised")

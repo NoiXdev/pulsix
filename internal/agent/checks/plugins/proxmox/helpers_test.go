@@ -89,6 +89,12 @@ func (f *fixtureSource) ReadFile(path string) ([]byte, error) {
 		return nil, err
 	}
 	name := filepath.Base(path)
+	switch name {
+	case ".members":
+		name = "members.json"
+	case "resources.cfg":
+		name = "ha_resources.cfg"
+	}
 	switch {
 	case strings.Contains(path, "/qemu-server/"):
 		name = "qemu-" + name
@@ -100,6 +106,17 @@ func (f *fixtureSource) ReadFile(path string) ([]byte, error) {
 		return nil, fs.ErrNotExist
 	}
 	return b, err
+}
+
+// total is how many pvesh calls the source answered.
+func (f *fixtureSource) total() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		n += c
+	}
+	return n
 }
 
 func (f *fixtureSource) count(key string) int {

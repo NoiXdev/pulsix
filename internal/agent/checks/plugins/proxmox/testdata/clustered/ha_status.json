@@ -1,7 +1,0 @@
-[
-  {"id": "quorum", "type": "quorum", "node": "pve1", "status": "OK", "quorate": 1},
-  {"id": "master", "type": "master", "node": "pve2", "status": "pve2 (active, Fri Nov 27 10:00:00 2026)", "timestamp": 1795773600},
-  {"id": "lrm:pve1", "type": "lrm", "node": "pve1", "status": "pve1 (active, Fri Nov 27 10:00:01 2026)", "timestamp": 1795773601},
-  {"id": "service:vm:104", "type": "service", "sid": "vm:104", "node": "pve1", "crm_state": "error", "request_state": "started", "state": "error", "status": "vm:104 (pve1, error)", "max_restart": 1, "max_relocate": 1},
-  {"id": "service:ct:203", "type": "service", "sid": "ct:203", "node": "pve1", "crm_state": "started", "request_state": "started", "state": "started", "status": "ct:203 (pve1, started)"}
-]

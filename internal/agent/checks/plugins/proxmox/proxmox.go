@@ -8,13 +8,16 @@
 //
 // The agent's systemd unit is hardened (ProtectSystem=strict, its own
 // mount namespace), so the plugin uses only sources that never activate a
-// storage: /cluster/resources for guest and storage state, and backup
-// listings only from storages that need no mount (slow.go). Every tick:
-// /cluster/status, /cluster/resources, /nodes/{node}/status,
-// /cluster/ha/status/current, /nodes/{node}/replication and, with Ceph,
-// /cluster/ceph/status. Every refreshEvery: /storage, the subscription,
-// the pending updates and the backup listings. Guest configurations and
-// the root CA are read from /etc/pve.
+// storage and never take a cluster file system lock. Each pvesh call costs
+// about 1.3 CPU-seconds (the spike of 2026-11-27), so a round makes one,
+// /cluster/resources (guest, storage and node state), and reads the rest
+// from files: /etc/pve/.members, /etc/pve/ha/resources.cfg,
+// /etc/pve/replication.cfg, /var/lib/pve-manager/pve-replication-state.json,
+// /proc/loadavg, the root CA and the guests' configurations (files.go,
+// config.go). Every refreshEvery, in the background (slow.go): the node's
+// version, Ceph health, the subscription, the pending updates, /storage,
+// the backup listings of storages that need no mount and the backup task
+// history (tasks.go).
 //
 // Items: "node", "cluster", "member/<node>", "storage/<id>",
 // "qemu/<vmid>", "lxc/<vmid>", "replication/<job>"; metrics are prefixed
@@ -132,9 +135,11 @@ func boolValue(b bool) float64 {
 }
 
 // CollectInventory reads the node and reports its observations and the
-// cluster's inventory. Without /cluster/status, /cluster/resources or the
-// root CA there is no inventory: an inventory missing its guests would
-// make the manager forget them.
+// cluster's inventory. The round costs one pvesh call, /cluster/resources;
+// everything else is a file (files.go) or the slow tier's last refresh
+// (slow.go). Without .members, /cluster/resources or the root CA there is
+// no inventory: an inventory missing its guests would make the manager
+// forget them.
 func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([]checks.Observation, *checks.Inventory, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -151,7 +156,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 		return []checks.Observation{checks.ErrObservation("node", "pve.version", err)}, nil, err
 	}
 	r := &round{now: p.now(), slow: p.slowSnapshot()}
-	if err := p.readStatus(ctx, r); err != nil {
+	if err := p.readMembers(r); err != nil {
 		r.fail("node", []string{"pve.version"}, err)
 		return r.obs, nil, errors.Join(r.errs...)
 	}
@@ -161,7 +166,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 	}
 	if err != nil {
 		r.fail("cluster", []string{"pve.nodes"}, err)
-		p.nodeObservations(ctx, r)
+		p.nodeObservations(r)
 		return r.obs, nil, errors.Join(r.errs...)
 	}
 	inv := &checks.Inventory{Kind: "proxmox", NodeName: r.node, Standalone: r.cluster == nil}
@@ -198,8 +203,8 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 	r.members = capList(r, r.members, maxMembers, "cluster members")
 	p.maybeRefreshSlow(r.node, storages, r.now)
 
-	state := p.nodeObservations(ctx, r)
-	ha := p.clusterObservations(ctx, r, state)
+	state := p.nodeObservations(r)
+	ha := p.clusterObservations(r, state)
 	for _, m := range r.members {
 		r.value("member/"+m.Name, "pve.online", boolValue(bool(m.Online)))
 		if inv != nil {
@@ -219,7 +224,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 			inv.Guests = append(inv.Guests, ig)
 		}
 	}
-	p.replicationObservations(ctx, r, state)
+	p.replicationObservations(r, guests, state)
 	if err := r.slow.backupErr(); err != nil {
 		r.errs = append(r.errs, err)
 	}
@@ -234,33 +239,4 @@ func clusterName(c *statusEntry) string {
 		return ""
 	}
 	return c.Name
-}
-
-// readStatus reads /cluster/status: this node's name, the cluster row (a
-// standalone node has none) and the members.
-func (p *plugin) readStatus(ctx context.Context, r *round) error {
-	b, err := p.src.Get(ctx, "/cluster/status")
-	if err != nil {
-		return err
-	}
-	rows, err := decode[[]statusEntry](b, "/cluster/status")
-	if err != nil {
-		return err
-	}
-	for i := range rows {
-		switch rows[i].Type {
-		case "cluster":
-			r.cluster = &rows[i]
-		case "node":
-			r.members = append(r.members, rows[i])
-			if rows[i].Local {
-				r.node = rows[i].Name
-			}
-		}
-	}
-	if r.node == "" {
-		return errors.New("/cluster/status names no local node")
-	}
-	slices.SortFunc(r.members, func(a, b statusEntry) int { return strings.Compare(a.Name, b.Name) })
-	return nil
 }

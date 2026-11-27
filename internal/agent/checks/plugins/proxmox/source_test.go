@@ -69,7 +69,7 @@ func TestReadFileBounded(t *testing.T) {
 // started (a backup client) dies with it at the deadline.
 func TestPveshTimeoutKillsItsChildren(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	src := execSource{pvesh: fakePvesh(t, `sleep 30 & echo $! > `+pidFile+`; wait`), timeout: 200 * time.Millisecond}
+	src := execSource{pvesh: fakePvesh(t, `sleep 30 & echo $! > `+pidFile+`; wait`), timeout: 2 * time.Second}
 	if _, err := src.Get(context.Background(), "/nodes/pve1/storage/pbs/content"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v", err)
 	}

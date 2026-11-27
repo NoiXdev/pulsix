@@ -1,7 +1,6 @@
 package proxmox
 
 import (
-	"context"
 	"math"
 	"slices"
 	"strconv"
@@ -61,12 +60,12 @@ func (p *plugin) guestObservations(r *round, g resource, cfg guestConfig, ha map
 	return ig
 }
 
-func (p *plugin) replicationObservations(ctx context.Context, r *round, state *checks.ProxmoxState) {
-	b, err := p.src.Get(ctx, "/nodes/"+r.node+"/replication")
-	var jobs []replicationJob
-	if err == nil {
-		jobs, err = decode[[]replicationJob](b, "/nodes/"+r.node+"/replication")
+func (p *plugin) replicationObservations(r *round, guests []resource, state *checks.ProxmoxState) {
+	ids := make(map[string]bool, len(guests))
+	for _, g := range guests {
+		ids[vmidString(g.VMID)] = true
 	}
+	jobs, err := p.replicationJobs(ids)
 	if err != nil {
 		r.errs = append(r.errs, err)
 		return

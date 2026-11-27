@@ -44,7 +44,8 @@ func (n *flexNum) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// statusEntry is one row of /cluster/status.
+// statusEntry is the cluster or one member, as /etc/pve/.members states
+// them (files.go).
 type statusEntry struct {
 	Type    string   `json:"type"`
 	Name    string   `json:"name"`
@@ -87,16 +88,8 @@ type nodeStatus struct {
 	} `json:"memory"`
 }
 
-// haEntry is one row of /cluster/ha/status/current.
-type haEntry struct {
-	Type         string `json:"type"`
-	SID          string `json:"sid"`
-	State        string `json:"state"`
-	CRMState     string `json:"crm_state"`
-	RequestState string `json:"request_state"`
-}
-
-// replicationJob is one row of /nodes/{node}/replication.
+// replicationJob is one replication job of this node's guests, from
+// replication.cfg and pve-replication-state.json (files.go).
 type replicationJob struct {
 	ID        string  `json:"id"`
 	Guest     flexNum `json:"guest"`

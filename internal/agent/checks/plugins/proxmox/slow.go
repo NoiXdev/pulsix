@@ -30,6 +30,14 @@ type slowTier struct {
 	backups    map[string]time.Time
 	perStorage map[string]map[string]time.Time
 	backupErrs []error
+	// version is the pve-manager version from /nodes/{node}/status.
+	version    string
+	versionErr error
+	// ceph is the Ceph health when cephSeen (Ceph set up and installed
+	// on this node).
+	ceph     string
+	cephErr  error
+	cephSeen bool
 }
 
 // slowBudget bounds one refresh of the slow tier, all its calls together:
@@ -90,12 +98,34 @@ func (p *plugin) maybeRefreshSlow(node string, storages []resource, now time.Tim
 	}()
 }
 
-// refreshSlow reads the slow tier once: subscription, pending updates,
-// the storage configuration, the backup listings of the storages that need
+// refreshSlow reads the slow tier once: the node's version, Ceph health,
+// subscription, pending updates, the storage configuration, the backup listings of the storages that need
 // no mount and the node's backup task history. A failed listing keeps its
 // previous result.
 func (p *plugin) refreshSlow(ctx context.Context, node string, storages []resource, prev slowTier, now time.Time) slowTier {
 	s := slowTier{at: now, updates: -1, perStorage: map[string]map[string]time.Time{}}
+	if b, err := p.src.Get(ctx, "/nodes/"+node+"/status"); err != nil {
+		s.versionErr = err
+	} else if v, err := decode[nodeStatus](b, "/nodes/"+node+"/status"); err != nil {
+		s.versionErr = err
+	} else {
+		s.version = managerVersion(v.PVEVersion)
+	}
+	if p.cephHere() {
+		b, err := p.src.Get(ctx, "/cluster/ceph/status")
+		var cs cephStatus
+		if err == nil {
+			cs, err = decode[cephStatus](b, "/cluster/ceph/status")
+		}
+		switch {
+		case err != nil && cephNotHere(err):
+			// Ceph is set up in the cluster but not on this node.
+		case err != nil:
+			s.cephSeen, s.cephErr = true, err
+		default:
+			s.cephSeen, s.ceph = true, cs.Health.Status
+		}
+	}
 	if b, err := p.src.Get(ctx, "/nodes/"+node+"/subscription"); err != nil {
 		s.subErr = err
 	} else if v, err := decode[subscription](b, "subscription"); err != nil {

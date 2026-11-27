@@ -21,7 +21,7 @@ func TestCollectClusteredNode(t *testing.T) {
 	}
 	got := byKey(obs)
 	wantLabel(t, got, "node pve.version", "8.2.4")
-	wantValue(t, got, "node pve.cpu_pct", 7.13)
+	wantValue(t, got, "node pve.cpu_pct", 7.1)
 	wantValue(t, got, "node pve.memory_pct", 31.25)
 	wantValue(t, got, "node pve.load1", 0.42)
 	wantLabel(t, got, "node pve.subscription", "notfound")
@@ -93,15 +93,75 @@ func TestCollectClusteredNode(t *testing.T) {
 
 func TestStandaloneIdentityUsesNodeName(t *testing.T) {
 	now := fixtureNow
-	_, inv, err := newTestPlugin(newFixture(t, "standalone"), &now).CollectInventory(context.Background(), nil)
+	_, inv, err := settled(t, newTestPlugin(newFixture(t, "standalone"), &now), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !inv.Standalone || inv.Name != "lab" || inv.Identity != identity(mustFingerprint(t, "standalone"), "", "lab") {
+	if !inv.Standalone || inv.Name != "pve-node1" || inv.Identity != identity(mustFingerprint(t, "standalone"), "", "pve-node1") {
 		t.Fatalf("inventory = %+v", inv)
 	}
-	if !inv.Proxmox.Quorate || inv.Proxmox.Version != "7.4-3" {
-		t.Fatalf("proxmox = %+v", inv.Proxmox)
+	if !inv.Proxmox.Quorate || inv.Proxmox.Version != "9.1.11" || len(inv.Members) != 1 || !inv.Members[0].Online {
+		t.Fatalf("proxmox = %+v, members = %+v", inv.Proxmox, inv.Members)
+	}
+}
+
+// TestCollectRecordedStandaloneNode: the standalone set is recorded on a
+// real Proxmox VE 9.1 node (spike of 2026-11-27, anonymised): four running
+// VMs, a CIFS backup storage that is never listed (its backups come from
+// the task history), a local directory that is, no HA, Ceph or
+// replication.
+func TestCollectRecordedStandaloneNode(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "standalone")
+	obs, inv, err := settled(t, newTestPlugin(src, &now), nil)
+	if err != nil {
+		t.Fatalf("advisory error: %v", err)
+	}
+	got := byKey(obs)
+	wantLabel(t, got, "node pve.version", "9.1.11")
+	wantLabel(t, got, "node pve.subscription", "notfound")
+	wantValue(t, got, "node pve.updates_pending", 270)
+	wantValue(t, got, "node pve.memory_pct", 13530980352.0/16656728064*100)
+	wantAbsent(t, got, "cluster pve.quorate")
+	wantValue(t, got, "cluster pve.nodes", 1)
+	wantValue(t, got, "cluster pve.ha_resources", 0)
+	wantAbsent(t, got, "cluster pve.ceph_health")
+	for _, id := range []string{"100", "101", "103", "104"} {
+		wantLabel(t, got, "qemu/"+id+" pve.status", "running")
+		wantValue(t, got, "qemu/"+id+" pve.should_run", 1)
+	}
+	// 100 and 101 were backed up to the CIFS share by the pool job.
+	wantValue(t, got, "qemu/100 pve.backup_age_seconds", float64(1795773600-1795730765))
+	wantValue(t, got, "qemu/101 pve.backup_age_seconds", float64(1795773600-1795730765))
+	wantAbsent(t, got, "qemu/103 pve.backup_age_seconds")
+	wantValue(t, got, "storage/nas-backups pve.used_pct", 1585203924992.0/5863139598336*100)
+	wantAbsent(t, got, "storage/san-lun pve.used_pct") // an iSCSI target states no size
+	if src.count("/nodes/pve-node1/storage/nas-backups/content --content backup") != 0 || src.count("/nodes/pve-node1/storage/local/content --content backup") != 1 {
+		t.Fatalf("listings = %v", src.calls)
+	}
+	if inv.Guests[0].SMBIOSUUID == "" || len(inv.Storages) != 5 {
+		t.Fatalf("inventory = %+v", inv)
+	}
+}
+
+// TestFastRoundMakesOnePveshCall (fix round 1, spike: about 1.3 CPU-seconds
+// per pvesh call): a round between slow refreshes runs pvesh once, for
+// /cluster/resources; everything else is a file or the slow tier.
+func TestFastRoundMakesOnePveshCall(t *testing.T) {
+	for _, set := range []string{"clustered", "standalone"} {
+		now := fixtureNow
+		src := newFixture(t, set)
+		p := newTestPlugin(src, &now)
+		_, _, _ = settled(t, p, nil)
+		before := src.total()
+		now = now.Add(time.Minute)
+		if _, _, err := p.CollectInventory(context.Background(), nil); err != nil {
+			t.Fatalf("%s: %v", set, err)
+		}
+		p.slowState.wg.Wait()
+		if n := src.total() - before; n != 1 || src.count("/cluster/resources") != 3 {
+			t.Fatalf("%s: %d pvesh calls in a round: %v", set, n, src.calls)
+		}
 	}
 }
 
@@ -112,7 +172,7 @@ func TestIdentitySeparatesSameName(t *testing.T) {
 	now := fixtureNow
 	_, a, _ := newTestPlugin(newFixture(t, "clustered"), &now).CollectInventory(context.Background(), nil)
 	_, b, _ := newTestPlugin(newFixture(t, "standalone"), &now).CollectInventory(context.Background(), nil)
-	if a.Name != b.Name || a.Identity == b.Identity {
+	if a.Identity == b.Identity {
 		t.Fatalf("identities %q and %q", a.Identity, b.Identity)
 	}
 	if identity("ff", "lab", "pve1") == identity("ff", "", "lab") {
@@ -219,7 +279,7 @@ func TestSlowTierDoesNotDelayTheRound(t *testing.T) {
 		go func() {
 			defer close(done)
 			obs, _, _ := p.CollectInventory(context.Background(), nil)
-			wantLabel(t, byKey(obs), "node pve.version", "8.2.4")
+			wantValue(t, byKey(obs), "qemu/101 pve.cpu_pct", 12.5)
 		}()
 		select {
 		case <-done:
@@ -312,7 +372,7 @@ func TestNoInventoryWithoutResources(t *testing.T) {
 	if got["cluster pve.nodes"].Err == "" {
 		t.Fatalf("obs = %+v", obs)
 	}
-	wantLabel(t, got, "node pve.version", "8.2.4")
+	wantValue(t, got, "node pve.load1", 0.42)
 }
 
 func TestNoInventoryWithoutCA(t *testing.T) {
@@ -329,7 +389,7 @@ func TestNoInventoryWithoutCA(t *testing.T) {
 func TestStatusFailureIsOneError(t *testing.T) {
 	now := fixtureNow
 	src := newFixture(t, "clustered")
-	src.fail["/cluster/status"] = errors.New("ipcc_send_rec failed")
+	src.fail[membersPath] = errors.New("ipcc_send_rec failed")
 	obs, inv, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
 	if inv != nil || err == nil || len(obs) != 1 || !strings.Contains(obs[0].Err, "ipcc") {
 		t.Fatalf("obs = %+v", obs)
@@ -380,26 +440,37 @@ func TestListsCappedToTheManagersBounds(t *testing.T) {
 	}
 }
 
-// bigSource answers /nodes/{n}/replication with 300 jobs and
-// /cluster/status with 140 members.
+// bigSource lists 300 guests of pve1 with a replication job each, and
+// 140 members.
 type bigSource struct{ *fixtureSource }
 
 func (b *bigSource) Get(ctx context.Context, path string, args ...string) ([]byte, error) {
-	switch path {
-	case "/nodes/pve1/replication":
-		var jobs []string
+	if path == "/cluster/resources" {
+		var rows []string
 		for i := 0; i < 300; i++ {
-			jobs = append(jobs, fmt.Sprintf(`{"id":"%d-0","guest":%d,"target":"pve2","fail_count":0}`, 1000+i, 1000+i))
-		}
-		return []byte("[" + strings.Join(jobs, ",") + "]"), nil
-	case "/cluster/status":
-		rows := []string{`{"type":"cluster","name":"lab","nodes":140,"quorate":1}`, `{"type":"node","name":"pve1","local":1,"online":1}`}
-		for i := 2; i <= 140; i++ {
-			rows = append(rows, fmt.Sprintf(`{"type":"node","name":"pve%03d","online":1}`, i))
+			rows = append(rows, fmt.Sprintf(`{"type":"qemu","vmid":%d,"name":"g%d","node":"pve1","status":"running","template":0}`, 1000+i, i))
 		}
 		return []byte("[" + strings.Join(rows, ",") + "]"), nil
 	}
 	return b.fixtureSource.Get(ctx, path, args...)
+}
+
+func (b *bigSource) ReadFile(path string) ([]byte, error) {
+	switch path {
+	case replicationPath:
+		var jobs strings.Builder
+		for i := 0; i < 300; i++ {
+			fmt.Fprintf(&jobs, "local: %d-0\n\ttarget pve2\n\n", 1000+i)
+		}
+		return []byte(jobs.String()), nil
+	case membersPath:
+		var rows []string
+		for i := 1; i <= 140; i++ {
+			rows = append(rows, fmt.Sprintf(`"pve%d": {"id": %d, "online": 1}`, i, i))
+		}
+		return []byte(`{"nodename": "pve1", "cluster": {"name": "lab", "nodes": 140, "quorate": 1}, "nodelist": {` + strings.Join(rows, ",") + `}}`), nil
+	}
+	return b.fixtureSource.ReadFile(path)
 }
 
 // TestBackupsFromTheTaskHistory (owner decision 9): a guest backed up only
@@ -475,19 +546,20 @@ func TestCephOnlyWhereInstalled(t *testing.T) {
 	now := fixtureNow
 	src := newFixture(t, "clustered")
 	src.fail[localCephConf] = fs.ErrNotExist
-	obs, inv, _ := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	obs, inv, _ := settled(t, newTestPlugin(src, &now), nil)
 	wantAbsent(t, byKey(obs), "cluster pve.ceph_health")
 	if inv.Proxmox.CephHealth != "" || src.count("/cluster/ceph/status") != 0 {
 		t.Fatalf("ceph = %q, calls %v", inv.Proxmox.CephHealth, src.calls)
 	}
 	src = newFixture(t, "clustered")
+	// The answer recorded on a Proxmox VE 9.1 node without Ceph.
 	src.fail["/cluster/ceph/status"] = errors.New("pvesh get /cluster/ceph/status: binary not installed: /usr/bin/ceph-mon")
-	obs, _, _ = newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	obs, _, _ = settled(t, newTestPlugin(src, &now), nil)
 	wantAbsent(t, byKey(obs), "cluster pve.ceph_health")
 	// Another failure is reported.
 	src = newFixture(t, "clustered")
 	src.fail["/cluster/ceph/status"] = errors.New("pvesh get /cluster/ceph/status: got timeout")
-	obs, _, _ = newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	obs, _, _ = settled(t, newTestPlugin(src, &now), nil)
 	if byKey(obs)["cluster pve.ceph_health"].Err == "" {
 		t.Fatal("a Ceph failure was swallowed")
 	}
