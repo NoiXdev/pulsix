@@ -50,6 +50,7 @@ export const deClusters: Messages['clusters'] = {
     contestedTitle: 'Mehrere Gäste passen zum selben Host, daher ist keiner verknüpft.',
   },
   panels: {
+    alerts: 'Alarme',
     nodes: 'Knoten',
     guests: 'Gäste',
     storages: 'Storages',

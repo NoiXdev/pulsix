@@ -62,6 +62,8 @@ export interface RouteDialogProps {
   channels: RouteDialogChannel[];
   hosts?: RouteDialogTarget[];
   groups?: RouteDialogTarget[];
+  /** Backlog 3.133a: the virtualization clusters a route can select. */
+  clusters?: RouteDialogTarget[];
   rotations?: RouteDialogRotation[];
   onClose: () => void;
   /** Saving is the caller's job (AlertRoutesPage holds the create/update
@@ -85,7 +87,7 @@ export interface RouteDialogProps {
  * and only shown once a window exists, for the same reason: the server
  * rejects a breakthrough severity outside that set, and without a window
  * there is nothing for one to cross. */
-export function RouteDialog({ open, route, channels, hosts = [], groups = [], rotations = [], onClose, onSave }: RouteDialogProps) {
+export function RouteDialog({ open, route, channels, hosts = [], groups = [], clusters = [], rotations = [], onClose, onSave }: RouteDialogProps) {
   const t = useT();
   const m = t.notifications;
   const d = m.routeDialog;
@@ -131,7 +133,7 @@ export function RouteDialog({ open, route, channels, hosts = [], groups = [], ro
       name,
       enabled,
       scope,
-      ...(scope !== 'org' && scopeId ? { scope_id: scopeId } : {}),
+      ...(scope !== 'org' && scope !== 'clusters' && scopeId ? { scope_id: scopeId } : {}),
       severities,
       events,
       ...(channelSource === 'rotation' ? { rotation_id: rotationId } : { channels: selectedChannels }),
@@ -172,6 +174,8 @@ export function RouteDialog({ open, route, channels, hosts = [], groups = [], ro
             { value: 'org', label: d.scopes.org },
             { value: 'monitoring_group', label: d.scopes.monitoring_group },
             { value: 'host', label: d.scopes.host },
+            { value: 'clusters', label: d.scopes.clusters },
+            { value: 'cluster', label: d.scopes.cluster },
           ]}
           value={scope}
           onChange={(v) => {
@@ -196,6 +200,16 @@ export function RouteDialog({ open, route, channels, hosts = [], groups = [], ro
             value={scopeId}
             onChange={setScopeId}
             placeholder={d.chooseHost}
+            required
+          />
+        )}
+        {scope === 'cluster' && (
+          <Select
+            aria-label={d.cluster}
+            options={clusters.map((c) => ({ value: c.id, label: c.name }))}
+            value={scopeId}
+            onChange={setScopeId}
+            placeholder={d.chooseCluster}
             required
           />
         )}

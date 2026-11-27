@@ -8,18 +8,21 @@ import { Select } from '../../ui/Select.tsx';
 import { useT } from '../../i18n/useT.ts';
 import { useHosts } from '../../api/hooks/useHosts.ts';
 import { useGroups } from '../../api/hooks/useInventory.ts';
+import { useClusters } from '../../api/hooks/useClusters.ts';
 import { useCreateMaintenanceWindow, useUpdateMaintenanceWindow } from '../../api/hooks/useMaintenance.ts';
 import type { MaintenanceWindow, MaintenanceWindowInput } from '../../api/types.ts';
 import { fromLocalInput, toLocalInput } from './time.ts';
 
-type TargetKind = 'org' | 'host' | 'inventory_group';
+type TargetKind = 'org' | 'host' | 'inventory_group' | 'cluster';
 type WindowReason = 'maintenance' | 'silence';
 
 const REASONS: WindowReason[] = ['maintenance', 'silence'];
-const TARGET_KINDS: TargetKind[] = ['org', 'host', 'inventory_group'];
+const TARGET_KINDS: TargetKind[] = ['org', 'host', 'inventory_group', 'cluster'];
 
 /** WindowDialog creates or edits a maintenance window: its reason, its
- * target (the organization, a host or an inventory group) and either a
+ * target (the organization, a host, an inventory group or — backlog
+ * 3.133a — a virtualization cluster, which mutes alerts and guards no run)
+ * and either a
  * one-off stretch or a recurring timetable.
  *
  * The reason is a field here, not merely something the API accepts (v0.4a
@@ -53,6 +56,8 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
   const groups = useGroups(org);
   const hostList = hosts.data?.pages.flatMap((p) => p.hosts ?? []) ?? [];
   const groupList = groups.data?.groups ?? [];
+  const clusters = useClusters(org);
+  const clusterList = clusters.data?.clusters ?? [];
 
   function body(): MaintenanceWindowInput {
     const base = { name, target_kind: kind, ...(kind !== 'org' && targetId ? { target_id: targetId } : {}), note, reason };
@@ -114,6 +119,19 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
             placeholder={t.maintenance.dialog.chooseGroup}
             required
           />
+        )}
+        {kind === 'cluster' && (
+          <>
+            <Select
+              aria-label={t.maintenance.dialog.cluster}
+              options={clusterList.map((c) => ({ value: c.id, label: c.name }))}
+              value={targetId}
+              onChange={setTargetId}
+              placeholder={t.maintenance.dialog.chooseCluster}
+              required
+            />
+            <p className="text-xs text-muted-foreground">{t.maintenance.dialog.clusterHint}</p>
+          </>
         )}
         <div role="radiogroup" aria-label={t.maintenance.dialog.when} className="flex gap-1">
           {([false, true] as const).map((r) => (

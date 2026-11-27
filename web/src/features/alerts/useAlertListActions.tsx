@@ -7,7 +7,7 @@ import { AcknowledgeDialog } from './AcknowledgeDialog.tsx';
 import { AlertTimelinePanel } from './AlertTimelinePanel.tsx';
 import { SnoozeDialog } from './SnoozeDialog.tsx';
 import { alertRowActions, useAlertCommands, type AlertPermissions, type AlertRowHandlers } from './alertActions.ts';
-import type { AlertRowAlert } from './alertRow.ts';
+import { subjectName, type AlertRowAlert } from './alertRow.ts';
 
 type OpenDialog = { kind: 'acknowledge' | 'snooze' | 'timeline'; alert: AlertRowAlert };
 
@@ -43,7 +43,7 @@ export function useAlertListActions(
         {dialog.kind === 'acknowledge' && <AcknowledgeDialog org={org} alertId={dialog.alert.id} onClose={close} />}
         {dialog.kind === 'snooze' && <SnoozeDialog org={org} alertId={dialog.alert.id} onClose={close} />}
         {dialog.kind === 'timeline' && (
-          <Dialog open onClose={close} title={t.alerts.timelineFor(dialog.alert.hostName)}>
+          <Dialog open onClose={close} title={t.alerts.timelineFor(subjectName(dialog.alert, t))}>
             <div className="flex flex-col gap-3">
               <AlertTimelinePanel org={org} alertId={dialog.alert.id} />
               <div className="flex justify-end">

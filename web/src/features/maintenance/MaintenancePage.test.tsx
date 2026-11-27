@@ -88,6 +88,36 @@ describe('MaintenancePage', () => {
     );
   });
 
+  it('creates a recurring window for a cluster (backlog 3.133a)', async () => {
+    const user = userEvent.setup();
+    let posted: unknown;
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/maintenance-windows': { windows: [] },
+      'GET /api/v1/orgs/acme/hosts': noHosts,
+      'GET /api/v1/orgs/acme/inventory/groups': { groups: [] },
+      'GET /api/v1/orgs/acme/clusters': { clusters: [{ id: 'k1', name: 'lab' }] },
+      'POST /api/v1/orgs/acme/maintenance-windows': (req: MockRequest) => {
+        posted = req.body;
+        return { window: nightly };
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New window' }));
+    const dialog = screen.getByRole('dialog', { name: 'New window' });
+    await user.type(within(dialog).getByLabelText('Name'), 'lab upgrade');
+    await pickOption(within(dialog), 'Applies to', { value: 'cluster' });
+    expect(within(dialog).getByText(/Scheduled runs are not paused/)).toBeInTheDocument();
+    await pickOption(within(dialog), 'Cluster', { value: 'k1' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Recurring' }));
+    await user.clear(within(dialog).getByLabelText('Timezone'));
+    await user.type(within(dialog).getByLabelText('Timezone'), 'UTC');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(posted).toEqual({ name: 'lab upgrade', target_kind: 'cluster', target_id: 'k1', note: '', reason: 'maintenance', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
+    );
+  });
+
   it('edits a one-off window with If-Match and local times', async () => {
     const user = userEvent.setup();
     let put: { body: unknown; ifMatch: string | null } | undefined;

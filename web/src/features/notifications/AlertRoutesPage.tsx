@@ -8,6 +8,7 @@ import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { useOrg } from '../../api/hooks/useOrgs.ts';
 import { useHosts } from '../../api/hooks/useHosts.ts';
 import { useMonitoringGroups } from '../../api/hooks/useChecks.ts';
+import { useClusters } from '../../api/hooks/useClusters.ts';
 import { useChannels } from '../../api/hooks/useNotifications.ts';
 import { useOncallRotations } from '../../api/hooks/useOncall.ts';
 import { useAlertRoutes, useCreateAlertRoute, useUpdateAlertRoute } from '../../api/hooks/useAlertRoutes.ts';
@@ -44,6 +45,7 @@ export function AlertRoutesPage() {
   const channels = useChannels(org, !!orgInfo.data && canRead);
   const hosts = useHosts(org, {});
   const groups = useMonitoringGroups(org, !!orgInfo.data && canRead);
+  const clusters = useClusters(org, !!orgInfo.data && may(role, 'hosts.read'));
   // Feeds RouteDialog's rotation picker (the "On-call rotation" channel
   // source) — without this, that radio option renders with nothing to
   // choose, the gap task-10-brief.md's own context calls out: the dialog
@@ -58,6 +60,8 @@ export function AlertRoutesPage() {
   const channelOptions = channelList.map((c) => ({ id: c.id, name: c.name }));
   const hostOptions = hostList.map((h) => ({ id: h.id, name: h.name }));
   const groupOptions = groupList.map((g) => ({ id: g.id, name: g.name }));
+  const clusterList = clusters.data?.clusters ?? [];
+  const clusterOptions = clusterList.map((c) => ({ id: c.id, name: c.name }));
   const rotationOptions = rotationList.map((r) => ({ id: r.id, name: r.name }));
 
   function scopeLabel(r: AlertRoute): string {
@@ -69,6 +73,11 @@ export function AlertRoutesPage() {
       const group = groupList.find((g) => g.id === r.scope_id);
       return group ? group.name : a.scopeGroup((r.scope_id ?? '').slice(0, 8));
     }
+    if (r.scope === 'cluster') {
+      const cluster = clusterList.find((c) => c.id === r.scope_id);
+      return cluster ? a.scopeClusterNamed(cluster.name) : a.scopeCluster((r.scope_id ?? '').slice(0, 8));
+    }
+    if (r.scope === 'clusters') return a.scopeClusters;
     return a.scopeOrg;
   }
 
@@ -107,6 +116,7 @@ export function AlertRoutesPage() {
       channels={channelOptions}
       hosts={hostOptions}
       groups={groupOptions}
+      clusters={clusterOptions}
       rotations={rotationOptions}
       onClose={onClose}
       onSave={(body) => onSave(route, body)}

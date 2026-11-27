@@ -59,6 +59,32 @@ describe('ClusterPage', () => {
     expect(screen.getByText(/failed 3 times/)).toBeInTheDocument();
   });
 
+  it("lists the cluster's open alerts, a cluster alert named by its cluster (backlog 3.133a)", async () => {
+    let asked: URLSearchParams | undefined;
+    mockApi({
+      'GET /api/v1/orgs/acme': org('viewer'),
+      'GET /api/v1/orgs/acme/clusters/c1': labView,
+      'GET /api/v1/orgs/acme/alerts': (req: { search: URLSearchParams }) => {
+        asked = req.search;
+        return {
+          alerts: [
+            {
+              id: 'a1', host_id: '', host_name: '', cluster_id: 'c1', cluster_name: 'lab', scope: 'tuple',
+              check_key: 'proxmox', item: 'cluster', metric: 'pve.quorate', opened_at: '2026-11-27T10:00:00Z',
+              severity: 'crit', peak_severity: 'crit', snooze_until_change: false, was_flapping: false, muted: false,
+              detail: 'pve1: crit (0) · pve2: ok (1)',
+            },
+          ],
+        };
+      },
+    });
+    renderRoutes([{ path: '/clusters/$id', component: ClusterPage }], '/o/acme/clusters/c1');
+    expect(await screen.findByText('Cluster lab')).toBeInTheDocument();
+    expect(screen.getByText('pve1: crit (0) · pve2: ok (1)')).toBeInTheDocument();
+    expect(asked?.get('cluster')).toBe('c1');
+    expect(asked?.get('state')).toBe('open');
+  });
+
   it('reports a cluster that is gone', async () => {
     mockApi({ 'GET /api/v1/orgs/acme': org('viewer') });
     renderRoutes([{ path: '/clusters/$id', component: ClusterPage }], '/o/acme/clusters/nope');

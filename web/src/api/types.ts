@@ -218,6 +218,8 @@ export type FleetState = NonNullable<FleetHost['state']>;
 // list only shows severity/peak_severity/open-ness, exactly the three facts
 // the design doc's GUI section calls for.
 export type Alert = components['schemas']['AlertDTO'];
+/** One node's report about a cluster or member alert (backlog 3.133a). */
+export type AlertReporter = components['schemas']['AlertReporterDTO'];
 export type AlertScope = Alert['scope'];
 export type AlertSeverity = NonNullable<Alert['severity']>;
 export type AlertCloseReason = NonNullable<Alert['closed_reason']>;

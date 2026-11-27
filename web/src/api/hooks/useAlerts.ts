@@ -17,6 +17,9 @@ export interface AlertFilter {
   state?: 'open' | 'closed';
   severity?: 'warn' | 'crit' | 'unknown';
   host?: string;
+  /** Backlog 3.133a: one cluster's alerts, its nodes' member alerts
+   * included — the cluster page's own view. */
+  cluster?: string;
   scope?: 'tuple' | 'host';
   acknowledged?: boolean;
   muted?: boolean;
@@ -75,6 +78,7 @@ export function useAlerts(org: string, filter: AlertFilter = {}, enabled = true)
               state: filter.state ?? '',
               severity: filter.severity ?? '',
               host: filter.host ?? '',
+              cluster: filter.cluster ?? '',
               scope: filter.scope ?? '',
               acknowledged: filter.acknowledged === undefined ? '' : String(filter.acknowledged),
               muted: filter.muted === undefined ? '' : String(filter.muted),

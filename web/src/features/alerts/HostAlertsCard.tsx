@@ -14,6 +14,10 @@ import { SnoozeDialog } from './SnoozeDialog.tsx';
 export interface HostAlertsCardProps {
   org: string;
   hostId: string;
+  /** Backlog 3.133a: set on the cluster page, where the card lists the
+   * cluster's open alerts (?cluster=) instead of a host's; hostId is then
+   * ''. */
+  clusterId?: string;
   /** `checks.read` — the same bar HostChecksCard and the org-wide Alerts
    * page both hold for monitoring data; without it nothing is requested. */
   canRead: boolean;
@@ -67,9 +71,10 @@ export interface HostAlertsCardProps {
  * GraphPanel already uses for a metric's series, so a host with several
  * alerts costs one list request until something is actually expanded.
  */
-export function HostAlertsCard({ org, hostId, canRead, canWrite = false }: HostAlertsCardProps) {
+export function HostAlertsCard({ org, hostId, clusterId, canRead, canWrite = false }: HostAlertsCardProps) {
   const t = useT();
-  const alerts = useAlerts(org, { host: hostId, state: 'open' }, canRead);
+  const alerts = useAlerts(org, clusterId ? { cluster: clusterId, state: 'open' } : { host: hostId, state: 'open' }, canRead);
+  const texts = clusterId ? t.alerts.clusterCard : t.alerts.hostCard;
   const commands = useAlertCommands(org);
   const [open, setOpen] = useState<string | null>(null);
   const [acking, setAcking] = useState<string | null>(null);
@@ -86,12 +91,12 @@ export function HostAlertsCard({ org, hostId, canRead, canWrite = false }: HostA
       {!canRead && <p className="text-xs text-muted-foreground">{t.alerts.noAccess}</p>}
       {canRead && alerts.isError && (
         <p role="alert" className="text-xs text-destructive">
-          {alerts.error instanceof Error ? alerts.error.message : t.alerts.hostCard.readFailed}
+          {alerts.error instanceof Error ? alerts.error.message : texts.readFailed}
         </p>
       )}
       {canRead && !alerts.data && !alerts.isError && <p className="text-xs text-muted-foreground">{t.common.loading}</p>}
       {canRead && alerts.data && rows.length === 0 && (
-        <p className="text-xs text-muted-foreground">{t.alerts.hostCard.none}</p>
+        <p className="text-xs text-muted-foreground">{texts.none}</p>
       )}
       {canRead && alerts.data && rows.length > 0 && (
         <ul className="flex flex-col gap-3">

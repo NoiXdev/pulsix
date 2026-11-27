@@ -52,6 +52,7 @@ export const enClusters = {
     contestedTitle: 'Several guests match the same host, so none of them is linked.',
   },
   panels: {
+    alerts: 'Alerts',
     nodes: 'Nodes',
     guests: 'Guests',
     storages: 'Storages',

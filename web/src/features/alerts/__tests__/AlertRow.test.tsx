@@ -13,6 +13,8 @@ const open: AlertRowAlert = {
   id: 'a1',
   hostId: 'h1',
   hostName: 'web-1',
+  clusterId: '',
+  clusterName: '',
   scope: 'tuple',
   checkKey: 'disk',
   item: '/var',
@@ -53,6 +55,22 @@ describe('AlertRow', () => {
     const hostCell = screen.getByTestId('alert-host');
     expect(hostCell).toHaveTextContent('db-primary');
     expect(hostCell).not.toHaveTextContent('c0ffee00');
+  });
+
+  it('names a cluster alert after its cluster, which has no host (backlog 3.133a)', () => {
+    render(<AlertRow alert={{ ...open, hostId: '', hostName: '', clusterId: 'c1', clusterName: 'lab', checkKey: 'proxmox', item: 'cluster', metric: 'pve.quorate' }} />);
+    expect(screen.getByTestId('alert-host')).toHaveTextContent('Cluster lab');
+  });
+
+  it('maps cluster_id and cluster_name off the wire', () => {
+    const wire: Alert = {
+      id: 'a1', host_id: '', host_name: '', scope: 'tuple', opened_at: '2026-10-01T00:00:00Z',
+      severity: 'crit', peak_severity: 'crit', snooze_until_change: false, was_flapping: false, muted: false,
+    };
+    const row = alertToRowAlert({ ...wire, cluster_id: 'c1', cluster_name: 'lab' });
+    expect(row.clusterId).toBe('c1');
+    expect(row.clusterName).toBe('lab');
+    expect(alertToRowAlert(wire).clusterName).toBe('');
   });
 
   it('reads "Open" for an alert whose tuple currently reads ok but which decision 6 keeps open (still flapping)', () => {

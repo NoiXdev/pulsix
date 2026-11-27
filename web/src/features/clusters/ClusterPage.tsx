@@ -10,6 +10,7 @@ import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { may } from '../../lib/roles.ts';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
+import { HostAlertsCard } from '../alerts/HostAlertsCard.tsx';
 import { GuestTable } from './GuestTable.tsx';
 import { bytes, labelOf, percent } from './format.ts';
 
@@ -23,6 +24,7 @@ export function ClusterPage() {
   const c = t.clusters;
   const orgInfo = useOrg(org);
   const canRead = may(orgInfo.data?.org.role, 'hosts.read');
+  const role = orgInfo.data?.org.role;
   const cluster = useCluster(org, id, !!orgInfo.data && canRead);
   const orgGuard = useQueryGuard(orgInfo);
   const guard = useQueryGuard(cluster);
@@ -44,6 +46,9 @@ export function ClusterPage() {
           {c.membersOnline(v.cluster.members_online, v.cluster.members)} · {c.guestsRunning(v.cluster.guests_running, v.cluster.guests)}
         </span>
       </div>
+      <Section id="alerts" title={c.panels.alerts}>
+        <HostAlertsCard org={org} hostId="" clusterId={id} canRead={may(role, 'checks.read')} canWrite={may(role, 'alerts.handle')} />
+      </Section>
       <Section id="nodes" title={c.panels.nodes}>
         <NodeTable org={org} nodes={v.nodes ?? []} />
       </Section>

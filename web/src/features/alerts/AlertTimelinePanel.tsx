@@ -1,6 +1,7 @@
 import { useAlert } from '../../api/hooks/useAlerts.ts';
 import { useT } from '../../i18n/useT.ts';
 import { AlertTimeline } from './AlertTimeline.tsx';
+import { AlertReporters } from './AlertReporters.tsx';
 
 /** AlertTimelinePanel is one alert's timeline: GET /alerts/{id}, the only
  * route that carries a timeline at all. Mounted — and therefore requested —
@@ -18,6 +19,7 @@ export function AlertTimelinePanel({ org, alertId }: { org: string; alertId: str
         </p>
       )}
       {!detail.data && !detail.isError && <p className="text-xs text-muted-foreground">{t.common.loading}</p>}
+      {detail.data?.alert.reporters && <AlertReporters reporters={detail.data.alert.reporters} />}
       {detail.data && (
         <AlertTimeline
           entries={detail.data.alert.timeline ?? []}

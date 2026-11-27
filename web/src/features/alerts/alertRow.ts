@@ -32,6 +32,11 @@ export interface AlertRowAlert {
    * hostId client-side cannot answer that for an arbitrary alert without
    * fetching every page of a paginated hosts list. */
   hostName: string;
+  /** Backlog 3.133a: the virtualization cluster the alert is about — a
+   * cluster alert, whose hostId and hostName are '', or a node's member
+   * alert, which has both. '' on every other alert. */
+  clusterId: string;
+  clusterName: string;
   scope: AlertScope;
   checkKey: string;
   item: string;
@@ -76,6 +81,8 @@ export function alertToRowAlert(a: Alert): AlertRowAlert {
     id: a.id,
     hostId: a.host_id,
     hostName: a.host_name,
+    clusterId: a.cluster_id ?? '',
+    clusterName: a.cluster_name ?? '',
     scope: a.scope,
     checkKey: a.check_key ?? '',
     item: a.item ?? '',
@@ -202,4 +209,11 @@ export function detailText(detail: string | null | undefined, t: Messages): stri
     }
   }
   return detail;
+}
+
+/** subjectName is the first line of an alert: its host, or for a cluster
+ * alert without a host its cluster (backlog 3.133a). */
+export function subjectName(a: Pick<AlertRowAlert, 'hostName' | 'clusterName'>, t: Messages): string {
+  if (a.hostName !== '') return a.hostName;
+  return a.clusterName === '' ? '' : t.alerts.row.cluster(a.clusterName);
 }
