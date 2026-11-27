@@ -453,7 +453,7 @@ func (s *SQLStore) SeriesForHost(ctx context.Context, orgID, hostID uuid.UUID, c
 	return Series{Metric: metric, Points: points}, nil
 }
 
-// ResolveGeneration returns orgID's resolve generation (migration 00141,
+// ResolveGeneration returns orgID's resolve generation (migration 00143,
 // backlog 3.19): a token the database replaces on every write to what the
 // resolve reads. One primary-key read; an unknown organization is
 // ErrNotFound. Plain SQL rather than a generated query: it is the one read

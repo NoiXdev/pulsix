@@ -13,7 +13,7 @@ import (
 // 3.19): a token the database replaces, in the writing transaction, on
 // every write to what the resolve reads — check definitions (shared
 // definitions' projections included), monitoring groups, host tags and
-// hosts (existence, monitored flag); migration 00141's triggers.
+// hosts (existence, monitored flag); migration 00143's triggers.
 // *SQLStore is the production implementation.
 type ResolveGenerations interface {
 	ResolveGeneration(ctx context.Context, orgID uuid.UUID) (uuid.UUID, error)

@@ -1338,7 +1338,7 @@ firewall on, those items stop reporting after the agent update and age out under
 `PULSIX_ITEM_EXPIRY` (or can be forgotten on the host page); a check that names them in
 `interfaces` keeps reporting them. An older agent keeps reporting them.
 
-The heartbeat resolve cache (backlog 3.19) adds migration 00141 and no proto change: one
+The heartbeat resolve cache (backlog 3.19) adds migration 00143 and no proto change: one
 column `organizations.check_resolve_generation` (uuid, filled with a random value per
 organization, so the ADD COLUMN rewrites the small `organizations` table once) and row
 triggers on `check_definitions`, `monitoring_groups`, `host_tags` and `hosts` that replace it

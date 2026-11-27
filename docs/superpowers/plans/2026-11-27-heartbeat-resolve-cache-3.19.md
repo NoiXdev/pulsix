@@ -32,7 +32,7 @@
 - A restore still loads (`internal/backup` round trip, unchanged fixtures).
 
 ## Task 1: Generation column and triggers
-**Files:** `internal/db/migrations/00141_check_resolve_generation.sql`, `internal/db/queries/checks.sql` (`GetCheckResolveGeneration`), `internal/db/gen` (regenerated), `internal/checks/store_sql.go` (`ResolveGeneration`), `internal/checks/resolve_generation_store_test.go`.
+**Files:** `internal/db/migrations/00143_check_resolve_generation.sql`, `internal/checks/store_sql.go` (`ResolveGeneration`, plain SQL), `internal/db/gen` (regenerated for the new column), `internal/checks/resolve_generation_store_test.go`.
 - [x] Failing integration tests; migration; query; store method. Commit `perf(checks): keep a resolve generation per organization`.
 
 ## Task 2: Cached heartbeat resolve
