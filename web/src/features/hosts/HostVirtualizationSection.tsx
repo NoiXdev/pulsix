@@ -5,6 +5,7 @@ import { DisabledHint, Section } from '../../ui/detail-layout.tsx';
 import { useToast } from '../../ui/toastContext.ts';
 import { useT } from '../../i18n/useT.ts';
 import { GuestTable } from '../clusters/GuestTable.tsx';
+import { labelOf } from '../clusters/format.ts';
 
 /**
  * HostVirtualizationSection is a host page's part of the virtualization
@@ -59,7 +60,7 @@ export function HostVirtualizationSection({ org, hostId, canRead, canWrite }: { 
           {g.cluster_name}
         </Link>{' '}
         <span className="text-muted-foreground">
-          ({c.guestType[g.type] ?? g.type} {g.guest_id})
+          ({labelOf(c.guestType, g.type)} {g.guest_id})
         </span>
       </p>,
     );

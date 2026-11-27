@@ -11,7 +11,7 @@ import { may } from '../../lib/roles.ts';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
 import { GuestTable } from './GuestTable.tsx';
-import { bytes, percent } from './format.ts';
+import { bytes, labelOf, percent } from './format.ts';
 
 /** ClusterPage is one cluster (backlog 3.133): its nodes, its guests with
  * the node each runs on now, its storages per node, and the Proxmox VE
@@ -37,7 +37,7 @@ export function ClusterPage() {
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-semibold">{v.cluster.name}</h1>
-          <Tag>{c.kind[v.cluster.kind] ?? v.cluster.kind}</Tag>
+          <Tag>{labelOf(c.kind, v.cluster.kind)}</Tag>
           {v.cluster.standalone && <Tag>{c.standalone}</Tag>}
         </div>
         <span className="text-[13px] text-muted-foreground">

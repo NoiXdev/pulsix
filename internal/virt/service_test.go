@@ -141,6 +141,9 @@ func TestRecordInventoryRefusesOverBounds(t *testing.T) {
 		"macs":         func(i *Inventory) { i.Guests[0].MACs = make([]string, MaxMACs+1) },
 		"replication":  func(i *Inventory) { i.Proxmox.Replication[0].Error = strings.Repeat("e", MaxErrorText+1) },
 		"storage name": func(i *Inventory) { i.Storages[0].Name = "" },
+		"guest type":   func(i *Inventory) { i.Guests[0].Type = "constructor" },
+		"guest id":     func(i *Inventory) { i.Guests[0].ID = "10a" },
+		"long id":      func(i *Inventory) { i.Guests[0].ID = "12345678901" },
 	} {
 		inv := sampleInventory()
 		mutate(&inv)

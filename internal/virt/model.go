@@ -134,8 +134,11 @@ func (inv Inventory) validate() error {
 	}
 	seen := make(map[string]bool, len(inv.Guests))
 	for _, g := range inv.Guests {
-		if g.ID == "" || seen[g.ID] || len(g.MACs) > MaxMACs {
+		if !validGuestID(g.ID) || seen[g.ID] || len(g.MACs) > MaxMACs {
 			return bad("guest id or MACs")
+		}
+		if g.Type != "qemu" && g.Type != "lxc" {
+			return bad("guest type")
 		}
 		seen[g.ID] = true
 		for _, s := range append([]string{g.ID, g.Type, g.Name, g.Status, g.HAState, g.SMBIOSUUID}, g.MACs...) {
@@ -160,6 +163,19 @@ func (inv Inventory) validate() error {
 		}
 	}
 	return nil
+}
+
+// validGuestID: a Proxmox VMID, 1 to 10 digits (fix round 1, M9).
+func validGuestID(id string) bool {
+	if id == "" || len(id) > 10 {
+		return false
+	}
+	for _, r := range id {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // LinkState is a guest's link to its own Pulsix host.

@@ -27,3 +27,10 @@ export function statusTone(g: Pick<Guest, 'status' | 'should_run'>): Tone {
   return g.should_run ? 'crit' : 'unknown';
 }
 
+
+/** labelOf names key from a catalogue map, or shows key itself: only the
+ * map's own keys count, so an agent-supplied "constructor" is just text
+ * (fix round 1, M9). */
+export function labelOf(map: Record<string, string>, key: string): string {
+  return Object.hasOwn(map, key) ? map[key] : key;
+}

@@ -8,6 +8,7 @@ import { Card, GridRow } from '../../ui/table.tsx';
 import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { may } from '../../lib/roles.ts';
 import { useT } from '../../i18n/useT.ts';
+import { labelOf } from './format.ts';
 
 const COLUMNS = 'minmax(12rem,2fr) 9rem 10rem 10rem 8rem';
 
@@ -74,7 +75,7 @@ function ClusterRow({ org, cluster }: { org: string; cluster: ClusterSummary }) 
         )}
       </span>
       <span>
-        <Tag>{c.kind[cluster.kind] ?? cluster.kind}</Tag>
+        <Tag>{labelOf(c.kind, cluster.kind)}</Tag>
       </span>
     </GridRow>
   );

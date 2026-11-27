@@ -4,7 +4,7 @@ import { Pill, Tag } from '../../ui/badge.tsx';
 import { Card, GridRow } from '../../ui/table.tsx';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
-import { bytes, percent, statusTone } from './format.ts';
+import { bytes, labelOf, percent, statusTone } from './format.ts';
 
 /**
  * GuestTable lists guests (backlog 3.133): type and ID, name, state, the
@@ -32,7 +32,7 @@ export function GuestTable({ org, guests, showNode }: { org: string; guests: Gue
       {guests.map((g) => (
         <GridRow key={`${g.type}/${g.id}`} columns={columns} className="text-[13px]">
           <span className="flex min-w-0 items-center gap-2">
-            <Tag>{c.guestType[g.type] ?? g.type}</Tag>
+            <Tag>{labelOf(c.guestType, g.type)}</Tag>
             <span className="font-mono text-muted-foreground">{g.id}</span>
             <span className="truncate font-medium">{g.name}</span>
           </span>
