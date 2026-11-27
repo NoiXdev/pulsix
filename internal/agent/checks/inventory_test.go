@@ -76,3 +76,51 @@ func TestSchedulerHandsInventoryAfterResults(t *testing.T) {
 		})
 	}
 }
+
+// closingPlugin is a stateful plugin whose instances count their Close.
+type closingPlugin struct {
+	mu     *sync.Mutex
+	closed *int
+}
+
+func (closingPlugin) Name() string { return "closing" }
+func (closingPlugin) Collect(context.Context, map[string]any) ([]Observation, error) {
+	return nil, nil
+}
+func (p closingPlugin) NewInstance() Plugin { return p }
+func (p closingPlugin) Close() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	*p.closed++
+}
+
+// TestSchedulerClosesARemovedChecksInstance (fix round 2, N5): an
+// instance's Close runs when its check is removed, restarted with a new
+// definition, or the scheduler stops.
+func TestSchedulerClosesARemovedChecksInstance(t *testing.T) {
+	var mu sync.Mutex
+	closed := 0
+	ticks := &fakeTickers{}
+	s := NewScheduler(map[string]Plugin{"closing": closingPlugin{mu: &mu, closed: &closed}}, time.Now, ticks.factory())
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return closed
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = s.Run(ctx, func([]Result) {}); close(done) }()
+	spec := Spec{Key: "a", Plugin: "closing", Interval: time.Minute}
+	s.Apply(Config{Version: "1", Checks: []Spec{spec}})
+	spec.Interval = 2 * time.Minute
+	s.Apply(Config{Version: "2", Checks: []Spec{spec}}) // restarted
+	waitForSchedulerTest(t, 2*time.Second, func() bool { return count() == 1 })
+	s.Apply(Config{Version: "3"}) // removed
+	waitForSchedulerTest(t, 2*time.Second, func() bool { return count() == 2 })
+	s.Apply(Config{Version: "4", Checks: []Spec{spec}})
+	cancel()
+	<-done
+	if count() != 3 {
+		t.Fatalf("closed %d times, want 3", count())
+	}
+}

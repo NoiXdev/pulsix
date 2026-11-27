@@ -699,3 +699,35 @@ func (s *taskListSource) Get(ctx context.Context, path string, args ...string) (
 	}
 	return s.fixtureSource.Get(ctx, path, args...)
 }
+
+// TestCloseEndsTheBackgroundRefresh (fix round 2, N5): closing the
+// instance cancels a refresh that waits on a hung call.
+func TestCloseEndsTheBackgroundRefresh(t *testing.T) {
+	now := fixtureNow
+	proto := newTestPlugin(&hangingSource{fixtureSource: newFixture(t, "clustered"), hang: "/nodes/pve1/subscription"}, &now)
+	p := proto.NewInstance().(*plugin)
+	_, _, _ = p.CollectInventory(context.Background(), nil)
+	p.Close()
+	done := make(chan struct{})
+	go func() { p.slowState.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the refresh outlived its check")
+	}
+	var _ checks.ClosablePlugin = p
+}
+
+// hangingSource blocks one path until the call's context ends.
+type hangingSource struct {
+	*fixtureSource
+	hang string
+}
+
+func (h *hangingSource) Get(ctx context.Context, path string, args ...string) ([]byte, error) {
+	if path == h.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return h.fixtureSource.Get(ctx, path, args...)
+}

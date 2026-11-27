@@ -73,6 +73,10 @@ var errNotANode = errors.New("not a Proxmox VE node")
 type plugin struct {
 	src Source
 	now func() time.Time
+	// life ends when the scheduler closes this check's instance; stop
+	// ends it.
+	life context.Context
+	stop context.CancelFunc
 	// configs and slow are this check key's caches (a StatefulPlugin's
 	// instance is collected by one goroutine only).
 	configs map[string]cachedConfig
@@ -86,7 +90,29 @@ func New() checks.Plugin { return &plugin{src: execSource{pvesh: pveshPath}, now
 func (p *plugin) Name() string { return "proxmox" }
 
 // NewInstance returns a plugin with empty caches for one check key.
-func (p *plugin) NewInstance() checks.Plugin { return &plugin{src: p.src, now: p.now} }
+func (p *plugin) NewInstance() checks.Plugin {
+	life, stop := context.WithCancel(context.Background())
+	return &plugin{src: p.src, now: p.now, life: life, stop: stop}
+}
+
+// Close ends the instance's background refresh (fix round 2, N5): the
+// scheduler calls it when the check is removed or restarted, or stops
+// with the agent. Its pvesh calls end with it, their process group killed
+// (source_unix.go).
+func (p *plugin) Close() {
+	if p.stop != nil {
+		p.stop()
+	}
+}
+
+// lifetime is the instance's context; a plugin not made by NewInstance
+// (tests) lives for ever.
+func (p *plugin) lifetime() context.Context {
+	if p.life == nil {
+		return context.Background()
+	}
+	return p.life
+}
 
 // Collect is CollectInventory without the inventory.
 func (p *plugin) Collect(ctx context.Context, params map[string]any) ([]checks.Observation, error) {

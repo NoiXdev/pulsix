@@ -85,7 +85,7 @@ func (p *plugin) maybeRefreshSlow(node string, storages []resource, now time.Tim
 	st.mu.Unlock()
 	go func() {
 		defer st.wg.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), slowBudget)
+		ctx, cancel := context.WithTimeout(p.lifetime(), slowBudget)
 		defer cancel()
 		next := p.refreshSlow(ctx, node, storages, prev, now)
 		if err := p.refreshTasks(ctx, node, &st.tasks, now); err != nil {

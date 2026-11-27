@@ -87,3 +87,13 @@ type StatefulPlugin interface {
 	Plugin
 	NewInstance() Plugin
 }
+
+// ClosablePlugin is a StatefulPlugin instance that holds something beyond
+// one collection — work in the background — and must let go of it when its
+// check ends (fix round 2, N5). The scheduler calls Close once, when the
+// check's goroutine ends: the check was removed or restarted with a new
+// definition, or the scheduler stopped. Close must not block.
+type ClosablePlugin interface {
+	Plugin
+	Close()
+}

@@ -88,6 +88,8 @@ type scheduledCheck struct {
 	// local records that this check came from the host's own local set
 	// (local.go), not from the manager's configuration.
 	local bool
+	// ownsPlugin: plugin is this check's own instance (StatefulPlugin).
+	ownsPlugin bool
 }
 
 // Scheduler holds one timer per check key. NewScheduler wires it; it
@@ -234,7 +236,8 @@ func specsEqual(a, b Spec) bool {
 // spawns it once it begins. local marks a check from the host's local
 // set. Called with s.mu held.
 func (s *Scheduler) startLocked(spec Spec, local bool) {
-	sc := &scheduledCheck{spec: spec, ticker: s.ticker(spec.Interval), stop: make(chan struct{}), plugin: s.pluginFor(spec.Plugin), local: local}
+	plugin, owns := s.pluginFor(spec.Plugin)
+	sc := &scheduledCheck{spec: spec, ticker: s.ticker(spec.Interval), stop: make(chan struct{}), plugin: plugin, local: local, ownsPlugin: owns}
 	sc.advisory = newAdvisoryLog(s.log, s.now, spec.Key, spec.Plugin)
 	s.checks[spec.Key] = sc
 	if s.running {
@@ -249,15 +252,15 @@ func (s *Scheduler) startLocked(spec Spec, local bool) {
 // ones may belong to interfaces the new params no longer watch, or were
 // taken on the old interval — at the cost of one silent first collect. An
 // unchanged key keeps its scheduledCheck and therefore its instance.
-func (s *Scheduler) pluginFor(name string) Plugin {
+func (s *Scheduler) pluginFor(name string) (Plugin, bool) {
 	p, ok := s.reg[name]
 	if !ok {
-		return nil
+		return nil, false
 	}
 	if sp, ok := p.(StatefulPlugin); ok {
-		return sp.NewInstance()
+		return sp.NewInstance(), true
 	}
-	return p
+	return p, false
 }
 
 // spawnLocked starts sc's goroutine. Called with s.mu held; the goroutine
@@ -292,6 +295,7 @@ func (s *Scheduler) stopLocked(key string) {
 		close(sc.stop)
 	} else {
 		sc.ticker.Stop()
+		sc.closePlugin()
 	}
 	delete(s.checks, key)
 }
@@ -303,6 +307,9 @@ func (s *Scheduler) stopLocked(key string) {
 func (s *Scheduler) runCheck(ctx context.Context, key string, plugin Plugin, sc *scheduledCheck, sink func([]Result)) {
 	defer s.wg.Done()
 	defer sc.ticker.Stop()
+	// A per-key instance that keeps work running between collections lets
+	// go of it with its check; a shared plugin is never closed.
+	defer sc.closePlugin()
 	for {
 		select {
 		case <-ctx.Done():
@@ -389,9 +396,18 @@ func (s *Scheduler) Run(ctx context.Context, sink func([]Result)) error {
 	for _, sc := range s.checks {
 		if !sc.spawned {
 			sc.ticker.Stop()
+			sc.closePlugin()
 		}
 	}
 	s.checks = make(map[string]*scheduledCheck) // Run is one-shot
 	s.mu.Unlock()
 	return nil
+}
+
+// closePlugin closes the check's own plugin instance, if it is a
+// ClosablePlugin (fix round 2, N5); a shared plugin is never closed.
+func (sc *scheduledCheck) closePlugin() {
+	if cp, ok := sc.plugin.(ClosablePlugin); ok && sc.ownsPlugin {
+		cp.Close()
+	}
 }
