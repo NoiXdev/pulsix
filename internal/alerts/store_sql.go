@@ -289,7 +289,7 @@ func toAlert(r gen.Alert) Alert {
 		ID:    r.ID,
 		OrgID: r.OrgID,
 		Subject: Subject{
-			HostID: r.HostID, Scope: Scope(r.Scope),
+			HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
 			CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
 		},
 
@@ -312,6 +312,7 @@ func toAlert(r gen.Alert) Alert {
 		WasFlapping:      r.WasFlapping,
 		Detail:           derefOr(r.Detail, ""),
 		ContinuesAlertID: db.UUIDPtr(r.ContinuesAlertID),
+		UnreportedSince:  db.TimePtr(r.UnreportedSince),
 	}
 }
 
@@ -334,7 +335,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 			ID:    r.ID,
 			OrgID: r.OrgID,
 			Subject: Subject{
-				HostID: r.HostID, Scope: Scope(r.Scope),
+				HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
 				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
 			},
 			OpenedAt:          r.OpenedAt,
@@ -356,6 +357,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 			WasFlapping:      r.WasFlapping,
 			Detail:           derefOr(r.Detail, ""),
 			ContinuesAlertID: db.UUIDPtr(r.ContinuesAlertID),
+			UnreportedSince:  db.TimePtr(r.UnreportedSince),
 		},
 		HostName:         r.HostName,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
@@ -368,7 +370,7 @@ func toAlertFromListRow(r gen.ListAlertsRow) AlertWithHost {
 			ID:    r.ID,
 			OrgID: r.OrgID,
 			Subject: Subject{
-				HostID: r.HostID, Scope: Scope(r.Scope),
+				HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
 				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
 			},
 			OpenedAt:          r.OpenedAt,
@@ -390,6 +392,7 @@ func toAlertFromListRow(r gen.ListAlertsRow) AlertWithHost {
 			WasFlapping:      r.WasFlapping,
 			Detail:           derefOr(r.Detail, ""),
 			ContinuesAlertID: db.UUIDPtr(r.ContinuesAlertID),
+			UnreportedSince:  db.TimePtr(r.UnreportedSince),
 		},
 		HostName:         r.HostName,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),

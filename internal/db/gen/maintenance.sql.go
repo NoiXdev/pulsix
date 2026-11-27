@@ -81,7 +81,7 @@ func (q *Queries) DeleteMaintenanceWindow(ctx context.Context, arg DeleteMainten
 }
 
 const getMaintenanceWindow = `-- name: GetMaintenanceWindow :one
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
@@ -113,6 +113,7 @@ type GetMaintenanceWindowRow struct {
 	Revision          int64              `json:"revision"`
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
+	ClusterID         pgtype.UUID        `json:"cluster_id"`
 	TargetName        string             `json:"target_name"`
 }
 
@@ -138,13 +139,14 @@ func (q *Queries) GetMaintenanceWindow(ctx context.Context, arg GetMaintenanceWi
 		&i.Revision,
 		&i.Reason,
 		&i.MonitoringGroupID,
+		&i.ClusterID,
 		&i.TargetName,
 	)
 	return i, err
 }
 
 const listMaintenanceWindows = `-- name: ListMaintenanceWindows :many
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
@@ -172,6 +174,7 @@ type ListMaintenanceWindowsRow struct {
 	Revision          int64              `json:"revision"`
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
+	ClusterID         pgtype.UUID        `json:"cluster_id"`
 	TargetName        string             `json:"target_name"`
 }
 
@@ -203,6 +206,7 @@ func (q *Queries) ListMaintenanceWindows(ctx context.Context, orgID uuid.UUID) (
 			&i.Revision,
 			&i.Reason,
 			&i.MonitoringGroupID,
+			&i.ClusterID,
 			&i.TargetName,
 		); err != nil {
 			return nil, err

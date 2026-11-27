@@ -33,11 +33,21 @@ const (
 // alerts_one_open_per_subject partial unique index is keyed on. A
 // host-scope Subject carries CheckKey, Item and Metric all empty,
 // mirroring the subject CHECK migration 00049 puts on the alerts table.
+//
+// ClusterID (backlog 3.133a, migration 00141) is set on a subject the
+// cluster pass manages (cluster.go): a cluster alert, whose HostID is
+// uuid.Nil, or a node's "member offline" alert, which keeps the offline
+// node's HostID. It is uuid.Nil on every other alert, whose lifecycle is
+// the host's own Reconcile.
 type Subject struct {
 	HostID                 uuid.UUID
+	ClusterID              uuid.UUID
 	Scope                  Scope
 	CheckKey, Item, Metric string
 }
+
+// Merged reports whether the cluster pass manages the subject.
+func (s Subject) Merged() bool { return s.ClusterID != uuid.Nil }
 
 // CloseReason is why an alert closed. The literals match the alerts
 // table's own CHECK on closed_reason (00049's two, widened by 00085), and
@@ -111,6 +121,11 @@ type Alert struct {
 	// its subject's previous episode closing stale and took over that
 	// episode's acknowledgement or snooze (Adoption); nil otherwise.
 	ContinuesAlertID *uuid.UUID
+
+	// UnreportedSince is when the cluster pass first found no node
+	// reporting a merged subject (backlog 3.133a): nil while somebody
+	// reports it, and on every host alert.
+	UnreportedSince *time.Time
 }
 
 // AlertWithHost pairs an Alert with its host's name — Get and List's own
@@ -124,6 +139,9 @@ type Alert struct {
 type AlertWithHost struct {
 	Alert
 	HostName string
+	// ClusterName is the name of the alert's cluster (Subject.ClusterID),
+	// "" on a host alert (backlog 3.133a).
+	ClusterName string
 	// AgentLastContact is the host's agent's last contact as read now
 	// (last_seen, or its registration when it has not touched since),
 	// zero for a host without an agent. Read for NotSeenSince — the

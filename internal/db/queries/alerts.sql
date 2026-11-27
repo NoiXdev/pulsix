@@ -19,7 +19,7 @@
 -- ORDER BY exists only to make the result deterministic across runs, not
 -- to break a tie.
 SELECT * FROM alerts
-WHERE org_id = @org_id AND host_id = @host_id AND closed_at IS NULL
+WHERE org_id = @org_id AND host_id = @host_id::uuid AND cluster_id IS NULL AND closed_at IS NULL
 ORDER BY scope, check_key, item, metric;
 
 -- name: InsertAlert :one
@@ -62,11 +62,11 @@ INSERT INTO alerts (
   acknowledged_at, acknowledged_by, acknowledged_severity, ack_note,
   snoozed_until, snooze_until_change, continues_alert_id
 ) VALUES (
-  @org_id, @host_id, @scope, @check_key, @item, @metric,
+  @org_id, @host_id::uuid, @scope, @check_key, @item, @metric,
   @opened_at, @severity, @severity,
   COALESCE(
     (SELECT flapping FROM check_states s
-     WHERE @scope::text = 'tuple' AND s.org_id = @org_id AND s.host_id = @host_id
+     WHERE @scope::text = 'tuple' AND s.org_id = @org_id AND s.host_id = @host_id::uuid
        AND s.check_key = @check_key AND s.item = @item AND s.metric = @metric),
     false),
   @opened_at, sqlc.narg(detail),
@@ -84,7 +84,7 @@ RETURNING id;
 -- (migration 00120) bounds the read to the host's recent closes; the
 -- id tie-break makes the pick deterministic for two closes at one instant.
 SELECT DISTINCT ON (check_key, item, metric) * FROM alerts
-WHERE org_id = @org_id AND host_id = @host_id AND scope = 'tuple'
+WHERE org_id = @org_id AND host_id = @host_id::uuid AND cluster_id IS NULL AND scope = 'tuple'
   AND closed_at IS NOT NULL AND closed_at >= @since::timestamptz
 ORDER BY check_key, item, metric, closed_at DESC, id DESC;
 
@@ -248,7 +248,7 @@ VALUES (@org_id, @alert_id, @at, @kind, sqlc.narg(detail), COALESCE(sqlc.narg(pa
 -- means the same thing either way.
 WITH swept AS (
   UPDATE alerts a SET closed_at = @now, closed_reason = 'stale'
-  WHERE a.closed_at IS NULL AND a.scope = 'tuple'
+  WHERE a.closed_at IS NULL AND a.scope = 'tuple' AND a.cluster_id IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM check_states s
       WHERE s.org_id = a.org_id AND s.host_id = a.host_id AND s.check_key = a.check_key
@@ -278,7 +278,7 @@ SELECT org_id, id, @now, 'closed' FROM swept;
 -- INSERT, one row per closed alert.
 WITH forgotten AS (
   UPDATE alerts a SET closed_at = @now, closed_reason = 'forgotten'
-  WHERE a.org_id = @org_id AND a.host_id = @host_id AND a.scope = 'tuple'
+  WHERE a.org_id = @org_id AND a.host_id = @host_id::uuid AND a.cluster_id IS NULL AND a.scope = 'tuple'
     AND a.check_key = @check_key AND a.item = @item AND a.closed_at IS NULL
   RETURNING id, org_id
 )
@@ -294,7 +294,7 @@ SELECT org_id, id, @now, 'closed' FROM forgotten;
 -- against a racing close, scope = 'tuple', org_id named explicitly.
 WITH forgotten AS (
   UPDATE alerts a SET closed_at = @now, closed_reason = 'forgotten'
-  WHERE a.org_id = @org_id AND a.host_id = @host_id AND a.scope = 'tuple'
+  WHERE a.org_id = @org_id AND a.host_id = @host_id::uuid AND a.cluster_id IS NULL AND a.scope = 'tuple'
     AND a.check_key = @check_key AND a.item = @item AND a.metric = @metric
     AND a.closed_at IS NULL
   RETURNING id, org_id
@@ -525,7 +525,7 @@ WHERE a.org_id = sqlc.arg(org_id)
 -- name: OpenAlertHostIDs :many
 -- The distinct hosts with an open alert: the hosts whose maintenance windows
 -- Service.ListPage has to look up to answer the muted filter.
-SELECT DISTINCT host_id FROM alerts WHERE org_id = @org_id AND closed_at IS NULL;
+SELECT DISTINCT host_id::uuid AS host_id FROM alerts WHERE org_id = @org_id AND closed_at IS NULL AND host_id IS NOT NULL;
 
 -- name: OpenAlertIDs :many
 -- Which of the given alerts are open now: a notification preset that

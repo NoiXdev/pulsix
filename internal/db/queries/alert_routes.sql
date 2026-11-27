@@ -212,15 +212,20 @@ ORDER BY route_id;
 -- needs: the design's own "Resolution" section is explicit that severity
 -- is "the one on the alerts row at the time the follower processes the
 -- event, not a value frozen into the event" — so this reads a.severity
--- live rather than anything carried in ae.payload. Every joined column is
--- NOT NULL in its own table, so there is no UNION-style nullability
--- hazard here (see ListRouteSelections' own doc comment for what that
--- looks like when it does bite).
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+-- live rather than anything carried in ae.payload.
+--
+-- A cluster alert (backlog 3.133a, migration 00141) has no host: hosts and
+-- virt_clusters are both LEFT JOINed, and host_name falls back to the
+-- cluster's name — an inner join on hosts would drop every cluster alert's
+-- events here without a trace, which is the silent non-delivery the
+-- spec's "Cluster alerts" section rules out.
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 --
 -- The anti-join names the organization on BOTH sides. Migration 00053
 -- made a ledger row whose org_id disagrees with its event's impossible —
@@ -263,13 +268,15 @@ LIMIT @lim;
 -- now" — an event moves from 'deferred' to 'suppressed' the moment a
 -- maintenance window opens over it, and a catch-up pass that wrote nothing
 -- whenever the event was still held would leave the stale reason behind.
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE s.org_id = @org_id AND s.state IN ('suppressed', 'deferred') AND a.closed_at IS NULL
 ORDER BY ae.at, ae.id
 LIMIT @lim;

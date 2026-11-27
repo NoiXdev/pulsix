@@ -87,7 +87,7 @@ func (q *Queries) CloseAlert(ctx context.Context, arg CloseAlertParams) (int64, 
 const closeForgottenAlerts = `-- name: CloseForgottenAlerts :execrows
 WITH forgotten AS (
   UPDATE alerts a SET closed_at = $1, closed_reason = 'forgotten'
-  WHERE a.org_id = $2 AND a.host_id = $3 AND a.scope = 'tuple'
+  WHERE a.org_id = $2 AND a.host_id = $3::uuid AND a.cluster_id IS NULL AND a.scope = 'tuple'
     AND a.check_key = $4 AND a.item = $5 AND a.closed_at IS NULL
   RETURNING id, org_id
 )
@@ -137,7 +137,7 @@ func (q *Queries) CloseForgottenAlerts(ctx context.Context, arg CloseForgottenAl
 const closeForgottenMetricAlerts = `-- name: CloseForgottenMetricAlerts :execrows
 WITH forgotten AS (
   UPDATE alerts a SET closed_at = $1, closed_reason = 'forgotten'
-  WHERE a.org_id = $2 AND a.host_id = $3 AND a.scope = 'tuple'
+  WHERE a.org_id = $2 AND a.host_id = $3::uuid AND a.cluster_id IS NULL AND a.scope = 'tuple'
     AND a.check_key = $4 AND a.item = $5 AND a.metric = $6
     AND a.closed_at IS NULL
   RETURNING id, org_id
@@ -232,7 +232,7 @@ func (q *Queries) CountAlerts(ctx context.Context, arg CountAlertsParams) (int64
 
 const getAlert = `-- name: GetAlert :one
 
-SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, COALESCE(h.name, '')::text AS host_name,
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
@@ -248,7 +248,7 @@ type GetAlertParams struct {
 type GetAlertRow struct {
 	ID                   uuid.UUID          `json:"id"`
 	OrgID                uuid.UUID          `json:"org_id"`
-	HostID               uuid.UUID          `json:"host_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
 	Scope                string             `json:"scope"`
 	CheckKey             string             `json:"check_key"`
 	Item                 string             `json:"item"`
@@ -268,6 +268,8 @@ type GetAlertRow struct {
 	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
 	Detail               *string            `json:"detail"`
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
 }
@@ -326,6 +328,8 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow
 		&i.SeverityChangedAt,
 		&i.Detail,
 		&i.ContinuesAlertID,
+		&i.ClusterID,
+		&i.UnreportedSince,
 		&i.HostName,
 		&i.AgentLastContact,
 	)
@@ -339,11 +343,11 @@ INSERT INTO alerts (
   acknowledged_at, acknowledged_by, acknowledged_severity, ack_note,
   snoozed_until, snooze_until_change, continues_alert_id
 ) VALUES (
-  $1, $2, $3, $4, $5, $6,
+  $1, $2::uuid, $3, $4, $5, $6,
   $7, $8, $8,
   COALESCE(
     (SELECT flapping FROM check_states s
-     WHERE $3::text = 'tuple' AND s.org_id = $1 AND s.host_id = $2
+     WHERE $3::text = 'tuple' AND s.org_id = $1 AND s.host_id = $2::uuid
        AND s.check_key = $4 AND s.item = $5 AND s.metric = $6),
     false),
   $7, $9,
@@ -536,7 +540,7 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 }
 
 const listAlerts = `-- name: ListAlerts :many
-SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, COALESCE(h.name, '')::text AS host_name,
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
@@ -579,7 +583,7 @@ type ListAlertsParams struct {
 type ListAlertsRow struct {
 	ID                   uuid.UUID          `json:"id"`
 	OrgID                uuid.UUID          `json:"org_id"`
-	HostID               uuid.UUID          `json:"host_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
 	Scope                string             `json:"scope"`
 	CheckKey             string             `json:"check_key"`
 	Item                 string             `json:"item"`
@@ -599,6 +603,8 @@ type ListAlertsRow struct {
 	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
 	Detail               *string            `json:"detail"`
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
 }
@@ -691,6 +697,8 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 			&i.SeverityChangedAt,
 			&i.Detail,
 			&i.ContinuesAlertID,
+			&i.ClusterID,
+			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
 		); err != nil {
@@ -705,7 +713,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 }
 
 const listAlertsPage = `-- name: ListAlertsPage :many
-SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, COALESCE(h.name, '')::text AS host_name,
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
@@ -751,7 +759,7 @@ type ListAlertsPageParams struct {
 type ListAlertsPageRow struct {
 	ID                   uuid.UUID          `json:"id"`
 	OrgID                uuid.UUID          `json:"org_id"`
-	HostID               uuid.UUID          `json:"host_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
 	Scope                string             `json:"scope"`
 	CheckKey             string             `json:"check_key"`
 	Item                 string             `json:"item"`
@@ -771,6 +779,8 @@ type ListAlertsPageRow struct {
 	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
 	Detail               *string            `json:"detail"`
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
 }
@@ -826,6 +836,8 @@ func (q *Queries) ListAlertsPage(ctx context.Context, arg ListAlertsPageParams) 
 			&i.SeverityChangedAt,
 			&i.Detail,
 			&i.ContinuesAlertID,
+			&i.ClusterID,
+			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
 		); err != nil {
@@ -840,7 +852,7 @@ func (q *Queries) ListAlertsPage(ctx context.Context, arg ListAlertsPageParams) 
 }
 
 const listAlertsPageSorted = `-- name: ListAlertsPageSorted :many
-SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, COALESCE(h.name, '')::text AS host_name,
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
@@ -901,7 +913,7 @@ type ListAlertsPageSortedParams struct {
 type ListAlertsPageSortedRow struct {
 	ID                   uuid.UUID          `json:"id"`
 	OrgID                uuid.UUID          `json:"org_id"`
-	HostID               uuid.UUID          `json:"host_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
 	Scope                string             `json:"scope"`
 	CheckKey             string             `json:"check_key"`
 	Item                 string             `json:"item"`
@@ -921,6 +933,8 @@ type ListAlertsPageSortedRow struct {
 	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
 	Detail               *string            `json:"detail"`
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
 }
@@ -978,6 +992,8 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 			&i.SeverityChangedAt,
 			&i.Detail,
 			&i.ContinuesAlertID,
+			&i.ClusterID,
+			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
 		); err != nil {
@@ -1000,7 +1016,7 @@ WITH RECURSIVE ancestors AS (
   SELECT p.id, p.parent_id FROM inventory_groups p
     JOIN ancestors a ON p.id = a.parent_id
 )
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id FROM maintenance_windows w
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id FROM maintenance_windows w
 WHERE w.org_id = $1
   AND (w.target_kind = 'org'
        OR (w.target_kind = 'host' AND w.host_id = $2)
@@ -1084,6 +1100,7 @@ func (q *Queries) ListMaintenanceWindowsForHost(ctx context.Context, arg ListMai
 			&i.Revision,
 			&i.Reason,
 			&i.MonitoringGroupID,
+			&i.ClusterID,
 		); err != nil {
 			return nil, err
 		}
@@ -1097,8 +1114,8 @@ func (q *Queries) ListMaintenanceWindowsForHost(ctx context.Context, arg ListMai
 
 const listOpenAlertsForHost = `-- name: ListOpenAlertsForHost :many
 
-SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id FROM alerts
-WHERE org_id = $1 AND host_id = $2 AND closed_at IS NULL
+SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since FROM alerts
+WHERE org_id = $1 AND host_id = $2::uuid AND cluster_id IS NULL AND closed_at IS NULL
 ORDER BY scope, check_key, item, metric
 `
 
@@ -1157,6 +1174,8 @@ func (q *Queries) ListOpenAlertsForHost(ctx context.Context, arg ListOpenAlertsF
 			&i.SeverityChangedAt,
 			&i.Detail,
 			&i.ContinuesAlertID,
+			&i.ClusterID,
+			&i.UnreportedSince,
 		); err != nil {
 			return nil, err
 		}
@@ -1169,8 +1188,8 @@ func (q *Queries) ListOpenAlertsForHost(ctx context.Context, arg ListOpenAlertsF
 }
 
 const listRecentlyClosedAlertsForHost = `-- name: ListRecentlyClosedAlertsForHost :many
-SELECT DISTINCT ON (check_key, item, metric) id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id FROM alerts
-WHERE org_id = $1 AND host_id = $2 AND scope = 'tuple'
+SELECT DISTINCT ON (check_key, item, metric) id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since FROM alerts
+WHERE org_id = $1 AND host_id = $2::uuid AND cluster_id IS NULL AND scope = 'tuple'
   AND closed_at IS NOT NULL AND closed_at >= $3::timestamptz
 ORDER BY check_key, item, metric, closed_at DESC, id DESC
 `
@@ -1220,6 +1239,8 @@ func (q *Queries) ListRecentlyClosedAlertsForHost(ctx context.Context, arg ListR
 			&i.SeverityChangedAt,
 			&i.Detail,
 			&i.ContinuesAlertID,
+			&i.ClusterID,
+			&i.UnreportedSince,
 		); err != nil {
 			return nil, err
 		}
@@ -1306,7 +1327,7 @@ func (q *Queries) ListStateChangesForTuple(ctx context.Context, arg ListStateCha
 }
 
 const openAlertHostIDs = `-- name: OpenAlertHostIDs :many
-SELECT DISTINCT host_id FROM alerts WHERE org_id = $1 AND closed_at IS NULL
+SELECT DISTINCT host_id::uuid AS host_id FROM alerts WHERE org_id = $1 AND closed_at IS NULL AND host_id IS NOT NULL
 `
 
 // The distinct hosts with an open alert: the hosts whose maintenance windows
@@ -1537,7 +1558,7 @@ func (q *Queries) SnoozeAlert(ctx context.Context, arg SnoozeAlertParams) (int64
 const sweepStaleAlerts = `-- name: SweepStaleAlerts :execrows
 WITH swept AS (
   UPDATE alerts a SET closed_at = $1, closed_reason = 'stale'
-  WHERE a.closed_at IS NULL AND a.scope = 'tuple'
+  WHERE a.closed_at IS NULL AND a.scope = 'tuple' AND a.cluster_id IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM check_states s
       WHERE s.org_id = a.org_id AND s.host_id = a.host_id AND s.check_key = a.check_key

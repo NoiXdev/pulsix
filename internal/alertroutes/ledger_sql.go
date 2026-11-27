@@ -25,8 +25,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/noixdev/pulsix/internal/alerts"
+	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/rules"
 )
@@ -92,6 +94,9 @@ type PendingEvent struct {
 	EventID uuid.UUID
 	AlertID uuid.UUID
 	HostID  uuid.UUID
+	// ClusterID is the alert's cluster (backlog 3.133a): set on a cluster
+	// alert, whose HostID is uuid.Nil, and on a node's member alert.
+	ClusterID uuid.UUID
 
 	HostName string
 	CheckKey string
@@ -111,9 +116,9 @@ type PendingEvent struct {
 // toPendingEvent converts either ledger query's row shape — the two are
 // identical column-for-column, but sqlc gives each :many statement its
 // own row type even when they agree — into the package's own PendingEvent.
-func toPendingEvent(eventID, alertID, hostID uuid.UUID, hostName, checkKey, item, metric, severity, kind string, at time.Time, detail *string) PendingEvent {
+func toPendingEvent(eventID, alertID uuid.UUID, hostID, clusterID pgtype.UUID, hostName, checkKey, item, metric, severity, kind string, at time.Time, detail *string) PendingEvent {
 	ev := PendingEvent{
-		EventID: eventID, AlertID: alertID, HostID: hostID,
+		EventID: eventID, AlertID: alertID, HostID: db.UUIDOrNil(hostID), ClusterID: db.UUIDOrNil(clusterID),
 		HostName: hostName, CheckKey: checkKey, Item: item, Metric: metric,
 		Severity: rules.State(severity), Kind: alerts.EventKind(kind), At: at,
 	}
@@ -138,7 +143,7 @@ func (s *Store) UndecidedEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID,
 	}
 	out := make([]PendingEvent, len(rows))
 	for i, r := range rows {
-		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
+		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
 	}
 	return out, nil
 }
@@ -158,7 +163,7 @@ func (s *Store) CatchUpEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, l
 	}
 	out := make([]PendingEvent, len(rows))
 	for i, r := range rows {
-		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
+		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
 		out[i].Ledger = LedgerState(r.LedgerState)
 	}
 	return out, nil

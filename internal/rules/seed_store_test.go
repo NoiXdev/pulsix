@@ -32,11 +32,12 @@ const (
 // the two script rules (backlog 3.6g), 00097 the two SNMP rules (backlog
 // 3.13d), 00104 the seven synthetic-check rules (backlog 3.13b), 00134 the
 // six assertion rules (backlog 3.87), 00135 the two snmp assertion rules
-// (backlog 3.134). Together they must write every
+// (backlog 3.134), 00141 the eleven Proxmox VE rules (backlog 3.133a).
+// Together they must write every
 // SeedRules() entry.
 var backfillMigrations = []string{
 	"00045_check_rules.sql", "00094_seed_script_rules.sql", "00097_seed_snmp_rules.sql", "00104_web_assertions.sql",
-	"00134_assertion_rules.sql", "00135_snmp_assertion_rules.sql",
+	"00134_assertion_rules.sql", "00135_snmp_assertion_rules.sql", "00141_cluster_alerts.sql",
 }
 
 // loadBackfillSQL reads the real migration file off disk and returns
@@ -142,7 +143,16 @@ func TestRulesBackfillMatchesSeedRules(t *testing.T) {
 		if !ok {
 			t.Fatalf("backfill missing %s, got %+v", key, after)
 		}
-		wantTrigger, wantClear, cerr := in.Form.Compile()
+		wantMode := "form"
+		var wantTrigger, wantClear rules.Node
+		var cerr error
+		if in.Mode == "expression" {
+			wantMode = "expression"
+			wantTrigger, cerr = rules.Parse(in.Expression)
+			wantTrigger = stripPos(wantTrigger)
+		} else {
+			wantTrigger, wantClear, cerr = in.Form.Compile()
+		}
 		if cerr != nil {
 			t.Fatalf("SeedRules() entry %q does not compile: %v", in.Name, cerr)
 		}
@@ -160,8 +170,8 @@ func TestRulesBackfillMatchesSeedRules(t *testing.T) {
 		if got.Scope != in.Scope {
 			t.Fatalf("backfilled %s scope = %q, want %q", key, got.Scope, in.Scope)
 		}
-		if got.Mode != "form" {
-			t.Fatalf("backfilled %s mode = %q, want form", key, got.Mode)
+		if got.Mode != wantMode {
+			t.Fatalf("backfilled %s mode = %q, want %s", key, got.Mode, wantMode)
 		}
 		if got.CheckKey != entry.CheckKey {
 			t.Fatalf("backfilled %s check_key = %q, want %q", key, got.CheckKey, entry.CheckKey)
@@ -176,4 +186,14 @@ func TestRulesBackfillMatchesSeedRules(t *testing.T) {
 			t.Fatalf("backfilled %s clear = %+v, want %+v (from SeedRules())", key, got.Clear, wantClear)
 		}
 	}
+}
+
+// stripPos clears the parser's source offsets, which a stored tree does
+// not carry (Node.Pos is not serialised).
+func stripPos(n rules.Node) rules.Node {
+	n.Pos = 0
+	for i := range n.Args {
+		n.Args[i] = stripPos(n.Args[i])
+	}
+	return n
 }

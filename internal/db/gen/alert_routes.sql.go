@@ -65,7 +65,7 @@ INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scop
 VALUES ($1, $2, $3, $4, $5, $6, $7,
   $8, $9, $10,
   $11, $12, $13)
-RETURNING id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id
+RETURNING id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id, scope_cluster_id
 `
 
 type CreateAlertRouteParams struct {
@@ -135,6 +135,7 @@ func (q *Queries) CreateAlertRoute(ctx context.Context, arg CreateAlertRoutePara
 		&i.WindowDurationSeconds,
 		&i.WindowTimezone,
 		&i.RotationID,
+		&i.ScopeClusterID,
 	)
 	return i, err
 }
@@ -296,7 +297,7 @@ func (q *Queries) ExpireClosedHeld(ctx context.Context, arg ExpireClosedHeldPara
 }
 
 const getAlertRoute = `-- name: GetAlertRoute :one
-SELECT id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id FROM alert_routes WHERE org_id = $1 AND id = $2
+SELECT id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id, scope_cluster_id FROM alert_routes WHERE org_id = $1 AND id = $2
 `
 
 type GetAlertRouteParams struct {
@@ -322,18 +323,21 @@ func (q *Queries) GetAlertRoute(ctx context.Context, arg GetAlertRouteParams) (A
 		&i.WindowDurationSeconds,
 		&i.WindowTimezone,
 		&i.RotationID,
+		&i.ScopeClusterID,
 	)
 	return i, err
 }
 
 const heldAlertEvents = `-- name: HeldAlertEvents :many
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE s.org_id = $1 AND s.state IN ('suppressed', 'deferred') AND a.closed_at IS NULL
 ORDER BY ae.at, ae.id
 LIMIT $2
@@ -345,18 +349,19 @@ type HeldAlertEventsParams struct {
 }
 
 type HeldAlertEventsRow struct {
-	EventID     uuid.UUID `json:"event_id"`
-	AlertID     uuid.UUID `json:"alert_id"`
-	HostID      uuid.UUID `json:"host_id"`
-	HostName    string    `json:"host_name"`
-	CheckKey    string    `json:"check_key"`
-	Item        string    `json:"item"`
-	Metric      string    `json:"metric"`
-	Severity    string    `json:"severity"`
-	Kind        string    `json:"kind"`
-	At          time.Time `json:"at"`
-	Detail      *string   `json:"detail"`
-	LedgerState string    `json:"ledger_state"`
+	EventID     uuid.UUID   `json:"event_id"`
+	AlertID     uuid.UUID   `json:"alert_id"`
+	HostID      pgtype.UUID `json:"host_id"`
+	ClusterID   pgtype.UUID `json:"cluster_id"`
+	HostName    string      `json:"host_name"`
+	CheckKey    string      `json:"check_key"`
+	Item        string      `json:"item"`
+	Metric      string      `json:"metric"`
+	Severity    string      `json:"severity"`
+	Kind        string      `json:"kind"`
+	At          time.Time   `json:"at"`
+	Detail      *string     `json:"detail"`
+	LedgerState string      `json:"ledger_state"`
 }
 
 // The follower's catch-up pass: every event the ledger is still HOLDING —
@@ -395,6 +400,7 @@ func (q *Queries) HeldAlertEvents(ctx context.Context, arg HeldAlertEventsParams
 			&i.EventID,
 			&i.AlertID,
 			&i.HostID,
+			&i.ClusterID,
 			&i.HostName,
 			&i.CheckKey,
 			&i.Item,
@@ -503,7 +509,7 @@ func (q *Queries) InsertRouteSeverities(ctx context.Context, arg InsertRouteSeve
 }
 
 const listAlertRoutes = `-- name: ListAlertRoutes :many
-SELECT id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id FROM alert_routes WHERE org_id = $1 ORDER BY name
+SELECT id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id, scope_cluster_id FROM alert_routes WHERE org_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListAlertRoutes(ctx context.Context, orgID uuid.UUID) ([]AlertRoute, error) {
@@ -530,6 +536,7 @@ func (q *Queries) ListAlertRoutes(ctx context.Context, orgID uuid.UUID) ([]Alert
 			&i.WindowDurationSeconds,
 			&i.WindowTimezone,
 			&i.RotationID,
+			&i.ScopeClusterID,
 		); err != nil {
 			return nil, err
 		}
@@ -706,11 +713,13 @@ func (q *Queries) RecordAlertNotifyState(ctx context.Context, arg RecordAlertNot
 }
 
 const undecidedAlertEvents = `-- name: UndecidedAlertEvents :many
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE ae.org_id = $1
   AND NOT EXISTS (
     SELECT 1 FROM alert_notify_state s
@@ -726,17 +735,18 @@ type UndecidedAlertEventsParams struct {
 }
 
 type UndecidedAlertEventsRow struct {
-	EventID  uuid.UUID `json:"event_id"`
-	AlertID  uuid.UUID `json:"alert_id"`
-	HostID   uuid.UUID `json:"host_id"`
-	HostName string    `json:"host_name"`
-	CheckKey string    `json:"check_key"`
-	Item     string    `json:"item"`
-	Metric   string    `json:"metric"`
-	Severity string    `json:"severity"`
-	Kind     string    `json:"kind"`
-	At       time.Time `json:"at"`
-	Detail   *string   `json:"detail"`
+	EventID   uuid.UUID   `json:"event_id"`
+	AlertID   uuid.UUID   `json:"alert_id"`
+	HostID    pgtype.UUID `json:"host_id"`
+	ClusterID pgtype.UUID `json:"cluster_id"`
+	HostName  string      `json:"host_name"`
+	CheckKey  string      `json:"check_key"`
+	Item      string      `json:"item"`
+	Metric    string      `json:"metric"`
+	Severity  string      `json:"severity"`
+	Kind      string      `json:"kind"`
+	At        time.Time   `json:"at"`
+	Detail    *string     `json:"detail"`
 }
 
 // The follower's forward pass (spec "The follower"): every event in org
@@ -751,10 +761,13 @@ type UndecidedAlertEventsRow struct {
 // needs: the design's own "Resolution" section is explicit that severity
 // is "the one on the alerts row at the time the follower processes the
 // event, not a value frozen into the event" — so this reads a.severity
-// live rather than anything carried in ae.payload. Every joined column is
-// NOT NULL in its own table, so there is no UNION-style nullability
-// hazard here (see ListRouteSelections' own doc comment for what that
-// looks like when it does bite).
+// live rather than anything carried in ae.payload.
+//
+// A cluster alert (backlog 3.133a, migration 00141) has no host: hosts and
+// virt_clusters are both LEFT JOINed, and host_name falls back to the
+// cluster's name — an inner join on hosts would drop every cluster alert's
+// events here without a trace, which is the silent non-delivery the
+// spec's "Cluster alerts" section rules out.
 //
 // The anti-join names the organization on BOTH sides. Migration 00053
 // made a ledger row whose org_id disagrees with its event's impossible —
@@ -778,6 +791,7 @@ func (q *Queries) UndecidedAlertEvents(ctx context.Context, arg UndecidedAlertEv
 			&i.EventID,
 			&i.AlertID,
 			&i.HostID,
+			&i.ClusterID,
 			&i.HostName,
 			&i.CheckKey,
 			&i.Item,
