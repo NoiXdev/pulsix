@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,8 +29,10 @@ type Store interface {
 	// organization's clusters without nodes.
 	ApplyInventory(ctx context.Context, orgID, hostID uuid.UUID, inv Inventory, cluster ClusterState, node NodeState) error
 	HasGuests(ctx context.Context, orgID uuid.UUID) (bool, error)
-	LinkInputs(ctx context.Context, orgID uuid.UUID) ([]LinkGuest, []LinkHost, error)
+	LinkInputs(ctx context.Context, orgID uuid.UUID) ([]LinkGuest, []LinkHost, []HostLink, error)
 	UpdateLinks(ctx context.Context, orgID uuid.UUID, links []LinkResult) error
+	// SetHostLinks replaces the organization's remembered host links.
+	SetHostLinks(ctx context.Context, orgID uuid.UUID, links []HostLink) error
 
 	ListClusters(ctx context.Context, orgID uuid.UUID) ([]ClusterSummary, error)
 	Cluster(ctx context.Context, orgID, id uuid.UUID) (ClusterView, error)
@@ -58,15 +62,72 @@ type Service struct {
 	items  ItemForgetter
 	plugin PluginChecker
 	log    *slog.Logger
+	now    func() time.Time
+
+	// prints remembers, per host, the link inputs last relinked for: the
+	// guests a node reported ("g:" + node host id) and a host's
+	// identifiers ("f:" + host id). A relink runs only when one of them
+	// changed, or while a host is held for a missing guest (pending), or
+	// on the sweep (fix round 1, M11). The memory is per process: a
+	// restarted manager relinks once per host.
+	mu      sync.Mutex
+	prints  map[string]string
+	pending map[uuid.UUID]bool
 }
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithClock replaces the wall clock (the link grace period, the sweep).
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
 
 // NewService wires the service. items may be nil (nothing is forgotten,
 // for tests of the store alone); plugins may be nil (no hint).
-func NewService(store Store, items ItemForgetter, plugins PluginChecker, log *slog.Logger) *Service {
+func NewService(store Store, items ItemForgetter, plugins PluginChecker, log *slog.Logger, opts ...Option) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{store: store, items: items, plugin: plugins, log: log}
+	s := &Service{store: store, items: items, plugin: plugins, log: log, now: time.Now,
+		prints: map[string]string{}, pending: map[uuid.UUID]bool{}}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+// changed records print under key and reports whether it differs from the
+// last one, or the organization has a host held for a missing guest.
+func (s *Service) changed(orgID uuid.UUID, key, print string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prints[key] != print || s.pending[orgID]
+}
+
+func (s *Service) remember(orgID uuid.UUID, key, print string, pending bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key != "" {
+		s.prints[key] = print
+	}
+	s.pending[orgID] = pending
+}
+
+func (s *Service) forget(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.prints, key)
+}
+
+// guestPrint is what of a node's guests the link rule reads.
+func guestPrint(inv Inventory) string {
+	rows := make([]string, len(inv.Guests))
+	for i, g := range inv.Guests {
+		macs := append([]string(nil), g.MACs...)
+		sort.Strings(macs)
+		rows[i] = strings.Join([]string{g.Type, g.ID, g.Status, strings.ToLower(g.SMBIOSUUID), strings.ToLower(strings.Join(macs, ","))}, "|")
+	}
+	sort.Strings(rows)
+	return inv.Identity + "\n" + strings.Join(rows, "\n")
 }
 
 // forgetPrefixes are the items the inventory is authoritative for: a
@@ -83,6 +144,9 @@ func (s *Service) RecordInventory(ctx context.Context, orgID, hostID uuid.UUID, 
 		return err
 	}
 	cluster, node := statesOf(inv)
+	key, print := "g:"+hostID.String(), guestPrint(inv)
+	relink := s.changed(orgID, key, print)
+	pending := false
 	err := s.store.InTx(ctx, orgID, func(ctx context.Context) error {
 		if err := s.store.Lock(ctx, orgID); err != nil {
 			return err
@@ -90,10 +154,19 @@ func (s *Service) RecordInventory(ctx context.Context, orgID, hostID uuid.UUID, 
 		if err := s.store.ApplyInventory(ctx, orgID, hostID, inv, cluster, node); err != nil {
 			return err
 		}
-		return s.relinkLocked(ctx, orgID)
+		if !relink {
+			return nil
+		}
+		var err error
+		pending, err = s.relinkLocked(ctx, orgID)
+		return err
 	})
 	if err != nil {
+		s.forget(key)
 		return fmt.Errorf("record inventory: %w", err)
+	}
+	if relink {
+		s.remember(orgID, key, print, pending)
 	}
 	s.forgetGone(ctx, orgID, hostID, inv)
 	return nil
@@ -176,27 +249,53 @@ func (s *Service) forgetGone(ctx context.Context, orgID, hostID uuid.UUID, inv I
 }
 
 // HostFactsChanged relinks the organization's guests after a host
-// reported facts carrying a machine_uuid or macs; nothing happens in an
-// organization without guests.
-func (s *Service) HostFactsChanged(ctx context.Context, orgID uuid.UUID) error {
-	has, err := s.store.HasGuests(ctx, orgID)
-	if err != nil || !has {
-		return err
+// reported its identifiers (machine_uuid, macs), when they differ from the
+// last ones this process relinked for; nothing happens in an organization
+// without guests.
+func (s *Service) HostFactsChanged(ctx context.Context, orgID, hostID uuid.UUID, machineUUID, macs string) error {
+	key, print := "f:"+hostID.String(), strings.ToLower(machineUUID)+"|"+strings.ToLower(macs)
+	if !s.changed(orgID, key, print) {
+		return nil
 	}
-	return s.store.InTx(ctx, orgID, func(ctx context.Context) error {
-		if err := s.store.Lock(ctx, orgID); err != nil {
-			return err
-		}
-		return s.relinkLocked(ctx, orgID)
-	})
-}
-
-func (s *Service) relinkLocked(ctx context.Context, orgID uuid.UUID) error {
-	guests, hosts, err := s.store.LinkInputs(ctx, orgID)
+	has, err := s.store.HasGuests(ctx, orgID)
 	if err != nil {
 		return err
 	}
-	results := decideLinks(guests, hosts)
+	if !has {
+		s.remember(orgID, key, print, false)
+		return nil
+	}
+	return s.Relink(ctx, orgID, key, print)
+}
+
+// Relink runs one link pass over the organization (the sweep, and a
+// changed host); key and print, when key is set, are recorded as relinked.
+func (s *Service) Relink(ctx context.Context, orgID uuid.UUID, key, print string) error {
+	pending := false
+	err := s.store.InTx(ctx, orgID, func(ctx context.Context) error {
+		if err := s.store.Lock(ctx, orgID); err != nil {
+			return err
+		}
+		var err error
+		pending, err = s.relinkLocked(ctx, orgID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("relink: %w", err)
+	}
+	s.remember(orgID, key, print, pending)
+	return nil
+}
+
+// relinkLocked runs the link rule and writes what changed. It reports
+// whether a host is held for a missing guest, so the next inventories
+// relink until the grace period has decided.
+func (s *Service) relinkLocked(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	guests, hosts, links, err := s.store.LinkInputs(ctx, orgID)
+	if err != nil {
+		return false, err
+	}
+	results, kept := decideLinks(guests, hosts, links, s.now())
 	var changed []LinkResult
 	for i, r := range results {
 		g := guests[i]
@@ -204,10 +303,39 @@ func (s *Service) relinkLocked(ctx context.Context, orgID uuid.UUID) error {
 			changed = append(changed, r)
 		}
 	}
-	if len(changed) == 0 {
-		return nil
+	if len(changed) > 0 {
+		if err := s.store.UpdateLinks(ctx, orgID, changed); err != nil {
+			return false, err
+		}
 	}
-	return s.store.UpdateLinks(ctx, orgID, changed)
+	pending := false
+	for _, l := range kept {
+		pending = pending || l.MissingSince != nil
+	}
+	if !sameLinks(links, kept) {
+		if err := s.store.SetHostLinks(ctx, orgID, kept); err != nil {
+			return false, err
+		}
+	}
+	return pending, nil
+}
+
+func sameLinks(a, b []HostLink) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	byHost := make(map[uuid.UUID]HostLink, len(a))
+	for _, l := range a {
+		byHost[l.HostID] = l
+	}
+	for _, l := range b {
+		o, ok := byHost[l.HostID]
+		if !ok || o.ClusterID != l.ClusterID || o.GuestID != l.GuestID || (o.MissingSince == nil) != (l.MissingSince == nil) ||
+			(o.MissingSince != nil && !o.MissingSince.Equal(*l.MissingSince)) {
+			return false
+		}
+	}
+	return true
 }
 
 func sameID(a, b *uuid.UUID) bool {

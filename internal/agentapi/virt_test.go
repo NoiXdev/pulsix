@@ -33,7 +33,7 @@ func (f *fakeVirt) RecordInventory(_ context.Context, _, hostID uuid.UUID, inv v
 	return f.err
 }
 
-func (f *fakeVirt) HostFactsChanged(context.Context, uuid.UUID) error {
+func (f *fakeVirt) HostFactsChanged(context.Context, uuid.UUID, uuid.UUID, string, string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.relinked++

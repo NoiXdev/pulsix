@@ -19,6 +19,8 @@ type fakeStore struct {
 	guests   []LinkGuest
 	hosts    []LinkHost
 	updated  []LinkResult
+	links    []HostLink
+	relinks  int
 	hasGuest bool
 	err      error
 	pve      string
@@ -35,8 +37,13 @@ func (f *fakeStore) ApplyInventory(_ context.Context, _, _ uuid.UUID, inv Invent
 	return f.err
 }
 func (f *fakeStore) HasGuests(context.Context, uuid.UUID) (bool, error) { return f.hasGuest, nil }
-func (f *fakeStore) LinkInputs(context.Context, uuid.UUID) ([]LinkGuest, []LinkHost, error) {
-	return f.guests, f.hosts, nil
+func (f *fakeStore) LinkInputs(context.Context, uuid.UUID) ([]LinkGuest, []LinkHost, []HostLink, error) {
+	f.relinks++
+	return f.guests, f.hosts, f.links, nil
+}
+func (f *fakeStore) SetHostLinks(_ context.Context, _ uuid.UUID, l []HostLink) error {
+	f.links = l
+	return nil
 }
 func (f *fakeStore) UpdateLinks(_ context.Context, _ uuid.UUID, l []LinkResult) error {
 	f.updated = append(f.updated, l...)
@@ -156,16 +163,61 @@ func TestRelinkWritesOnlyChanges(t *testing.T) {
 			{ClusterID: c, ID: "101", Type: "qemu", UUID: "u1", State: LinkLinked, Match: &h},
 			{ClusterID: c, ID: "102", Type: "qemu", UUID: "u2"},
 		},
+		links: []HostLink{{HostID: h, ClusterID: c, GuestID: "101"}},
 		hosts: []LinkHost{{ID: h, UUID: "u1"}, {ID: uuid.New(), UUID: "u2"}}}
-	if err := NewService(st, nil, nil, nil).HostFactsChanged(context.Background(), uuid.New()); err != nil {
+	s := NewService(st, nil, nil, nil)
+	org, host := uuid.New(), uuid.New()
+	if err := s.HostFactsChanged(context.Background(), org, host, "u2", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.updated) != 1 || st.updated[0].ID != "102" || st.updated[0].State != LinkLinked {
 		t.Fatalf("updated = %+v", st.updated)
 	}
+	// The same identifiers again: no pass (fix round 1, M11).
+	if err := s.HostFactsChanged(context.Background(), org, host, "U2", ""); err != nil || st.relinks != 1 {
+		t.Fatalf("relinks = %d, %v", st.relinks, err)
+	}
+	if err := s.HostFactsChanged(context.Background(), org, host, "u3", ""); err != nil || st.relinks != 2 {
+		t.Fatalf("a changed identifier did not relink: %d", st.relinks)
+	}
 	st = &fakeStore{}
-	if err := NewService(st, nil, nil, nil).HostFactsChanged(context.Background(), uuid.New()); err != nil || st.updated != nil {
+	if err := NewService(st, nil, nil, nil).HostFactsChanged(context.Background(), uuid.New(), uuid.New(), "u", ""); err != nil || st.relinks != 0 {
 		t.Fatal("an organization without guests is relinked")
+	}
+}
+
+// TestInventoryRelinksOnlyOnChange (fix round 1, M11): an inventory whose
+// guests read the same as the last one does not relink, unless a host of
+// the organization is held for a missing guest.
+func TestInventoryRelinksOnlyOnChange(t *testing.T) {
+	st := &fakeStore{}
+	s := NewService(st, nil, nil, nil)
+	org, host := uuid.New(), uuid.New()
+	inv := sampleInventory()
+	for i := 0; i < 3; i++ {
+		inv.At = inv.At.Add(time.Minute)
+		inv.Guests[0].CPU = float64(i) // not a link input
+		if err := s.RecordInventory(context.Background(), org, host, inv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st.relinks != 1 {
+		t.Fatalf("relinks = %d, want 1", st.relinks)
+	}
+	inv.Guests[0].Status = "stopped"
+	_ = s.RecordInventory(context.Background(), org, host, inv)
+	if st.relinks != 2 {
+		t.Fatalf("a status change did not relink: %d", st.relinks)
+	}
+	// A held host keeps every inventory relinking until it is decided.
+	h, c := uuid.New(), uuid.New()
+	since := time.Now()
+	st.links = []HostLink{{HostID: h, ClusterID: c, GuestID: "100", MissingSince: &since}}
+	inv.Guests[0].Status = "running"
+	_ = s.RecordInventory(context.Background(), org, host, inv)
+	_ = s.RecordInventory(context.Background(), org, host, inv)
+	if st.relinks != 4 {
+		t.Fatalf("relinks while held = %d, want 4", st.relinks)
 	}
 }
 

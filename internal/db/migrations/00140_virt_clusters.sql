@@ -90,6 +90,23 @@ CREATE TABLE virt_storages (
   FOREIGN KEY (org_id, node_host_id) REFERENCES virt_nodes (org_id, host_id) ON DELETE CASCADE
 );
 
+-- A host's remembered link to the guest its own agent runs in (fix round
+-- 1, B1): keyed by cluster and guest id rather than living on the guest
+-- row, so it survives the row's deletion while a guest migrates (the old
+-- node may report first) or misses a round. missing_since is when the
+-- guest was last found absent or no longer matching; the host is held for
+-- the grace period (internal/virt, linkGrace) and no other guest takes it.
+CREATE TABLE virt_host_links (
+  host_id       uuid PRIMARY KEY,
+  org_id        uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+  cluster_id    uuid NOT NULL,
+  guest_id      text NOT NULL,
+  missing_since timestamptz,
+  UNIQUE (org_id, host_id),
+  FOREIGN KEY (org_id, host_id) REFERENCES hosts (org_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (org_id, cluster_id) REFERENCES virt_clusters (org_id, id) ON DELETE CASCADE
+);
+
 ALTER TABLE virt_clusters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE virt_clusters FORCE ROW LEVEL SECURITY;
 CREATE POLICY org_isolation ON virt_clusters
@@ -118,8 +135,16 @@ CREATE POLICY org_isolation ON virt_storages
 CREATE POLICY org_isolation_bypass ON virt_storages
   USING (current_setting('pulsix.org_id', true) IS NULL OR current_setting('pulsix.org_id', true) = '');
 
+ALTER TABLE virt_host_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE virt_host_links FORCE ROW LEVEL SECURITY;
+CREATE POLICY org_isolation ON virt_host_links
+  USING (org_id = NULLIF(current_setting('pulsix.org_id', true), '')::uuid);
+CREATE POLICY org_isolation_bypass ON virt_host_links
+  USING (current_setting('pulsix.org_id', true) IS NULL OR current_setting('pulsix.org_id', true) = '');
+
 -- +goose Down
 -- Development databases only (docs/upgrades.md: migrations only go up).
+DROP TABLE virt_host_links;
 DROP TABLE virt_storages;
 DROP TABLE virt_guests;
 DROP TABLE virt_nodes;

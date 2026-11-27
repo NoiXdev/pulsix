@@ -1213,6 +1213,14 @@ type VirtGuest struct {
 	ReportedAt     time.Time          `json:"reported_at"`
 }
 
+type VirtHostLink struct {
+	HostID       uuid.UUID          `json:"host_id"`
+	OrgID        uuid.UUID          `json:"org_id"`
+	ClusterID    uuid.UUID          `json:"cluster_id"`
+	GuestID      string             `json:"guest_id"`
+	MissingSince pgtype.Timestamptz `json:"missing_since"`
+}
+
 type VirtNode struct {
 	HostID     uuid.UUID `json:"host_id"`
 	OrgID      uuid.UUID `json:"org_id"`

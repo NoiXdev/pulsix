@@ -83,6 +83,21 @@ FROM jsonb_to_recordset(sqlc.arg(links)::jsonb)
   AS u(cluster_id uuid, guest_id text, link_state text, match_host_id uuid)
 WHERE g.org_id = sqlc.arg(org_id) AND g.cluster_id = u.cluster_id AND g.guest_id = u.guest_id;
 
+-- name: ListVirtHostLinks :many
+SELECT host_id, cluster_id, guest_id, missing_since FROM virt_host_links WHERE org_id = sqlc.arg(org_id) ORDER BY host_id;
+
+-- name: DeleteVirtHostLinks :exec
+DELETE FROM virt_host_links WHERE org_id = sqlc.arg(org_id);
+
+-- name: InsertVirtHostLinks :exec
+INSERT INTO virt_host_links (host_id, org_id, cluster_id, guest_id, missing_since)
+SELECT l.host_id, sqlc.arg(org_id)::uuid, l.cluster_id, l.guest_id, l.missing_since
+FROM jsonb_to_recordset(sqlc.arg(links)::jsonb) AS l(host_id uuid, cluster_id uuid, guest_id text, missing_since timestamptz)
+-- A host or cluster deleted since the pass read them has no row left to
+-- remember.
+WHERE EXISTS (SELECT 1 FROM hosts h WHERE h.org_id = sqlc.arg(org_id) AND h.id = l.host_id)
+  AND EXISTS (SELECT 1 FROM virt_clusters c WHERE c.org_id = sqlc.arg(org_id) AND c.id = l.cluster_id);
+
 -- name: ListVirtClusters :many
 -- Clusters with at least one node (a cluster whose last node's host was
 -- deleted is hidden until the next inventory removes it).

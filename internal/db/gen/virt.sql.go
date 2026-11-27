@@ -48,6 +48,15 @@ func (q *Queries) DeleteVirtGuestsGone(ctx context.Context, arg DeleteVirtGuests
 	return err
 }
 
+const deleteVirtHostLinks = `-- name: DeleteVirtHostLinks :exec
+DELETE FROM virt_host_links WHERE org_id = $1
+`
+
+func (q *Queries) DeleteVirtHostLinks(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteVirtHostLinks, orgID)
+	return err
+}
+
 const deleteVirtNodeGuestsElsewhere = `-- name: DeleteVirtNodeGuestsElsewhere :exec
 DELETE FROM virt_guests WHERE org_id = $1 AND node_host_id = $2 AND cluster_id <> $3
 `
@@ -165,6 +174,26 @@ func (q *Queries) HostPVEVersion(ctx context.Context, arg HostPVEVersionParams) 
 	var column_1 string
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const insertVirtHostLinks = `-- name: InsertVirtHostLinks :exec
+INSERT INTO virt_host_links (host_id, org_id, cluster_id, guest_id, missing_since)
+SELECT l.host_id, $1::uuid, l.cluster_id, l.guest_id, l.missing_since
+FROM jsonb_to_recordset($2::jsonb) AS l(host_id uuid, cluster_id uuid, guest_id text, missing_since timestamptz)
+WHERE EXISTS (SELECT 1 FROM hosts h WHERE h.org_id = $1 AND h.id = l.host_id)
+  AND EXISTS (SELECT 1 FROM virt_clusters c WHERE c.org_id = $1 AND c.id = l.cluster_id)
+`
+
+type InsertVirtHostLinksParams struct {
+	OrgID uuid.UUID `json:"org_id"`
+	Links []byte    `json:"links"`
+}
+
+// A host or cluster deleted since the pass read them has no row left to
+// remember.
+func (q *Queries) InsertVirtHostLinks(ctx context.Context, arg InsertVirtHostLinksParams) error {
+	_, err := q.db.Exec(ctx, insertVirtHostLinks, arg.OrgID, arg.Links)
+	return err
 }
 
 const insertVirtStorages = `-- name: InsertVirtStorages :exec
@@ -462,6 +491,42 @@ func (q *Queries) ListVirtGuestsMatchingHost(ctx context.Context, arg ListVirtGu
 			&i.ClusterID,
 			&i.Kind,
 			&i.ClusterName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVirtHostLinks = `-- name: ListVirtHostLinks :many
+SELECT host_id, cluster_id, guest_id, missing_since FROM virt_host_links WHERE org_id = $1 ORDER BY host_id
+`
+
+type ListVirtHostLinksRow struct {
+	HostID       uuid.UUID          `json:"host_id"`
+	ClusterID    uuid.UUID          `json:"cluster_id"`
+	GuestID      string             `json:"guest_id"`
+	MissingSince pgtype.Timestamptz `json:"missing_since"`
+}
+
+func (q *Queries) ListVirtHostLinks(ctx context.Context, orgID uuid.UUID) ([]ListVirtHostLinksRow, error) {
+	rows, err := q.db.Query(ctx, listVirtHostLinks, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVirtHostLinksRow
+	for rows.Next() {
+		var i ListVirtHostLinksRow
+		if err := rows.Scan(
+			&i.HostID,
+			&i.ClusterID,
+			&i.GuestID,
+			&i.MissingSince,
 		); err != nil {
 			return nil, err
 		}

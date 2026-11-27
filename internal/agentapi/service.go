@@ -107,7 +107,7 @@ type ProbesPort interface {
 // inventories with a server log, still acknowledged.
 type VirtPort interface {
 	RecordInventory(ctx context.Context, orgID, hostID uuid.UUID, inv virt.Inventory) error
-	HostFactsChanged(ctx context.Context, orgID uuid.UUID) error
+	HostFactsChanged(ctx context.Context, orgID, hostID uuid.UUID, machineUUID, macs string) error
 }
 
 // Deps wires the service's dependencies.

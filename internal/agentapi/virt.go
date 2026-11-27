@@ -32,7 +32,7 @@ func (s *Service) relinkAfterFacts(ctx context.Context, agent agents.AgentIdenti
 	if s.deps.Virt == nil || (facts["machine_uuid"] == "" && facts["macs"] == "") {
 		return
 	}
-	if err := s.deps.Virt.HostFactsChanged(ctx, agent.OrgID); err != nil {
+	if err := s.deps.Virt.HostFactsChanged(ctx, agent.OrgID, agent.HostID, facts["machine_uuid"], facts["macs"]); err != nil {
 		s.logger().WarnContext(ctx, "relink guests after facts; the next facts or inventory relinks again",
 			"org_id", agent.OrgID, "host_id", agent.HostID, "err", err)
 	}

@@ -179,10 +179,10 @@ func (st *SQLStore) HasGuests(ctx context.Context, orgID uuid.UUID) (bool, error
 	return has, nil
 }
 
-func (st *SQLStore) LinkInputs(ctx context.Context, orgID uuid.UUID) ([]LinkGuest, []LinkHost, error) {
+func (st *SQLStore) LinkInputs(ctx context.Context, orgID uuid.UUID) ([]LinkGuest, []LinkHost, []HostLink, error) {
 	grows, err := st.q.ListVirtLinkGuests(ctx, orgID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list link guests: %w", err)
+		return nil, nil, nil, fmt.Errorf("list link guests: %w", err)
 	}
 	guests := make([]LinkGuest, len(grows))
 	for i, r := range grows {
@@ -191,13 +191,50 @@ func (st *SQLStore) LinkInputs(ctx context.Context, orgID uuid.UUID) ([]LinkGues
 	}
 	hrows, err := st.q.ListVirtLinkHosts(ctx, orgID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list link hosts: %w", err)
+		return nil, nil, nil, fmt.Errorf("list link hosts: %w", err)
 	}
 	hosts := make([]LinkHost, len(hrows))
 	for i, r := range hrows {
 		hosts[i] = LinkHost{ID: r.ID, UUID: strings.ToLower(strings.TrimSpace(r.MachineUuid)), MACs: splitList(r.Macs)}
 	}
-	return guests, hosts, nil
+	lrows, err := st.q.ListVirtHostLinks(ctx, orgID)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("list host links: %w", err)
+	}
+	links := make([]HostLink, len(lrows))
+	for i, r := range lrows {
+		links[i] = HostLink{HostID: r.HostID, ClusterID: r.ClusterID, GuestID: r.GuestID, MissingSince: db.TimePtr(r.MissingSince)}
+	}
+	return guests, hosts, links, nil
+}
+
+type hostLinkRow struct {
+	HostID       uuid.UUID  `json:"host_id"`
+	ClusterID    uuid.UUID  `json:"cluster_id"`
+	GuestID      string     `json:"guest_id"`
+	MissingSince *time.Time `json:"missing_since"`
+}
+
+// SetHostLinks replaces the organization's remembered host links.
+func (st *SQLStore) SetHostLinks(ctx context.Context, orgID uuid.UUID, links []HostLink) error {
+	if err := st.q.DeleteVirtHostLinks(ctx, orgID); err != nil {
+		return fmt.Errorf("delete host links: %w", err)
+	}
+	if len(links) == 0 {
+		return nil
+	}
+	rows := make([]hostLinkRow, len(links))
+	for i, l := range links {
+		rows[i] = hostLinkRow(l)
+	}
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	if err := st.q.InsertVirtHostLinks(ctx, gen.InsertVirtHostLinksParams{OrgID: orgID, Links: b}); err != nil {
+		return fmt.Errorf("insert host links: %w", err)
+	}
+	return nil
 }
 
 func (st *SQLStore) UpdateLinks(ctx context.Context, orgID uuid.UUID, links []LinkResult) error {

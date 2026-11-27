@@ -220,7 +220,7 @@ func TestLinksBothWays(t *testing.T) {
 		}
 	}
 	setFacts(t, d, h["clone"], `{"machine_uuid": "0F1E2D3C-0000-4000-8000-000000000101"}`)
-	if err := s.HostFactsChanged(ctx, org); err != nil {
+	if err := s.HostFactsChanged(ctx, org, h["clone"], "0F1E2D3C-0000-4000-8000-000000000101", ""); err != nil {
 		t.Fatal(err)
 	}
 	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest != nil || hv.Ambiguous {
@@ -234,7 +234,7 @@ func TestLinksBothWays(t *testing.T) {
 	if _, err := d.Pool().Exec(ctx, `DELETE FROM hosts WHERE id = $1`, h["clone"]); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.HostFactsChanged(ctx, org); err != nil {
+	if err := s.Relink(ctx, org, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest == nil {
@@ -258,4 +258,45 @@ func TestContestedHostIsAmbiguous(t *testing.T) {
 	if err != nil || hv.Guest != nil || !hv.Ambiguous {
 		t.Fatalf("web = %+v, %v", hv, err)
 	}
+}
+
+// TestMigrationKeepsTheLinkFromARestoredCopy (fix round 1, B1): VM 100 is
+// linked to its host; a restored copy 900 carries the same UUID. 100
+// migrates from pve1 to pve2 and pve1 reports first: the host stays with
+// 100 throughout and after the move.
+func TestMigrationKeepsTheLinkFromARestoredCopy(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-sticky", "pve1", "pve2", "web")
+	setFacts(t, d, h["web"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000100"}`)
+	s := virt.NewService(virt.NewSQLStore(d), nil, nil, nil)
+	scoped := db.WithOrgScope(ctx, org)
+	prod := vm("100", "running")
+	restore := vm("100", "stopped")
+	restore.ID = "900"
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.RecordInventory(ctx, org, h["pve1"], inv("pve1", prod)))
+	must(s.RecordInventory(ctx, org, h["pve2"], inv("pve2", restore)))
+	linkedTo := func(step string) {
+		t.Helper()
+		hv, err := s.Host(scoped, org, h["web"])
+		if err != nil || hv.Guest == nil || hv.Guest.GuestID != "100" {
+			t.Fatalf("%s: web = %+v, %v", step, hv.Guest, err)
+		}
+	}
+	linkedTo("steady")
+	// The old node reports first: 100 is nowhere for a round.
+	must(s.RecordInventory(ctx, org, h["pve1"], inv("pve1")))
+	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest != nil || hv.Ambiguous {
+		t.Fatalf("while 100 moves the restore took the host: %+v", hv.Guest)
+	}
+	must(s.RecordInventory(ctx, org, h["pve2"], inv("pve2", restore, prod)))
+	linkedTo("after the move")
+	// Further rounds keep it.
+	must(s.RecordInventory(ctx, org, h["pve2"], inv("pve2", prod, restore)))
+	linkedTo("later")
 }
