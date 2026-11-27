@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"errors"
+	"sync"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -31,15 +32,18 @@ const probeLaneDepth = 4
 //
 // The worker starts with the first message. Its failure ends the RPC at
 // once through trackedStream.fail; a clean end of the stream waits for it
-// to store what it holds (finish).
+// to store what it holds (finish). Every other end stops it (stop): the
+// queue is closed, and the worker returns as soon as the stream's context
+// ends, so no worker outlives its stream (review B1).
 type probeLane struct {
 	s       *Service
 	ctx     context.Context
 	agent   agents.AgentIdentity
 	tracked *trackedStream
 
-	queue   chan *agentpb.ProbeResults
-	started bool
+	queue     chan *agentpb.ProbeResults
+	started   bool
+	closeOnce sync.Once
 	// done is closed when the worker returns; err is its failure, read
 	// only after done.
 	done chan struct{}
@@ -61,6 +65,12 @@ func (l *probeLane) enqueue(msg *agentpb.ProbeResults) error {
 		l.started = true
 		go l.run()
 	}
+	// A failed lane takes nothing more, even with room in its queue.
+	select {
+	case <-l.done:
+		return l.err
+	default:
+	}
 	select {
 	case l.queue <- msg:
 		return nil
@@ -77,15 +87,33 @@ func (l *probeLane) finish() error {
 	if !l.started {
 		return nil
 	}
-	close(l.queue)
+	l.closeQueue()
 	<-l.done
 	return l.err
 }
 
+// stop closes the lane without waiting: the worker stores what it still
+// holds while the stream's context lives and returns once it ends (the
+// handler's return ends it). receiveMessages defers it, so every way out
+// of the loop stops the lane; after finish it does nothing.
+func (l *probeLane) stop() { l.closeQueue() }
+
+func (l *probeLane) closeQueue() { l.closeOnce.Do(func() { close(l.queue) }) }
+
 func (l *probeLane) run() {
 	defer close(l.done)
 	pacer := newIngestPacer(l.s.deps.Clock())
-	for msg := range l.queue {
+	for {
+		var msg *agentpb.ProbeResults
+		select {
+		case m, ok := <-l.queue:
+			if !ok {
+				return
+			}
+			msg = m
+		case <-l.ctx.Done():
+			return
+		}
 		if err := l.s.ingestProbeBatch(l.ctx, l.agent, pacer, l.tracked, msg); err != nil {
 			l.err = err
 			l.tracked.fail(err)

@@ -104,6 +104,7 @@ func (s *Service) receiveMessages(ctx context.Context, agent agents.AgentIdentit
 	// 3.136), so one waiting for its budget does not hold up the check
 	// results and heartbeats behind it.
 	lane := s.newProbeLane(ctx, agent, tracked)
+	defer lane.stop()
 	for {
 		msg, err := stream.Recv()
 		if err == io.EOF {

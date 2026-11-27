@@ -185,6 +185,13 @@ func (t *trackedStream) send(msg *agentpb.ManagerMessage) error {
 	}
 	t.sendMu.Lock()
 	defer t.sendMu.Unlock()
+	// Again under sendMu, as pushWriter does: the probe lane is a third
+	// sender, and the handler may return while it stores (review N2).
+	select {
+	case <-t.closed:
+		return errStreamClosed
+	default:
+	}
 	return t.stream.Send(msg)
 }
 
