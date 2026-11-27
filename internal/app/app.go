@@ -72,6 +72,7 @@ import (
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
+	"github.com/noixdev/pulsix/internal/virt"
 	"github.com/noixdev/pulsix/internal/workers"
 )
 
@@ -639,9 +640,13 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	jobsQueue.SetEnrollment(NewJobEnrollmentTokens(agentsSvc), auditRec)
 	agentStreams := agentapi.NewStreamRegistry()
 	agentsSvc.SetRevokeHook(agentStreams)
+	// Virtualization clusters (backlog 3.133): the nodes' inventories, the
+	// migration rule's item forget and the "turn Proxmox on" hint go
+	// through the checks service.
+	virtSvc := virt.NewService(virt.NewSQLStore(appDB), checksSvc, checksSvc, slog.Default())
 	agentSvc, err := agentapi.New(agentapi.Deps{
 		CA: caInst, Agents: agentsSvc, Audit: systemAuditor{auditRec},
-		Streams: agentStreams, Facts: agentsSvc, Checks: checksSvc,
+		Streams: agentStreams, Facts: agentsSvc, Checks: checksSvc, Virt: virtSvc,
 		// Probe vantage points (backlog 3.13a): capable agents read their
 		// assignments and store their results through the probe store.
 		Probes: probes.NewSQLStore(appDB),
@@ -779,7 +784,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		// group changes, the API asks the agent service to hand the
 		// affected hosts their freshly resolved set (api.CheckConfigPusher,
 		// satisfied by *agentapi.Service.PushHosts).
-		Checks: checksSvc, AgentPush: agentSvc,
+		Checks: checksSvc, AgentPush: agentSvc, Virt: virtSvc,
 		// The vantage points of the checks probed from several places
 		// (backlog 3.13a): the per-vantage tables the probe runner and the
 		// agent stream write, named through the host registry.

@@ -229,3 +229,28 @@ func (s *Service) closeAlerts(ctx context.Context, ref ItemRef, now time.Time) f
 		return nil
 	}
 }
+
+// ItemsOfCheck lists the items checkKey of hostID currently has values
+// for: what a virtualization inventory compares with the guests, storages
+// and members it lists (backlog 3.133).
+func (s *Service) ItemsOfCheck(ctx context.Context, orgID, hostID uuid.UUID, checkKey string) ([]string, error) {
+	return s.store.ItemsOfCheck(ctx, orgID, hostID, checkKey)
+}
+
+// HostRunsPlugin reports whether a check of plugin resolves for hostID,
+// from the manager's definitions or the host's agent.yaml (the host
+// page's "turn Proxmox monitoring on" hint, backlog 3.133).
+func (s *Service) HostRunsPlugin(ctx context.Context, orgID, hostID uuid.UUID, plugin string) (bool, error) {
+	set, err := s.ResolveHostWithLocal(ctx, orgID, hostID)
+	if err != nil {
+		return false, err
+	}
+	for _, list := range [][]Resolved{set.Checks, set.Local} {
+		for _, c := range list {
+			if c.Plugin == plugin {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}

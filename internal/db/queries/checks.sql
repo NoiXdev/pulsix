@@ -402,3 +402,10 @@ WHERE m.at < m.item_newest - make_interval(secs => sqlc.arg(period_seconds)::dou
   AND NOT (m.item_holding AND m.metric <> ALL(sqlc.arg(hold_metrics)::text[]))
 ORDER BY m.at, m.org_id, m.host_id, m.check_key, m.item, m.metric
 LIMIT sqlc.arg(lim);
+
+-- name: ListCheckItemsForKey :many
+-- The items one check key of a host currently has values for (backlog
+-- 3.133: what a virtualization inventory no longer lists is forgotten).
+SELECT DISTINCT item FROM check_current
+WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = sqlc.arg(check_key)
+ORDER BY item;

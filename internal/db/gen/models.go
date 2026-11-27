@@ -1178,6 +1178,62 @@ type UserPreference struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type VirtCluster struct {
+	ID         uuid.UUID `json:"id"`
+	OrgID      uuid.UUID `json:"org_id"`
+	Kind       string    `json:"kind"`
+	Identity   string    `json:"identity"`
+	Name       string    `json:"name"`
+	Standalone bool      `json:"standalone"`
+	Extra      []byte    `json:"extra"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type VirtGuest struct {
+	ClusterID      uuid.UUID          `json:"cluster_id"`
+	GuestID        string             `json:"guest_id"`
+	OrgID          uuid.UUID          `json:"org_id"`
+	NodeHostID     uuid.UUID          `json:"node_host_id"`
+	Type           string             `json:"type"`
+	Name           string             `json:"name"`
+	Status         string             `json:"status"`
+	ShouldRun      bool               `json:"should_run"`
+	HaState        string             `json:"ha_state"`
+	Cpu            float64            `json:"cpu"`
+	Cpus           float64            `json:"cpus"`
+	MemoryBytes    int64              `json:"memory_bytes"`
+	MemoryMaxBytes int64              `json:"memory_max_bytes"`
+	UptimeSeconds  int64              `json:"uptime_seconds"`
+	LastBackupAt   pgtype.Timestamptz `json:"last_backup_at"`
+	SmbiosUuid     string             `json:"smbios_uuid"`
+	Macs           []string           `json:"macs"`
+	LinkState      string             `json:"link_state"`
+	MatchHostID    pgtype.UUID        `json:"match_host_id"`
+	ReportedAt     time.Time          `json:"reported_at"`
+}
+
+type VirtNode struct {
+	HostID     uuid.UUID `json:"host_id"`
+	OrgID      uuid.UUID `json:"org_id"`
+	ClusterID  uuid.UUID `json:"cluster_id"`
+	Name       string    `json:"name"`
+	CheckKey   string    `json:"check_key"`
+	Extra      []byte    `json:"extra"`
+	ReportedAt time.Time `json:"reported_at"`
+}
+
+type VirtStorage struct {
+	NodeHostID uuid.UUID `json:"node_host_id"`
+	Name       string    `json:"name"`
+	OrgID      uuid.UUID `json:"org_id"`
+	Type       string    `json:"type"`
+	Shared     bool      `json:"shared"`
+	Active     bool      `json:"active"`
+	UsedBytes  int64     `json:"used_bytes"`
+	TotalBytes int64     `json:"total_bytes"`
+}
+
 type WebauthnCeremony struct {
 	ID        uuid.UUID   `json:"id"`
 	Kind      string      `json:"kind"`

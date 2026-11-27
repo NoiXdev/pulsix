@@ -51,6 +51,7 @@ import (
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
+	"github.com/noixdev/pulsix/internal/virt"
 	"github.com/noixdev/pulsix/internal/web"
 	"github.com/noixdev/pulsix/internal/workers"
 )
@@ -198,6 +199,9 @@ type Deps struct {
 	Notify *notify.Service
 	// Maintenance manages maintenance windows (spec 2026-09-18 §6).
 	Maintenance *maintenance.Service
+	// Virt is the virtualization clusters (backlog 3.133): the cluster
+	// list and view and a host's node and guest; see registerVirtRoutes.
+	Virt *virt.Service
 	// Calendar lays out schedule occurrences and maintenance windows
 	// (spec 2026-09-18 §8).
 	Calendar *calendar.Service

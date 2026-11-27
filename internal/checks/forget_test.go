@@ -23,6 +23,10 @@ func (f *fakeStore) ForgetItem(context.Context, checks.ItemRef, checks.ForgetSte
 	return false, f.err
 }
 
+func (f *fakeStore) ItemsOfCheck(context.Context, uuid.UUID, uuid.UUID, string) ([]string, error) {
+	return nil, f.err
+}
+
 func (f *fakeStore) ExpiredItems(context.Context, time.Time, time.Duration, int) ([]checks.ItemRef, error) {
 	return nil, f.err
 }

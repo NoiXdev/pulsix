@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -145,3 +146,12 @@ func (s *SQLStore) ExpiredItems(ctx context.Context, cutoff time.Time, period ti
 // the conversion to the statement's int32 can never wrap. The expiry loop
 // asks for far fewer per round (the spec's "a few thousand").
 const maxExpiredBatch = 100_000
+
+// ItemsOfCheck lists the items checkKey of hostID has current values for.
+func (s *SQLStore) ItemsOfCheck(ctx context.Context, orgID, hostID uuid.UUID, checkKey string) ([]string, error) {
+	items, err := s.q.ListCheckItemsForKey(ctx, gen.ListCheckItemsForKeyParams{OrgID: orgID, HostID: hostID, CheckKey: checkKey})
+	if err != nil {
+		return nil, fmt.Errorf("list items of check: %w", err)
+	}
+	return items, nil
+}

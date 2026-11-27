@@ -662,6 +662,40 @@ func (q *Queries) ListCheckDefinitions(ctx context.Context, orgID uuid.UUID) ([]
 	return items, nil
 }
 
+const listCheckItemsForKey = `-- name: ListCheckItemsForKey :many
+SELECT DISTINCT item FROM check_current
+WHERE org_id = $1 AND host_id = $2 AND check_key = $3
+ORDER BY item
+`
+
+type ListCheckItemsForKeyParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	HostID   uuid.UUID `json:"host_id"`
+	CheckKey string    `json:"check_key"`
+}
+
+// The items one check key of a host currently has values for (backlog
+// 3.133: what a virtualization inventory no longer lists is forgotten).
+func (q *Queries) ListCheckItemsForKey(ctx context.Context, arg ListCheckItemsForKeyParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listCheckItemsForKey, arg.OrgID, arg.HostID, arg.CheckKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var item string
+		if err := rows.Scan(&item); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiredItems = `-- name: ListExpiredItems :many
 WITH items AS (
   SELECT org_id, host_id, check_key, item, max(at) AS newest

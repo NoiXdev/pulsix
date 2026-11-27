@@ -74,6 +74,7 @@ import (
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
+	"github.com/noixdev/pulsix/internal/virt"
 	"github.com/noixdev/pulsix/internal/workers"
 )
 
@@ -193,6 +194,9 @@ type Server struct {
 	// how checksFixture.record seeds observations through s.Checks instead
 	// of a second, parallel ingest path.
 	Items *items.Service
+	// Virt is the virtualization clusters (backlog 3.133) on the test
+	// database: tests record inventories through it.
+	Virt *virt.Service
 	// Shared is the installation-owned definition/projection service
 	// (v0.2f), the same instance Deps.Shared carries — exposed here,
 	// exactly like Checks/Rules/Items, so SeedOrg can give a fixture org
@@ -786,6 +790,7 @@ func New(t *testing.T, opts ...Option) *Server {
 	// The maintenance service (v0.2d): group windows resolve through the
 	// same scope resolver runs use, exactly like production wiring
 	// (internal/app.Build).
+	s.Virt = virt.NewService(virt.NewSQLStore(d), s.Checks, s.Checks, nil)
 	maintenanceSvc := maintenance.NewService(maintenance.NewSQLStore(d), app.NewGroupHosts(resolver), time.Now, rand.Reader, nil)
 	schedulesSvc.SetMaintenance(maintenanceSvc)
 	// The alert-route surface (v0.4b Task 10), wired exactly like
@@ -882,6 +887,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		AgentPush:       s.Push,
 		Notify:          notifySvc,
 		Maintenance:     maintenanceSvc,
+		Virt:            s.Virt,
 		Calendar:        calendar.NewService(schedulesSvc, jobsSvc, maintenanceSvc, time.Now),
 		Alerts:          s.Alerts,
 		AlertRoutes:     s.AlertRoutes,

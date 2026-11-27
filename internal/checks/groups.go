@@ -186,6 +186,9 @@ type Store interface {
 	// reports false — with nothing changed — when Proceed declined or no
 	// current row was deleted.
 	ForgetItem(ctx context.Context, ref ItemRef, steps ForgetSteps) (bool, error)
+	// ItemsOfCheck lists the items one check key of a host has current
+	// values for (backlog 3.133).
+	ItemsOfCheck(ctx context.Context, orgID, hostID uuid.UUID, checkKey string) ([]string, error)
 	// ExpiredItems lists up to limit items, across every organization,
 	// whose newest reading is older than cutoff while their host has a
 	// reading newer than that item's newest plus period — oldest first.

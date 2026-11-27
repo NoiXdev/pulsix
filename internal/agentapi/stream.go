@@ -28,6 +28,7 @@ import (
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/grpcsrv"
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
+	"github.com/noixdev/pulsix/internal/virt"
 )
 
 // AgentStream implements agentpb.AgentServiceServer.AgentStream. Opening
@@ -120,7 +121,7 @@ func (s *Service) receiveMessages(ctx context.Context, agent agents.AgentIdentit
 			return procErr
 		})
 		if err != nil {
-			if errors.Is(err, agents.ErrInvalidInput) || errors.Is(err, errCheckResultsRejected) {
+			if errors.Is(err, agents.ErrInvalidInput) || errors.Is(err, errCheckResultsRejected) || errors.Is(err, virt.ErrInvalidInput) {
 				// A facts or check-results push over the respective
 				// contract's bounds is the caller's fault, not the
 				// server's — the agent's own collector normalizes, so
@@ -197,7 +198,13 @@ func (s *Service) process(ctx context.Context, agent agents.AgentIdentity, msg *
 				"serial", agent.Serial, "host_id", agent.HostID)
 			return reply{}, nil
 		}
-		return reply{}, s.deps.Facts.RecordFacts(ctx, agent.OrgID, agent.HostID, body.Facts.GetValues())
+		if err := s.deps.Facts.RecordFacts(ctx, agent.OrgID, agent.HostID, body.Facts.GetValues()); err != nil {
+			return reply{}, err
+		}
+		s.relinkAfterFacts(ctx, agent, body.Facts.GetValues())
+		return reply{}, nil
+	case *agentpb.AgentMessage_VirtualizationInventory:
+		return reply{}, s.recordInventory(ctx, agent, body.VirtualizationInventory)
 	case *agentpb.AgentMessage_CheckResults:
 		return reply{}, s.recordCheckResults(ctx, agent, body.CheckResults)
 	case *agentpb.AgentMessage_ProbeResults:

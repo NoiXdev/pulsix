@@ -39,6 +39,7 @@ import (
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/versioncompat"
+	"github.com/noixdev/pulsix/internal/virt"
 )
 
 // The agent Enroll rate limit mirrors the worker one (grpcsrv's
@@ -100,6 +101,15 @@ type ProbesPort interface {
 	RecordVantage(ctx context.Context, orgID uuid.UUID, vantage string, obs []checks.Observation) error
 }
 
+// VirtPort is the virtualization-cluster domain (backlog 3.133): a node's
+// inventory, and a relink after a host reported identifiers a guest can
+// match. *virt.Service is the production implementation. Nil drops
+// inventories with a server log, still acknowledged.
+type VirtPort interface {
+	RecordInventory(ctx context.Context, orgID, hostID uuid.UUID, inv virt.Inventory) error
+	HostFactsChanged(ctx context.Context, orgID uuid.UUID) error
+}
+
 // Deps wires the service's dependencies.
 type Deps struct {
 	// CA signs the agent's certificate requests and supplies the CA PEM
@@ -124,6 +134,9 @@ type Deps struct {
 	// results (backlog 3.13a); nil sends no ProbeConfig and drops probe
 	// results with a server log (see ProbesPort).
 	Probes ProbesPort
+	// Virt stores virtualization inventories and relinks guests after
+	// facts (backlog 3.133); nil drops inventories with a server log.
+	Virt VirtPort
 	// Clock drives the enrollment rate limit; nil uses time.Now.
 	Clock func() time.Time
 	// Sleep waits for d or until ctx ends, returning ctx's error in that

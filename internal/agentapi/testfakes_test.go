@@ -909,7 +909,7 @@ func newHarnessWithProbes(t *testing.T) *harness {
 	return newHarnessFull(t, true, newFakeChecks(), nil, newFakeProbes(), "")
 }
 
-func newHarnessFull(t *testing.T, withFacts bool, checksPort *fakeChecks, realPort ChecksPort, probesPort *fakeProbes, version string) *harness {
+func newHarnessFull(t *testing.T, withFacts bool, checksPort *fakeChecks, realPort ChecksPort, probesPort *fakeProbes, version string, opts ...func(*Deps)) *harness {
 	t.Helper()
 	h := &harness{
 		t:     t,
@@ -948,6 +948,9 @@ func newHarnessFull(t *testing.T, withFacts bool, checksPort *fakeChecks, realPo
 	if probesPort != nil {
 		h.probes = probesPort
 		deps.Probes = probesPort
+	}
+	for _, o := range opts {
+		o(&deps)
 	}
 	h.svc, err = New(deps)
 	if err != nil {
