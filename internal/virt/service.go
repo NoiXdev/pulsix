@@ -154,6 +154,10 @@ func (s *Service) RecordInventory(ctx context.Context, orgID, hostID uuid.UUID, 
 	if err := inv.validate(); err != nil {
 		return err
 	}
+	// What the manager stores as "reported at" is its own clock at receipt
+	// (fix round 2, N2): a node whose clock is behind would otherwise look
+	// silent to the sweep and be removed and recreated every round.
+	inv.At = s.now()
 	cluster, node := statesOf(inv)
 	key, print := "g:"+hostID.String(), guestPrint(inv)
 	relink := s.changed(orgID, key, print)

@@ -357,12 +357,16 @@ func TestSweepRemovesNodesThatNoLongerBelong(t *testing.T) {
 	clock := at0.Add(time.Hour)
 	runs := runsOn{h["pve1"]: true, h["pve2"]: true, h["pve3"]: true}
 	s := virt.NewService(virt.NewSQLStore(d), nil, runs, nil, virt.WithClock(func() time.Time { return clock }))
-	old := inv("pve3", vm("301", "running"))
-	old.At = at0.Add(-30 * 24 * time.Hour)
+	// pve3 last reported 30 days ago, by the manager's clock.
+	clock = at0.Add(-30 * 24 * time.Hour)
+	if err := s.RecordInventory(ctx, org, h["pve3"], inv("pve3", vm("301", "running"))); err != nil {
+		t.Fatal(err)
+	}
+	clock = at0.Add(time.Hour)
 	for _, step := range []struct {
 		host uuid.UUID
 		inv  virt.Inventory
-	}{{h["pve1"], inv("pve1", vm("101", "running"))}, {h["pve2"], inv("pve2", vm("201", "running"))}, {h["pve3"], old}} {
+	}{{h["pve1"], inv("pve1", vm("101", "running"))}, {h["pve2"], inv("pve2", vm("201", "running"))}} {
 		if err := s.RecordInventory(ctx, org, step.host, step.inv); err != nil {
 			t.Fatal(err)
 		}
@@ -400,5 +404,26 @@ func TestSweepRemovesNodesThatNoLongerBelong(t *testing.T) {
 	}
 	if cs, _ := s.ListClusters(scoped, org); len(cs) != 0 {
 		t.Fatalf("clusters = %+v", cs)
+	}
+}
+
+// TestSweepUsesTheManagersClock (fix round 2, N2): a node whose own clock
+// is a month behind reports now; the sweep keeps it.
+func TestSweepUsesTheManagersClock(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-clock", "pve1")
+	clock := at0
+	s := virt.NewService(virt.NewSQLStore(d), nil, runsOn{h["pve1"]: true}, nil, virt.WithClock(func() time.Time { return clock }))
+	late := inv("pve1", vm("101", "running"))
+	late.At = at0.Add(-30 * 24 * time.Hour)
+	if err := s.RecordInventory(ctx, org, h["pve1"], late); err != nil {
+		t.Fatal(err)
+	}
+	clock = at0.Add(10 * time.Minute)
+	if removed, err := s.Sweep(ctx, 7*24*time.Hour); err != nil || removed != 0 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	if c := onlyCluster(t, s, org); c.Nodes != 1 {
+		t.Fatalf("cluster = %+v", c)
 	}
 }
