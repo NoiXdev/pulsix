@@ -120,6 +120,9 @@ func changedOne(n int64, err error) error {
 // subscribed to those kinds must not hear of an acknowledgement given an
 // hour ago on another episode.
 func (s *SQLStore) open(ctx context.Context, q *gen.Queries, orgID uuid.UUID, a Action) error {
+	if a.Subject.Merged() {
+		return s.openMerged(ctx, q, orgID, a)
+	}
 	params := gen.InsertAlertParams{
 		OrgID: orgID, HostID: a.Subject.HostID, Scope: string(a.Subject.Scope),
 		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric,

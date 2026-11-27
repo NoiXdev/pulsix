@@ -333,10 +333,12 @@ SELECT org_id, id, @now, 'closed' FROM forgotten;
 -- rules.sql's GetHostPresence decides absence from. 'epoch' stands in
 -- for a host without an agent, as it does there.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = @org_id AND a.id = @id;
 
 -- name: ListAlerts :many
@@ -380,16 +382,19 @@ WHERE a.org_id = @org_id AND a.id = @id;
 --
 -- agent_last_contact is GetAlert's own (see there).
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = @org_id
   AND (sqlc.narg(open)::boolean IS NULL
        OR (sqlc.narg(open)::boolean AND a.closed_at IS NULL)
        OR (NOT sqlc.narg(open)::boolean AND a.closed_at IS NOT NULL))
   AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(host_id)::uuid IS NULL OR a.host_id = sqlc.narg(host_id)::uuid)
+  AND (sqlc.narg(cluster_id)::uuid IS NULL OR a.cluster_id = sqlc.narg(cluster_id)::uuid)
   AND (sqlc.narg(scope)::text IS NULL OR a.scope = sqlc.narg(scope)::text)
   AND (sqlc.narg(acknowledged)::boolean IS NULL
        OR (sqlc.narg(acknowledged)::boolean AND a.acknowledged_at IS NOT NULL
@@ -422,16 +427,19 @@ LIMIT sqlc.arg(row_limit);
 -- for. An alert is muted when it is open and snoozed or on one of those
 -- hosts; a closed alert never is, the same rule Service.suppression applies.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = sqlc.arg(org_id)
   AND (sqlc.narg(open)::boolean IS NULL
        OR (sqlc.narg(open)::boolean AND a.closed_at IS NULL)
        OR (NOT sqlc.narg(open)::boolean AND a.closed_at IS NOT NULL))
   AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(host_id)::uuid IS NULL OR a.host_id = sqlc.narg(host_id)::uuid)
+  AND (sqlc.narg(cluster_id)::uuid IS NULL OR a.cluster_id = sqlc.narg(cluster_id)::uuid)
   AND (sqlc.narg(scope)::text IS NULL OR a.scope = sqlc.narg(scope)::text)
   AND (sqlc.narg(acknowledged)::boolean IS NULL
        OR (sqlc.narg(acknowledged)::boolean AND a.acknowledged_at IS NOT NULL
@@ -445,7 +453,8 @@ WHERE a.org_id = sqlc.arg(org_id)
        OR sqlc.narg(muted)::boolean = COALESCE(a.closed_at IS NULL
             AND (a.snoozed_until > sqlc.arg(now)::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])), false))
+                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])
+                 OR a.id = ANY(sqlc.arg(muted_alert_ids)::uuid[])), false))
 ORDER BY a.opened_at DESC, a.id DESC
 OFFSET sqlc.arg(row_offset) LIMIT sqlc.arg(row_limit);
 
@@ -458,10 +467,12 @@ OFFSET sqlc.arg(row_offset) LIMIT sqlc.arg(row_limit);
 -- last in both directions. A tie falls back to newest opened, id last, so
 -- pages are disjoint.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 CROSS JOIN LATERAL (SELECT CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS tracked,
   CASE a.peak_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS peak) r
 WHERE a.org_id = sqlc.arg(org_id)
@@ -470,6 +481,7 @@ WHERE a.org_id = sqlc.arg(org_id)
        OR (NOT sqlc.narg(open)::boolean AND a.closed_at IS NOT NULL))
   AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(host_id)::uuid IS NULL OR a.host_id = sqlc.narg(host_id)::uuid)
+  AND (sqlc.narg(cluster_id)::uuid IS NULL OR a.cluster_id = sqlc.narg(cluster_id)::uuid)
   AND (sqlc.narg(scope)::text IS NULL OR a.scope = sqlc.narg(scope)::text)
   AND (sqlc.narg(acknowledged)::boolean IS NULL
        OR (sqlc.narg(acknowledged)::boolean AND a.acknowledged_at IS NOT NULL
@@ -483,12 +495,13 @@ WHERE a.org_id = sqlc.arg(org_id)
        OR sqlc.narg(muted)::boolean = COALESCE(a.closed_at IS NULL
             AND (a.snoozed_until > sqlc.arg(now)::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])), false))
+                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])
+                 OR a.id = ANY(sqlc.arg(muted_alert_ids)::uuid[])), false))
 ORDER BY
   (CASE WHEN sqlc.arg(sort_key)::text = 'opened' AND NOT sqlc.arg(sort_desc)::boolean THEN a.opened_at END) ASC,
   (CASE WHEN sqlc.arg(sort_key)::text = 'opened' AND sqlc.arg(sort_desc)::boolean THEN a.opened_at END) DESC,
-  (CASE WHEN sqlc.arg(sort_key)::text = 'host' AND NOT sqlc.arg(sort_desc)::boolean THEN h.name END) ASC,
-  (CASE WHEN sqlc.arg(sort_key)::text = 'host' AND sqlc.arg(sort_desc)::boolean THEN h.name END) DESC,
+  (CASE WHEN sqlc.arg(sort_key)::text = 'host' AND NOT sqlc.arg(sort_desc)::boolean THEN COALESCE(h.name, c.name) END) ASC,
+  (CASE WHEN sqlc.arg(sort_key)::text = 'host' AND sqlc.arg(sort_desc)::boolean THEN COALESCE(h.name, c.name) END) DESC,
   (CASE WHEN sqlc.arg(sort_key)::text = 'peak' AND NOT sqlc.arg(sort_desc)::boolean THEN r.peak END) ASC,
   (CASE WHEN sqlc.arg(sort_key)::text = 'peak' AND sqlc.arg(sort_desc)::boolean THEN r.peak END) DESC,
   (CASE WHEN sqlc.arg(sort_key)::text = 'tracked' AND NOT sqlc.arg(sort_desc)::boolean THEN r.tracked END) ASC,
@@ -507,6 +520,7 @@ WHERE a.org_id = sqlc.arg(org_id)
        OR (NOT sqlc.narg(open)::boolean AND a.closed_at IS NOT NULL))
   AND (sqlc.narg(severity)::text IS NULL OR a.severity = sqlc.narg(severity)::text)
   AND (sqlc.narg(host_id)::uuid IS NULL OR a.host_id = sqlc.narg(host_id)::uuid)
+  AND (sqlc.narg(cluster_id)::uuid IS NULL OR a.cluster_id = sqlc.narg(cluster_id)::uuid)
   AND (sqlc.narg(scope)::text IS NULL OR a.scope = sqlc.narg(scope)::text)
   AND (sqlc.narg(acknowledged)::boolean IS NULL
        OR (sqlc.narg(acknowledged)::boolean AND a.acknowledged_at IS NOT NULL
@@ -520,7 +534,8 @@ WHERE a.org_id = sqlc.arg(org_id)
        OR sqlc.narg(muted)::boolean = COALESCE(a.closed_at IS NULL
             AND (a.snoozed_until > sqlc.arg(now)::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])), false));
+                 OR a.host_id = ANY(sqlc.arg(muted_host_ids)::uuid[])
+                 OR a.id = ANY(sqlc.arg(muted_alert_ids)::uuid[])), false));
 
 -- name: OpenAlertHostIDs :many
 -- The distinct hosts with an open alert: the hosts whose maintenance windows
@@ -564,9 +579,9 @@ WHERE org_id = @org_id AND host_id = @host_id AND check_key = @check_key AND ite
   AND at >= @from_at AND at <= @to_at
 ORDER BY at, from_state, to_state;
 
--- name: ListMaintenanceWindowsForHost :many
--- Store.WindowsForHost's own candidate set: every maintenance window
--- whose target could cover host_id — the organization, the host itself,
+-- name: ListMaintenanceWindowsForTarget :many
+-- Store.WindowsFor's own candidate set: every maintenance window
+-- whose target could cover the alert's host — the organization, the host itself,
 -- or an inventory group host_id is a member of or descends into through
 -- any chain of parent_id (the recursive CTE walks from host_id's own
 -- direct memberships up to the root, so a window on an ancestor group
@@ -601,19 +616,34 @@ ORDER BY at, from_state, to_state;
 -- exactly what this read exists for, and alerts.Mute labels the two
 -- apart; that is the opposite of HostsInMaintenance, which filters
 -- silence out.
-WITH RECURSIVE ancestors AS (
+--
+-- Backlog 3.133a: the target is an alerts.MuteTarget. Its host is the
+-- alert's own, or for a guest's cluster alert the node the guest is on
+-- now (virt_guests); a window covering a cluster covers the target's
+-- cluster and the cluster the host is a node of. A cluster alert without
+-- a guest has no host: only organization and cluster windows reach it.
+WITH RECURSIVE target AS (
+  SELECT COALESCE(sqlc.narg(host_id)::uuid,
+    (SELECT g.node_host_id FROM virt_guests g
+     WHERE g.org_id = @org_id AND g.cluster_id = sqlc.narg(cluster_id)::uuid AND g.guest_id = @guest_id::text)) AS host_id
+), ancestors AS (
   SELECT g.id, g.parent_id FROM inventory_groups g
     JOIN inventory_memberships m ON m.group_id = g.id
-    WHERE m.org_id = @org_id AND m.host_id = @host_id
+    WHERE m.org_id = @org_id AND m.host_id = (SELECT host_id FROM target)
   UNION
   SELECT p.id, p.parent_id FROM inventory_groups p
     JOIN ancestors a ON p.id = a.parent_id
+), clusters AS (
+  SELECT sqlc.narg(cluster_id)::uuid AS id
+  UNION
+  SELECT n.cluster_id FROM virt_nodes n WHERE n.org_id = @org_id AND n.host_id = (SELECT host_id FROM target)
 )
 SELECT w.* FROM maintenance_windows w
 WHERE w.org_id = @org_id
   AND (w.target_kind = 'org'
-       OR (w.target_kind = 'host' AND w.host_id = @host_id)
-       OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors)))
+       OR (w.target_kind = 'host' AND w.host_id = (SELECT host_id FROM target))
+       OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors))
+       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters)))
   AND (w.cron IS NOT NULL OR (w.starts_at <= @to_at::timestamptz AND w.ends_at > @from_at::timestamptz));
 
 -- name: AcknowledgeAlert :execrows

@@ -58,26 +58,30 @@ func NewSQLStore(d *db.DB) *Store { return &Store{d: d} }
 // already holds, the same division of labour toColumns/toWindow draw in
 // internal/maintenance/store_sql.go for that package's own two-column
 // target.
-func scopeColumns(scope Scope, id *uuid.UUID) (groupID, hostID pgtype.UUID) {
+func scopeColumns(scope Scope, id *uuid.UUID) (groupID, hostID, clusterID pgtype.UUID) {
 	switch scope {
 	case ScopeMonitoringGroup:
 		groupID = db.NullUUID(id)
 	case ScopeHost:
 		hostID = db.NullUUID(id)
+	case ScopeCluster:
+		clusterID = db.NullUUID(id)
 	}
-	return groupID, hostID
+	return groupID, hostID, clusterID
 }
 
 // scopeIDFromColumns reverses scopeColumns when reading a row back: the
 // scope column itself says which of the two nullable columns to trust, so
 // this never has to guess from "whichever one happens to be set" the way a
 // bare coalesce would.
-func scopeIDFromColumns(scope string, groupID, hostID pgtype.UUID) *uuid.UUID {
+func scopeIDFromColumns(scope string, groupID, hostID, clusterID pgtype.UUID) *uuid.UUID {
 	switch Scope(scope) {
 	case ScopeMonitoringGroup:
 		return db.UUIDPtr(groupID)
 	case ScopeHost:
 		return db.UUIDPtr(hostID)
+	case ScopeCluster:
+		return db.UUIDPtr(clusterID)
 	default:
 		return nil
 	}
@@ -105,7 +109,7 @@ func toRoute(r gen.AlertRoute, sel selection, breakthrough []rules.State, steps 
 		Name:         r.Name,
 		Enabled:      r.Enabled,
 		Scope:        Scope(r.Scope),
-		ScopeID:      scopeIDFromColumns(r.Scope, r.ScopeGroupID, r.ScopeHostID),
+		ScopeID:      scopeIDFromColumns(r.Scope, r.ScopeGroupID, r.ScopeHostID, r.ScopeClusterID),
 		Severities:   sel.Severities,
 		Events:       sel.Events,
 		Channels:     sel.Channels,
@@ -154,7 +158,7 @@ func routeRowError(err error, name string) error {
 // statement failed is exactly the silently-ineffective state this feature
 // exists to prevent, so the whole thing commits together or not at all.
 func (s *Store) Create(ctx context.Context, orgID, id uuid.UUID, in Input, now time.Time) (Route, error) {
-	groupID, hostID := scopeColumns(in.Scope, in.ScopeID)
+	groupID, hostID, clusterID := scopeColumns(in.Scope, in.ScopeID)
 	cron, durationSeconds, timezone := windowColumns(in.Window)
 
 	tx, err := s.d.Begin(ctx)
@@ -166,7 +170,7 @@ func (s *Store) Create(ctx context.Context, orgID, id uuid.UUID, in Input, now t
 
 	row, err := q.CreateAlertRoute(ctx, gen.CreateAlertRouteParams{
 		ID: id, OrgID: orgID, Name: in.Name, Enabled: in.Enabled, Scope: string(in.Scope),
-		ScopeGroupID: groupID, ScopeHostID: hostID,
+		ScopeGroupID: groupID, ScopeHostID: hostID, ScopeClusterID: clusterID,
 		WindowCron: cron, WindowDurationSeconds: durationSeconds, WindowTimezone: timezone,
 		RotationID: db.NullUUID(in.RotationID), CreatedAt: now, UpdatedAt: now,
 	})
@@ -213,7 +217,7 @@ func (s *Store) Create(ctx context.Context, orgID, id uuid.UUID, in Input, now t
 // all (ErrNotFound) rather than trusting the statement to distinguish them
 // itself.
 func (s *Store) Update(ctx context.Context, orgID, id uuid.UUID, revision int64, in Input, now time.Time) (Route, error) {
-	groupID, hostID := scopeColumns(in.Scope, in.ScopeID)
+	groupID, hostID, clusterID := scopeColumns(in.Scope, in.ScopeID)
 	cron, durationSeconds, timezone := windowColumns(in.Window)
 
 	tx, err := s.d.Begin(ctx)
@@ -225,7 +229,7 @@ func (s *Store) Update(ctx context.Context, orgID, id uuid.UUID, revision int64,
 
 	n, err := q.UpdateAlertRoute(ctx, gen.UpdateAlertRouteParams{
 		Name: in.Name, Enabled: in.Enabled, Scope: string(in.Scope),
-		ScopeGroupID: groupID, ScopeHostID: hostID,
+		ScopeGroupID: groupID, ScopeHostID: hostID, ScopeClusterID: clusterID,
 		WindowCron: cron, WindowDurationSeconds: durationSeconds, WindowTimezone: timezone,
 		RotationID: db.NullUUID(in.RotationID), UpdatedAt: now,
 		OrgID: orgID, ID: id, Revision: revision,

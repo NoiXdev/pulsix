@@ -49,10 +49,8 @@ const stretchPage = 64
 // pass asks only for a naively due rung, over exactly its delay. A window
 // that cannot be evaluated is logged and skipped, the same best-effort
 // contract WindowsForHost keeps (backlog 4.29).
-func (s *SQLStore) LatestCoverageEnd(ctx context.Context, orgID, hostID uuid.UUID, from, to time.Time) (time.Time, bool, error) {
-	rows, err := gen.New(s.d).ListMaintenanceWindowsForHost(ctx, gen.ListMaintenanceWindowsForHostParams{
-		OrgID: orgID, HostID: db.NullUUID(&hostID), FromAt: from, ToAt: to,
-	})
+func (s *SQLStore) LatestCoverageEnd(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time) (time.Time, bool, error) {
+	rows, err := gen.New(s.d).ListMaintenanceWindowsForTarget(ctx, windowParams(orgID, t, from, to))
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("list maintenance windows for host: %w", err)
 	}
@@ -62,7 +60,7 @@ func (s *SQLStore) LatestCoverageEnd(ctx context.Context, orgID, hostID uuid.UUI
 		end, ok, err := latestEndBetween(r, from, to)
 		if err != nil {
 			slog.ErrorContext(ctx, "maintenance window cannot be evaluated and is suppressing nothing",
-				"window", r.ID, "org", orgID, "host", hostID, "err", err)
+				"window", r.ID, "org", orgID, "host", t.HostID, "cluster", t.ClusterID, "err", err)
 			continue
 		}
 		if ok && (!found || end.After(latest)) {

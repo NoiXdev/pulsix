@@ -200,7 +200,11 @@ type Store interface {
 	// resolves a monitoring-group target, the same gap
 	// internal/maintenance.Service's own HostsInMaintenance leaves open
 	// for that target kind today.
-	WindowsForHost(ctx context.Context, orgID, hostID uuid.UUID, now time.Time) ([]maintenance.Occurrence, error)
+	//
+	// Since backlog 3.133a it takes the alert's MuteTarget: the host, or a
+	// cluster alert's cluster and its guest's current node, and a window
+	// on a cluster covers the cluster and its nodes.
+	WindowsFor(ctx context.Context, orgID uuid.UUID, t MuteTarget, now time.Time) ([]maintenance.Occurrence, error)
 
 	// Acknowledge records that actor acknowledged id, stamping both the
 	// row and its 'acknowledged' event at `at`. acknowledged_severity is
@@ -239,6 +243,9 @@ type Filter struct {
 	// HostID, non-nil, restricts to one host — the design doc's own "the
 	// host view is a filter on this list, not its own endpoint".
 	HostID *uuid.UUID
+	// ClusterID, non-nil, restricts to one cluster's alerts (backlog
+	// 3.133a): its cluster alerts and its nodes' member alerts.
+	ClusterID *uuid.UUID
 	// Scope, non-empty, restricts to 'tuple' or 'host' alerts.
 	Scope Scope
 	// Acknowledged, non-nil, restricts by COVERAGE (true) or its absence
@@ -360,6 +367,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 			UnreportedSince:  db.TimePtr(r.UnreportedSince),
 		},
 		HostName:         r.HostName,
+		ClusterName:      r.ClusterName,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
 	}
 }
@@ -395,6 +403,7 @@ func toAlertFromListRow(r gen.ListAlertsRow) AlertWithHost {
 			UnreportedSince:  db.TimePtr(r.UnreportedSince),
 		},
 		HostName:         r.HostName,
+		ClusterName:      r.ClusterName,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
 	}
 }

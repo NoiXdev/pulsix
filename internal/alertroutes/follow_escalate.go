@@ -144,7 +144,7 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 	if err != nil {
 		return false, Step{}, alerts.AlertWithHost{}, err
 	}
-	if !scopeCovers(rt, alert.Subject.HostID, hostGroups) {
+	if !scopeCovers(rt, alert.Subject.HostID, alert.Subject.ClusterID, hostGroups) {
 		// Paused, the same as a severity leaving the route's set: a route
 		// narrowed to a different host or group — or a host moved out of
 		// the group a route was scoped to — must stop this chain's clock
@@ -165,9 +165,9 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 		return false, Step{}, alerts.AlertWithHost{}, nil
 	}
 
-	windows, err := f.mutes.WindowsForHost(ctx, orgID, alert.Subject.HostID, now)
+	windows, err := f.mutes.WindowsFor(ctx, orgID, alert.Subject.MuteTarget(), now)
 	if err != nil {
-		return false, Step{}, alerts.AlertWithHost{}, fmt.Errorf("windows for host %s: %w", alert.Subject.HostID, err)
+		return false, Step{}, alerts.AlertWithHost{}, fmt.Errorf("windows for %+v: %w", alert.Subject.MuteTarget(), err)
 	}
 	if alerts.Mute(alert.Alert, windows, now).Muted {
 		// Paused. No step fires while an alert is muted for any of
@@ -177,7 +177,7 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 		return false, Step{}, alerts.AlertWithHost{}, nil
 	}
 
-	cs, err := f.foldMaintenanceAnchor(ctx, orgID, alert.Subject.HostID, c.State, now)
+	cs, err := f.foldMaintenanceAnchor(ctx, orgID, alert.Subject.MuteTarget(), c.State, now)
 	if err != nil {
 		return false, Step{}, alerts.AlertWithHost{}, err
 	}
@@ -239,15 +239,15 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 //
 // A stretch that ended before its window was created is no mute at all
 // and holds nothing (LatestCoverageEnd's own doc comment).
-func (f *Follower) foldMaintenanceAnchor(ctx context.Context, orgID, hostID uuid.UUID, cs ChainState, now time.Time) (ChainState, error) {
+func (f *Follower) foldMaintenanceAnchor(ctx context.Context, orgID uuid.UUID, target alerts.MuteTarget, cs ChainState, now time.Time) (ChainState, error) {
 	step, due := DueStep(cs, now)
 	if !due {
 		return cs, nil
 	}
 	from := now.Add(-step.Delay)
-	end, ok, err := f.mutes.LatestCoverageEnd(ctx, orgID, hostID, from, now)
+	end, ok, err := f.mutes.LatestCoverageEnd(ctx, orgID, target, from, now)
 	if err != nil {
-		return cs, fmt.Errorf("maintenance coverage for host %s between %s and %s: %w", hostID, from, now, err)
+		return cs, fmt.Errorf("maintenance coverage for %+v between %s and %s: %w", target, from, now, err)
 	}
 	// An end exactly at now counts: the window no longer mutes at its own
 	// end instant (half-open), but that end is the anchor all the same.
@@ -319,10 +319,11 @@ func (f *Follower) deliverEscalation(ctx context.Context, tx pgx.Tx, orgID uuid.
 	}
 	base := f.publicURL + "/o/" + slug
 	item := notify.AlertItem{
-		AlertID: d.chain.AlertID, HostID: d.alert.Subject.HostID, HostName: d.alert.HostName,
-		CheckKey: d.alert.Subject.CheckKey, Item: d.alert.Subject.Item, Metric: d.alert.Subject.Metric,
+		AlertID: d.chain.AlertID, HostID: d.alert.Subject.HostID, HostName: escalationSubjectName(d.alert),
+		ClusterID: clusterRef(d.alert.Subject.ClusterID),
+		CheckKey:  d.alert.Subject.CheckKey, Item: d.alert.Subject.Item, Metric: d.alert.Subject.Metric,
 		Severity: string(d.chain.Severity), Event: "escalated", At: now,
-		URL:          base + "/alerts?host=" + d.alert.Subject.HostID.String(),
+		URL:          alertURL(base, d.alert.Subject.HostID, clusterRef(d.alert.Subject.ClusterID)),
 		NotSeenSince: alerts.NotSeenSince(d.alert),
 		// The alert's latest detail (backlog 3.13b): an escalation is
 		// about the alert as it stands, not about one of its events, and
@@ -345,4 +346,14 @@ func (f *Follower) deliverEscalation(ctx context.Context, tx pgx.Tx, orgID uuid.
 			d.chain.AlertID, d.chain.RouteID, d.step.Position, err)
 	}
 	return nil
+}
+
+// escalationSubjectName is the name an escalation message gives its
+// alert's subject: the host's, or the cluster's for an alert without a
+// host (the forward pass's read does the same in SQL).
+func escalationSubjectName(a alerts.AlertWithHost) string {
+	if a.HostName == "" {
+		return a.ClusterName
+	}
+	return a.HostName
 }

@@ -184,32 +184,36 @@ WHERE a.org_id = $1
        OR (NOT $2::boolean AND a.closed_at IS NOT NULL))
   AND ($3::text IS NULL OR a.severity = $3::text)
   AND ($4::uuid IS NULL OR a.host_id = $4::uuid)
-  AND ($5::text IS NULL OR a.scope = $5::text)
-  AND ($6::boolean IS NULL
-       OR ($6::boolean AND a.acknowledged_at IS NOT NULL
+  AND ($5::uuid IS NULL OR a.cluster_id = $5::uuid)
+  AND ($6::text IS NULL OR a.scope = $6::text)
+  AND ($7::boolean IS NULL
+       OR ($7::boolean AND a.acknowledged_at IS NOT NULL
            AND (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                <= (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))
-       OR (NOT $6::boolean
+       OR (NOT $7::boolean
            AND (a.acknowledged_at IS NULL
                 OR (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                     > (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))))
-  AND ($7::boolean IS NULL
-       OR $7::boolean = COALESCE(a.closed_at IS NULL
-            AND (a.snoozed_until > $8::timestamptz
+  AND ($8::boolean IS NULL
+       OR $8::boolean = COALESCE(a.closed_at IS NULL
+            AND (a.snoozed_until > $9::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY($9::uuid[])), false))
+                 OR a.host_id = ANY($10::uuid[])
+                 OR a.id = ANY($11::uuid[])), false))
 `
 
 type CountAlertsParams struct {
-	OrgID        uuid.UUID   `json:"org_id"`
-	Open         *bool       `json:"open"`
-	Severity     *string     `json:"severity"`
-	HostID       pgtype.UUID `json:"host_id"`
-	Scope        *string     `json:"scope"`
-	Acknowledged *bool       `json:"acknowledged"`
-	Muted        *bool       `json:"muted"`
-	Now          time.Time   `json:"now"`
-	MutedHostIds []uuid.UUID `json:"muted_host_ids"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	Open          *bool       `json:"open"`
+	Severity      *string     `json:"severity"`
+	HostID        pgtype.UUID `json:"host_id"`
+	ClusterID     pgtype.UUID `json:"cluster_id"`
+	Scope         *string     `json:"scope"`
+	Acknowledged  *bool       `json:"acknowledged"`
+	Muted         *bool       `json:"muted"`
+	Now           time.Time   `json:"now"`
+	MutedHostIds  []uuid.UUID `json:"muted_host_ids"`
+	MutedAlertIds []uuid.UUID `json:"muted_alert_ids"`
 }
 
 // ListAlertsPage's filters, counted: the total of a paged answer.
@@ -219,11 +223,13 @@ func (q *Queries) CountAlerts(ctx context.Context, arg CountAlertsParams) (int64
 		arg.Open,
 		arg.Severity,
 		arg.HostID,
+		arg.ClusterID,
 		arg.Scope,
 		arg.Acknowledged,
 		arg.Muted,
 		arg.Now,
 		arg.MutedHostIds,
+		arg.MutedAlertIds,
 	)
 	var count int64
 	err := row.Scan(&count)
@@ -233,10 +239,12 @@ func (q *Queries) CountAlerts(ctx context.Context, arg CountAlertsParams) (int64
 const getAlert = `-- name: GetAlert :one
 
 SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = $1 AND a.id = $2
 `
 
@@ -272,6 +280,7 @@ type GetAlertRow struct {
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
+	ClusterName          string             `json:"cluster_name"`
 }
 
 // Task 6, spec docs/superpowers/specs/2026-10-06-v0.4a-alerts-design.md,
@@ -332,6 +341,7 @@ func (q *Queries) GetAlert(ctx context.Context, arg GetAlertParams) (GetAlertRow
 		&i.UnreportedSince,
 		&i.HostName,
 		&i.AgentLastContact,
+		&i.ClusterName,
 	)
 	return i, err
 }
@@ -541,31 +551,34 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 
 const listAlerts = `-- name: ListAlerts :many
 SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = $1
   AND ($2::boolean IS NULL
        OR ($2::boolean AND a.closed_at IS NULL)
        OR (NOT $2::boolean AND a.closed_at IS NOT NULL))
   AND ($3::text IS NULL OR a.severity = $3::text)
   AND ($4::uuid IS NULL OR a.host_id = $4::uuid)
-  AND ($5::text IS NULL OR a.scope = $5::text)
-  AND ($6::boolean IS NULL
-       OR ($6::boolean AND a.acknowledged_at IS NOT NULL
+  AND ($5::uuid IS NULL OR a.cluster_id = $5::uuid)
+  AND ($6::text IS NULL OR a.scope = $6::text)
+  AND ($7::boolean IS NULL
+       OR ($7::boolean AND a.acknowledged_at IS NOT NULL
            AND (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                <= (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))
-       OR (NOT $6::boolean
+       OR (NOT $7::boolean
            AND (a.acknowledged_at IS NULL
                 OR (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                     > (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))))
   AND (
-    $7::timestamptz IS NULL
-    OR (a.opened_at, a.id) < ($7::timestamptz, $8::uuid)
+    $8::timestamptz IS NULL
+    OR (a.opened_at, a.id) < ($8::timestamptz, $9::uuid)
   )
 ORDER BY a.opened_at DESC, a.id DESC
-LIMIT $9
+LIMIT $10
 `
 
 type ListAlertsParams struct {
@@ -573,6 +586,7 @@ type ListAlertsParams struct {
 	Open           *bool              `json:"open"`
 	Severity       *string            `json:"severity"`
 	HostID         pgtype.UUID        `json:"host_id"`
+	ClusterID      pgtype.UUID        `json:"cluster_id"`
 	Scope          *string            `json:"scope"`
 	Acknowledged   *bool              `json:"acknowledged"`
 	CursorOpenedAt pgtype.Timestamptz `json:"cursor_opened_at"`
@@ -607,6 +621,7 @@ type ListAlertsRow struct {
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
+	ClusterName          string             `json:"cluster_name"`
 }
 
 // Service.List's own Filter, forwarded almost verbatim: each optional
@@ -661,6 +676,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 		arg.Open,
 		arg.Severity,
 		arg.HostID,
+		arg.ClusterID,
 		arg.Scope,
 		arg.Acknowledged,
 		arg.CursorOpenedAt,
@@ -701,6 +717,7 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
+			&i.ClusterName,
 		); err != nil {
 			return nil, err
 		}
@@ -714,46 +731,52 @@ func (q *Queries) ListAlerts(ctx context.Context, arg ListAlertsParams) ([]ListA
 
 const listAlertsPage = `-- name: ListAlertsPage :many
 SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE a.org_id = $1
   AND ($2::boolean IS NULL
        OR ($2::boolean AND a.closed_at IS NULL)
        OR (NOT $2::boolean AND a.closed_at IS NOT NULL))
   AND ($3::text IS NULL OR a.severity = $3::text)
   AND ($4::uuid IS NULL OR a.host_id = $4::uuid)
-  AND ($5::text IS NULL OR a.scope = $5::text)
-  AND ($6::boolean IS NULL
-       OR ($6::boolean AND a.acknowledged_at IS NOT NULL
+  AND ($5::uuid IS NULL OR a.cluster_id = $5::uuid)
+  AND ($6::text IS NULL OR a.scope = $6::text)
+  AND ($7::boolean IS NULL
+       OR ($7::boolean AND a.acknowledged_at IS NOT NULL
            AND (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                <= (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))
-       OR (NOT $6::boolean
+       OR (NOT $7::boolean
            AND (a.acknowledged_at IS NULL
                 OR (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                     > (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))))
-  AND ($7::boolean IS NULL
-       OR $7::boolean = COALESCE(a.closed_at IS NULL
-            AND (a.snoozed_until > $8::timestamptz
+  AND ($8::boolean IS NULL
+       OR $8::boolean = COALESCE(a.closed_at IS NULL
+            AND (a.snoozed_until > $9::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY($9::uuid[])), false))
+                 OR a.host_id = ANY($10::uuid[])
+                 OR a.id = ANY($11::uuid[])), false))
 ORDER BY a.opened_at DESC, a.id DESC
-OFFSET $10 LIMIT $11
+OFFSET $12 LIMIT $13
 `
 
 type ListAlertsPageParams struct {
-	OrgID        uuid.UUID   `json:"org_id"`
-	Open         *bool       `json:"open"`
-	Severity     *string     `json:"severity"`
-	HostID       pgtype.UUID `json:"host_id"`
-	Scope        *string     `json:"scope"`
-	Acknowledged *bool       `json:"acknowledged"`
-	Muted        *bool       `json:"muted"`
-	Now          time.Time   `json:"now"`
-	MutedHostIds []uuid.UUID `json:"muted_host_ids"`
-	RowOffset    int32       `json:"row_offset"`
-	RowLimit     int32       `json:"row_limit"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	Open          *bool       `json:"open"`
+	Severity      *string     `json:"severity"`
+	HostID        pgtype.UUID `json:"host_id"`
+	ClusterID     pgtype.UUID `json:"cluster_id"`
+	Scope         *string     `json:"scope"`
+	Acknowledged  *bool       `json:"acknowledged"`
+	Muted         *bool       `json:"muted"`
+	Now           time.Time   `json:"now"`
+	MutedHostIds  []uuid.UUID `json:"muted_host_ids"`
+	MutedAlertIds []uuid.UUID `json:"muted_alert_ids"`
+	RowOffset     int32       `json:"row_offset"`
+	RowLimit      int32       `json:"row_limit"`
 }
 
 type ListAlertsPageRow struct {
@@ -783,6 +806,7 @@ type ListAlertsPageRow struct {
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
+	ClusterName          string             `json:"cluster_name"`
 }
 
 // Offset paging (backlog 3.97) in the default order, newest opened first: the
@@ -798,11 +822,13 @@ func (q *Queries) ListAlertsPage(ctx context.Context, arg ListAlertsPageParams) 
 		arg.Open,
 		arg.Severity,
 		arg.HostID,
+		arg.ClusterID,
 		arg.Scope,
 		arg.Acknowledged,
 		arg.Muted,
 		arg.Now,
 		arg.MutedHostIds,
+		arg.MutedAlertIds,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -840,6 +866,7 @@ func (q *Queries) ListAlertsPage(ctx context.Context, arg ListAlertsPageParams) 
 			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
+			&i.ClusterName,
 		); err != nil {
 			return nil, err
 		}
@@ -853,10 +880,12 @@ func (q *Queries) ListAlertsPage(ctx context.Context, arg ListAlertsPageParams) 
 
 const listAlertsPageSorted = `-- name: ListAlertsPageSorted :many
 SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(h.name, '')::text AS host_name,
-       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact
+       COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
+       COALESCE(c.name, '')::text AS cluster_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 CROSS JOIN LATERAL (SELECT CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS tracked,
   CASE a.peak_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS peak) r
 WHERE a.org_id = $1
@@ -865,49 +894,53 @@ WHERE a.org_id = $1
        OR (NOT $2::boolean AND a.closed_at IS NOT NULL))
   AND ($3::text IS NULL OR a.severity = $3::text)
   AND ($4::uuid IS NULL OR a.host_id = $4::uuid)
-  AND ($5::text IS NULL OR a.scope = $5::text)
-  AND ($6::boolean IS NULL
-       OR ($6::boolean AND a.acknowledged_at IS NOT NULL
+  AND ($5::uuid IS NULL OR a.cluster_id = $5::uuid)
+  AND ($6::text IS NULL OR a.scope = $6::text)
+  AND ($7::boolean IS NULL
+       OR ($7::boolean AND a.acknowledged_at IS NOT NULL
            AND (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                <= (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))
-       OR (NOT $6::boolean
+       OR (NOT $7::boolean
            AND (a.acknowledged_at IS NULL
                 OR (CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END)
                     > (CASE a.acknowledged_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END))))
-  AND ($7::boolean IS NULL
-       OR $7::boolean = COALESCE(a.closed_at IS NULL
-            AND (a.snoozed_until > $8::timestamptz
+  AND ($8::boolean IS NULL
+       OR $8::boolean = COALESCE(a.closed_at IS NULL
+            AND (a.snoozed_until > $9::timestamptz
                  OR a.snooze_until_change
-                 OR a.host_id = ANY($9::uuid[])), false))
+                 OR a.host_id = ANY($10::uuid[])
+                 OR a.id = ANY($11::uuid[])), false))
 ORDER BY
-  (CASE WHEN $10::text = 'opened' AND NOT $11::boolean THEN a.opened_at END) ASC,
-  (CASE WHEN $10::text = 'opened' AND $11::boolean THEN a.opened_at END) DESC,
-  (CASE WHEN $10::text = 'host' AND NOT $11::boolean THEN h.name END) ASC,
-  (CASE WHEN $10::text = 'host' AND $11::boolean THEN h.name END) DESC,
-  (CASE WHEN $10::text = 'peak' AND NOT $11::boolean THEN r.peak END) ASC,
-  (CASE WHEN $10::text = 'peak' AND $11::boolean THEN r.peak END) DESC,
-  (CASE WHEN $10::text = 'tracked' AND NOT $11::boolean THEN r.tracked END) ASC,
-  (CASE WHEN $10::text = 'tracked' AND $11::boolean THEN r.tracked END) DESC,
-  (CASE WHEN $10::text = 'acknowledged' AND NOT $11::boolean THEN a.acknowledged_at END) ASC NULLS LAST,
-  (CASE WHEN $10::text = 'acknowledged' AND $11::boolean THEN a.acknowledged_at END) DESC NULLS LAST,
+  (CASE WHEN $12::text = 'opened' AND NOT $13::boolean THEN a.opened_at END) ASC,
+  (CASE WHEN $12::text = 'opened' AND $13::boolean THEN a.opened_at END) DESC,
+  (CASE WHEN $12::text = 'host' AND NOT $13::boolean THEN COALESCE(h.name, c.name) END) ASC,
+  (CASE WHEN $12::text = 'host' AND $13::boolean THEN COALESCE(h.name, c.name) END) DESC,
+  (CASE WHEN $12::text = 'peak' AND NOT $13::boolean THEN r.peak END) ASC,
+  (CASE WHEN $12::text = 'peak' AND $13::boolean THEN r.peak END) DESC,
+  (CASE WHEN $12::text = 'tracked' AND NOT $13::boolean THEN r.tracked END) ASC,
+  (CASE WHEN $12::text = 'tracked' AND $13::boolean THEN r.tracked END) DESC,
+  (CASE WHEN $12::text = 'acknowledged' AND NOT $13::boolean THEN a.acknowledged_at END) ASC NULLS LAST,
+  (CASE WHEN $12::text = 'acknowledged' AND $13::boolean THEN a.acknowledged_at END) DESC NULLS LAST,
   a.opened_at DESC, a.id DESC
-OFFSET $12 LIMIT $13
+OFFSET $14 LIMIT $15
 `
 
 type ListAlertsPageSortedParams struct {
-	OrgID        uuid.UUID   `json:"org_id"`
-	Open         *bool       `json:"open"`
-	Severity     *string     `json:"severity"`
-	HostID       pgtype.UUID `json:"host_id"`
-	Scope        *string     `json:"scope"`
-	Acknowledged *bool       `json:"acknowledged"`
-	Muted        *bool       `json:"muted"`
-	Now          time.Time   `json:"now"`
-	MutedHostIds []uuid.UUID `json:"muted_host_ids"`
-	SortKey      string      `json:"sort_key"`
-	SortDesc     bool        `json:"sort_desc"`
-	RowOffset    int32       `json:"row_offset"`
-	RowLimit     int32       `json:"row_limit"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	Open          *bool       `json:"open"`
+	Severity      *string     `json:"severity"`
+	HostID        pgtype.UUID `json:"host_id"`
+	ClusterID     pgtype.UUID `json:"cluster_id"`
+	Scope         *string     `json:"scope"`
+	Acknowledged  *bool       `json:"acknowledged"`
+	Muted         *bool       `json:"muted"`
+	Now           time.Time   `json:"now"`
+	MutedHostIds  []uuid.UUID `json:"muted_host_ids"`
+	MutedAlertIds []uuid.UUID `json:"muted_alert_ids"`
+	SortKey       string      `json:"sort_key"`
+	SortDesc      bool        `json:"sort_desc"`
+	RowOffset     int32       `json:"row_offset"`
+	RowLimit      int32       `json:"row_limit"`
 }
 
 type ListAlertsPageSortedRow struct {
@@ -937,6 +970,7 @@ type ListAlertsPageSortedRow struct {
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 	HostName             string             `json:"host_name"`
 	AgentLastContact     time.Time          `json:"agent_last_contact"`
+	ClusterName          string             `json:"cluster_name"`
 }
 
 // Every other key and direction (backlog 3.97). The sort key is whitelisted
@@ -952,11 +986,13 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 		arg.Open,
 		arg.Severity,
 		arg.HostID,
+		arg.ClusterID,
 		arg.Scope,
 		arg.Acknowledged,
 		arg.Muted,
 		arg.Now,
 		arg.MutedHostIds,
+		arg.MutedAlertIds,
 		arg.SortKey,
 		arg.SortDesc,
 		arg.RowOffset,
@@ -996,6 +1032,7 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 			&i.UnreportedSince,
 			&i.HostName,
 			&i.AgentLastContact,
+			&i.ClusterName,
 		); err != nil {
 			return nil, err
 		}
@@ -1007,32 +1044,43 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 	return items, nil
 }
 
-const listMaintenanceWindowsForHost = `-- name: ListMaintenanceWindowsForHost :many
-WITH RECURSIVE ancestors AS (
+const listMaintenanceWindowsForTarget = `-- name: ListMaintenanceWindowsForTarget :many
+WITH RECURSIVE target AS (
+  SELECT COALESCE($4::uuid,
+    (SELECT g.node_host_id FROM virt_guests g
+     WHERE g.org_id = $1 AND g.cluster_id = $5::uuid AND g.guest_id = $6::text)) AS host_id
+), ancestors AS (
   SELECT g.id, g.parent_id FROM inventory_groups g
     JOIN inventory_memberships m ON m.group_id = g.id
-    WHERE m.org_id = $1 AND m.host_id = $2
+    WHERE m.org_id = $1 AND m.host_id = (SELECT host_id FROM target)
   UNION
   SELECT p.id, p.parent_id FROM inventory_groups p
     JOIN ancestors a ON p.id = a.parent_id
+), clusters AS (
+  SELECT $5::uuid AS id
+  UNION
+  SELECT n.cluster_id FROM virt_nodes n WHERE n.org_id = $1 AND n.host_id = (SELECT host_id FROM target)
 )
 SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id FROM maintenance_windows w
 WHERE w.org_id = $1
   AND (w.target_kind = 'org'
-       OR (w.target_kind = 'host' AND w.host_id = $2)
-       OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors)))
-  AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $4::timestamptz))
+       OR (w.target_kind = 'host' AND w.host_id = (SELECT host_id FROM target))
+       OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors))
+       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters)))
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $2::timestamptz AND w.ends_at > $3::timestamptz))
 `
 
-type ListMaintenanceWindowsForHostParams struct {
-	OrgID  uuid.UUID   `json:"org_id"`
-	HostID pgtype.UUID `json:"host_id"`
-	ToAt   time.Time   `json:"to_at"`
-	FromAt time.Time   `json:"from_at"`
+type ListMaintenanceWindowsForTargetParams struct {
+	OrgID     uuid.UUID   `json:"org_id"`
+	ToAt      time.Time   `json:"to_at"`
+	FromAt    time.Time   `json:"from_at"`
+	HostID    pgtype.UUID `json:"host_id"`
+	ClusterID pgtype.UUID `json:"cluster_id"`
+	GuestID   string      `json:"guest_id"`
 }
 
-// Store.WindowsForHost's own candidate set: every maintenance window
-// whose target could cover host_id — the organization, the host itself,
+// Store.WindowsFor's own candidate set: every maintenance window
+// whose target could cover the alert's host — the organization, the host itself,
 // or an inventory group host_id is a member of or descends into through
 // any chain of parent_id (the recursive CTE walks from host_id's own
 // direct memberships up to the root, so a window on an ancestor group
@@ -1067,12 +1115,20 @@ type ListMaintenanceWindowsForHostParams struct {
 // exactly what this read exists for, and alerts.Mute labels the two
 // apart; that is the opposite of HostsInMaintenance, which filters
 // silence out.
-func (q *Queries) ListMaintenanceWindowsForHost(ctx context.Context, arg ListMaintenanceWindowsForHostParams) ([]MaintenanceWindow, error) {
-	rows, err := q.db.Query(ctx, listMaintenanceWindowsForHost,
+//
+// Backlog 3.133a: the target is an alerts.MuteTarget. Its host is the
+// alert's own, or for a guest's cluster alert the node the guest is on
+// now (virt_guests); a window covering a cluster covers the target's
+// cluster and the cluster the host is a node of. A cluster alert without
+// a guest has no host: only organization and cluster windows reach it.
+func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListMaintenanceWindowsForTargetParams) ([]MaintenanceWindow, error) {
+	rows, err := q.db.Query(ctx, listMaintenanceWindowsForTarget,
 		arg.OrgID,
-		arg.HostID,
 		arg.ToAt,
 		arg.FromAt,
+		arg.HostID,
+		arg.ClusterID,
+		arg.GuestID,
 	)
 	if err != nil {
 		return nil, err

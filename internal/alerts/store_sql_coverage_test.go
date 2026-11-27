@@ -157,7 +157,7 @@ func TestLatestCoverageEnd(t *testing.T) {
 			if !tc.from.IsZero() {
 				f, tt = tc.from, tc.to
 			}
-			got, ok, err := st.LatestCoverageEnd(context.Background(), c.org, c.host, f, tt)
+			got, ok, err := st.LatestCoverageEnd(context.Background(), c.org, alerts.HostTarget(c.host), f, tt)
 			if err != nil {
 				t.Fatalf("LatestCoverageEnd: %v", err)
 			}
@@ -186,7 +186,7 @@ func TestLatestCoverageEndPagesPastOneCall(t *testing.T) {
 	w := recurringWindow(t, d, org, &host, maintenance.ReasonMaintenance, "*/2 * * * *", "UTC", time.Minute) // 720 a day
 	createdAt(t, d, w, longAgo)
 
-	got, ok, err := st.LatestCoverageEnd(context.Background(), org, host, from, to)
+	got, ok, err := st.LatestCoverageEnd(context.Background(), org, alerts.HostTarget(host), from, to)
 	if err != nil {
 		t.Fatalf("LatestCoverageEnd: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestLatestCoverageEndLogsAWindowItCannotEvaluate(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	got, ok, err := st.LatestCoverageEnd(context.Background(), org, host, from, from.Add(3*time.Hour))
+	got, ok, err := st.LatestCoverageEnd(context.Background(), org, alerts.HostTarget(host), from, from.Add(3*time.Hour))
 	if err != nil {
 		t.Fatalf("LatestCoverageEnd must not fail over a bad row: %v", err)
 	}

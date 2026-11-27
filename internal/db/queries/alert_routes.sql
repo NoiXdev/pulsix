@@ -19,10 +19,10 @@
 -- legal (TestAlertRouteScheduleColumns' own "always" case), and a route's
 -- channel source may still be the fixed alert_route_channels list rather
 -- than a rotation.
-INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id,
+INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id, scope_cluster_id,
   window_cron, window_duration_seconds, window_timezone, rotation_id, created_at, updated_at)
 VALUES (@id, @org_id, @name, @enabled, @scope, sqlc.narg(scope_group_id), sqlc.narg(scope_host_id),
-  sqlc.narg(window_cron), sqlc.narg(window_duration_seconds), sqlc.narg(window_timezone),
+  sqlc.narg(scope_cluster_id), sqlc.narg(window_cron), sqlc.narg(window_duration_seconds), sqlc.narg(window_timezone),
   sqlc.narg(rotation_id), @created_at, @updated_at)
 RETURNING *;
 
@@ -42,7 +42,7 @@ SELECT * FROM alert_routes WHERE org_id = @org_id ORDER BY name;
 UPDATE alert_routes SET
   name = @name, enabled = @enabled, scope = @scope,
   scope_group_id = sqlc.narg(scope_group_id), scope_host_id = sqlc.narg(scope_host_id),
-  window_cron = sqlc.narg(window_cron), window_duration_seconds = sqlc.narg(window_duration_seconds),
+  scope_cluster_id = sqlc.narg(scope_cluster_id), window_cron = sqlc.narg(window_cron), window_duration_seconds = sqlc.narg(window_duration_seconds),
   window_timezone = sqlc.narg(window_timezone), rotation_id = sqlc.narg(rotation_id),
   revision = revision + 1, updated_at = @updated_at
 WHERE org_id = @org_id AND id = @id AND revision = @revision;

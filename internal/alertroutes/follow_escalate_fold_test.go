@@ -27,11 +27,11 @@ func (f *fakeCoverage) GetAlert(context.Context, uuid.UUID, uuid.UUID) (alerts.A
 	panic("foldMaintenanceAnchor reads no alert")
 }
 
-func (f *fakeCoverage) WindowsForHost(context.Context, uuid.UUID, uuid.UUID, time.Time) ([]maintenance.Occurrence, error) {
+func (f *fakeCoverage) WindowsFor(context.Context, uuid.UUID, alerts.MuteTarget, time.Time) ([]maintenance.Occurrence, error) {
 	panic("foldMaintenanceAnchor reads no point-in-time windows")
 }
 
-func (f *fakeCoverage) LatestCoverageEnd(_ context.Context, _, _ uuid.UUID, from, to time.Time) (time.Time, bool, error) {
+func (f *fakeCoverage) LatestCoverageEnd(_ context.Context, _ uuid.UUID, _ alerts.MuteTarget, from, to time.Time) (time.Time, bool, error) {
 	f.calls = append(f.calls, coverageCall{from, to})
 	return f.end, f.ok, nil
 }
@@ -102,7 +102,7 @@ func TestFoldMaintenanceAnchor(t *testing.T) {
 			t.Parallel()
 			fake := &fakeCoverage{end: tc.end, ok: tc.ok}
 			f := &Follower{mutes: fake}
-			got, err := f.foldMaintenanceAnchor(context.Background(), uuid.New(), uuid.New(), tc.cs, tc.now)
+			got, err := f.foldMaintenanceAnchor(context.Background(), uuid.New(), alerts.HostTarget(uuid.New()), tc.cs, tc.now)
 			if err != nil {
 				t.Fatalf("foldMaintenanceAnchor: %v", err)
 			}

@@ -38,7 +38,10 @@ import (
 // directly instead of ids to resolve.
 type View struct {
 	Alert
-	HostName    string
+	HostName string
+	// ClusterName is the alert's cluster's name (backlog 3.133a), "" on a
+	// host alert.
+	ClusterName string
 	Suppression Suppression
 	// NotSeenSince is NotSeenSince's answer for this alert: set on an
 	// open absent warning only (backlog 3.57).
@@ -69,6 +72,10 @@ type Detail struct {
 	// why this is a value fetched through an interface rather than a
 	// field this package could ever compute itself.
 	NotificationHold string
+	// Reporters is "which nodes reported what" for a merged alert (backlog
+	// 3.133a, plan R8): every node's current state of its item and metric,
+	// read now. Nil for a host alert.
+	Reporters []Reporter
 }
 
 // NotifyLedger is the one read this package needs from internal/alertroutes'
@@ -131,7 +138,52 @@ func NewService(store Store, clock func() time.Time) *Service {
 // or moves, Execute carries it out — all on tx, the evaluator's own per-host
 // transaction (store_sql.go's own doc comment on why). It adds no decision
 // of its own, and does nothing at all when Reconcile returns no actions.
+//
+// A cluster node's evaluation (backlog 3.133a) is split first: the tuples
+// that belong to its cluster leave the host's own Reconcile (splitMerged),
+// and the cluster pass (applyCluster) decides them across every node.
 func (s *Service) Apply(ctx context.Context, tx pgx.Tx, in rules.AlertInput) error {
+	cs, clustered := s.store.(ClusterStore)
+	var node NodeContext
+	var keys []string
+	if clustered && !in.Frozen {
+		var err error
+		if node, err = cs.NodeContext(ctx, tx, in.OrgID, in.HostID); err != nil {
+			return fmt.Errorf("apply: %w", err)
+		}
+		in, keys = splitMerged(in, node)
+	}
+	if err := s.applyHost(ctx, tx, in); err != nil {
+		return err
+	}
+	if !node.IsNode() {
+		return nil
+	}
+	return s.applyCluster(ctx, tx, cs, in.OrgID, node.ClusterID, keys, in.At)
+}
+
+// applyCluster is the cluster pass for the evaluated node's cluster: load
+// under the cluster's lock, ReconcileCluster, execute, mark.
+func (s *Service) applyCluster(ctx context.Context, tx pgx.Tx, cs ClusterStore, orgID, clusterID uuid.UUID, keys []string, at time.Time) error {
+	cin, err := cs.LoadClusterPass(ctx, tx, orgID, clusterID, keys)
+	if err != nil {
+		return fmt.Errorf("apply: cluster pass: %w", err)
+	}
+	cin.At = at
+	v := ReconcileCluster(cin)
+	if len(v.Actions) > 0 {
+		if err := s.store.Execute(ctx, tx, orgID, v.Actions); err != nil {
+			return fmt.Errorf("apply: execute cluster actions: %w", err)
+		}
+	}
+	if err := cs.MarkUnreported(ctx, tx, orgID, v.Unreported); err != nil {
+		return fmt.Errorf("apply: %w", err)
+	}
+	return nil
+}
+
+// applyHost is the host's own lifecycle: OpenForHost, Reconcile, Execute.
+func (s *Service) applyHost(ctx context.Context, tx pgx.Tx, in rules.AlertInput) error {
 	open, err := s.store.OpenForHost(ctx, tx, in.OrgID, in.HostID)
 	if err != nil {
 		return fmt.Errorf("apply: load open alerts: %w", err)
@@ -210,7 +262,7 @@ func (s *Service) CloseForgottenMetric(ctx context.Context, tx pgx.Tx, orgID, ho
 // fetch is shared. Sharing it is strictly more consistent, not less, and
 // turns what was an unbounded N+1 — one recursive CTE per alert, for
 // every alert List returns — into one fetch per distinct host.
-func (s *Service) suppression(ctx context.Context, orgID uuid.UUID, a Alert, now time.Time, cache map[uuid.UUID][]maintenance.Occurrence) (Suppression, error) {
+func (s *Service) suppression(ctx context.Context, orgID uuid.UUID, a Alert, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) (Suppression, error) {
 	if a.ClosedAt != nil {
 		// A closed episode cannot be muted: suppression answers "would
 		// this notify right now", and a closed alert will never notify
@@ -221,15 +273,16 @@ func (s *Service) suppression(ctx context.Context, orgID uuid.UUID, a Alert, now
 		// and cost a recursive-CTE fetch per distinct host to produce.
 		return Suppression{}, nil
 	}
-	windows, ok := cache[a.Subject.HostID]
+	target := a.Subject.MuteTarget()
+	windows, ok := cache[target]
 	if !ok {
 		var err error
-		windows, err = s.store.WindowsForHost(ctx, orgID, a.Subject.HostID, now)
+		windows, err = s.store.WindowsFor(ctx, orgID, target, now)
 		if err != nil {
-			return Suppression{}, fmt.Errorf("windows for host %s: %w", a.Subject.HostID, err)
+			return Suppression{}, fmt.Errorf("windows for %+v: %w", target, err)
 		}
 		if cache != nil {
-			cache[a.Subject.HostID] = windows
+			cache[target] = windows
 		}
 	}
 	return Mute(a, windows, now), nil
@@ -240,7 +293,7 @@ func (s *Service) suppression(ctx context.Context, orgID uuid.UUID, a Alert, now
 // is none). Muted has no SQL column to filter on (Filter's own doc
 // comment) — it is applied here, after Mute has run for the row. now is
 // pinned once, and the per-host windows cache is shared across every row
-// (suppression's own doc comment) — one WindowsForHost call per distinct
+// (suppression's own doc comment) — one WindowsFor call per distinct
 // host among the results, not one per alert.
 //
 // The page is bounded because the alerts table is not: it has no retention
@@ -263,7 +316,7 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, f Filter, cursor st
 		return nil, "", fmt.Errorf("list alerts: %w", err)
 	}
 	now := s.clock()
-	cache := map[uuid.UUID][]maintenance.Occurrence{}
+	cache := map[MuteTarget][]maintenance.Occurrence{}
 	out := make([]View, 0, len(rows))
 	for _, a := range rows {
 		sup, err := s.suppression(ctx, orgID, a.Alert, now, cache)
@@ -273,7 +326,7 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, f Filter, cursor st
 		if f.Muted != nil && *f.Muted != sup.Muted {
 			continue
 		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
+		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
 	}
 	return out, next, nil
 }
@@ -288,13 +341,16 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, f Filter, cursor st
 func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p paging.Page) ([]View, int, error) {
 	now := s.clock()
 	m := MuteQuery{Now: now}
-	cache := map[uuid.UUID][]maintenance.Occurrence{}
+	cache := map[MuteTarget][]maintenance.Occurrence{}
 	if f.Muted != nil {
 		ids, err := s.mutedHostIDs(ctx, orgID, f, now, cache)
 		if err != nil {
 			return nil, 0, err
 		}
 		m.HostIDs = ids
+		if m.AlertIDs, err = s.mutedHostlessAlertIDs(ctx, orgID, f, now, cache); err != nil {
+			return nil, 0, err
+		}
 	}
 	rows, total, err := s.store.ListAlertsPage(ctx, orgID, f, m, p)
 	if err != nil {
@@ -306,7 +362,7 @@ func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p pag
 		if err != nil {
 			return nil, 0, err
 		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
+		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
 	}
 	return out, total, nil
 }
@@ -319,7 +375,7 @@ func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p pag
 // labels use exactly the snapshot the filter used. Candidates are the open
 // alert hosts, or just f.HostID when set; none when only closed alerts are
 // asked for (a closed alert is never muted).
-func (s *Service) mutedHostIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[uuid.UUID][]maintenance.Occurrence) ([]uuid.UUID, error) {
+func (s *Service) mutedHostIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) ([]uuid.UUID, error) {
 	muted := []uuid.UUID{}
 	if f.Open != nil && !*f.Open {
 		return muted, nil
@@ -334,13 +390,40 @@ func (s *Service) mutedHostIDs(ctx context.Context, orgID uuid.UUID, f Filter, n
 		}
 	}
 	for _, h := range hostIDs {
-		windows, err := s.store.WindowsForHost(ctx, orgID, h, now)
+		windows, err := s.store.WindowsFor(ctx, orgID, HostTarget(h), now)
 		if err != nil {
 			return nil, fmt.Errorf("windows for host %s: %w", h, err)
 		}
-		cache[h] = windows
+		cache[HostTarget(h)] = windows
 		if Mute(Alert{}, windows, now).Muted {
 			muted = append(muted, h)
+		}
+	}
+	return muted, nil
+}
+
+// mutedHostlessAlertIDs is mutedHostIDs for the open cluster alerts without
+// a host (backlog 3.133a): their windows depend on the alert itself (its
+// cluster, its guest's node), so each is decided on its own. None for a
+// host filter (a host-less alert never matches it), for closed alerts, or
+// on a store without the cluster port.
+func (s *Service) mutedHostlessAlertIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) ([]uuid.UUID, error) {
+	muted := []uuid.UUID{}
+	cs, ok := s.store.(ClusterStore)
+	if !ok || f.HostID != nil || (f.Open != nil && !*f.Open) {
+		return muted, nil
+	}
+	open, err := cs.OpenHostlessAlerts(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range open {
+		sup, err := s.suppression(ctx, orgID, a, now, cache)
+		if err != nil {
+			return nil, err
+		}
+		if sup.Muted && (sup.Reason == MuteMaintenance || sup.Reason == MuteSilence) {
+			muted = append(muted, a.ID)
 		}
 	}
 	return muted, nil
@@ -369,7 +452,15 @@ func (s *Service) Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error) 
 		return Detail{}, fmt.Errorf("get alert %s events: %w", id, err)
 	}
 	var changes []StateChange
-	if a.Subject.Scope == ScopeTuple {
+	// A merged alert has no single tuple behind it: its reporters stand in
+	// for the state history (backlog 3.133a).
+	var reporters []Reporter
+	if cs, ok := s.store.(ClusterStore); ok && a.Subject.Merged() {
+		if reporters, err = cs.Reporters(ctx, orgID, a.Alert); err != nil {
+			return Detail{}, fmt.Errorf("get alert %s reporters: %w", id, err)
+		}
+	}
+	if a.Subject.Scope == ScopeTuple && !a.Subject.Merged() {
 		to := now
 		if a.ClosedAt != nil {
 			to = *a.ClosedAt
@@ -387,8 +478,8 @@ func (s *Service) Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error) 
 		}
 	}
 	return Detail{
-		View:     View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
-		Timeline: mergeTimeline(events, changes), NotificationHold: hold,
+		View:     View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
+		Timeline: mergeTimeline(events, changes), NotificationHold: hold, Reporters: reporters,
 	}, nil
 }
 

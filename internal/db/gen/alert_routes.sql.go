@@ -60,11 +60,11 @@ func (q *Queries) AlertNotifyHoldState(ctx context.Context, arg AlertNotifyHoldS
 
 const createAlertRoute = `-- name: CreateAlertRoute :one
 
-INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id,
+INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id, scope_cluster_id,
   window_cron, window_duration_seconds, window_timezone, rotation_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-  $8, $9, $10,
-  $11, $12, $13)
+  $8, $9, $10, $11,
+  $12, $13, $14)
 RETURNING id, org_id, name, enabled, scope, scope_group_id, scope_host_id, revision, created_at, updated_at, window_cron, window_duration_seconds, window_timezone, rotation_id, scope_cluster_id
 `
 
@@ -76,6 +76,7 @@ type CreateAlertRouteParams struct {
 	Scope                 string      `json:"scope"`
 	ScopeGroupID          pgtype.UUID `json:"scope_group_id"`
 	ScopeHostID           pgtype.UUID `json:"scope_host_id"`
+	ScopeClusterID        pgtype.UUID `json:"scope_cluster_id"`
 	WindowCron            *string     `json:"window_cron"`
 	WindowDurationSeconds *int32      `json:"window_duration_seconds"`
 	WindowTimezone        *string     `json:"window_timezone"`
@@ -112,6 +113,7 @@ func (q *Queries) CreateAlertRoute(ctx context.Context, arg CreateAlertRoutePara
 		arg.Scope,
 		arg.ScopeGroupID,
 		arg.ScopeHostID,
+		arg.ScopeClusterID,
 		arg.WindowCron,
 		arg.WindowDurationSeconds,
 		arg.WindowTimezone,
@@ -815,10 +817,10 @@ const updateAlertRoute = `-- name: UpdateAlertRoute :execrows
 UPDATE alert_routes SET
   name = $1, enabled = $2, scope = $3,
   scope_group_id = $4, scope_host_id = $5,
-  window_cron = $6, window_duration_seconds = $7,
-  window_timezone = $8, rotation_id = $9,
-  revision = revision + 1, updated_at = $10
-WHERE org_id = $11 AND id = $12 AND revision = $13
+  scope_cluster_id = $6, window_cron = $7, window_duration_seconds = $8,
+  window_timezone = $9, rotation_id = $10,
+  revision = revision + 1, updated_at = $11
+WHERE org_id = $12 AND id = $13 AND revision = $14
 `
 
 type UpdateAlertRouteParams struct {
@@ -827,6 +829,7 @@ type UpdateAlertRouteParams struct {
 	Scope                 string      `json:"scope"`
 	ScopeGroupID          pgtype.UUID `json:"scope_group_id"`
 	ScopeHostID           pgtype.UUID `json:"scope_host_id"`
+	ScopeClusterID        pgtype.UUID `json:"scope_cluster_id"`
 	WindowCron            *string     `json:"window_cron"`
 	WindowDurationSeconds *int32      `json:"window_duration_seconds"`
 	WindowTimezone        *string     `json:"window_timezone"`
@@ -850,6 +853,7 @@ func (q *Queries) UpdateAlertRoute(ctx context.Context, arg UpdateAlertRoutePara
 		arg.Scope,
 		arg.ScopeGroupID,
 		arg.ScopeHostID,
+		arg.ScopeClusterID,
 		arg.WindowCron,
 		arg.WindowDurationSeconds,
 		arg.WindowTimezone,

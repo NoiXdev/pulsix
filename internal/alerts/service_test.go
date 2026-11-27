@@ -247,7 +247,8 @@ func (f *fakeStore) StateChanges(_ context.Context, _ uuid.UUID, subject alerts.
 	return f.changes[subject], nil
 }
 
-func (f *fakeStore) WindowsForHost(_ context.Context, _, hostID uuid.UUID, _ time.Time) ([]maintenance.Occurrence, error) {
+func (f *fakeStore) WindowsFor(_ context.Context, _ uuid.UUID, t alerts.MuteTarget, _ time.Time) ([]maintenance.Occurrence, error) {
+	hostID := t.HostID
 	f.windowCalls = append(f.windowCalls, hostID)
 	if f.windowsErr != nil {
 		return nil, f.windowsErr

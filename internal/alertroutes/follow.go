@@ -101,12 +101,12 @@ type RotationReader interface {
 // transaction, which is sound because the tick writes neither table.
 type muteSource interface {
 	GetAlert(ctx context.Context, orgID, id uuid.UUID) (alerts.AlertWithHost, error)
-	WindowsForHost(ctx context.Context, orgID, hostID uuid.UUID, now time.Time) ([]maintenance.Occurrence, error)
+	WindowsFor(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, now time.Time) ([]maintenance.Occurrence, error)
 	// LatestCoverageEnd is the escalation pass's range form: the latest
 	// end in (from, to] of any stretch that covered the host, false when
 	// none ended there (backlog 4.41, follow_escalate.go's
 	// foldMaintenanceAnchor).
-	LatestCoverageEnd(ctx context.Context, orgID, hostID uuid.UUID, from, to time.Time) (time.Time, bool, error)
+	LatestCoverageEnd(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, from, to time.Time) (time.Time, bool, error)
 }
 
 // Follower is the ticker. One per manager; the per-organization advisory
@@ -242,7 +242,7 @@ func (f *Follower) Tick(ctx context.Context, orgID uuid.UUID) error {
 
 	r := &resolution{f: f, tx: tx, orgID: orgID, now: now, routes: routes,
 		groups:  map[uuid.UUID][]uuid.UUID{},
-		windows: map[uuid.UUID][]maintenance.Occurrence{},
+		windows: map[alerts.MuteTarget][]maintenance.Occurrence{},
 		alerts:  map[uuid.UUID]alerts.AlertWithHost{},
 		oncall:  map[uuid.UUID]uuid.UUID{},
 		gates:   map[uuid.UUID]bool{},
@@ -326,7 +326,7 @@ func (f *Follower) decide(ctx context.Context, tx pgx.Tx, r *resolution, b batch
 		return err
 	}
 	b.add(routed.channels, ev.EventID, notify.AlertItem{
-		AlertID: ev.AlertID, HostID: ev.HostID, HostName: ev.HostName,
+		AlertID: ev.AlertID, HostID: ev.HostID, HostName: ev.HostName, ClusterID: clusterRef(ev.ClusterID),
 		CheckKey: ev.CheckKey, Item: ev.Item, Metric: ev.Metric,
 		Severity: string(ev.Severity), Event: string(ev.Kind), At: ev.At,
 		NotSeenSince: alerts.NotSeenSince(a), Detail: ev.Detail,
@@ -427,7 +427,7 @@ func (f *Follower) enqueue(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, b ba
 			// The Alerts page filtered to the host, the closest thing the
 			// SPA has to a per-alert address (router.tsx's alertsRoute
 			// carries `?host=`, there is no /alerts/{id} page).
-			items[i].URL = base + "/alerts?host=" + items[i].HostID.String()
+			items[i].URL = alertURL(base, items[i].HostID, items[i].ClusterID)
 		}
 		items = capItems(items, MaxBatchItems)
 		ev := notify.Event{
@@ -492,4 +492,23 @@ func tryLock(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (bool, error) {
 		return false, fmt.Errorf("acquire alert follow lock: %w", err)
 	}
 	return locked, nil
+}
+
+// clusterRef is an alert's cluster for a notification item, nil when it
+// has none.
+func clusterRef(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
+// alertURL is where a notification links: the Alerts page filtered to the
+// host, or for a cluster alert without a host the cluster's page, which
+// lists its alerts (backlog 3.133a).
+func alertURL(base string, hostID uuid.UUID, clusterID *uuid.UUID) string {
+	if hostID == uuid.Nil && clusterID != nil {
+		return base + "/clusters/" + clusterID.String()
+	}
+	return base + "/alerts?host=" + hostID.String()
 }
