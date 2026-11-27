@@ -728,6 +728,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerItemForgetRoute(orgScoped, deps)          // DELETE /orgs/{org}/hosts/{id}/items — forget one item
 	registerFleetRoutes(orgScoped, deps)              // GET /orgs/{org}/fleet
 	registerNotifyChannelRoutes(orgScoped, deps)      // /orgs/{org}/notification-channels...
+	registerVirtRoutes(orgScoped, deps)               // /orgs/{org}/clusters…, GET /orgs/{org}/hosts/{id}/virtualization
 	registerMaintenanceRoutes(orgScoped, deps)        // /orgs/{org}/maintenance-windows...
 	registerScheduleNotifyRoutes(orgScoped, deps)     // /orgs/{org}/schedules/{id}/notifications
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
