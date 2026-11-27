@@ -35,7 +35,10 @@ ALTER TABLE alerts ADD CONSTRAINT alerts_hostless_is_tuple CHECK (host_id IS NOT
 -- own.
 CREATE UNIQUE INDEX alerts_one_open_per_cluster_subject
   ON alerts (cluster_id, check_key, item, metric) WHERE closed_at IS NULL AND host_id IS NULL;
-CREATE INDEX alerts_cluster_open_idx ON alerts (cluster_id) WHERE closed_at IS NULL AND cluster_id IS NOT NULL;
+-- Every alert of a cluster, open or closed: the cluster pass's open
+-- alerts, the cluster filter of the list, and whether an empty cluster is
+-- kept because its history names it (internal/virt, DeleteEmptyVirtClusters).
+CREATE INDEX alerts_cluster_idx ON alerts (cluster_id) WHERE cluster_id IS NOT NULL;
 
 -- 2. Alert routes select clusters: 'clusters' (every cluster of the
 --    organization, no target) and 'cluster' (one). The scope CHECK is
@@ -187,7 +190,7 @@ ALTER TABLE alert_routes
   ADD CONSTRAINT alert_routes_scope_check CHECK (scope IN ('org', 'monitoring_group', 'host'));
 ALTER TABLE alert_routes DROP COLUMN scope_cluster_id;
 DELETE FROM alerts WHERE host_id IS NULL;
-DROP INDEX alerts_cluster_open_idx;
+DROP INDEX alerts_cluster_idx;
 DROP INDEX alerts_one_open_per_cluster_subject;
 ALTER TABLE alerts DROP CONSTRAINT alerts_hostless_is_tuple;
 ALTER TABLE alerts DROP CONSTRAINT alerts_host_or_cluster;

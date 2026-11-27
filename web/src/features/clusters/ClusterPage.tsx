@@ -41,6 +41,7 @@ export function ClusterPage() {
           <h1 className="text-xl font-semibold">{v.cluster.name}</h1>
           <Tag>{labelOf(c.kind, v.cluster.kind)}</Tag>
           {v.cluster.standalone && <Tag>{c.standalone}</Tag>}
+          {(v.nodes ?? []).length === 0 && <Pill tone="unknown">{c.noNodesReporting}</Pill>}
         </div>
         <span className="text-[13px] text-muted-foreground">
           {c.membersOnline(v.cluster.members_online, v.cluster.members)} · {c.guestsRunning(v.cluster.guests_running, v.cluster.guests)}

@@ -9,6 +9,7 @@ export const deClusters: Messages['clusters'] = {
   notFound: 'Diesen Cluster gibt es nicht, oder er hat keinen Knoten mehr.',
   kind: { proxmox: 'Proxmox VE' },
   standalone: 'Einzelner Knoten',
+  noNodesReporting: 'Kein Knoten meldet',
   columns: {
     cluster: 'Cluster',
     nodes: 'Knoten',

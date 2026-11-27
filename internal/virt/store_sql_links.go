@@ -119,10 +119,7 @@ func (st *SQLStore) DeleteNode(ctx context.Context, orgID, hostID uuid.UUID) (bo
 			return fmt.Errorf("delete node: %w", err)
 		}
 		deleted = n > 0
-		if err := st.q.DeleteEmptyVirtClusters(ctx, orgID); err != nil {
-			return fmt.Errorf("delete empty clusters: %w", err)
-		}
-		return nil
+		return st.dropEmptyClusters(ctx, orgID)
 	})
 	return deleted, err
 }

@@ -11,6 +11,9 @@ export const enClusters = {
   notFound: 'This cluster does not exist or has no node left.',
   kind: { proxmox: 'Proxmox VE' } as Record<string, string>,
   standalone: 'Standalone node',
+  /** Backlog 3.133a: a cluster kept for its alerts, routes or windows after
+   * its last node stopped reporting. */
+  noNodesReporting: 'No nodes reporting',
   columns: {
     cluster: 'Cluster',
     nodes: 'Nodes',

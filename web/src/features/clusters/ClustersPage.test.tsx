@@ -26,6 +26,12 @@ describe('ClustersPage', () => {
     expect(await screen.findByText(/No clusters yet/)).toBeInTheDocument();
   });
 
+  it('shows a cluster kept without nodes as such (backlog 3.133a)', async () => {
+    mockApi({ 'GET /api/v1/orgs/acme': org('viewer'), 'GET /api/v1/orgs/acme/clusters': { clusters: [{ ...lab, nodes: 0 }] } });
+    renderRoutes([{ path: '/clusters', component: ClustersPage }], '/o/acme/clusters');
+    expect(await screen.findByText('No nodes reporting')).toBeInTheDocument();
+  });
+
   it('shows a cluster without quorum', async () => {
     mockApi({ 'GET /api/v1/orgs/acme': org('viewer'), 'GET /api/v1/orgs/acme/clusters': { clusters: [{ ...lab, quorate: false }] } });
     renderRoutes([{ path: '/clusters', component: ClustersPage }], '/o/acme/clusters');
