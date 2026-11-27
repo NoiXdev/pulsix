@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -464,5 +465,30 @@ func TestTaskLogReadFailureIsRetried(t *testing.T) {
 	_, inv, _ = settled(t, p, nil)
 	if inv.Guests[1].LastBackup.Unix() != 1795740000 {
 		t.Fatalf("102 after the retry = %v", inv.Guests[1].LastBackup)
+	}
+}
+
+// TestCephOnlyWhereInstalled (fix round 1, M2): a node of a Ceph cluster
+// without Ceph installed reports no Ceph health and no error, whether it
+// has no local configuration or the status call says Ceph is not there.
+func TestCephOnlyWhereInstalled(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail[localCephConf] = fs.ErrNotExist
+	obs, inv, _ := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	wantAbsent(t, byKey(obs), "cluster pve.ceph_health")
+	if inv.Proxmox.CephHealth != "" || src.count("/cluster/ceph/status") != 0 {
+		t.Fatalf("ceph = %q, calls %v", inv.Proxmox.CephHealth, src.calls)
+	}
+	src = newFixture(t, "clustered")
+	src.fail["/cluster/ceph/status"] = errors.New("pvesh get /cluster/ceph/status: binary not installed: /usr/bin/ceph-mon")
+	obs, _, _ = newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	wantAbsent(t, byKey(obs), "cluster pve.ceph_health")
+	// Another failure is reported.
+	src = newFixture(t, "clustered")
+	src.fail["/cluster/ceph/status"] = errors.New("pvesh get /cluster/ceph/status: got timeout")
+	obs, _, _ = newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if byKey(obs)["cluster pve.ceph_health"].Err == "" {
+		t.Fatal("a Ceph failure was swallowed")
 	}
 }

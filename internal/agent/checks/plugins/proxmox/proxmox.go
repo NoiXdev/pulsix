@@ -56,8 +56,14 @@ func capList[T any](r *round, s []T, n int, what string) []T {
 	return s[:n]
 }
 
-// cephConf exists on a node of a cluster with Ceph set up.
-const cephConf = "/etc/pve/ceph.conf"
+// cephConf exists on every node of a cluster with Ceph set up;
+// localCephConf only on the nodes Ceph is installed on (pveceph install
+// links it to cephConf). A node without Ceph packages cannot read the
+// status, so both must be there (fix round 1, M2).
+const (
+	cephConf      = "/etc/pve/ceph.conf"
+	localCephConf = "/etc/ceph/ceph.conf"
+)
 
 var errNotANode = errors.New("not a Proxmox VE node")
 

@@ -63,15 +63,18 @@ func (p *plugin) clusterObservations(ctx context.Context, r *round, state *check
 		r.value("cluster", "pve.ha_errors", float64(state.HAErrors))
 	}
 
-	if _, err := p.src.ReadFile(cephConf); err == nil {
+	if p.cephHere() {
 		b, err := p.src.Get(ctx, "/cluster/ceph/status")
 		var cs cephStatus
 		if err == nil {
 			cs, err = decode[cephStatus](b, "/cluster/ceph/status")
 		}
-		if err != nil {
+		switch {
+		case err != nil && cephNotHere(err):
+			// Ceph is set up in the cluster but not on this node.
+		case err != nil:
 			r.fail("cluster", []string{"pve.ceph_health"}, err)
-		} else {
+		default:
 			state.CephHealth = cs.Health.Status
 			r.label("cluster", "pve.ceph_health", state.CephHealth)
 		}
@@ -92,4 +95,22 @@ func haKey(sid string) (string, bool) {
 		return "lxc/" + id, true
 	}
 	return "", false
+}
+
+// cephHere reports whether the cluster has Ceph and this node has it
+// installed.
+func (p *plugin) cephHere() bool {
+	for _, f := range []string{cephConf, localCephConf} {
+		if _, err := p.src.ReadFile(f); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// cephNotHere recognises the answers of a node without Ceph installed or
+// initialised, which are no Ceph health to report.
+func cephNotHere(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not installed") || strings.Contains(msg, "not initialized") || strings.Contains(msg, "not initialised")
 }
