@@ -36,6 +36,9 @@ WHERE org_id = @org_id AND cluster_id = @cluster_id;
 -- reporting node's own view of a storage item's storage (false for every
 -- other item). keys are item || U+001F || metric (sqlc cannot type a
 -- two-array unnest; no item or metric carries a control character).
+-- items repeats the keys' items so the primary key's (host_id, check_key,
+-- item) prefix bounds the scan to the subjects asked for, instead of every
+-- proxmox row of every node (fix round 1, M6).
 SELECT s.host_id, n.name AS node, s.item, s.metric, s.state, s.since, s.flapping,
        s.last_value, s.last_label, s.evaluated_at, s.unmeasured_at,
        COALESCE(st.shared, false)::boolean AS shared
@@ -43,6 +46,7 @@ FROM check_states s
 JOIN virt_nodes n ON n.org_id = s.org_id AND n.host_id = s.host_id AND n.check_key = s.check_key
 LEFT JOIN virt_storages st ON st.org_id = s.org_id AND st.node_host_id = s.host_id AND s.item = 'storage/' || st.name
 WHERE n.org_id = @org_id AND n.cluster_id = @cluster_id
+  AND s.item = ANY(@items::text[])
   AND (s.item || E'\x1f' || s.metric) = ANY(@keys::text[])
 ORDER BY n.name, s.item, s.metric;
 
@@ -55,14 +59,15 @@ ORDER BY host_id NULLS FIRST, check_key, item, metric;
 
 -- name: InsertMergedAlert :one
 -- ActionOpen for a merged subject: a cluster alert (host_id NULL) or a
--- member alert (the offline node's host). was_flapping starts false; the
--- pass latches it from the reporters (ActionFlapped).
+-- member alert (the offline node's host). was_flapping starts as any
+-- reporter's flapping flag, as a host alert's starts from its own
+-- check_states row (fix round 1, N1).
 INSERT INTO alerts (
   org_id, host_id, cluster_id, scope, check_key, item, metric,
-  opened_at, severity, peak_severity, severity_changed_at, detail
+  opened_at, severity, peak_severity, severity_changed_at, detail, was_flapping
 ) VALUES (
   @org_id, sqlc.narg(host_id), @cluster_id::uuid, 'tuple', @check_key, @item, @metric,
-  @opened_at, @severity, @severity, @opened_at, sqlc.narg(detail)
+  @opened_at, @severity, @severity, @opened_at, sqlc.narg(detail), @was_flapping
 )
 RETURNING id;
 

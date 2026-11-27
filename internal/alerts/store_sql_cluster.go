@@ -104,7 +104,16 @@ func (s *SQLStore) LoadClusterPass(ctx context.Context, tx pgx.Tx, orgID, cluste
 }
 
 func (s *SQLStore) reporters(ctx context.Context, q *gen.Queries, orgID, clusterID uuid.UUID, keys []string) ([]Reporter, error) {
-	rows, err := q.ListClusterReporterStates(ctx, gen.ListClusterReporterStatesParams{OrgID: orgID, ClusterID: clusterID, Keys: keys})
+	items := make([]string, 0, len(keys))
+	seen := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		item, _, _ := strings.Cut(k, "\x1f")
+		if !seen[item] {
+			seen[item] = true
+			items = append(items, item)
+		}
+	}
+	rows, err := q.ListClusterReporterStates(ctx, gen.ListClusterReporterStatesParams{OrgID: orgID, ClusterID: clusterID, Items: items, Keys: keys})
 	if err != nil {
 		return nil, fmt.Errorf("cluster reporter states: %w", err)
 	}
@@ -138,7 +147,7 @@ func (s *SQLStore) Reporters(ctx context.Context, orgID uuid.UUID, a Alert) ([]R
 	if !a.Subject.Merged() {
 		return nil, nil
 	}
-	reps, err := s.reporters(ctx, gen.New(s.d.Pool()), orgID, a.Subject.ClusterID, []string{subjectKey(a.Subject.Item, a.Subject.Metric)})
+	reps, err := s.reporters(ctx, gen.New(s.d), orgID, a.Subject.ClusterID, []string{subjectKey(a.Subject.Item, a.Subject.Metric)})
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +168,7 @@ func (s *SQLStore) openMerged(ctx context.Context, q *gen.Queries, orgID uuid.UU
 	id, err := q.InsertMergedAlert(ctx, gen.InsertMergedAlertParams{
 		OrgID: orgID, HostID: db.NullUUIDUnlessNil(a.Subject.HostID), ClusterID: a.Subject.ClusterID,
 		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric,
-		OpenedAt: a.At, Severity: string(a.Severity), Detail: nullDetail(a.Detail),
+		OpenedAt: a.At, Severity: string(a.Severity), Detail: nullDetail(a.Detail), WasFlapping: a.Flapping,
 	})
 	if err != nil {
 		return fmt.Errorf("insert merged alert: %w", err)

@@ -122,6 +122,14 @@ func TestReconcileClusterOpensOnceForManyReporters(t *testing.T) {
 	if a.Detail != "pve2: crit (0) · pve3: crit (0) · pve1: ok (1)" {
 		t.Fatalf("detail = %q", a.Detail)
 	}
+	if a.Flapping {
+		t.Fatal("opened as flapping with no reporter flapping")
+	}
+	// Fix round 1, N1: a reporter that flaps opens the alert flapping.
+	in.Reporters[0].Flapping = true
+	if v := ReconcileCluster(in); len(v.Actions) != 1 || !v.Actions[0].Flapping {
+		t.Fatalf("actions = %+v, want an opening that carries the flap", v.Actions)
+	}
 }
 
 func TestReconcileClusterSeverityFollowsTheWorstReporter(t *testing.T) {

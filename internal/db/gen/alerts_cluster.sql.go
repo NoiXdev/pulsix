@@ -47,29 +47,31 @@ func (q *Queries) GetAlertNodeContext(ctx context.Context, arg GetAlertNodeConte
 const insertMergedAlert = `-- name: InsertMergedAlert :one
 INSERT INTO alerts (
   org_id, host_id, cluster_id, scope, check_key, item, metric,
-  opened_at, severity, peak_severity, severity_changed_at, detail
+  opened_at, severity, peak_severity, severity_changed_at, detail, was_flapping
 ) VALUES (
   $1, $2, $3::uuid, 'tuple', $4, $5, $6,
-  $7, $8, $8, $7, $9
+  $7, $8, $8, $7, $9, $10
 )
 RETURNING id
 `
 
 type InsertMergedAlertParams struct {
-	OrgID     uuid.UUID   `json:"org_id"`
-	HostID    pgtype.UUID `json:"host_id"`
-	ClusterID uuid.UUID   `json:"cluster_id"`
-	CheckKey  string      `json:"check_key"`
-	Item      string      `json:"item"`
-	Metric    string      `json:"metric"`
-	OpenedAt  time.Time   `json:"opened_at"`
-	Severity  string      `json:"severity"`
-	Detail    *string     `json:"detail"`
+	OrgID       uuid.UUID   `json:"org_id"`
+	HostID      pgtype.UUID `json:"host_id"`
+	ClusterID   uuid.UUID   `json:"cluster_id"`
+	CheckKey    string      `json:"check_key"`
+	Item        string      `json:"item"`
+	Metric      string      `json:"metric"`
+	OpenedAt    time.Time   `json:"opened_at"`
+	Severity    string      `json:"severity"`
+	Detail      *string     `json:"detail"`
+	WasFlapping bool        `json:"was_flapping"`
 }
 
 // ActionOpen for a merged subject: a cluster alert (host_id NULL) or a
-// member alert (the offline node's host). was_flapping starts false; the
-// pass latches it from the reporters (ActionFlapped).
+// member alert (the offline node's host). was_flapping starts as any
+// reporter's flapping flag, as a host alert's starts from its own
+// check_states row (fix round 1, N1).
 func (q *Queries) InsertMergedAlert(ctx context.Context, arg InsertMergedAlertParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertMergedAlert,
 		arg.OrgID,
@@ -81,6 +83,7 @@ func (q *Queries) InsertMergedAlert(ctx context.Context, arg InsertMergedAlertPa
 		arg.OpenedAt,
 		arg.Severity,
 		arg.Detail,
+		arg.WasFlapping,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -169,13 +172,15 @@ FROM check_states s
 JOIN virt_nodes n ON n.org_id = s.org_id AND n.host_id = s.host_id AND n.check_key = s.check_key
 LEFT JOIN virt_storages st ON st.org_id = s.org_id AND st.node_host_id = s.host_id AND s.item = 'storage/' || st.name
 WHERE n.org_id = $1 AND n.cluster_id = $2
-  AND (s.item || E'\x1f' || s.metric) = ANY($3::text[])
+  AND s.item = ANY($3::text[])
+  AND (s.item || E'\x1f' || s.metric) = ANY($4::text[])
 ORDER BY n.name, s.item, s.metric
 `
 
 type ListClusterReporterStatesParams struct {
 	OrgID     uuid.UUID `json:"org_id"`
 	ClusterID uuid.UUID `json:"cluster_id"`
+	Items     []string  `json:"items"`
 	Keys      []string  `json:"keys"`
 }
 
@@ -200,8 +205,16 @@ type ListClusterReporterStatesRow struct {
 // reporting node's own view of a storage item's storage (false for every
 // other item). keys are item || U+001F || metric (sqlc cannot type a
 // two-array unnest; no item or metric carries a control character).
+// items repeats the keys' items so the primary key's (host_id, check_key,
+// item) prefix bounds the scan to the subjects asked for, instead of every
+// proxmox row of every node (fix round 1, M6).
 func (q *Queries) ListClusterReporterStates(ctx context.Context, arg ListClusterReporterStatesParams) ([]ListClusterReporterStatesRow, error) {
-	rows, err := q.db.Query(ctx, listClusterReporterStates, arg.OrgID, arg.ClusterID, arg.Keys)
+	rows, err := q.db.Query(ctx, listClusterReporterStates,
+		arg.OrgID,
+		arg.ClusterID,
+		arg.Items,
+		arg.Keys,
+	)
 	if err != nil {
 		return nil, err
 	}

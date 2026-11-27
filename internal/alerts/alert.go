@@ -198,6 +198,11 @@ type Action struct {
 
 	Reason CloseReason // ActionClose only
 
+	// Flapping (ActionOpen of a merged subject only, backlog 3.133a) is
+	// whether any reporter flaps: the new alert's was_flapping. A host
+	// alert's comes from its own check_states row instead (InsertAlert).
+	Flapping bool
+
 	// Detail is why the subject fired (ActionOpen, ActionSeverity only),
 	// filled by Service.Apply through its DetailSource after Reconcile —
 	// which never sets it, staying pure — and written by Execute to the

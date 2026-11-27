@@ -275,7 +275,7 @@ func mergedActions(at time.Time, sub Subject, reps []Reporter, existing Alert, f
 	}
 	switch {
 	case worst != "" && !found:
-		return []Action{{Kind: ActionOpen, Subject: sub, At: since, Severity: worst, Detail: reporterDetail(reps)}}
+		return []Action{{Kind: ActionOpen, Subject: sub, At: since, Severity: worst, Detail: reporterDetail(reps), Flapping: flapping}}
 	case worst != "":
 		ts := rules.TupleState{State: worst, Flapping: flapping}
 		out := advance(at, ts, existing)
