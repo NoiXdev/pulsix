@@ -1,0 +1,299 @@
+package proxmox
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/noixdev/pulsix/internal/agent/checks"
+)
+
+func TestCollectClusteredNode(t *testing.T) {
+	now := fixtureNow
+	p := newTestPlugin(newFixture(t, "clustered"), &now)
+	obs, inv, err := p.CollectInventory(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("advisory error: %v", err)
+	}
+	got := byKey(obs)
+	wantLabel(t, got, "node pve.version", "8.2.4")
+	wantValue(t, got, "node pve.cpu_pct", 7.13)
+	wantValue(t, got, "node pve.memory_pct", 31.25)
+	wantValue(t, got, "node pve.load1", 0.42)
+	wantLabel(t, got, "node pve.subscription", "notfound")
+	wantValue(t, got, "node pve.updates_pending", 2)
+	wantValue(t, got, "cluster pve.quorate", 1)
+	wantValue(t, got, "cluster pve.nodes", 3)
+	wantValue(t, got, "cluster pve.nodes_online", 2)
+	wantValue(t, got, "cluster pve.ha_resources", 2)
+	wantValue(t, got, "cluster pve.ha_errors", 1)
+	wantLabel(t, got, "cluster pve.ceph_health", "HEALTH_WARN")
+	wantValue(t, got, "member/pve3 pve.online", 0)
+	wantValue(t, got, "member/pve1 pve.online", 1)
+	wantValue(t, got, "storage/local pve.used_pct", 9663676416.0/100861726720*100)
+	wantValue(t, got, "storage/nfs-backup pve.active", 0)
+	wantAbsent(t, got, "storage/nfs-backup pve.used_pct")
+	wantLabel(t, got, "qemu/101 pve.status", "running")
+	wantValue(t, got, "qemu/101 pve.should_run", 1) // onboot
+	wantValue(t, got, "qemu/101 pve.cpu_pct", 12.5)
+	wantValue(t, got, "qemu/101 pve.memory_pct", 25)
+	wantValue(t, got, "qemu/101 pve.backup_age_seconds", float64(1795773600-1795730402))
+	wantAbsent(t, got, "qemu/101 pve.ha_state")
+	wantValue(t, got, "qemu/102 pve.should_run", 0)
+	wantAbsent(t, got, "qemu/102 pve.backup_age_seconds") // never backed up
+	wantValue(t, got, "qemu/104 pve.should_run", 1)       // HA wants it started
+	wantLabel(t, got, "qemu/104 pve.status", "stopped")
+	wantLabel(t, got, "qemu/104 pve.ha_state", "error")
+	wantLabel(t, got, "lxc/203 pve.ha_state", "started")
+	wantValue(t, got, "lxc/203 pve.backup_age_seconds", float64(1795773600-1795734000)) // the newer local dump wins
+	wantAbsent(t, got, "qemu/9000 pve.status")                                          // a template
+	wantAbsent(t, got, "qemu/201 pve.status")                                           // another node's guest
+	wantValue(t, got, "replication/203-0 pve.replication_fail_count", 3)
+	wantValue(t, got, "replication/101-0 pve.replication_last_sync_age_seconds", 900)
+	wantAbsent(t, got, "replication/203-0 pve.replication_last_sync_age_seconds")
+
+	if inv == nil {
+		t.Fatal("no inventory")
+	}
+	if inv.Kind != "proxmox" || inv.Name != "lab" || inv.Standalone || inv.NodeName != "pve1" ||
+		!strings.HasPrefix(inv.Identity, "sha256:") || !strings.HasSuffix(inv.Identity, "/cluster:lab") {
+		t.Fatalf("inventory head = %+v", inv)
+	}
+	if len(inv.Members) != 3 || inv.Members[2].Name != "pve3" || inv.Members[2].Online {
+		t.Fatalf("members = %+v", inv.Members)
+	}
+	var ids []string
+	for _, g := range inv.Guests {
+		ids = append(ids, g.Type+"/"+g.ID)
+	}
+	if strings.Join(ids, ",") != "qemu/101,qemu/102,qemu/104,lxc/203" {
+		t.Fatalf("guests = %v", ids)
+	}
+	web, db := inv.Guests[0], inv.Guests[3]
+	if web.SMBIOSUUID != "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" || !web.ShouldRun || web.LastBackup.Unix() != 1795730402 {
+		t.Fatalf("web = %+v", web)
+	}
+	if strings.Join(db.MACs, ",") != "bc:24:11:aa:bb:01,bc:24:11:aa:bb:02" || db.SMBIOSUUID != "" || !db.ShouldRun { // HA wants it started
+		t.Fatalf("db = %+v", db)
+	}
+	if len(inv.Storages) != 6 {
+		t.Fatalf("storages = %+v", inv.Storages)
+	}
+	ps := inv.Proxmox
+	if ps == nil || ps.Version != "8.2.4" || !ps.Quorate || ps.CephHealth != "HEALTH_WARN" || ps.UpdatesPending != 2 ||
+		ps.HAErrors != 1 || len(ps.Replication) != 2 || ps.Replication[1].Error == "" {
+		t.Fatalf("proxmox = %+v", ps)
+	}
+}
+
+func TestStandaloneIdentityUsesNodeName(t *testing.T) {
+	now := fixtureNow
+	_, inv, err := newTestPlugin(newFixture(t, "standalone"), &now).CollectInventory(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !inv.Standalone || inv.Name != "lab" || !strings.HasSuffix(inv.Identity, "/node:lab") {
+		t.Fatalf("inventory = %+v", inv)
+	}
+	if !inv.Proxmox.Quorate || inv.Proxmox.Version != "7.4-3" {
+		t.Fatalf("proxmox = %+v", inv.Proxmox)
+	}
+}
+
+// TestIdentitySeparatesSameName: a standalone node and a cluster with the
+// same name and different CAs, or the same CA and a cluster and a node
+// name, never share an identity.
+func TestIdentitySeparatesSameName(t *testing.T) {
+	now := fixtureNow
+	_, a, _ := newTestPlugin(newFixture(t, "clustered"), &now).CollectInventory(context.Background(), nil)
+	_, b, _ := newTestPlugin(newFixture(t, "standalone"), &now).CollectInventory(context.Background(), nil)
+	if a.Name != b.Name || a.Identity == b.Identity {
+		t.Fatalf("identities %q and %q", a.Identity, b.Identity)
+	}
+	if identity("ff", "lab", "pve1") == identity("ff", "", "lab") {
+		t.Fatal("a separated node with the old CA must not join its former cluster")
+	}
+}
+
+func TestShouldRun(t *testing.T) {
+	now := fixtureNow
+	obs, _, _ := newTestPlugin(newFixture(t, "clustered"), &now).CollectInventory(context.Background(),
+		map[string]any{"expected_running": []any{"102", "db"}})
+	got := byKey(obs)
+	wantValue(t, got, "qemu/102 pve.should_run", 1) // by VMID
+	wantValue(t, got, "lxc/203 pve.should_run", 1)  // by name
+}
+
+func TestGuestsFilter(t *testing.T) {
+	now := fixtureNow
+	obs, inv, _ := newTestPlugin(newFixture(t, "clustered"), &now).CollectInventory(context.Background(),
+		map[string]any{"guests": []string{"101", "db"}})
+	got := byKey(obs)
+	wantLabel(t, got, "qemu/101 pve.status", "running")
+	wantLabel(t, got, "lxc/203 pve.status", "running")
+	wantAbsent(t, got, "qemu/102 pve.status")
+	if len(inv.Guests) != 2 {
+		t.Fatalf("guests = %+v", inv.Guests)
+	}
+}
+
+// TestBackupsOnlyFromNoMountStorages: the backup listings run only for the
+// Proxmox Backup Server and the local, unshared directory — never for the
+// NFS storage, the directory marked as a mount point, or another node's.
+func TestBackupsOnlyFromNoMountStorages(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	if _, _, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []string{"pbs", "local"} {
+		if src.count("/nodes/pve1/storage/"+st+"/content --content backup") != 1 {
+			t.Errorf("%s not listed", st)
+		}
+	}
+	for k := range src.calls {
+		for _, st := range []string{"nfs-backup", "usb", "ceph-vm", "local-zfs"} {
+			if strings.Contains(k, "/storage/"+st+"/") {
+				t.Errorf("listed %s: %s", st, k)
+			}
+		}
+		if strings.Contains(k, "/nodes/pve1/storage/") && !strings.HasSuffix(k, "/content --content backup") {
+			t.Errorf("a storage status call activates storages: %s", k)
+		}
+	}
+}
+
+// TestBackupsWithoutStorageConfigOnlyFromPBS: without /storage the plugin
+// cannot tell a mount point, so only the backup server is listed.
+func TestBackupsWithoutStorageConfigOnlyFromPBS(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail["/storage"] = errors.New("denied")
+	_, _, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("err = %v", err)
+	}
+	if src.count("/nodes/pve1/storage/local/content --content backup") != 0 || src.count("/nodes/pve1/storage/pbs/content --content backup") != 1 {
+		t.Fatalf("calls = %v", src.calls)
+	}
+}
+
+func TestSlowTierCachedFor15Minutes(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	p := newTestPlugin(src, &now)
+	for i := 0; i < 3; i++ {
+		if _, _, err := p.CollectInventory(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(time.Minute)
+	}
+	if src.count("/cluster/resources") != 3 || src.count("/nodes/pve1/subscription") != 1 ||
+		src.count("/nodes/pve1/storage/pbs/content --content backup") != 1 || src.reads["/etc/pve/nodes/pve1/qemu-server/101.conf"] != 1 {
+		t.Fatalf("calls = %v reads = %v", src.calls, src.reads)
+	}
+	now = fixtureNow.Add(16 * time.Minute)
+	_, _, _ = p.CollectInventory(context.Background(), nil)
+	if src.count("/nodes/pve1/subscription") != 2 || src.reads["/etc/pve/nodes/pve1/qemu-server/101.conf"] != 2 {
+		t.Fatalf("not refreshed after 15 min: %v %v", src.calls, src.reads)
+	}
+}
+
+// TestFailedBackupListingKeepsLastResult: a backup server that does not
+// answer keeps the last listing rather than making every guest look
+// unbacked.
+func TestFailedBackupListingKeepsLastResult(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	p := newTestPlugin(src, &now)
+	_, _, _ = p.CollectInventory(context.Background(), nil)
+	src.fail["/nodes/pve1/storage/pbs/content"] = errors.New("pbs timeout")
+	now = now.Add(20 * time.Minute)
+	obs, _, err := p.CollectInventory(context.Background(), nil)
+	if err == nil || !strings.Contains(err.Error(), "pbs timeout") {
+		t.Fatalf("err = %v", err)
+	}
+	wantValue(t, byKey(obs), "qemu/101 pve.backup_age_seconds", float64(1795773600+1200-1795730402))
+}
+
+func TestNotAProxmoxNode(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.node = false
+	obs, inv, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if err != nil || inv != nil || len(obs) != 1 || obs[0].Item != "node" || obs[0].Metric != "pve.version" || obs[0].Err != "not a Proxmox VE node" {
+		t.Fatalf("obs = %+v inv = %+v err = %v", obs, inv, err)
+	}
+	if len(src.calls) != 0 {
+		t.Fatalf("pvesh called on a non-node: %v", src.calls)
+	}
+}
+
+// TestNoInventoryWithoutResources: without the guest list an inventory
+// would make the manager forget every guest, so none is sent.
+func TestNoInventoryWithoutResources(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail["/cluster/resources"] = errors.New("pvesh get /cluster/resources: context deadline exceeded")
+	obs, inv, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if inv != nil || err == nil {
+		t.Fatalf("inv = %+v err = %v", inv, err)
+	}
+	got := byKey(obs)
+	if got["cluster pve.nodes"].Err == "" {
+		t.Fatalf("obs = %+v", obs)
+	}
+	wantLabel(t, got, "node pve.version", "8.2.4")
+}
+
+func TestNoInventoryWithoutCA(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail[rootCAPath] = errors.New("permission denied")
+	obs, inv, _ := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if inv != nil {
+		t.Fatal("an inventory without an identity")
+	}
+	wantLabel(t, byKey(obs), "qemu/101 pve.status", "running")
+}
+
+func TestStatusFailureIsOneError(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail["/cluster/status"] = errors.New("ipcc_send_rec failed")
+	obs, inv, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	if inv != nil || err == nil || len(obs) != 1 || !strings.Contains(obs[0].Err, "ipcc") {
+		t.Fatalf("obs = %+v", obs)
+	}
+}
+
+func TestParseGuestConfig(t *testing.T) {
+	c := parseGuestConfig([]byte("onboot: 1\nsmbios1: uuid=ABC,base64=0\nnet0: virtio=BC:24:11:00:00:01,bridge=vmbr0\n[snap]\nonboot: 0\n"), "qemu")
+	if !c.onboot || c.uuid != "abc" || len(c.macs) != 0 {
+		t.Fatalf("qemu = %+v", c)
+	}
+	c = parseGuestConfig([]byte("net0: name=eth0,hwaddr=BC:24:11:00:00:01,type=veth\nnet3: name=eth3,bridge=vmbr0\n"), "lxc")
+	if c.onboot || len(c.macs) != 1 || c.macs[0] != "bc:24:11:00:00:01" {
+		t.Fatalf("lxc = %+v", c)
+	}
+}
+
+func TestManagerVersion(t *testing.T) {
+	for in, want := range map[string]string{"pve-manager/8.2.4/faa83925c9641325": "8.2.4", "pve-manager/7.4-3/9002ab8a": "7.4-3", "odd": "odd"} {
+		if got := managerVersion(in); got != want {
+			t.Errorf("%q = %q", in, got)
+		}
+	}
+}
+
+func TestCollectDropsInventory(t *testing.T) {
+	now := fixtureNow
+	obs, err := newTestPlugin(newFixture(t, "clustered"), &now).Collect(context.Background(), nil)
+	if err != nil || len(obs) == 0 {
+		t.Fatalf("obs = %d, err = %v", len(obs), err)
+	}
+	var _ checks.InventoryPlugin = &plugin{}
+	var _ checks.StatefulPlugin = &plugin{}
+}

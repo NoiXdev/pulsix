@@ -1062,6 +1062,129 @@
       ]
     },
     {
+      "name": "proxmox",
+      "runs": "agent",
+      "params": [
+        {
+          "name": "guests",
+          "type": "list",
+          "max_entries": 256,
+          "max_bytes": 128,
+          "format": "noControl"
+        },
+        {
+          "name": "expected_running",
+          "type": "list",
+          "max_entries": 256,
+          "max_bytes": 128,
+          "format": "noControl"
+        }
+      ],
+      "item_param": "guests",
+      "metrics": [
+        {
+          "name": "pve.version",
+          "kind": "discrete"
+        },
+        {
+          "name": "pve.cpu_pct",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.memory_pct",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.load1",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.subscription",
+          "kind": "discrete"
+        },
+        {
+          "name": "pve.updates_pending",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.quorate",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.nodes",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.nodes_online",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.ha_resources",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.ha_errors",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.ceph_health",
+          "kind": "discrete"
+        },
+        {
+          "name": "pve.online",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.active",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.used_pct",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.used_bytes",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.total_bytes",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.status",
+          "kind": "discrete"
+        },
+        {
+          "name": "pve.should_run",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.memory_bytes",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.uptime_seconds",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.backup_age_seconds",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.ha_state",
+          "kind": "discrete"
+        },
+        {
+          "name": "pve.replication_fail_count",
+          "kind": "numeric"
+        },
+        {
+          "name": "pve.replication_last_sync_age_seconds",
+          "kind": "numeric"
+        }
+      ]
+    },
+    {
       "name": "icmp",
       "runs": "server",
       "params": [

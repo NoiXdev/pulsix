@@ -143,6 +143,7 @@ export const enChecks = {
       caddy: 'Caddy',
       phpfpm: 'PHP-FPM',
       script: 'Custom script',
+      proxmox: 'Proxmox VE',
     },
     key: 'Key',
     keyTitle: 'Lower-case letters, digits and hyphens; up to 63 characters, not starting with a hyphen',
@@ -403,6 +404,18 @@ export const enChecks = {
         placeholder: 'status-login',
       },
       verify_tls: { label: 'Verify the TLS certificate' },
+    },
+    proxmox: {
+      guests: {
+        label: 'Guests (one per line, empty means every guest)',
+        hint: 'VM or container IDs such as 101, or guest names; empty means every guest on the node. Runs on each Proxmox VE node, reading the node itself without a login.',
+        placeholder: '101\nweb01',
+      },
+      expected_running: {
+        label: 'Must run (one per line)',
+        hint: 'Guests that must be running besides those that start on boot or that high availability keeps started; IDs or names.',
+        placeholder: '203',
+      },
     },
     script: {
       commands: {

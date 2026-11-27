@@ -1,7 +1,7 @@
 // Package plugins wires the agent's check plugins together. Each plugin
 // lives in its own package below this one (cpu, memory, disk, network,
 // service, uptime, docker, temperature, smart, raid, zfs, postgres, mysql,
-// redis, nginx, apache, caddy, phpfpm, script) and imports
+// redis, nginx, apache, caddy, phpfpm, script, proxmox) and imports
 // internal/agent/checks for the Plugin interface and the shared
 // observation helpers; the registry lives here rather than in checks
 // because checks importing the plugins would close an import cycle.
@@ -64,6 +64,7 @@ import (
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/nginx"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/phpfpm"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/postgres"
+	"github.com/noixdev/pulsix/internal/agent/checks/plugins/proxmox"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/raid"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/redis"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/script"
@@ -103,5 +104,6 @@ func Registry() map[string]checks.Plugin {
 		"caddy":       caddy.New(),
 		"phpfpm":      phpfpm.New(),
 		"script":      script.New(),
+		"proxmox":     proxmox.New(),
 	}
 }

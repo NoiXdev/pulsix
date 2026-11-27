@@ -1,0 +1,8 @@
+[
+  {"storage": "local", "type": "dir", "path": "/var/lib/vz", "content": "iso,vztmpl,backup", "digest": "0f3d"},
+  {"storage": "local-zfs", "type": "zfspool", "pool": "rpool/data", "content": "images,rootdir", "sparse": 1},
+  {"storage": "nfs-backup", "type": "nfs", "server": "10.0.0.50", "export": "/backup", "path": "/mnt/pve/nfs-backup", "content": "backup"},
+  {"storage": "pbs", "type": "pbs", "server": "10.0.0.60", "datastore": "main", "username": "backup@pbs", "fingerprint": "aa:bb", "content": "backup"},
+  {"storage": "usb", "type": "dir", "path": "/mnt/usb", "is_mountpoint": "yes", "content": "backup"},
+  {"storage": "ceph-vm", "type": "rbd", "pool": "vm", "content": "images", "krbd": 0}
+]

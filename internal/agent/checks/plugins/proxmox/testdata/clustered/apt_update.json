@@ -1,0 +1,4 @@
+[
+  {"Package": "pve-manager", "Title": "Proxmox Virtual Environment Management Tools", "OldVersion": "8.2.4", "Version": "8.2.7", "Arch": "amd64", "Origin": "Proxmox", "Priority": "optional", "Section": "admin", "Description": "..."},
+  {"Package": "libc6", "Title": "GNU C Library", "OldVersion": "2.36-9+deb12u7", "Version": "2.36-9+deb12u8", "Arch": "amd64", "Origin": "Debian", "Priority": "required", "Section": "libs", "Description": "..."}
+]

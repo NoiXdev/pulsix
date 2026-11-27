@@ -35,6 +35,7 @@ const (
 	PluginCaddy       = "caddy"
 	PluginPHPFPM      = "phpfpm"
 	PluginScript      = "script"
+	PluginProxmox     = "proxmox"
 
 	PluginICMP = "icmp"
 	PluginTCP  = "tcp"

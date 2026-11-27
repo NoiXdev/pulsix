@@ -160,6 +160,7 @@ export const enInstance = {
         caddy: 'Caddy',
         phpfpm: 'PHP-FPM',
         script: 'Custom script',
+        proxmox: 'Proxmox VE',
       },
       hint: 'Projected into every organization at the default org-wide binding, enabled — each one may rebind it to a monitoring group or a host, or disable it, from its own Checks page; neither is set here.',
       saved: (plugin: string) => `Check definition ${plugin} saved`,

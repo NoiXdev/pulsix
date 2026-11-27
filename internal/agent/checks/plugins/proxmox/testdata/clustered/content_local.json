@@ -1,0 +1,3 @@
+[
+  {"volid": "local:backup/vzdump-lxc-203-2026_11_26-23_00_00.tar.zst", "content": "backup", "format": "tar.zst", "subtype": "lxc", "vmid": 203, "ctime": 1795734000, "size": 734003200}
+]

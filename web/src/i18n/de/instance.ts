@@ -154,6 +154,7 @@ export const deInstance: Messages['instance'] = {
         caddy: 'Caddy',
         phpfpm: 'PHP-FPM',
         script: 'Eigenes Skript',
+        proxmox: 'Proxmox VE',
       },
       hint: 'Wird in jede Organisation projiziert, organisationsweit gebunden und aktiviert – jede Organisation kann sie auf ihrer eigenen Check-Seite an eine Überwachungsgruppe oder einen Host binden oder deaktivieren; beides wird hier nicht festgelegt.',
       saved: (plugin: string) => `Check-Definition ${plugin} gespeichert`,

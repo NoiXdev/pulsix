@@ -35,6 +35,7 @@ func registry() []plugin {
 		{"caddy", caddyPlugin},
 		{"phpfpm", phpfpmPlugin},
 		{"script", scriptPlugin},
+		{"proxmox", proxmoxPlugin},
 		{"icmp", icmpPlugin},
 		{"tcp", tcpPlugin},
 		{"http", httpPlugin},

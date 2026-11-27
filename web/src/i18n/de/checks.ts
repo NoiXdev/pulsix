@@ -128,6 +128,7 @@ export const deChecks: Messages['checks'] = {
       caddy: 'Caddy',
       phpfpm: 'PHP-FPM',
       script: 'Eigenes Skript',
+      proxmox: 'Proxmox VE',
     },
     key: 'Schlüssel',
     keyTitle: 'Kleinbuchstaben, Ziffern und Bindestriche; höchstens 63 Zeichen, nicht mit einem Bindestrich beginnend',
@@ -368,6 +369,18 @@ export const deChecks: Messages['checks'] = {
         placeholder: 'status-login',
       },
       verify_tls: { label: 'TLS-Zertifikat prüfen' },
+    },
+    proxmox: {
+      guests: {
+        label: 'Gäste (einer pro Zeile, leer heißt alle)',
+        hint: 'IDs von VMs oder Containern wie 101 oder Gastnamen; leer heißt jeder Gast des Knotens. Läuft auf jedem Proxmox-VE-Knoten und liest den Knoten selbst, ohne Login.',
+        placeholder: '101\nweb01',
+      },
+      expected_running: {
+        label: 'Muss laufen (einer pro Zeile)',
+        hint: 'Gäste, die laufen müssen, zusätzlich zu denen, die beim Booten starten oder die die Hochverfügbarkeit gestartet hält; IDs oder Namen.',
+        placeholder: '203',
+      },
     },
     script: {
       commands: {

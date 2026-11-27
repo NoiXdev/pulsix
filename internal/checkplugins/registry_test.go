@@ -13,7 +13,7 @@ import (
 // SharedCheckFormPage.tsx offered the plugins in before the descriptors.
 func TestNamesInTheSPAsOrder(t *testing.T) {
 	want := []string{"cpu", "memory", "disk", "service", "network", "uptime", "docker",
-		"temperature", "smart", "raid", "zfs", "postgres", "mysql", "redis", "nginx", "apache", "caddy", "phpfpm", "script", "icmp", "tcp", "http", "tls", "dns", "snmp"}
+		"temperature", "smart", "raid", "zfs", "postgres", "mysql", "redis", "nginx", "apache", "caddy", "phpfpm", "script", "proxmox", "icmp", "tcp", "http", "tls", "dns", "snmp"}
 	if got := checkplugins.Names(); !slices.Equal(got, want) {
 		t.Fatalf("Names() = %v, want %v", got, want)
 	}
@@ -128,6 +128,9 @@ var listParamsNotItems = map[string]bool{
 	// http's assertions name items too, but json_values is the ItemParam;
 	// the ItemAsked hook reads both lists (backlog 3.13b).
 	"http.assertions": true,
+	// proxmox's expected_running names guests that must run; guests is
+	// the ItemParam (backlog 3.133).
+	"proxmox.expected_running": true,
 	// snmp's assertions likewise: oids is the ItemParam, the ItemAsked
 	// hook reads both lists (backlog 3.134).
 	"snmp.assertions": true,

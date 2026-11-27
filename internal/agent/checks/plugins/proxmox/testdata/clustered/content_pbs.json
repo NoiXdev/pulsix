@@ -1,0 +1,5 @@
+[
+  {"volid": "pbs:backup/vm/101/2026-11-26T22:00:02Z", "content": "backup", "format": "pbs-vm", "subtype": "qemu", "vmid": 101, "ctime": 1795730402, "size": 34359738368, "verification": {"state": "ok", "upid": "UPID:pbs"}},
+  {"volid": "pbs:backup/vm/101/2026-11-25T22:00:02Z", "content": "backup", "format": "pbs-vm", "subtype": "qemu", "vmid": 101, "ctime": 1795644002, "size": 34359738368},
+  {"volid": "pbs:backup/ct/203/2026-11-20T22:00:02Z", "content": "backup", "format": "pbs-ct", "subtype": "lxc", "vmid": 203, "ctime": 1795212002, "size": 1073741824, "notes": "db"}
+]

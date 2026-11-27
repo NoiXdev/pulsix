@@ -1,0 +1,5 @@
+[
+  {"id": "node/lab", "type": "node", "node": "lab", "status": "online", "cpu": 0.2, "maxcpu": 4, "mem": 1, "maxmem": 2, "uptime": 10},
+  {"id": "qemu/100", "type": "qemu", "vmid": 100, "name": "router", "node": "lab", "status": "running", "cpu": 0.5, "maxcpu": 1, "mem": 536870912, "maxmem": 1073741824, "uptime": 60, "template": 0},
+  {"id": "storage/lab/local", "type": "storage", "storage": "local", "node": "lab", "status": "available", "plugintype": "dir", "shared": 0, "content": "iso,backup", "disk": 50, "maxdisk": 200}
+]
