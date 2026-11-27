@@ -35,7 +35,7 @@ func (q *Queries) AddMembership(ctx context.Context, arg AddMembershipParams) er
 }
 
 const createOrganization = `-- name: CreateOrganization :one
-INSERT INTO organizations (id, slug, name) VALUES ($1, $2, $3) RETURNING id, slug, name, created_at
+INSERT INTO organizations (id, slug, name) VALUES ($1, $2, $3) RETURNING id, slug, name, created_at, check_resolve_generation
 `
 
 type CreateOrganizationParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.Slug,
 		&i.Name,
 		&i.CreatedAt,
+		&i.CheckResolveGeneration,
 	)
 	return i, err
 }
@@ -117,7 +118,7 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (O
 }
 
 const getOrganizationBySlug = `-- name: GetOrganizationBySlug :one
-SELECT id, slug, name, created_at FROM organizations WHERE slug = $1
+SELECT id, slug, name, created_at, check_resolve_generation FROM organizations WHERE slug = $1
 `
 
 func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organization, error) {
@@ -128,6 +129,7 @@ func (q *Queries) GetOrganizationBySlug(ctx context.Context, slug string) (Organ
 		&i.Slug,
 		&i.Name,
 		&i.CreatedAt,
+		&i.CheckResolveGeneration,
 	)
 	return i, err
 }

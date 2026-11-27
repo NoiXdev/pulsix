@@ -828,10 +828,11 @@ type OrgTokenSetting struct {
 }
 
 type Organization struct {
-	ID        uuid.UUID `json:"id"`
-	Slug      string    `json:"slug"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
+	ID                     uuid.UUID `json:"id"`
+	Slug                   string    `json:"slug"`
+	Name                   string    `json:"name"`
+	CreatedAt              time.Time `json:"created_at"`
+	CheckResolveGeneration uuid.UUID `json:"check_resolve_generation"`
 }
 
 type Passkey struct {

@@ -126,7 +126,7 @@ func (q *Queries) DisableUser(ctx context.Context, arg DisableUserParams) (bool,
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, slug, name, created_at FROM organizations WHERE id = $1
+SELECT id, slug, name, created_at, check_resolve_generation FROM organizations WHERE id = $1
 `
 
 func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organization, error) {
@@ -137,6 +137,7 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organi
 		&i.Slug,
 		&i.Name,
 		&i.CreatedAt,
+		&i.CheckResolveGeneration,
 	)
 	return i, err
 }
@@ -560,7 +561,7 @@ func (q *Queries) UpdateMembershipRole(ctx context.Context, arg UpdateMembership
 }
 
 const updateOrganization = `-- name: UpdateOrganization :one
-UPDATE organizations SET name = $2 WHERE id = $1 RETURNING id, slug, name, created_at
+UPDATE organizations SET name = $2 WHERE id = $1 RETURNING id, slug, name, created_at, check_resolve_generation
 `
 
 type UpdateOrganizationParams struct {
@@ -576,6 +577,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.Slug,
 		&i.Name,
 		&i.CreatedAt,
+		&i.CheckResolveGeneration,
 	)
 	return i, err
 }
