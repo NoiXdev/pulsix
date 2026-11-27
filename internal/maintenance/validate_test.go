@@ -115,3 +115,19 @@ func TestMonitoringGroupWindowNeedsATargetID(t *testing.T) {
 		t.Fatalf("w = %+v, %v", w, err)
 	}
 }
+
+// TestClusterWindowNeedsATargetID (backlog 3.133a): a cluster window
+// names its cluster like a host or group window names its target.
+func TestClusterWindowNeedsATargetID(t *testing.T) {
+	now := time.Date(2026, 11, 27, 8, 0, 0, 0, time.UTC)
+	start, end := now.Add(time.Hour), now.Add(3*time.Hour)
+	in := Input{Name: "cluster upgrade", TargetKind: TargetCluster, StartsAt: &start, EndsAt: &end}
+	if _, err := normalize(in, now); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("err = %v, want ErrInvalidInput", err)
+	}
+	cluster := uuid.Must(uuid.NewV7())
+	in.TargetID = &cluster
+	if w, err := normalize(in, now); err != nil || w.TargetKind != TargetCluster || *w.TargetID != cluster {
+		t.Fatalf("w = %+v, %v", w, err)
+	}
+}

@@ -249,3 +249,33 @@ func assertOneTargetColumn(t *testing.T, d *db.DB, id uuid.UUID, want string) {
 }
 
 func ptrUUID(v uuid.UUID) *uuid.UUID { return &v }
+
+// TestClusterWindowRoundTrips (backlog 3.133a): a cluster window stores
+// its cluster, reads its name back, and goes with the cluster.
+func TestClusterWindowRoundTrips(t *testing.T) {
+	d := testdb.Open(t)
+	org, _ := seedHost(t, d, "maint-cluster")
+	cluster := uuid.Must(uuid.NewV7())
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO virt_clusters (id, org_id, kind, identity, name) VALUES ($1, $2, 'proxmox', 'sha256:x', 'lab')`, cluster, org); err != nil {
+		t.Fatal(err)
+	}
+	st := maintenance.NewSQLStore(d)
+	scoped := db.WithOrgScope(ctx, org)
+	start, end := at("2026-11-27T10:00:00Z"), at("2026-11-27T12:00:00Z")
+	w, err := st.Create(scoped, maintenance.Window{
+		ID: uuid.Must(uuid.NewV7()), OrgID: org, Name: "lab upgrade", TargetKind: maintenance.TargetCluster, TargetID: &cluster,
+		StartsAt: &start, EndsAt: &end,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.TargetKind != maintenance.TargetCluster || w.TargetID == nil || *w.TargetID != cluster || w.TargetName != "lab" {
+		t.Fatalf("window = %+v, want the lab cluster", w)
+	}
+	if _, err := d.Pool().Exec(ctx, `DELETE FROM virt_clusters WHERE id = $1`, cluster); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := st.List(scoped, org); err != nil || len(list) != 0 {
+		t.Fatalf("windows after the cluster's deletion = %+v, %v; want none", list, err)
+	}
+}

@@ -30,6 +30,10 @@ const (
 	TargetGroup           TargetKind = "inventory_group"
 	TargetMonitoringGroup TargetKind = "monitoring_group"
 	TargetOrg             TargetKind = "org"
+	// TargetCluster covers a virtualization cluster (backlog 3.133a): its
+	// alerts and its nodes' alerts. It guards no Ansible run
+	// (HostsInMaintenance), like a monitoring group.
+	TargetCluster TargetKind = "cluster"
 )
 
 // Reason is why a window exists: a plain maintenance window, or the face

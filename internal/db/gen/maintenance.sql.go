@@ -14,11 +14,11 @@ import (
 )
 
 const createMaintenanceWindow = `-- name: CreateMaintenanceWindow :one
-INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, group_id, monitoring_group_id, starts_at,
-  ends_at, cron, duration_seconds, timezone, note, reason, created_by)
+INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, group_id, monitoring_group_id, cluster_id,
+  starts_at, ends_at, cron, duration_seconds, timezone, note, reason, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-  $8, $9, $10, $11, $12, $13,
-  $14, $15)
+  $8, $9, $10, $11, $12, $13, $14,
+  $15, $16)
 RETURNING id
 `
 
@@ -30,6 +30,7 @@ type CreateMaintenanceWindowParams struct {
 	HostID            pgtype.UUID        `json:"host_id"`
 	GroupID           pgtype.UUID        `json:"group_id"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
+	ClusterID         pgtype.UUID        `json:"cluster_id"`
 	StartsAt          pgtype.Timestamptz `json:"starts_at"`
 	EndsAt            pgtype.Timestamptz `json:"ends_at"`
 	Cron              *string            `json:"cron"`
@@ -49,6 +50,7 @@ func (q *Queries) CreateMaintenanceWindow(ctx context.Context, arg CreateMainten
 		arg.HostID,
 		arg.GroupID,
 		arg.MonitoringGroupID,
+		arg.ClusterID,
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Cron,
@@ -81,11 +83,12 @@ func (q *Queries) DeleteMaintenanceWindow(ctx context.Context, arg DeleteMainten
 }
 
 const getMaintenanceWindow = `-- name: GetMaintenanceWindow :one
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
 LEFT JOIN monitoring_groups AS m ON m.org_id = w.org_id AND m.id = w.monitoring_group_id
+LEFT JOIN virt_clusters AS c ON c.org_id = w.org_id AND c.id = w.cluster_id
 WHERE w.org_id = $1 AND w.id = $2
 `
 
@@ -146,11 +149,12 @@ func (q *Queries) GetMaintenanceWindow(ctx context.Context, arg GetMaintenanceWi
 }
 
 const listMaintenanceWindows = `-- name: ListMaintenanceWindows :many
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
 LEFT JOIN monitoring_groups AS m ON m.org_id = w.org_id AND m.id = w.monitoring_group_id
+LEFT JOIN virt_clusters AS c ON c.org_id = w.org_id AND c.id = w.cluster_id
 WHERE w.org_id = $1
 ORDER BY w.name
 `
@@ -222,10 +226,11 @@ func (q *Queries) ListMaintenanceWindows(ctx context.Context, orgID uuid.UUID) (
 const updateMaintenanceWindow = `-- name: UpdateMaintenanceWindow :execrows
 UPDATE maintenance_windows SET name = $1, target_kind = $2, host_id = $3,
   group_id = $4, monitoring_group_id = $5,
-  starts_at = $6, ends_at = $7, cron = $8,
-  duration_seconds = $9, timezone = $10, note = $11, reason = $12,
+  cluster_id = $6,
+  starts_at = $7, ends_at = $8, cron = $9,
+  duration_seconds = $10, timezone = $11, note = $12, reason = $13,
   revision = revision + 1, updated_at = now()
-WHERE org_id = $13 AND id = $14 AND revision = $15
+WHERE org_id = $14 AND id = $15 AND revision = $16
 `
 
 type UpdateMaintenanceWindowParams struct {
@@ -234,6 +239,7 @@ type UpdateMaintenanceWindowParams struct {
 	HostID            pgtype.UUID        `json:"host_id"`
 	GroupID           pgtype.UUID        `json:"group_id"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
+	ClusterID         pgtype.UUID        `json:"cluster_id"`
 	StartsAt          pgtype.Timestamptz `json:"starts_at"`
 	EndsAt            pgtype.Timestamptz `json:"ends_at"`
 	Cron              *string            `json:"cron"`
@@ -253,6 +259,7 @@ func (q *Queries) UpdateMaintenanceWindow(ctx context.Context, arg UpdateMainten
 		arg.HostID,
 		arg.GroupID,
 		arg.MonitoringGroupID,
+		arg.ClusterID,
 		arg.StartsAt,
 		arg.EndsAt,
 		arg.Cron,
