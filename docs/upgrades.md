@@ -1325,6 +1325,12 @@ guest, storage, member or replication job, the matching items of that check on t
 forgotten at once (open alerts on them close as forgotten), instead of waiting for
 `PULSIX_ITEM_EXPIRY`.
 
+The `network` check's default interface set on Linux now also skips Proxmox VE's per-guest
+firewall interfaces (`fwbr*`, `fwpr*`, `fwln*`; backlog 3.133). On a node with the guest
+firewall on, those items stop reporting after the agent update and age out under
+`PULSIX_ITEM_EXPIRY` (or can be forgotten on the host page); a check that names them in
+`interfaces` keeps reporting them. An older agent keeps reporting them.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager

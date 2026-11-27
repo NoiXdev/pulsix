@@ -12,6 +12,10 @@ func excludedInterfacePrefixesFor(goos string) []string {
 		return []string{
 			"veth", "docker", "br-", "virbr", "cni", "flannel", "cali", "vxlan", "kube-", "tun", "tap",
 			"vnet", "podman", "lxcbr", "lxdbr",
+			// Proxmox VE's per-guest firewall bridge, its veth pair and
+			// link (backlog 3.133, review I2): three per firewalled guest
+			// NIC, each a guest's, not the node's.
+			"fwbr", "fwpr", "fwln",
 		}
 	}
 }
