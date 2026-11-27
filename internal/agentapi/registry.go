@@ -78,6 +78,13 @@ type trackedStream struct {
 	// displaced this one (maxStreamsPerSerial); the handler then ends it
 	// as that, not as a revocation the agent would log as one.
 	superseded atomic.Bool
+	// failed is closed by fail when processing that runs beside the
+	// receive loop (the probe lane, backlog 3.136) ends the stream;
+	// failErr is the status it ends with, read only after failed. nil on
+	// a bare trackedStream built by the fault-path unit tests.
+	failed   chan struct{}
+	failOnce sync.Once
+	failErr  error
 
 	mu  sync.Mutex
 	cut bool
@@ -265,6 +272,21 @@ func (t *trackedStream) store(process func() error) (done bool, err error) {
 	return true, process()
 }
 
+// fail ends the stream with err (the first failure wins): AgentStream
+// returns it as soon as failed closes, without waiting for the receive
+// loop's next message.
+func (t *trackedStream) fail(err error) {
+	t.failOnce.Do(func() {
+		t.failErr = err
+		if t.failed != nil {
+			close(t.failed)
+		}
+	})
+}
+
+// failure is what fail recorded; call it only after failed closed.
+func (t *trackedStream) failure() error { return t.failErr }
+
 // shut cuts the stream. It signals the handler first, so the RPC ends (and
 // its context cancels a processing step in flight) without waiting, then
 // takes the lock: once shut returns, no processing of the stream runs or
@@ -323,7 +345,7 @@ func (r *StreamRegistry) track(serial string, orgID, hostID uuid.UUID, stream ag
 	r.next++
 	id := r.next
 	ts := &trackedStream{
-		serial: serial, orgID: orgID, revoked: make(chan struct{}), stream: stream,
+		serial: serial, orgID: orgID, revoked: make(chan struct{}), failed: make(chan struct{}), stream: stream,
 		wake: make(chan struct{}, 1), closed: make(chan struct{}), writerDone: make(chan struct{}),
 	}
 	go ts.pushWriter()

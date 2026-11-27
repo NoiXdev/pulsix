@@ -43,8 +43,10 @@ import (
 // own checks on the probes'. 4096 observations per 10 s is 20 a round at
 // 200 slots on the shortest interval and 120 at 60 s; slots with
 // assertions or JSON values on a 10 s interval exceed it and are paced.
-// The budgets are separate, the stream is not: a paced batch holds up the
-// messages behind it on the stream (backlog 3.136). The kind is the
+// A paced probe batch waits in the stream's probe lane (probe_lane.go,
+// backlog 3.136), so it no longer holds up the check results and
+// heartbeats behind it; a paced check batch still holds up what follows
+// it on the stream, which pace's last_seen refresh covers. The kind is the
 // message type, so an agent that sends no probe results (an older one, or
 // one without assignments) is paced exactly as before; one serial may
 // store at most twice what one bucket refills.
@@ -174,10 +176,12 @@ func newIngestPacer(now time.Time) *ingestPacer { return &ingestPacer{lastTouch:
 // checks service would refuse it: a lying agent keeps its InvalidArgument
 // and loses the stream, instead of reserving an unbounded debt.
 //
-// While the loop waits it reads nothing, so a heartbeat queued behind the
-// batch waits too, and the registry's staleness verdict (agents.OnlineWindow,
-// three of the agent's heartbeat intervals) would mark a host offline
-// during a long replay. A paced stream is demonstrably alive, so the wait
+// While a check batch waits the receive loop reads nothing, and a probe
+// batch waiting in a full lane holds it too (an agent without the ack
+// window, backlog 3.136), so a heartbeat queued behind it waits too, and
+// the registry's staleness verdict (agents.OnlineWindow, three of the
+// agent's heartbeat intervals) would mark a host offline during a long
+// replay. A paced stream is demonstrably alive, so the wait
 // is sliced at the default heartbeat interval and last_seen is refreshed
 // between slices. The default, not the agent's own interval, on purpose:
 // every agent's online window is at least agents.OnlineWindowFloor, three

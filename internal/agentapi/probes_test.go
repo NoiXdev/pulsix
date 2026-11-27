@@ -455,8 +455,8 @@ func TestProbeResultsContractRefusedOnTheWire(t *testing.T) {
 // results draw on separate budgets (backlog 3.78). Whichever kind spends its
 // burst first, the other's burst still goes through without waiting, and
 // one more batch of either kind is then paced against its own spent budget
-// (and still stored in full). The budgets are separate; the stream is not,
-// so a paced batch still holds up what follows it on the stream (3.136).
+// (and still stored in full). A paced probe batch no longer holds up the
+// stream behind it (3.136, probe_lane_test.go).
 func TestProbeResultsHaveTheirOwnIngestBudget(t *testing.T) {
 	bursts := ingestBurst / checks.MaxObservationsPerBatch
 	for _, first := range []ingestKind{ingestChecks, ingestProbes} {

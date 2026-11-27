@@ -75,6 +75,11 @@ func (s *Service) AgentStream(stream agentpb.AgentService_AgentStreamServer) err
 	select {
 	case err := <-recvErr:
 		return err
+	case <-tracked.failed:
+		// The probe lane, which stores beside the receive loop, failed
+		// (backlog 3.136): end the RPC now rather than at the next
+		// message the loop reads.
+		return tracked.failure()
 	case <-tracked.revoked:
 		if tracked.superseded.Load() {
 			return status.Error(codes.ResourceExhausted, "superseded by a newer stream of this agent")
@@ -84,7 +89,9 @@ func (s *Service) AgentStream(stream agentpb.AgentService_AgentStreamServer) err
 }
 
 // receiveMessages processes every message until the agent closes the
-// stream. Messages read after the stream was cut are dropped without
+// stream; probe results go to the stream's probe lane (probe_lane.go),
+// and a clean end returns once the lane has stored what it holds.
+// Messages read after the stream was cut are dropped without
 // acknowledgement (the trackedStream gate), and the loop then runs into
 // the ended RPC's Recv failure. tracked.attach(stream) is called here too
 // (not only by AgentStream) so a caller that builds a trackedStream
@@ -93,24 +100,30 @@ func (s *Service) AgentStream(stream agentpb.AgentService_AgentStreamServer) err
 func (s *Service) receiveMessages(ctx context.Context, agent agents.AgentIdentity, stream agentpb.AgentService_AgentStreamServer, tracked *trackedStream) error {
 	tracked.attach(stream)
 	pacer := newIngestPacer(s.deps.Clock())
+	// Probe results are paced and stored beside this loop (backlog
+	// 3.136), so one waiting for its budget does not hold up the check
+	// results and heartbeats behind it.
+	lane := s.newProbeLane(ctx, agent, tracked)
 	for {
 		msg, err := stream.Recv()
 		if err == io.EOF {
-			return nil
+			return lane.finish()
 		}
 		if err != nil {
 			return err // transport-level failure: pass the status through
 		}
-		// Check and probe results are paced against the agent's ingest
-		// budget of their kind before they are stored (backlog 7.111,
-		// 3.13a, 3.78), outside the processing lock so a revocation never
-		// waits on the pacing.
-		if kind, n, ok := s.pacedResults(msg); ok {
-			if err := s.pace(ctx, agent, pacer, kind, n); err != nil {
-				if errors.Is(err, errCheckResultsRejected) {
-					return status.Errorf(codes.InvalidArgument, "agent message rejected: %v", err)
-				}
-				return status.FromContextError(err).Err()
+		if r := msg.GetProbeResults(); r != nil && s.deps.Probes != nil {
+			if err := lane.enqueue(r); err != nil {
+				return err
+			}
+			continue
+		}
+		// Check results are paced against the agent's check ingest budget
+		// before they are stored (backlog 7.111, 3.78), outside the
+		// processing lock so a revocation never waits on the pacing.
+		if r := msg.GetCheckResults(); r != nil && s.deps.Checks != nil {
+			if err := s.pace(ctx, agent, pacer, ingestChecks, len(r.GetResults())); err != nil {
+				return paceStatus(err)
 			}
 		}
 		var rep reply
@@ -120,14 +133,7 @@ func (s *Service) receiveMessages(ctx context.Context, agent agents.AgentIdentit
 			return procErr
 		})
 		if err != nil {
-			if errors.Is(err, agents.ErrInvalidInput) || errors.Is(err, errCheckResultsRejected) {
-				// A facts or check-results push over the respective
-				// contract's bounds is the caller's fault, not the
-				// server's — the agent's own collector normalizes, so
-				// this refusal means the agent lied.
-				return status.Errorf(codes.InvalidArgument, "agent message rejected: %v", err)
-			}
-			return status.Errorf(codes.Internal, "process agent message: %v", err)
+			return processStatus(err)
 		}
 		if !done {
 			continue
@@ -154,20 +160,6 @@ type reply struct {
 	// heartbeat's ack (backlog 3.132); nil for other messages and for an
 	// unknown serial.
 	names *agentpb.AgentNames
-}
-
-// pacedResults reports whether msg is a results message charged against
-// an ingest budget, which kind's, and how many observations it carries:
-// check results when a checks port is wired, probe results when a probes
-// port is.
-func (s *Service) pacedResults(msg *agentpb.AgentMessage) (ingestKind, int, bool) {
-	if r := msg.GetCheckResults(); r != nil && s.deps.Checks != nil {
-		return ingestChecks, len(r.GetResults()), true
-	}
-	if r := msg.GetProbeResults(); r != nil && s.deps.Probes != nil {
-		return ingestProbes, len(r.GetResults()), true
-	}
-	return ingestChecks, 0, false
 }
 
 // process applies one agent message: a heartbeat touches the registry and
