@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/noixdev/pulsix/internal/checks"
@@ -304,4 +305,78 @@ func TestResolveGenerationIgnoresWritesThatAreNotInputs(t *testing.T) {
 	if got := w.generation(t, w.org); got != before {
 		t.Fatal("a write the resolve does not read moved the resolve generation")
 	}
+}
+
+// TestResolveGenerationMovesOncePerTransaction (backlog 3.19 review M4): a
+// transaction writing many resolve inputs of one organization replaces its
+// token once, with its first such write, not once per row; another
+// organization written in the same transaction gets its own fresh token.
+func TestResolveGenerationMovesOncePerTransaction(t *testing.T) {
+	d := testdb.Open(t)
+	w := newResolveWorld(t, d, "gen-once")
+	before, otherBefore := w.generation(t, w.org), w.generation(t, w.otherOrg)
+	tx, err := d.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	token := func(org uuid.UUID) uuid.UUID {
+		t.Helper()
+		var g uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT check_resolve_generation FROM organizations WHERE id = $1`, org).Scan(&g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	versions := func() int {
+		t.Helper()
+		// Every UPDATE of the row leaves a dead version behind in this
+		// transaction; xmin and ctid alone cannot count them, the
+		// statistics of this backend can.
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT n_tup_upd FROM pg_stat_xact_user_tables WHERE relname = 'organizations'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	q := gen.New(tx)
+	if err := q.InsertHostTag(ctx, gen.InsertHostTagParams{HostID: w.host, OrgID: w.org, Key: "tier", Value: "1", Source: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	first, updates := token(w.org), versions()
+	if first == before {
+		t.Fatal("the first write left the token")
+	}
+	for i := range 20 {
+		if err := q.InsertHostTag(ctx, gen.InsertHostTagParams{HostID: w.host, OrgID: w.org, Key: "k" + string(rune('a'+i)), Value: "v", Source: "manual"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if token(w.org) != first || versions() != updates {
+		t.Fatalf("twenty more writes in the transaction updated the organization %d more times", versions()-updates)
+	}
+	if _, err := q.CreateZone(ctx, gen.CreateZoneParams{ID: uuid.Must(uuid.NewV7()), OrgID: w.otherOrg, Slug: "z", Name: "z"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateHost(ctx, gen.CreateHostParams{ID: uuid.Must(uuid.NewV7()), OrgID: w.otherOrg, ZoneID: zoneOf(t, tx, w.otherOrg), Name: "o", Facts: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if token(w.otherOrg) == otherBefore {
+		t.Fatal("a write to another organization in the same transaction left its token")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w.generation(t, w.org) != first {
+		t.Fatal("the committed token is not the one the transaction's first write set")
+	}
+}
+
+func zoneOf(t *testing.T, tx pgx.Tx, org uuid.UUID) uuid.UUID {
+	t.Helper()
+	var z uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM zones WHERE org_id = $1 LIMIT 1`, org).Scan(&z); err != nil {
+		t.Fatal(err)
+	}
+	return z
 }

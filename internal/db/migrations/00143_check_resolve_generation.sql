@@ -18,22 +18,46 @@
 ALTER TABLE organizations ADD COLUMN check_resolve_generation uuid NOT NULL DEFAULT gen_random_uuid();
 
 -- Row-level AFTER triggers replace the token of the row's organization (of
--- both rows' organizations should an UPDATE ever move one). An UPDATE that
--- changes nothing the resolve reads does not fire: the fact-tag upsert
--- rewrites an unchanged value on every facts push, and hosts are updated
--- for their facts, name, address and revision far more often than their
--- monitored flag. Cascades (a host's tags, a group's or host's
--- definitions) fire the child's own trigger. A row-level trigger does not
--- fire on TRUNCATE; nothing in the product truncates these tables (00063
--- notes the same for check_definitions).
+-- both rows' organizations should an UPDATE ever move one), once per
+-- transaction and organization: the first such write in a transaction
+-- replaces it and marks the organization in a transaction-local setting,
+-- and later writes in the same transaction see the mark and leave the row
+-- alone. That keeps a transaction writing many inputs of one organization
+-- (a shared definition projected into every organization, a host delete
+-- cascading to its tags, a restore's load) to one UPDATE per organization
+-- instead of one per row. The token still changes with the transaction's
+-- commit, which is all a reader can see. A savepoint rolled back takes its
+-- UPDATE and its mark with it.
+--
+-- An UPDATE that changes nothing the resolve reads does not fire: the
+-- fact-tag upsert rewrites an unchanged value on every facts push, and
+-- hosts are updated for their facts, name, address and revision far more
+-- often than their monitored flag. Cascades (a host's tags, a group's or
+-- host's definitions) fire the child's own trigger. A row-level trigger
+-- does not fire on TRUNCATE; nothing in the product truncates these tables
+-- (00063 notes the same for check_definitions).
+-- +goose StatementBegin
+CREATE FUNCTION replace_check_resolve_generation_once(org uuid) RETURNS void AS $$
+DECLARE
+  mark text := 'pulsix_rgen.o' || replace(org::text, '-', '');
+BEGIN
+  IF COALESCE(current_setting(mark, true), '') = '1' THEN
+    RETURN;
+  END IF;
+  UPDATE organizations SET check_resolve_generation = gen_random_uuid() WHERE id = org;
+  PERFORM set_config(mark, '1', true);
+END;
+$$ LANGUAGE plpgsql;
+-- +goose StatementEnd
+
 -- +goose StatementBegin
 CREATE FUNCTION replace_check_resolve_generation() RETURNS trigger AS $$
 BEGIN
   IF TG_OP <> 'INSERT' THEN
-    UPDATE organizations SET check_resolve_generation = gen_random_uuid() WHERE id = OLD.org_id;
+    PERFORM replace_check_resolve_generation_once(OLD.org_id);
   END IF;
   IF TG_OP = 'INSERT' OR (TG_OP = 'UPDATE' AND NEW.org_id IS DISTINCT FROM OLD.org_id) THEN
-    UPDATE organizations SET check_resolve_generation = gen_random_uuid() WHERE id = NEW.org_id;
+    PERFORM replace_check_resolve_generation_once(NEW.org_id);
   END IF;
   RETURN NULL;
 END;
@@ -79,4 +103,5 @@ DROP TRIGGER monitoring_groups_resolve_generation_ins_del ON monitoring_groups;
 DROP TRIGGER check_definitions_resolve_generation_upd ON check_definitions;
 DROP TRIGGER check_definitions_resolve_generation_ins_del ON check_definitions;
 DROP FUNCTION replace_check_resolve_generation();
+DROP FUNCTION replace_check_resolve_generation_once(uuid);
 ALTER TABLE organizations DROP COLUMN check_resolve_generation;
