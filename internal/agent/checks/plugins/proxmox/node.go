@@ -12,7 +12,7 @@ var nodeMetrics = []string{"pve.version", "pve.cpu_pct", "pve.memory_pct", "pve.
 // nodeObservations reports the node itself and returns its Proxmox state
 // for the inventory.
 func (p *plugin) nodeObservations(ctx context.Context, r *round) *checks.ProxmoxState {
-	state := &checks.ProxmoxState{UpdatesPending: int32(p.slow.updates), Subscription: p.slow.subscription}
+	state := &checks.ProxmoxState{UpdatesPending: int32(r.slow.updates), Subscription: r.slow.subscription}
 	b, err := p.src.Get(ctx, "/nodes/"+r.node+"/status")
 	var st nodeStatus
 	if err == nil {
@@ -31,15 +31,15 @@ func (p *plugin) nodeObservations(ctx context.Context, r *round) *checks.Proxmox
 			r.value("node", "pve.load1", float64(st.LoadAvg[0]))
 		}
 	}
-	if p.slow.subErr != nil {
-		r.fail("node", []string{"pve.subscription"}, p.slow.subErr)
+	if r.slow.subErr != nil {
+		r.fail("node", []string{"pve.subscription"}, r.slow.subErr)
 	} else {
-		r.label("node", "pve.subscription", p.slow.subscription)
+		r.label("node", "pve.subscription", r.slow.subscription)
 	}
-	if p.slow.updatesErr != nil {
-		r.fail("node", []string{"pve.updates_pending"}, p.slow.updatesErr)
-	} else if p.slow.updates >= 0 {
-		r.value("node", "pve.updates_pending", float64(p.slow.updates))
+	if r.slow.updatesErr != nil {
+		r.fail("node", []string{"pve.updates_pending"}, r.slow.updatesErr)
+	} else if r.slow.updates >= 0 {
+		r.value("node", "pve.updates_pending", float64(r.slow.updates))
 	}
 	return state
 }

@@ -42,7 +42,7 @@ func (p *plugin) guestObservations(r *round, g resource, cfg guestConfig, ha map
 	ig := checks.InventoryGuest{
 		ID: vmid, Type: g.Type, Name: g.Name, Status: g.Status, ShouldRun: should, HAState: h.state,
 		CPU: float64(g.CPU), CPUs: float64(g.MaxCPU), MemoryBytes: uint64(g.Mem), MemoryMaxBytes: uint64(g.MaxMem),
-		UptimeSeconds: int64(g.Uptime), LastBackup: p.slow.backups[vmid], SMBIOSUUID: cfg.uuid, MACs: cfg.macs,
+		UptimeSeconds: int64(g.Uptime), LastBackup: r.slow.backups[vmid], SMBIOSUUID: cfg.uuid, MACs: cfg.macs,
 	}
 	r.label(item, "pve.status", g.Status)
 	r.value(item, "pve.should_run", boolValue(should))

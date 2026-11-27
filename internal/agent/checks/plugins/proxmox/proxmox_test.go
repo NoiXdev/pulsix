@@ -14,7 +14,7 @@ import (
 func TestCollectClusteredNode(t *testing.T) {
 	now := fixtureNow
 	p := newTestPlugin(newFixture(t, "clustered"), &now)
-	obs, inv, err := p.CollectInventory(context.Background(), nil)
+	obs, inv, err := settled(t, p, nil)
 	if err != nil {
 		t.Fatalf("advisory error: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestGuestsFilter(t *testing.T) {
 func TestBackupsOnlyFromNoMountStorages(t *testing.T) {
 	now := fixtureNow
 	src := newFixture(t, "clustered")
-	if _, _, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil); err != nil {
+	if _, _, err := settled(t, newTestPlugin(src, &now), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, st := range []string{"pbs", "local"} {
@@ -172,7 +172,7 @@ func TestBackupsWithoutStorageConfigOnlyFromPBS(t *testing.T) {
 	now := fixtureNow
 	src := newFixture(t, "clustered")
 	src.fail["/storage"] = errors.New("denied")
-	_, _, err := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	_, _, err := settled(t, newTestPlugin(src, &now), nil)
 	if err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("err = %v", err)
 	}
@@ -189,6 +189,7 @@ func TestSlowTierCachedFor15Minutes(t *testing.T) {
 		if _, _, err := p.CollectInventory(context.Background(), nil); err != nil {
 			t.Fatal(err)
 		}
+		p.slowState.wg.Wait()
 		now = now.Add(time.Minute)
 	}
 	if src.count("/cluster/resources") != 3 || src.count("/nodes/pve1/subscription") != 1 ||
@@ -197,9 +198,69 @@ func TestSlowTierCachedFor15Minutes(t *testing.T) {
 	}
 	now = fixtureNow.Add(16 * time.Minute)
 	_, _, _ = p.CollectInventory(context.Background(), nil)
+	p.slowState.wg.Wait()
 	if src.count("/nodes/pve1/subscription") != 2 || src.reads["/etc/pve/nodes/pve1/qemu-server/101.conf"] != 2 {
 		t.Fatalf("not refreshed after 15 min: %v %v", src.calls, src.reads)
 	}
+}
+
+// TestSlowTierDoesNotDelayTheRound (fix round 1, M4): a backup server that
+// hangs keeps its listing waiting in the background; the round reports the
+// node at once, and the next round still does while the refresh runs.
+func TestSlowTierDoesNotDelayTheRound(t *testing.T) {
+	now := fixtureNow
+	release := make(chan struct{})
+	src := &blockingSource{fixtureSource: newFixture(t, "clustered"), block: "/nodes/pve1/storage/pbs/content", release: release}
+	p := newTestPlugin(src, &now)
+	for i := 0; i < 2; i++ {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			obs, _, _ := p.CollectInventory(context.Background(), nil)
+			wantLabel(t, byKey(obs), "node pve.version", "8.2.4")
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the round waited for the slow tier")
+		}
+	}
+	close(release)
+	p.slowState.wg.Wait()
+	if src.count("/nodes/pve1/subscription") != 1 {
+		t.Fatalf("refreshes started while one ran: %v", src.calls)
+	}
+}
+
+// TestUnknownBeforeTheFirstRefresh (fix round 1, M1): before the slow tier
+// has read anything, pending updates and the subscription are unknown,
+// never 0.
+func TestUnknownBeforeTheFirstRefresh(t *testing.T) {
+	now := fixtureNow
+	release := make(chan struct{})
+	defer close(release)
+	src := &blockingSource{fixtureSource: newFixture(t, "clustered"), block: "/nodes/pve1/subscription", release: release}
+	obs, inv, _ := newTestPlugin(src, &now).CollectInventory(context.Background(), nil)
+	got := byKey(obs)
+	wantAbsent(t, got, "node pve.updates_pending")
+	wantAbsent(t, got, "node pve.subscription")
+	if inv.Proxmox.UpdatesPending != -1 {
+		t.Fatalf("updates = %d", inv.Proxmox.UpdatesPending)
+	}
+}
+
+// blockingSource holds the calls to one path until release is closed.
+type blockingSource struct {
+	*fixtureSource
+	block   string
+	release chan struct{}
+}
+
+func (b *blockingSource) Get(ctx context.Context, path string, args ...string) ([]byte, error) {
+	if path == b.block {
+		<-b.release
+	}
+	return b.fixtureSource.Get(ctx, path, args...)
 }
 
 // TestFailedBackupListingKeepsLastResult: a backup server that does not
@@ -209,10 +270,10 @@ func TestFailedBackupListingKeepsLastResult(t *testing.T) {
 	now := fixtureNow
 	src := newFixture(t, "clustered")
 	p := newTestPlugin(src, &now)
-	_, _, _ = p.CollectInventory(context.Background(), nil)
+	_, _, _ = settled(t, p, nil)
 	src.fail["/nodes/pve1/storage/pbs/content"] = errors.New("pbs timeout")
 	now = now.Add(20 * time.Minute)
-	obs, _, err := p.CollectInventory(context.Background(), nil)
+	obs, _, err := settled(t, p, nil)
 	if err == nil || !strings.Contains(err.Error(), "pbs timeout") {
 		t.Fatalf("err = %v", err)
 	}

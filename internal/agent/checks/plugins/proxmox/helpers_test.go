@@ -105,6 +105,16 @@ func newTestPlugin(src Source, now *time.Time) *plugin {
 	return &plugin{src: src, now: func() time.Time { return *now }}
 }
 
+// settled collects once, waits for the slow tier's background refresh the
+// round started, and collects again: what a node reports from its second
+// round on.
+func settled(t *testing.T, p *plugin, params map[string]any) ([]checks.Observation, *checks.Inventory, error) {
+	t.Helper()
+	_, _, _ = p.CollectInventory(context.Background(), params)
+	p.slowState.wg.Wait()
+	return p.CollectInventory(context.Background(), params)
+}
+
 // byKey indexes observations by "<item> <metric>".
 func byKey(obs []checks.Observation) map[string]checks.Observation {
 	out := map[string]checks.Observation{}

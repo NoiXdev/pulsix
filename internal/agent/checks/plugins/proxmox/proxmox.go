@@ -67,7 +67,8 @@ type plugin struct {
 	// configs and slow are this check key's caches (a StatefulPlugin's
 	// instance is collected by one goroutine only).
 	configs map[string]cachedConfig
-	slow    slowTier
+	// slowState is the slow tier, refreshed in the background (slow.go).
+	slowState slowState
 }
 
 // New returns the plugin, reading the real node through pvesh.
@@ -91,8 +92,10 @@ type round struct {
 	members   []statusEntry
 	resources []resource
 	now       time.Time
-	obs       []checks.Observation
-	errs      []error
+	// slow is the slow tier's last finished refresh (slow.go).
+	slow slowTier
+	obs  []checks.Observation
+	errs []error
 }
 
 func (r *round) value(item, metric string, v float64) {
@@ -141,7 +144,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 	if err != nil {
 		return []checks.Observation{checks.ErrObservation("node", "pve.version", err)}, nil, err
 	}
-	r := &round{now: p.now()}
+	r := &round{now: p.now(), slow: p.slowSnapshot()}
 	if err := p.readStatus(ctx, r); err != nil {
 		r.fail("node", []string{"pve.version"}, err)
 		return r.obs, nil, errors.Join(r.errs...)
@@ -187,7 +190,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 	slices.SortFunc(storages, func(a, b resource) int { return strings.Compare(a.Storage, b.Storage) })
 	storages = capList(r, storages, maxStorages, "storages on this node")
 	r.members = capList(r, r.members, maxMembers, "cluster members")
-	p.refreshSlow(ctx, r.node, storages, r.now)
+	p.maybeRefreshSlow(r.node, storages, r.now)
 
 	state := p.nodeObservations(ctx, r)
 	ha := p.clusterObservations(ctx, r, state)
@@ -211,7 +214,7 @@ func (p *plugin) CollectInventory(ctx context.Context, params map[string]any) ([
 		}
 	}
 	p.replicationObservations(ctx, r, state)
-	if err := p.slow.backupErr(); err != nil {
+	if err := r.slow.backupErr(); err != nil {
 		r.errs = append(r.errs, err)
 	}
 	if inv != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,12 +32,62 @@ type slowTier struct {
 	backupErrs []error
 }
 
-// refreshSlow re-reads the slow tier when it is due.
-func (p *plugin) refreshSlow(ctx context.Context, node string, storages []resource, now time.Time) {
-	if !p.slow.at.IsZero() && now.Sub(p.slow.at) < refreshEvery {
+// slowBudget bounds one refresh of the slow tier, all its calls together:
+// a dead backup server costs one refresh its listings, never a round.
+const slowBudget = 3 * time.Minute
+
+// slowState is the slow tier's shared state: the last finished refresh and
+// whether one runs. The refresh runs on its own goroutine, outside the
+// round (fix round 1, M4), so a dead backup server or a long task history
+// never delays the node's metrics; the round reads the last finished one.
+type slowState struct {
+	mu      sync.Mutex
+	last    slowTier
+	started time.Time
+	running bool
+	wg      sync.WaitGroup // tests wait for a refresh
+}
+
+// slowSnapshot is the last finished refresh; before the first one every
+// value is unknown (fix round 1, M1).
+func (p *plugin) slowSnapshot() slowTier {
+	p.slowState.mu.Lock()
+	defer p.slowState.mu.Unlock()
+	if p.slowState.last.at.IsZero() {
+		return slowTier{updates: -1}
+	}
+	return p.slowState.last
+}
+
+// maybeRefreshSlow starts a refresh in the background when one is due
+// (none yet, or refreshEvery since the last start) and none is running.
+func (p *plugin) maybeRefreshSlow(node string, storages []resource, now time.Time) {
+	st := &p.slowState
+	st.mu.Lock()
+	if st.running || (!st.started.IsZero() && now.Sub(st.started) < refreshEvery) {
+		st.mu.Unlock()
 		return
 	}
-	prev := p.slow.perStorage
+	st.running, st.started = true, now
+	prev := st.last
+	st.wg.Add(1)
+	st.mu.Unlock()
+	go func() {
+		defer st.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), slowBudget)
+		defer cancel()
+		next := p.refreshSlow(ctx, node, storages, prev, now)
+		st.mu.Lock()
+		st.last, st.running = next, false
+		st.mu.Unlock()
+	}()
+}
+
+// refreshSlow reads the slow tier once: subscription, pending updates,
+// the storage configuration, the backup listings of the storages that need
+// no mount and the node's backup task history. A failed listing keeps its
+// previous result.
+func (p *plugin) refreshSlow(ctx context.Context, node string, storages []resource, prev slowTier, now time.Time) slowTier {
 	s := slowTier{at: now, updates: -1, perStorage: map[string]map[string]time.Time{}}
 	if b, err := p.src.Get(ctx, "/nodes/"+node+"/subscription"); err != nil {
 		s.subErr = err
@@ -67,7 +118,7 @@ func (p *plugin) refreshSlow(ctx context.Context, node string, storages []resour
 		got, err := p.listBackups(ctx, node, st)
 		if err != nil {
 			s.backupErrs = append(s.backupErrs, err)
-			if old, ok := prev[st]; ok {
+			if old, ok := prev.perStorage[st]; ok {
 				s.perStorage[st] = old
 			}
 			continue
@@ -76,13 +127,18 @@ func (p *plugin) refreshSlow(ctx context.Context, node string, storages []resour
 	}
 	s.backups = map[string]time.Time{}
 	for _, m := range s.perStorage {
-		for id, t := range m {
-			if t.After(s.backups[id]) {
-				s.backups[id] = t
-			}
+		mergeNewest(s.backups, m)
+	}
+	return s
+}
+
+// mergeNewest keeps, per guest, the newest backup of dst and src.
+func mergeNewest(dst, src map[string]time.Time) {
+	for id, t := range src {
+		if t.After(dst[id]) {
+			dst[id] = t
 		}
 	}
-	p.slow = s
 }
 
 // backupStorages are the storages whose backups the plugin lists: those
