@@ -259,3 +259,18 @@ func (f *fakeStore) DeleteNode(context.Context, uuid.UUID, uuid.UUID) (bool, err
 	return false, nil
 }
 func (f *fakeStore) OrgsWithLinks(context.Context) ([]uuid.UUID, error) { return nil, nil }
+
+// TestFactsWithoutGuestsKeepAHold (re-review N4): identifiers reported in
+// an organization without guests do not clear a hold another host set.
+func TestFactsWithoutGuestsKeepAHold(t *testing.T) {
+	st := &fakeStore{}
+	s := NewService(st, nil, nil, nil)
+	org := uuid.New()
+	s.remember(org, "", "", true)
+	if err := s.HostFactsChanged(context.Background(), org, uuid.New(), "u", ""); err != nil {
+		t.Fatal(err)
+	}
+	if !s.changed(org, "g:x", "") {
+		t.Fatal("the hold was cleared")
+	}
+}

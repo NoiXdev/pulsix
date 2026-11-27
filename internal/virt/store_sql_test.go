@@ -427,3 +427,30 @@ func TestSweepUsesTheManagersClock(t *testing.T) {
 		t.Fatalf("cluster = %+v", c)
 	}
 }
+
+// TestSweepHealsALinkAfterAHostDelete (re-review N4): deleting a host
+// relinks nothing by itself; the guest it made ambiguous is linked to the
+// remaining host by the next sweep.
+func TestSweepHealsALinkAfterAHostDelete(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-heal", "pve1", "web", "clone")
+	setFacts(t, d, h["web"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000101"}`)
+	setFacts(t, d, h["clone"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000101"}`)
+	s := virt.NewService(virt.NewSQLStore(d), nil, runsOn{h["pve1"]: true}, nil)
+	if err := s.RecordInventory(ctx, org, h["pve1"], inv("pve1", vm("101", "running"))); err != nil {
+		t.Fatal(err)
+	}
+	scoped := db.WithOrgScope(ctx, org)
+	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest != nil {
+		t.Fatal("linked although two hosts match")
+	}
+	if _, err := d.Pool().Exec(ctx, `DELETE FROM hosts WHERE id = $1`, h["clone"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sweep(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	if hv, _ := s.Host(scoped, org, h["web"]); hv.Guest == nil || hv.Guest.GuestID != "101" {
+		t.Fatalf("web after the sweep = %+v", hv.Guest)
+	}
+}

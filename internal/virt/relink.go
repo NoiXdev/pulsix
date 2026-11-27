@@ -30,6 +30,15 @@ func (s *Service) remember(orgID uuid.UUID, key, print string, pending bool) {
 	s.pending[orgID] = pending
 }
 
+// rememberPrint records print under key and leaves the organization's
+// pending hold as it is (re-review N4: a host without guests to relink
+// must not clear another host's hold).
+func (s *Service) rememberPrint(key, print string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prints[key] = print
+}
+
 func (s *Service) forget(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -62,7 +71,7 @@ func (s *Service) HostFactsChanged(ctx context.Context, orgID, hostID uuid.UUID,
 		return err
 	}
 	if !has {
-		s.remember(orgID, key, print, false)
+		s.rememberPrint(key, print)
 		return nil
 	}
 	return s.Relink(ctx, orgID, key, print)
