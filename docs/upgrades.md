@@ -1317,8 +1317,10 @@ reports none of them, so its host is neither offered the Proxmox check nor linke
 until it is updated. The `proxmox` plugin behaves like `docker` above for an older agent (it
 skips the check and warns on every configuration push). Nothing is seeded: a host gains the
 check only when someone binds it (the host page offers it on a host that reports
-`pve_version`). The check reads the node through `pvesh` as the agent's root user inside the
-unchanged systemd unit and only from sources that never mount a storage; the guests' last
+`pve_version`). The check reads the node as the agent's root user inside the unchanged systemd unit, only
+from sources that never mount a storage or take a cluster file system lock: one `pvesh` call a
+round (`/cluster/resources`, about 1.3 CPU-seconds), the cluster file system's status and
+configuration files, and a few more `pvesh` calls every 15 minutes in the background; the guests' last
 backups are read from Proxmox Backup Server storages and local, unshared directories, and from
 the node's finished backup tasks (its task history, read without mounting anything), so a guest
 backed up only to NFS or CIFS gets its backup age from the task history of the node it was
