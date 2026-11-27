@@ -89,6 +89,13 @@ need a person, and keep the picture right while guests move between nodes.
    up by host (`internal/alertroutes/follow_escalate.go`). The owner chose
    a cluster as a real alert subject over pinning cluster alarms to one
    chosen node. See "Cluster alerts".
+9. **Close the NFS/CIFS backup gap** (asked after part 1 was built). A
+   guest backed up only to a storage that needs a mount must still get a
+   backup age. Read without mounting: the node's backup task history
+   (vzdump tasks) in addition to the non-mounting storage listings. The
+   newest successful backup from either source wins.
+10. **Part 1 reaches main only after the spike ran on a real Proxmox
+    node**, and its fixtures are replaced by recorded ones.
 
 ## Generic cluster model
 
