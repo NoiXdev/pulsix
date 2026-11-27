@@ -9,7 +9,9 @@ file the plugin reads. Two kinds:
   from 192.0.2.0/24, invented storage server, share, user, iSCSI target,
   MACs, SMBIOS UUIDs, `vmgenid`s, digests, server id, UPID hex fields, task
   pid/pstart and task user. Structure, key names, value types, status
-  strings and error texts are exact. The task list is trimmed to the one
+  strings, version strings and error texts are exact (only whole four-part
+  private addresses were rewritten; a version such as `creation-qemu=10.1.2`
+  is verbatim). The task list is trimmed to the one
   task whose log was recorded.
 - **schema-derived** — written from the Proxmox VE API schema
   (`pve-docs/api-viewer/apidoc.js`), the `qm.conf(5)`, `pct.conf(5)`,
