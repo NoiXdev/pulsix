@@ -9,6 +9,7 @@ import { deAuth } from './auth.ts';
 import { deBackups } from './backups.ts';
 import { deCalendar } from './calendar.ts';
 import { deChecks } from './checks.ts';
+import { deClusters } from './clusters.ts';
 import { deCommon } from './common.ts';
 import { deCredentials } from './credentials.ts';
 import { deFleet } from './fleet.ts';
@@ -77,6 +78,7 @@ export const de: Messages = {
   backups: deBackups,
   calendar: deCalendar,
   checks: deChecks,
+  clusters: deClusters,
   common: deCommon,
   credentials: deCredentials,
   fleet: deFleet,

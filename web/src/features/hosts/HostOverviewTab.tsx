@@ -7,6 +7,7 @@ import { MonitoringOffHint } from './hostHints.tsx';
 import { ChecksSummary, ConnectionSummary, SectionAction } from './HostOverviewCards.tsx';
 import { HostRunsSection } from './HostRunsSection.tsx';
 import { HostStateSection } from './HostStateSection.tsx';
+import { HostVirtualizationSection } from './HostVirtualizationSection.tsx';
 import type { HostTab } from './hostTabs.ts';
 import type { HostActions } from './useHostActions.tsx';
 
@@ -57,6 +58,7 @@ export function HostOverviewTab({ org, host, role, actions, openAlerts, frozen, 
   return (
     <div className="flex flex-col gap-8">
       <HostStateSection org={org} hostId={host.id} canRead={canRead} frozen={frozen} />
+      <HostVirtualizationSection org={org} hostId={host.id} canRead={may(role, 'hosts.read')} canWrite={may(role, 'checks.write')} />
       <div className={COLUMNS}>
         <div className="flex min-w-0 flex-col gap-8">
           <Section id="alerts" title={o.openAlerts}>

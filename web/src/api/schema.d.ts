@@ -1362,6 +1362,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org clusters */
+        get: operations["get-api-v1-orgs-by-org-clusters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/clusters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org clusters by ID */
+        get: operations["get-api-v1-orgs-by-org-clusters-by-id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/credentials": {
         parameters: {
             query?: never;
@@ -1740,6 +1774,23 @@ export interface paths {
         get: operations["get-api-v1-orgs-by-org-hosts-by-id-tags"];
         /** Put API v1 orgs by org hosts by ID tags */
         put: operations["setHostTags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/hosts/{id}/virtualization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org hosts by ID virtualization */
+        get: operations["get-api-v1-orgs-by-org-hosts-by-id-virtualization"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5006,6 +5057,66 @@ export interface components {
             /** @enum {string} */
             type: "string" | "integer" | "bool" | "enum" | "list";
         };
+        ClusterListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ClusterListOutputBody.json
+             */
+            readonly $schema?: string;
+            clusters: components["schemas"]["ClusterSummaryDTO"][] | null;
+        };
+        ClusterNodeDTO: {
+            /** @description null for a member without a Pulsix host */
+            host_id: string | null;
+            host_name?: string;
+            name: string;
+            /** @description As the last reporting node saw it; null when no node listed it */
+            online: boolean | null;
+            /** Format: date-time */
+            reported_at?: string;
+            state: components["schemas"]["NodeStateDTO"];
+        };
+        ClusterOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ClusterOutputBody.json
+             */
+            readonly $schema?: string;
+            cluster: components["schemas"]["ClusterSummaryDTO"];
+            guests: components["schemas"]["GuestDTO"][] | null;
+            nodes: components["schemas"]["ClusterNodeDTO"][] | null;
+            proxmox: components["schemas"]["ProxmoxClusterDTO"];
+            storages: components["schemas"]["StorageDTO"][] | null;
+        };
+        ClusterSummaryDTO: {
+            /** Format: int64 */
+            guests: number;
+            /** Format: int64 */
+            guests_running: number;
+            id: string;
+            /** @enum {string} */
+            kind: "proxmox";
+            /**
+             * Format: int64
+             * @description Members as the last reporting node saw them
+             */
+            members: number;
+            /** Format: int64 */
+            members_online: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description Nodes with a Pulsix host
+             */
+            nodes: number;
+            /** @description null for a standalone node */
+            quorate: boolean | null;
+            standalone: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
         CodeInputBody: {
             /**
              * Format: uri
@@ -5581,6 +5692,40 @@ export interface components {
              */
             overlap?: "skip" | "queue";
         };
+        GuestDTO: {
+            /**
+             * Format: double
+             * @description Share of its cores in use, 0..1
+             */
+            cpu: number;
+            /** Format: double */
+            cpus: number;
+            ha_state?: string;
+            id: string;
+            /**
+             * Format: date-time
+             * @description null: no backup known
+             */
+            last_backup: string | null;
+            /** @enum {string} */
+            link: "none" | "linked" | "ambiguous" | "contested";
+            linked_host_id: string | null;
+            linked_host_name?: string;
+            /** Format: int64 */
+            memory_bytes: number;
+            /** Format: int64 */
+            memory_max_bytes: number;
+            name: string;
+            node_host_id: string;
+            node_name: string;
+            /** Format: date-time */
+            reported_at: string;
+            should_run: boolean;
+            status: string;
+            type: string;
+            /** Format: int64 */
+            uptime_seconds: number;
+        };
         HealthOutputBody: {
             /**
              * Format: uri
@@ -5919,6 +6064,17 @@ export interface components {
             /** Format: date-time */
             to: string;
         };
+        HostNodeDTO: {
+            cluster_id: string;
+            cluster_name: string;
+            guests: components["schemas"]["GuestDTO"][] | null;
+            /** @enum {string} */
+            kind: "proxmox";
+            name: string;
+            /** Format: date-time */
+            reported_at: string;
+            state: components["schemas"]["NodeStateDTO"];
+        };
         HostPreviewOutputBody: {
             /**
              * Format: uri
@@ -6054,6 +6210,22 @@ export interface components {
              */
             readonly $schema?: string;
             test: components["schemas"]["HostTestDTO"];
+        };
+        HostVirtOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/HostVirtOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Several guests match this host and none is linked */
+            ambiguous: boolean;
+            /** @description The guest this host runs in, where it runs now; null when not linked */
+            guest: components["schemas"]["PlacementDTO"];
+            /** @description The cluster node this host is; null otherwise */
+            node: components["schemas"]["HostNodeDTO"];
+            /** @description The host runs Proxmox VE and no proxmox check */
+            proxmox_detected: boolean;
         };
         InventoryMemberDTO: {
             /** @description Keys of vars an assistant wrote: a run receives them as plain text (never templated) until a person changes the value or accepts it (POST …/accept) */
@@ -6751,6 +6923,17 @@ export interface components {
             /** Format: int64 */
             count: number;
             hosts: components["schemas"]["PreviewHostDTO"][] | null;
+        };
+        NodeStateDTO: {
+            quorate: boolean;
+            replication: components["schemas"]["ReplicationDTO"][] | null;
+            subscription?: string;
+            /**
+             * Format: int32
+             * @description null when unknown
+             */
+            updates_pending: number | null;
+            version?: string;
         };
         Note: {
             code: string;
@@ -7876,6 +8059,17 @@ export interface components {
             credential_id: string;
             label: string;
         };
+        PlacementDTO: {
+            cluster_id: string;
+            cluster_name: string;
+            guest_id: string;
+            /** @enum {string} */
+            kind: "proxmox";
+            name: string;
+            node_host_id: string;
+            node_name: string;
+            type: string;
+        };
         PlaybookContentOutputBody: {
             /**
              * Format: uri
@@ -8091,6 +8285,18 @@ export interface components {
             message: string;
             path: string;
         };
+        ProxmoxClusterDTO: {
+            /** @description Empty without Ceph */
+            ceph_health?: string;
+            /** Format: int32 */
+            ha_errors: number;
+            /** Format: int32 */
+            ha_resources: number;
+            quorate: boolean | null;
+            /** Format: date-time */
+            reported_at: string;
+            reported_by: string;
+        };
         RateLimit: {
             /** Format: int64 */
             count: number;
@@ -8131,6 +8337,16 @@ export interface components {
             readonly $schema?: string;
             /** Format: date-time */
             session_expires_at: string;
+        };
+        ReplicationDTO: {
+            error?: string;
+            /** Format: int32 */
+            fail_count: number;
+            guest: string;
+            id: string;
+            /** Format: date-time */
+            last_sync?: string;
+            target: string;
         };
         RepoCreateInputBody: {
             /**
@@ -8998,6 +9214,18 @@ export interface components {
              */
             readonly $schema?: string;
             sent: boolean;
+        };
+        StorageDTO: {
+            active: boolean;
+            name: string;
+            node_host_id: string;
+            node_name: string;
+            shared: boolean;
+            /** Format: int64 */
+            total_bytes: number;
+            type: string;
+            /** Format: int64 */
+            used_bytes: number;
         };
         TagDTO: {
             key: string;
@@ -13428,6 +13656,69 @@ export interface operations {
             };
         };
     };
+    "get-api-v1-orgs-by-org-clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-clusters-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-credentials": {
         parameters: {
             query?: never;
@@ -14561,6 +14852,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostTagsPutOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-hosts-by-id-virtualization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostVirtOutputBody"];
                 };
             };
             /** @description Error */

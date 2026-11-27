@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Activity, ArrowLeft, Bell, CalendarClock, ClipboardList, Cpu, FileCode2, Gauge, GitBranch, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
+import { Activity, ArrowLeft, Bell, Boxes, CalendarClock, ClipboardList, Cpu, FileCode2, Gauge, GitBranch, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
 import { NavGroup } from './NavGroup.tsx';
 import { may } from '../lib/roles.ts';
 import { useT } from '../i18n/useT.ts';
@@ -102,6 +102,14 @@ export function OrgNav({ org, pendingRunRequests }: { org: ShellOrg; pendingRunR
           <Link to="/o/$org/checks" params={{ org: org.slug }} {...NAV_LINK_PROPS}>
             <Activity size={16} />
             <span className="flex-1">{t.shell.nav.checks}</span>
+          </Link>
+        )}
+        {/* Clusters (backlog 3.133): what the nodes' Proxmox checks report,
+            read with hosts.read like the hosts themselves. */}
+        {may(org.role, 'hosts.read') && (
+          <Link to="/o/$org/clusters" params={{ org: org.slug }} {...NAV_LINK_PROPS}>
+            <Boxes size={16} />
+            <span className="flex-1">{t.shell.nav.clusters}</span>
           </Link>
         )}
         <Link to="/o/$org/maintenance" params={{ org: org.slug }} {...NAV_LINK_PROPS}>

@@ -1,3 +1,5 @@
+import { ClusterPage } from './features/clusters/ClusterPage.tsx';
+import { ClustersPage } from './features/clusters/ClustersPage.tsx';
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
 import { RootLayout } from './routes/RootLayout.tsx';
 import { RootRedirect } from './routes/RootRedirect.tsx';
@@ -345,6 +347,10 @@ const agentsRoute = createRoute({
   validateSearch: validateAgentsSearch,
   component: AgentsPage,
 });
+// Virtualization clusters (backlog 3.133): a Monitoring page beside Fleet,
+// the list and one cluster's view.
+const clustersRoute = createRoute({ getParentRoute: () => orgRoute, path: '/clusters', component: ClustersPage });
+const clusterDetailRoute = createRoute({ getParentRoute: () => orgRoute, path: '/clusters/$id', component: ClusterPage });
 const maintenanceRoute = createRoute({
   getParentRoute: () => orgRoute,
   path: '/maintenance',
@@ -449,6 +455,8 @@ const routeTree = rootRoute.addChildren([
     workersRoute,
     agentsRoute,
     maintenanceRoute,
+    clustersRoute,
+    clusterDetailRoute,
     credentialsRoute,
     jumpHostsRoute,
     checksRoute.addChildren([checksIndexRoute, monitoringGroupsRoute, rulesRoute, itemsRoute]),

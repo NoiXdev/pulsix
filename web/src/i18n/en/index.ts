@@ -8,6 +8,7 @@ import { enAuth } from './auth.ts';
 import { enBackups } from './backups.ts';
 import { enCalendar } from './calendar.ts';
 import { enChecks } from './checks.ts';
+import { enClusters } from './clusters.ts';
 import { enCommon } from './common.ts';
 import { enCredentials } from './credentials.ts';
 import { enFleet } from './fleet.ts';
@@ -63,6 +64,7 @@ export const en = {
   backups: enBackups,
   calendar: enCalendar,
   checks: enChecks,
+  clusters: enClusters,
   common: enCommon,
   credentials: enCredentials,
   fleet: enFleet,

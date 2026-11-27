@@ -11,6 +11,7 @@
 export type Role = 'owner' | 'admin' | 'operator' | 'viewer';
 
 export type UiPermission =
+  | 'hosts.read'
   | 'hosts.write'
   | 'inventory.write'
   | 'credentials.read'
@@ -40,6 +41,9 @@ export type UiPermission =
  * (spec §5): operators read them and their delivery log, admins manage
  * them. */
 const MINIMUM_ROLE: Record<UiPermission, Role> = {
+  // Every member reads the hosts (and so the clusters their nodes form,
+  // backlog 3.133).
+  'hosts.read': 'viewer',
   'hosts.write': 'operator',
   'inventory.write': 'operator',
   'credentials.read': 'operator',

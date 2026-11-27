@@ -317,3 +317,11 @@ export type AccountNotice = components['schemas']['NoticeOutputBody']['notice'];
 
 /** One organization on the Organizations page (GET /admin/orgs). */
 export type AdminOrg = components['schemas']['AdminOrgDTO'];
+
+// Virtualization clusters (backlog 3.133).
+export type ClusterSummary = components['schemas']['ClusterSummaryDTO'];
+export type ClusterView = components['schemas']['ClusterOutputBody'];
+export type ClusterNode = components['schemas']['ClusterNodeDTO'];
+export type Guest = components['schemas']['GuestDTO'];
+export type VirtStorage = components['schemas']['StorageDTO'];
+export type HostVirtualization = components['schemas']['HostVirtOutputBody'];

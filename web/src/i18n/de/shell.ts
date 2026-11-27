@@ -17,6 +17,7 @@ export const deShell: Messages['shell'] = {
     alerts: 'Alarme',
     checks: 'Checks',
     maintenance: 'Wartung',
+    clusters: 'Cluster',
     repositories: 'Repositories',
     playbooks: 'Playbooks',
     templates: 'Vorlagen',
@@ -62,6 +63,7 @@ export const deShell: Messages['shell'] = {
     rules: 'Regeln',
     credentials: 'Zugangsdaten',
     'jump-hosts': 'Sprunghosts',
+    clusters: 'Cluster',
   },
   /** The crumb of an id segment, keyed by the segment before it. */
   crumbIds: {

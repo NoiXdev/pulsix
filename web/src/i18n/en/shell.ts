@@ -20,6 +20,7 @@ export const enShell = {
     alerts: 'Alerts',
     checks: 'Checks',
     maintenance: 'Maintenance',
+    clusters: 'Clusters',
     repositories: 'Repositories',
     playbooks: 'Playbooks',
     templates: 'Templates',
@@ -67,6 +68,7 @@ export const enShell = {
     rules: 'Rules',
     credentials: 'Credentials',
     'jump-hosts': 'Jump hosts',
+    clusters: 'Clusters',
   },
   /** The crumb of an id segment, keyed by the segment before it. */
   crumbIds: {
