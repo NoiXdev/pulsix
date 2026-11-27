@@ -229,6 +229,10 @@ type Service struct {
 	// definition may make the manager send a state-changing request
 	// (RefuseWrites). Off unless WithProbeWrites turns it on.
 	probeWrites bool
+	// resolveCache is the heartbeat resolve's cache of organizations'
+	// inputs (resolve_cache.go, backlog 3.19); nil without
+	// WithResolveCache.
+	resolveCache *resolveCache
 }
 
 // WithProbeWrites sets whether definitions may send state-changing
