@@ -45,3 +45,8 @@
 
 ## Task 4: Docs
 - [x] Backlog 3.19 → done; `docs/upgrades.md` migration note. Commit `docs: backlog 3.19 done`.
+
+## Fix round 1 (review 2026-11-28)
+- [x] M4 the triggers replace an organization's token once per transaction (`replace_check_resolve_generation_once`, a transaction-local mark per organization), so a transaction writing many inputs of one organization, a shared definition projected into every organization or a restore's load updates each organization's row once (`TestResolveGenerationMovesOncePerTransaction`). A shared definition write still holds every organization's row until it commits; `docs/upgrades.md` says so. Migration 00143 is unreleased, so it was amended in place.
+- [x] N3 a restore gives every organization a fresh token (`backup.renewResolveGenerations`, `TestRestoreReplacesResolveGenerations`); the round trip compares organizations without the column.
+- [x] M3 settled by the controller: the Proxmox-alerts branch (00141, maybe 00142) merges to main first; this branch keeps 00143.

@@ -1343,10 +1343,13 @@ column `organizations.check_resolve_generation` (uuid, filled with a random valu
 organization, so the ADD COLUMN rewrites the small `organizations` table once) and row
 triggers on `check_definitions`, `monitoring_groups`, `host_tags` and `hosts` that replace it
 on every write the check resolution reads (a host's existence and monitored flag, not its
-facts, name or address; a fact tag only when its value changes). Each such write also updates
-its organization's row, so two of them in one organization commit one after the other; they
-are configuration edits, enrolments and fact-tag changes. A backup carries the column with
-`organizations`; a restore's loads fire the triggers harmlessly. Agent heartbeats compare
+facts, name or address; a fact tag only when its value changes). A transaction's first such
+write also updates its organization's row (once per transaction and organization), so two of
+them in one organization commit one after the other; they are configuration edits, enrolments
+and fact-tag changes. **A shared check definition's create, edit or delete writes into every
+organization and so holds every organization's row until it commits**: resolve-affecting writes
+in any organization (tag edits, enrolments, fact-tag changes) wait for it meanwhile. A backup
+carries the column with `organizations`; a restore gives every organization a fresh token. Agent heartbeats compare
 against a resolve cached per organization under that token, read once per heartbeat, and
 reloaded when it changes or after a minute; configuration pushes, the GUI and the rule
 evaluation resolve uncached as before. **Skew:** an older manager still running during a
@@ -2532,7 +2535,11 @@ file turned the page on.
   wait for that replay. Version skew: an older agent under a newer manager fills the
   lane and is then held as before; a newer agent under an older manager has at most two
   probe batches ahead of a check result instead of everything the connection's window
-  holds. No agent version reads anything into the order of acknowledgements.
+  holds. No agent version reads anything into the order of acknowledgements. A probe's
+  current reading is now replaced only by a reading at least as new (by the round's own
+  time), so rounds that arrive out of order, from any agent version, no longer set a target
+  back to an older state; an agent whose clock stepped back keeps its last reading current
+  until its clock catches up, at most two minutes.
 
 ## Roll order
 
