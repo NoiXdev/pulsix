@@ -3,12 +3,13 @@ package agent
 import (
 	"bytes"
 	"context"
-	"github.com/noixdev/pulsix/internal/pb/agentpb"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/noixdev/pulsix/internal/pb/agentpb"
 )
 
 // manualTimer is an ackTimer the test fires by hand.
@@ -24,6 +25,13 @@ func (m *manualTimer) start(time.Duration) (<-chan time.Time, func() bool) {
 	m.n++
 	m.c = make(chan time.Time, 1)
 	return m.c, func() bool { return true }
+}
+
+// starts reports how many timers were started.
+func (m *manualTimer) starts() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.n
 }
 
 func (m *manualTimer) fire() {
