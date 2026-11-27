@@ -58,6 +58,13 @@ func (f *fixtureSource) Get(_ context.Context, path string, args ...string) ([]b
 		name = "ceph_status.json"
 	case path == "/storage":
 		name = "storage.json"
+	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "tasks":
+		if !strings.HasPrefix(strings.Join(args, " "), "--typefilter vzdump --source archive --since ") {
+			return nil, fmt.Errorf("unexpected task args %v", args)
+		}
+		name = "tasks.json"
+	case len(parts) == 5 && parts[0] == "nodes" && parts[2] == "tasks" && parts[4] == "log":
+		name = "tasklog_" + strings.ReplaceAll(parts[3], ":", "_") + ".json"
 	case len(parts) == 3 && parts[0] == "nodes":
 		name = map[string]string{"status": "node_status.json", "replication": "replication.json", "subscription": "subscription.json"}[parts[2]]
 	case len(parts) == 4 && parts[0] == "nodes" && parts[2] == "apt":

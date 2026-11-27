@@ -1,0 +1,13 @@
+[
+  {"n": 1, "t": "INFO: starting new backup job: vzdump --all 1 --storage nfs-backup --mode snapshot --compress zstd --quiet 1"},
+  {"n": 2, "t": "INFO: Starting Backup of VM 102 (qemu)"},
+  {"n": 3, "t": "INFO: Backup started at 2026-11-26 21:00:01"},
+  {"n": 4, "t": "INFO: creating vzdump archive '/mnt/pve/nfs-backup/dump/vzdump-qemu-102-2026_11_26-21_00_01.vma.zst'"},
+  {"n": 5, "t": "INFO: Finished Backup of VM 102 (00:00:30)"},
+  {"n": 6, "t": "INFO: Backup finished at 2026-11-26 21:00:31"},
+  {"n": 7, "t": "INFO: Starting Backup of VM 104 (qemu)"},
+  {"n": 8, "t": "ERROR: Backup of VM 104 failed - unable to open file '/etc/pve/nodes/pve1/qemu-server/104.conf.tmp'"},
+  {"n": 9, "t": "INFO: Failed at 2026-11-26 21:40:00"},
+  {"n": 10, "t": "INFO: Backup job finished with errors"},
+  {"n": 11, "t": "TASK ERROR: job errors"}
+]

@@ -40,11 +40,12 @@ func TestCollectClusteredNode(t *testing.T) {
 	wantValue(t, got, "qemu/101 pve.should_run", 1) // onboot
 	wantValue(t, got, "qemu/101 pve.cpu_pct", 12.5)
 	wantValue(t, got, "qemu/101 pve.memory_pct", 25)
-	wantValue(t, got, "qemu/101 pve.backup_age_seconds", float64(1795773600-1795730402))
+	wantValue(t, got, "qemu/101 pve.backup_age_seconds", float64(1795773600-1795760000)) // the task history is newer than the backup server
 	wantAbsent(t, got, "qemu/101 pve.ha_state")
 	wantValue(t, got, "qemu/102 pve.should_run", 0)
-	wantAbsent(t, got, "qemu/102 pve.backup_age_seconds") // never backed up
-	wantValue(t, got, "qemu/104 pve.should_run", 1)       // HA wants it started
+	wantValue(t, got, "qemu/102 pve.backup_age_seconds", float64(1795773600-1795740000)) // only to NFS: from the multi-guest job's log
+	wantAbsent(t, got, "qemu/104 pve.backup_age_seconds")                                // its backup failed
+	wantValue(t, got, "qemu/104 pve.should_run", 1)                                      // HA wants it started
 	wantLabel(t, got, "qemu/104 pve.status", "stopped")
 	wantLabel(t, got, "qemu/104 pve.ha_state", "error")
 	wantLabel(t, got, "lxc/203 pve.ha_state", "started")
@@ -73,7 +74,7 @@ func TestCollectClusteredNode(t *testing.T) {
 		t.Fatalf("guests = %v", ids)
 	}
 	web, db := inv.Guests[0], inv.Guests[3]
-	if web.SMBIOSUUID != "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" || !web.ShouldRun || web.LastBackup.Unix() != 1795730402 {
+	if web.SMBIOSUUID != "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" || !web.ShouldRun || web.LastBackup.Unix() != 1795760000 {
 		t.Fatalf("web = %+v", web)
 	}
 	if strings.Join(db.MACs, ",") != "bc:24:11:aa:bb:01,bc:24:11:aa:bb:02" || db.SMBIOSUUID != "" || !db.ShouldRun { // HA wants it started
@@ -277,7 +278,10 @@ func TestFailedBackupListingKeepsLastResult(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "pbs timeout") {
 		t.Fatalf("err = %v", err)
 	}
-	wantValue(t, byKey(obs), "qemu/101 pve.backup_age_seconds", float64(1795773600+1200-1795730402))
+	// The backup server's last listing is kept; 101's task-history backup
+	// is newer and wins anyway, so 203's local listing tells.
+	wantValue(t, byKey(obs), "lxc/203 pve.backup_age_seconds", float64(1795773600+1200-1795734000))
+	wantValue(t, byKey(obs), "qemu/101 pve.backup_age_seconds", float64(1795773600+1200-1795760000))
 }
 
 func TestNotAProxmoxNode(t *testing.T) {
@@ -395,4 +399,70 @@ func (b *bigSource) Get(ctx context.Context, path string, args ...string) ([]byt
 		return []byte("[" + strings.Join(rows, ",") + "]"), nil
 	}
 	return b.fixtureSource.Get(ctx, path, args...)
+}
+
+// TestBackupsFromTheTaskHistory (owner decision 9): a guest backed up only
+// to a storage that needs a mount gets its backup age from the node's
+// vzdump tasks; a failed or unfinished task counts for nothing; each task
+// log is read once, and the next refresh asks only for newer tasks.
+func TestBackupsFromTheTaskHistory(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	p := newTestPlugin(src, &now)
+	_, inv, err := settled(t, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ages := map[string]int64{}
+	for _, g := range inv.Guests {
+		ages[g.ID] = g.LastBackup.Unix()
+	}
+	if ages["102"] != 1795740000 || ages["101"] != 1795760000 || ages["203"] != 1795734000 || !inv.Guests[2].LastBackup.IsZero() {
+		t.Fatalf("last backups = %v", ages)
+	}
+	logKey := "/nodes/pve1/tasks/UPID:pve1:0001E240:0ABCDEF0:6747A3B0:vzdump::root@pam:/log --limit 100000"
+	now = now.Add(16 * time.Minute)
+	_, _, _ = settled(t, p, nil)
+	// The first read starts 31 days back; the next at the newest task read.
+	first := fmt.Sprintf("/nodes/pve1/tasks --typefilter vzdump --source archive --since %d --limit 1000", fixtureNow.Add(-31*24*time.Hour).Unix())
+	if src.count(first) != 1 || src.count("/nodes/pve1/tasks --typefilter vzdump --source archive --since 1795765000 --limit 1000") != 1 {
+		t.Fatalf("calls = %v", src.calls)
+	}
+	if src.count(logKey) != 1 {
+		t.Fatalf("the job log was read %d times", src.count(logKey))
+	}
+}
+
+// TestTaskHistoryFailureKeepsTheListings: an unreadable task history is an
+// advisory error; the storage listings still count.
+func TestTaskHistoryFailureKeepsTheListings(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	src.fail["/nodes/pve1/tasks"] = errors.New("tasks unreadable")
+	obs, _, err := settled(t, newTestPlugin(src, &now), nil)
+	if err == nil || !strings.Contains(err.Error(), "tasks unreadable") {
+		t.Fatalf("err = %v", err)
+	}
+	wantValue(t, byKey(obs), "qemu/101 pve.backup_age_seconds", float64(1795773600-1795730402))
+	wantAbsent(t, byKey(obs), "qemu/102 pve.backup_age_seconds")
+}
+
+// TestTaskLogReadFailureIsRetried: a job whose log could not be read is
+// asked for again on the next refresh, not skipped by the newer tasks.
+func TestTaskLogReadFailureIsRetried(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	upidLog := "/nodes/pve1/tasks/UPID:pve1:0001E240:0ABCDEF0:6747A3B0:vzdump::root@pam:/log"
+	src.fail[upidLog] = errors.New("log busy")
+	p := newTestPlugin(src, &now)
+	_, inv, _ := settled(t, p, nil)
+	if !inv.Guests[1].LastBackup.IsZero() {
+		t.Fatalf("102 = %v", inv.Guests[1].LastBackup)
+	}
+	delete(src.fail, upidLog)
+	now = now.Add(16 * time.Minute)
+	_, inv, _ = settled(t, p, nil)
+	if inv.Guests[1].LastBackup.Unix() != 1795740000 {
+		t.Fatalf("102 after the retry = %v", inv.Guests[1].LastBackup)
+	}
 }

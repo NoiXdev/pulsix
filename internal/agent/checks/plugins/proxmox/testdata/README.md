@@ -24,13 +24,17 @@ file read from `/etc/pve`:
 | `storage.json` | `/storage` |
 | `subscription.json` | `/nodes/{node}/subscription` |
 | `apt_update.json` | `/nodes/{node}/apt/update` |
+| `tasks.json` | `/nodes/{node}/tasks --typefilter vzdump --source archive --since … --limit 1000` |
+| `tasklog_<upid>.json` | `/nodes/{node}/tasks/{upid}/log --limit 100000` (`:` in the UPID as `_`) |
 | `content_<storage>.json` | `/nodes/{node}/storage/{storage}/content --content backup` |
 | `pve-root-ca.pem` | `/etc/pve/pve-root-ca.pem` |
 | `qemu-<vmid>.conf`, `lxc-<vmid>.conf` | `/etc/pve/nodes/{node}/qemu-server/<vmid>.conf`, `…/lxc/<vmid>.conf` |
 
 `clustered/` is node `pve1` of the three-node cluster `lab` (`pve3`
 offline) with a running VM, a stopped VM, an HA VM in error, a container,
-a template, Ceph, two replication jobs and a Proxmox Backup Server storage.
+a template, Ceph, two replication jobs, a Proxmox Backup Server storage and a backup
+task history (a multi-guest job to NFS with one failure, a single-guest success, a failure
+and a running task).
 `standalone/` is the standalone node `lab` (deliberately the same name as
 the cluster above).
 

@@ -46,6 +46,9 @@ type slowState struct {
 	started time.Time
 	running bool
 	wg      sync.WaitGroup // tests wait for a refresh
+	// tasks is the backup task history read so far (tasks.go), touched only
+	// by the running refresh.
+	tasks taskHistory
 }
 
 // slowSnapshot is the last finished refresh; before the first one every
@@ -77,6 +80,10 @@ func (p *plugin) maybeRefreshSlow(node string, storages []resource, now time.Tim
 		ctx, cancel := context.WithTimeout(context.Background(), slowBudget)
 		defer cancel()
 		next := p.refreshSlow(ctx, node, storages, prev, now)
+		if err := p.refreshTasks(ctx, node, &st.tasks, now); err != nil {
+			next.backupErrs = append(next.backupErrs, err)
+		}
+		mergeNewest(next.backups, st.tasks.backups)
 		st.mu.Lock()
 		st.last, st.running = next, false
 		st.mu.Unlock()

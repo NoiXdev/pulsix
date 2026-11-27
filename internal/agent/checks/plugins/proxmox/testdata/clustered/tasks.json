@@ -1,0 +1,6 @@
+[
+  {"upid": "UPID:pve1:0001E240:0ABCDEF0:6747A3B0:vzdump::root@pam:", "node": "pve1", "pid": 123456, "pstart": 180178672, "starttime": 1795737600, "endtime": 1795740000, "type": "vzdump", "id": "", "user": "root@pam", "status": "job errors"},
+  {"upid": "UPID:pve1:0001E241:0ABCDEF1:6747FD18:vzdump:101:root@pam:", "node": "pve1", "pid": 123457, "pstart": 180178673, "starttime": 1795759000, "endtime": 1795760000, "type": "vzdump", "id": "101", "user": "root@pam", "status": "OK"},
+  {"upid": "UPID:pve1:0001E242:0ABCDEF2:67480000:vzdump:203:root@pam:", "node": "pve1", "pid": 123458, "pstart": 180178674, "starttime": 1795765000, "endtime": 1795765100, "type": "vzdump", "id": "203", "user": "root@pam", "status": "ERROR: interrupted by signal"},
+  {"upid": "UPID:pve1:0001E243:0ABCDEF3:67480100:vzdump:102:root@pam:", "node": "pve1", "pid": 123459, "pstart": 180178675, "starttime": 1795770000, "type": "vzdump", "id": "102", "user": "root@pam", "status": ""}
+]

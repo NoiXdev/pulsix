@@ -1319,8 +1319,10 @@ skips the check and warns on every configuration push). Nothing is seeded: a hos
 check only when someone binds it (the host page offers it on a host that reports
 `pve_version`). The check reads the node through `pvesh` as the agent's root user inside the
 unchanged systemd unit and only from sources that never mount a storage; the guests' last
-backups are read only from Proxmox Backup Server storages and local, unshared directories, so a
-guest backed up only to NFS or CIFS shows no backup. When a node's inventory no longer lists a
+backups are read from Proxmox Backup Server storages and local, unshared directories, and from
+the node's finished backup tasks (its task history, read without mounting anything), so a guest
+backed up only to NFS or CIFS gets its backup age from the task history of the node it was
+backed up on. When a node's inventory no longer lists a
 guest, storage, member or replication job, the matching items of that check on that host are
 forgotten at once (open alerts on them close as forgotten), instead of waiting for
 `PULSIX_ITEM_EXPIRY`.
