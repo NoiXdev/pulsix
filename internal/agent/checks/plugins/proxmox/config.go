@@ -80,8 +80,10 @@ type cachedConfig struct {
 // guestConfigs returns each guest's configuration: from the cache while it
 // is younger than refreshEvery, read again otherwise, and at once for a
 // guest the cache does not know (a new or migrated guest). Guests no longer
-// listed leave the cache. A file that cannot be read gives the zero
-// configuration (not onboot, no identifiers) and is retried next round.
+// listed leave the cache. A file that cannot be read keeps the guest's
+// last configuration, retried next round (fix round 1, B1: an empty UUID
+// for one round would let a restored copy take the guest's host); a guest
+// never read gives the zero configuration (not onboot, no identifiers).
 func (p *plugin) guestConfigs(node string, guests []resource, now time.Time) map[string]guestConfig {
 	next := make(map[string]cachedConfig, len(guests))
 	out := make(map[string]guestConfig, len(guests))
@@ -93,6 +95,9 @@ func (p *plugin) guestConfigs(node string, guests []resource, now time.Time) map
 		}
 		b, err := p.src.ReadFile(configPath(node, g.Type, vmidString(g.VMID)))
 		if err != nil {
+			if c, ok := p.configs[id]; ok {
+				next[id], out[id] = c, c.cfg
+			}
 			continue
 		}
 		c := cachedConfig{cfg: parseGuestConfig(b, g.Type), at: now}

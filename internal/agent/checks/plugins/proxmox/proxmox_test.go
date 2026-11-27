@@ -518,3 +518,21 @@ func TestIdentityIsADigest(t *testing.T) {
 		t.Fatalf("identity shows its parts: %s", base)
 	}
 }
+
+// TestConfigReadFailureKeepsTheLastConfiguration (fix round 1, B1): a
+// guest configuration that cannot be read for a round keeps its UUID and
+// onboot from the last read.
+func TestConfigReadFailureKeepsTheLastConfiguration(t *testing.T) {
+	now := fixtureNow
+	src := newFixture(t, "clustered")
+	p := newTestPlugin(src, &now)
+	_, _, _ = p.CollectInventory(context.Background(), nil)
+	p.slowState.wg.Wait()
+	src.fail["/etc/pve/nodes/pve1/qemu-server/101.conf"] = errors.New("transport endpoint is not connected")
+	now = now.Add(20 * time.Minute)
+	obs, inv, _ := p.CollectInventory(context.Background(), nil)
+	if inv.Guests[0].SMBIOSUUID == "" {
+		t.Fatal("the UUID went with a failed read")
+	}
+	wantValue(t, byKey(obs), "qemu/101 pve.should_run", 1)
+}
