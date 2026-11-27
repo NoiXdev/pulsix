@@ -35,10 +35,12 @@ func (s *Service) applyCluster(ctx context.Context, tx pgx.Tx, cs ClusterStore, 
 }
 
 // mutedHostlessAlertIDs is mutedHostIDs for the open cluster alerts without
-// a host (backlog 3.133a): their windows depend on the alert itself (its
-// cluster, its guest's node), so each is decided on its own. None for a
-// host filter (a host-less alert never matches it), for closed alerts, or
-// on a store without the cluster port.
+// a host (backlog 3.133a): their windows depend on the alert (its cluster,
+// its guest's node), so each is decided by its resolved target — one
+// lookup per distinct node and cluster, not per alert (fix round 1, M7) —
+// and the answer is cached under the alert's own target too, so the rows'
+// labels reuse it. None for a host filter (a host-less alert never matches
+// it), for closed alerts, or on a store without the cluster port.
 func (s *Service) mutedHostlessAlertIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) ([]uuid.UUID, error) {
 	muted := []uuid.UUID{}
 	cs, ok := s.store.(ClusterStore)
@@ -50,11 +52,15 @@ func (s *Service) mutedHostlessAlertIDs(ctx context.Context, orgID uuid.UUID, f 
 		return nil, err
 	}
 	for _, a := range open {
-		sup, err := s.suppression(ctx, orgID, a, now, cache)
-		if err != nil {
-			return nil, err
+		windows, ok := cache[a.Target]
+		if !ok {
+			if windows, err = s.store.WindowsFor(ctx, orgID, a.Target, now); err != nil {
+				return nil, fmt.Errorf("windows for %+v: %w", a.Target, err)
+			}
+			cache[a.Target] = windows
 		}
-		if sup.Muted && (sup.Reason == MuteMaintenance || sup.Reason == MuteSilence) {
+		cache[a.Subject.MuteTarget()] = windows
+		if Mute(Alert{}, windows, now).Muted {
 			muted = append(muted, a.ID)
 		}
 	}

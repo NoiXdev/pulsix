@@ -305,21 +305,59 @@ func (q *Queries) ListOpenClusterAlerts(ctx context.Context, arg ListOpenCluster
 }
 
 const listOpenHostlessAlerts = `-- name: ListOpenHostlessAlerts :many
-SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since FROM alerts
-WHERE org_id = $1 AND host_id IS NULL AND closed_at IS NULL
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(
+    (SELECT g.node_host_id FROM virt_guests g
+     WHERE g.org_id = a.org_id AND g.cluster_id = a.cluster_id
+       AND (a.item LIKE 'qemu/%' OR a.item LIKE 'lxc/%') AND g.guest_id = split_part(a.item, '/', 2)),
+    (SELECT n.host_id FROM virt_nodes n JOIN virt_clusters c ON c.id = n.cluster_id
+     WHERE n.org_id = a.org_id AND n.cluster_id = a.cluster_id AND c.standalone LIMIT 1),
+    '00000000-0000-0000-0000-000000000000')::uuid AS mute_host_id
+FROM alerts a
+WHERE a.org_id = $1 AND a.host_id IS NULL AND a.closed_at IS NULL
 `
 
-// The organization's open cluster alerts without a host: the alert list's
-// muted filter decides each one by its own target (alerts.MuteTarget).
-func (q *Queries) ListOpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]Alert, error) {
+type ListOpenHostlessAlertsRow struct {
+	ID                   uuid.UUID          `json:"id"`
+	OrgID                uuid.UUID          `json:"org_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
+	Scope                string             `json:"scope"`
+	CheckKey             string             `json:"check_key"`
+	Item                 string             `json:"item"`
+	Metric               string             `json:"metric"`
+	OpenedAt             time.Time          `json:"opened_at"`
+	Severity             string             `json:"severity"`
+	PeakSeverity         string             `json:"peak_severity"`
+	ClosedAt             pgtype.Timestamptz `json:"closed_at"`
+	ClosedReason         *string            `json:"closed_reason"`
+	AcknowledgedAt       pgtype.Timestamptz `json:"acknowledged_at"`
+	AcknowledgedBy       pgtype.UUID        `json:"acknowledged_by"`
+	AcknowledgedSeverity *string            `json:"acknowledged_severity"`
+	AckNote              string             `json:"ack_note"`
+	SnoozedUntil         pgtype.Timestamptz `json:"snoozed_until"`
+	SnoozeUntilChange    bool               `json:"snooze_until_change"`
+	WasFlapping          bool               `json:"was_flapping"`
+	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
+	Detail               *string            `json:"detail"`
+	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
+	MuteHostID           uuid.UUID          `json:"mute_host_id"`
+}
+
+// The organization's open cluster alerts without a host, each with the
+// host its windows are looked up by: a guest's current node, or a
+// standalone cluster's node, or none (the all-zero id). The alert list's
+// muted filter then asks once per distinct (host, cluster) rather than once
+// per alert (fix round 1, M7).
+func (q *Queries) ListOpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]ListOpenHostlessAlertsRow, error) {
 	rows, err := q.db.Query(ctx, listOpenHostlessAlerts, orgID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Alert
+	var items []ListOpenHostlessAlertsRow
 	for rows.Next() {
-		var i Alert
+		var i ListOpenHostlessAlertsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrgID,
@@ -345,6 +383,7 @@ func (q *Queries) ListOpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) (
 			&i.ContinuesAlertID,
 			&i.ClusterID,
 			&i.UnreportedSince,
+			&i.MuteHostID,
 		); err != nil {
 			return nil, err
 		}

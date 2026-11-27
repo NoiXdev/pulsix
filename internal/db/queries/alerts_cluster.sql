@@ -78,7 +78,17 @@ UPDATE alerts SET unreported_since = sqlc.narg(since)
 WHERE org_id = @org_id AND id = @id AND closed_at IS NULL;
 
 -- name: ListOpenHostlessAlerts :many
--- The organization's open cluster alerts without a host: the alert list's
--- muted filter decides each one by its own target (alerts.MuteTarget).
-SELECT * FROM alerts
-WHERE org_id = @org_id AND host_id IS NULL AND closed_at IS NULL;
+-- The organization's open cluster alerts without a host, each with the
+-- host its windows are looked up by: a guest's current node, or a
+-- standalone cluster's node, or none (the all-zero id). The alert list's
+-- muted filter then asks once per distinct (host, cluster) rather than once
+-- per alert (fix round 1, M7).
+SELECT a.*, COALESCE(
+    (SELECT g.node_host_id FROM virt_guests g
+     WHERE g.org_id = a.org_id AND g.cluster_id = a.cluster_id
+       AND (a.item LIKE 'qemu/%' OR a.item LIKE 'lxc/%') AND g.guest_id = split_part(a.item, '/', 2)),
+    (SELECT n.host_id FROM virt_nodes n JOIN virt_clusters c ON c.id = n.cluster_id
+     WHERE n.org_id = a.org_id AND n.cluster_id = a.cluster_id AND c.standalone LIMIT 1),
+    '00000000-0000-0000-0000-000000000000')::uuid AS mute_host_id
+FROM alerts a
+WHERE a.org_id = @org_id AND a.host_id IS NULL AND a.closed_at IS NULL;

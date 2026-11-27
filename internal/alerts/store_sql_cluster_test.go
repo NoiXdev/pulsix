@@ -2,6 +2,7 @@ package alerts_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/paging"
 	"github.com/noixdev/pulsix/internal/rules"
 )
@@ -402,5 +404,45 @@ func TestWindowsForStandaloneClusterAlertIncludeItsNode(t *testing.T) {
 	r.exec(t, `UPDATE virt_clusters SET standalone = true WHERE id = $1`, r.cluster)
 	if ids := windowIDs(t, st, r.org, sub.MuteTarget(), r.now); !ids[nodeWin] {
 		t.Fatalf("windows = %v, want the standalone node's %s", ids, nodeWin)
+	}
+}
+
+// countingStore counts the window lookups a Service makes.
+type countingStore struct {
+	*alerts.SQLStore
+	lookups int
+}
+
+func (c *countingStore) WindowsFor(ctx context.Context, org uuid.UUID, t alerts.MuteTarget, now time.Time) ([]maintenance.Occurrence, error) {
+	c.lookups++
+	return c.SQLStore.WindowsFor(ctx, org, t, now)
+}
+
+// TestMutedFilterLooksUpWindowsOncePerNode (fix round 1, M7): the muted
+// filter over many guest alerts on one node asks for that node's windows
+// once, not once per guest, and the rows' labels reuse the answer.
+func TestMutedFilterLooksUpWindowsOncePerNode(t *testing.T) {
+	r := newClusterRig(t)
+	for i := 100; i < 110; i++ {
+		id := strconv.Itoa(i)
+		r.exec(t, `INSERT INTO virt_guests (cluster_id, guest_id, org_id, node_host_id, type, name, status, should_run, reported_at)
+			VALUES ($1, $2, $3, $4, 'qemu', $2, 'running', true, now())`, r.cluster, id, r.org, r.hosts["pve2"])
+		r.exec(t, `INSERT INTO alerts (org_id, cluster_id, scope, check_key, item, metric, opened_at, severity, peak_severity, severity_changed_at)
+			VALUES ($1, $2, 'tuple', 'proxmox', $3, 'pve.backup_age_seconds', now(), 'warn', 'warn', now())`, r.org, r.cluster, "qemu/"+id)
+	}
+	r.window(t, "host", r.hosts["pve2"])
+	st := &countingStore{SQLStore: alerts.NewSQLStore(r.d)}
+	svc := alerts.NewService(st, func() time.Time { return r.now })
+	muted := true
+	page, total, err := svc.ListPage(db.WithOrgScope(context.Background(), r.org), r.org, alerts.Filter{Muted: &muted},
+		paging.Page{Number: 1, Size: 25, Sort: alerts.SortOpened, Desc: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 10 || len(page) != 10 {
+		t.Fatalf("muted = %d (%d rows), want the ten guests on pve2", total, len(page))
+	}
+	if st.lookups != 1 {
+		t.Fatalf("window lookups = %d, want 1", st.lookups)
 	}
 }

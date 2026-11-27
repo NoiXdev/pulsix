@@ -35,8 +35,10 @@ type ClusterStore interface {
 	// metric, read on the pool for the alert detail (R8).
 	Reporters(ctx context.Context, orgID uuid.UUID, a Alert) ([]Reporter, error)
 	// OpenHostlessAlerts is the organization's open cluster alerts without
-	// a host, read on the pool for the list's muted filter.
-	OpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]Alert, error)
+	// a host, each with the target its windows resolve to (the guest's
+	// current node or the standalone node as its host), for the list's
+	// muted filter.
+	OpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]ResolvedAlert, error)
 }
 
 var _ ClusterStore = (*SQLStore)(nil)
@@ -178,15 +180,30 @@ func (s *SQLStore) openMerged(ctx context.Context, q *gen.Queries, orgID uuid.UU
 	})
 }
 
+// ResolvedAlert is a host-less alert with the target its windows resolve
+// to: the same windows as Subject.MuteTarget's, by a key many alerts share.
+type ResolvedAlert struct {
+	Alert
+	Target MuteTarget
+}
+
 // OpenHostlessAlerts implements ClusterStore.
-func (s *SQLStore) OpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]Alert, error) {
+func (s *SQLStore) OpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) ([]ResolvedAlert, error) {
 	rows, err := gen.New(s.d).ListOpenHostlessAlerts(ctx, orgID)
 	if err != nil {
 		return nil, fmt.Errorf("open hostless alerts: %w", err)
 	}
-	out := make([]Alert, len(rows))
+	out := make([]ResolvedAlert, len(rows))
 	for i, r := range rows {
-		out[i] = toAlert(r)
+		a := toAlert(gen.Alert{
+			ID: r.ID, OrgID: r.OrgID, HostID: r.HostID, Scope: r.Scope, CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
+			OpenedAt: r.OpenedAt, Severity: r.Severity, PeakSeverity: r.PeakSeverity, ClosedAt: r.ClosedAt, ClosedReason: r.ClosedReason,
+			AcknowledgedAt: r.AcknowledgedAt, AcknowledgedBy: r.AcknowledgedBy, AcknowledgedSeverity: r.AcknowledgedSeverity,
+			AckNote: r.AckNote, SnoozedUntil: r.SnoozedUntil, SnoozeUntilChange: r.SnoozeUntilChange, WasFlapping: r.WasFlapping,
+			SeverityChangedAt: r.SeverityChangedAt, Detail: r.Detail, ContinuesAlertID: r.ContinuesAlertID,
+			ClusterID: r.ClusterID, UnreportedSince: r.UnreportedSince,
+		})
+		out[i] = ResolvedAlert{Alert: a, Target: MuteTarget{HostID: r.MuteHostID, ClusterID: a.Subject.ClusterID}}
 	}
 	return out, nil
 }
