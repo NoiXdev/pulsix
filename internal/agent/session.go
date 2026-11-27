@@ -228,16 +228,16 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 		return err
 	}
 
-	// Replay whatever the disconnect buffers accumulated, in order, with
-	// their original timestamps, before this session starts routing newly
-	// collected results — the whole point of buffering ("Sample
+	// Replay whatever the check buffer accumulated, in order, with its
+	// original timestamps, before this session starts routing newly
+	// collected check results — the whole point of buffering ("Sample
 	// delivery"). This also makes sender the live destination of check
-	// and probe results; the drain, the replay and the install happen
-	// under routeMu, the lock under which the sinks decide to buffer and
-	// buffer, so no result can land in a drained ring and sit there
-	// undelivered until the NEXT reconnect (activateSender,
-	// routeResults).
-	if err := l.activateSender(sender); err != nil {
+	// results and inventories; the drain, the replay and the install
+	// happen under the check route's lock, the lock under which the sink
+	// decides to buffer and buffers, so no result can land in a drained
+	// ring and sit there undelivered until the NEXT reconnect
+	// (activateChecks, routeResults).
+	if err := l.activateChecks(sender); err != nil {
 		cancel()
 		l.drainRecv(recvErr)
 		if ctx.Err() != nil {
@@ -245,7 +245,25 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 		}
 		return err
 	}
-	defer l.deactivateSender(sender)
+	// The probe ring is replayed beside the session (backlog 3.136): at
+	// the manager's pacing a full ring takes most of a minute, and the
+	// first heartbeat and live check results must not wait for it. Its
+	// own route's lock keeps live probe results behind it, in order. The
+	// teardown ends the stream first, which ends the replay, and waits
+	// for it before it takes the routes down.
+	probeReplayErr := make(chan error, 1)
+	probeReplayDone := make(chan struct{})
+	go func() {
+		defer close(probeReplayDone)
+		if err := l.activateProbes(sender); err != nil {
+			probeReplayErr <- err
+		}
+	}()
+	defer func() {
+		cancel()
+		<-probeReplayDone
+		l.deactivateSender(sender)
+	}()
 
 	// The configuration version reaches the manager before anything else
 	// in the steady-state exchange — a push missed during the disconnect
@@ -327,6 +345,13 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 				l.drainRecv(recvErr)
 				return fmt.Errorf("push facts: %w", err)
 			}
+		case err := <-probeReplayErr:
+			cancel()
+			l.drainRecv(recvErr)
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
 		case err := <-recvErr:
 			if ctx.Err() != nil {
 				// A genuine race, not a stream fault: streamCtx is
@@ -390,18 +415,19 @@ func (l *Loop) sendHeartbeat(sender *streamSender) error {
 	return nil
 }
 
-// activateSender drains the disconnect buffer and the probe ring and
-// replays them over sender before making sender the live destination of
-// both sinks — all under routeMu. That is only half of what keeps a
-// result from being left in a ring the activation already drained, with
-// a live sender in front of it until the next reconnect: the other half
-// is routeResults deciding to buffer and buffering under the same lock
-// (backlog 3.80). Together, every result is either in a ring before the
-// drain, and replayed here, or routed after the install, and sent live.
-// A sink that routes while this runs waits on the lock for the replay.
-func (l *Loop) activateSender(sender *streamSender) error {
-	l.routeMu.Lock()
-	defer l.routeMu.Unlock()
+// activateChecks drains the check buffer and replays it over sender,
+// sends the inventories kept while disconnected, and makes sender the
+// live destination of check results and inventories — all under the
+// check route's lock. That is only half of what keeps a result from being
+// left in a ring the activation already drained, with a live sender in
+// front of it until the next reconnect: the other half is routeResults
+// deciding to buffer and buffering under the same lock (backlog 3.80).
+// Together, every result is either in the ring before the drain, and
+// replayed here, or routed after the install, and sent live. A sink that
+// routes while this runs waits on the lock for the replay.
+func (l *Loop) activateChecks(sender *streamSender) error {
+	l.checkRoute.mu.Lock()
+	defer l.checkRoute.mu.Unlock()
 	pending := l.buffer.Drain()
 	if sent, err := sender.sendResultsChunked(pending); err != nil {
 		// Only what did NOT go out goes back: the chunks already
@@ -423,37 +449,56 @@ func (l *Loop) activateSender(sender *streamSender) error {
 		}
 		return fmt.Errorf("replay buffered check results: %w", err)
 	}
-	// Probe results (probes_wiring.go) have a ring of their own and
-	// follow, under the same lock and the same rules.
-	if err := l.replayProbeResults(sender); err != nil {
-		return fmt.Errorf("replay buffered probe results: %w", err)
-	}
 	// The latest inventories follow the results they describe.
 	if err := l.replayInventory(sender); err != nil {
 		return fmt.Errorf("replay inventories: %w", err)
 	}
 	if l.beforeInstall != nil {
-		l.beforeInstall()
+		l.beforeInstall(&l.checkRoute)
 	}
-	l.sender = sender
+	l.checkRoute.sender = sender
 	l.status.connected(tptr(l.now()))
 	return nil
 }
 
-// deactivateSender clears sender as the scheduler's live destination —
-// called via defer as the session ends, so results produced after this
-// point fall back to the buffer until the next reconnect activates a
-// fresh sender. The identity check guards against a session that never
-// successfully activated (activateSender returned an error before
-// setting l.sender) clearing a DIFFERENT, already-active sender that a
+// activateProbes is activateChecks for probe results (probes_wiring.go):
+// it drains the probe ring and replays it over sender, then makes sender
+// the live destination of probe results, all under the probe route's
+// lock, by the same rules. The replay waits for the manager's
+// acknowledgements (the ack window) and so lasts as long as the manager
+// paces it; live probe results wait behind it on the lock, which keeps
+// them in order after the replayed ones. A failure installs nothing.
+func (l *Loop) activateProbes(sender *streamSender) error {
+	l.probeRoute.mu.Lock()
+	defer l.probeRoute.mu.Unlock()
+	if err := l.replayProbeResults(sender); err != nil {
+		return fmt.Errorf("replay buffered probe results: %w", err)
+	}
+	if l.beforeInstall != nil {
+		l.beforeInstall(&l.probeRoute)
+	}
+	l.probeRoute.sender = sender
+	return nil
+}
+
+// deactivateSender clears sender as the live destination of both routes
+// — called as the session ends, so results produced after this point fall
+// back to their rings until the next reconnect activates a fresh sender.
+// The identity check guards against a session that never successfully
+// activated a route clearing a DIFFERENT, already-active sender that a
 // concurrent reconnect may have installed.
 func (l *Loop) deactivateSender(sender *streamSender) {
-	l.routeMu.Lock()
-	defer l.routeMu.Unlock()
-	if l.sender == sender {
-		l.sender = nil
+	l.checkRoute.mu.Lock()
+	if l.checkRoute.sender == sender {
+		l.checkRoute.sender = nil
 		l.status.connected(nil)
 	}
+	l.checkRoute.mu.Unlock()
+	l.probeRoute.mu.Lock()
+	if l.probeRoute.sender == sender {
+		l.probeRoute.sender = nil
+	}
+	l.probeRoute.mu.Unlock()
 }
 
 // handleResults is the scheduler's sink: it replaces secret values
@@ -469,7 +514,7 @@ func (l *Loop) handleResults(results []checks.Result) {
 		return
 	}
 	l.status.checkResults(results)
-	routeResults(l, "check results", results, (*streamSender).sendResultsChunked, func(rest []checks.Result) {
+	routeResults(l, &l.checkRoute, "check results", results, (*streamSender).sendResultsChunked, func(rest []checks.Result) {
 		if dropped := l.buffer.Add(rest); dropped > 0 {
 			l.log.Warn("check result buffer overflowed while disconnected; oldest samples dropped",
 				"dropped", dropped)

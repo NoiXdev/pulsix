@@ -33,7 +33,7 @@ func TestLoopSendsInventoryLive(t *testing.T) {
 	lt := newLoopTest(t)
 	l := lt.newLoop()
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	l.handleInventory(inventoryReport("pve", "lab"))
 	got := inventoryMessages(stream)
 	if len(got) != 1 {
@@ -78,7 +78,7 @@ func TestLoopKeepsLatestInventoryWhileDisconnected(t *testing.T) {
 func TestLoopRedactsInventoryBeforeSending(t *testing.T) {
 	_, l := redactLoop(t)
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	rep := inventoryReport("pve", leaky("cluster"))
 	inv := &rep.Inventory
 	inv.NodeName, inv.Kind = leaky("node"), leaky("kind")
@@ -138,7 +138,7 @@ func TestInventoryListsAreCapped(t *testing.T) {
 func TestInventoryIdentityIsNotRedacted(t *testing.T) {
 	_, l := redactLoop(t)
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	rep := inventoryReport("pve", "lab")
 	rep.Inventory.Identity = "sha256:00" + secretValue + "ff"
 	l.handleInventory(rep)
@@ -157,7 +157,7 @@ func TestInventoryKeepsVMIDAndTypeVerbatim(t *testing.T) {
 	l := lt.newLoop()
 	l.lookAndApplyLocal()
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	rep := inventoryReport("pve", "lab")
 	g := &rep.Inventory.Guests[0]
 	g.ID, g.Type, g.Name = "1010", "qemu", "vm 1010"

@@ -277,7 +277,7 @@ func TestFailedProbeReplayPutsBackOnlyTheUndelivered(t *testing.T) {
 	if err := l.activateSender(newStreamSender(stream)); err == nil {
 		t.Fatal("a probe replay that hits a dead stream must fail the activation")
 	}
-	if l.sender != nil {
+	if l.checkRoute.sender != nil || l.probeRoute.sender != nil {
 		t.Fatal("a failed activation must not install the sender")
 	}
 	left := l.probeBuffer.Drain()
@@ -293,7 +293,7 @@ func TestHandleProbeResultsBuffersOnlyTheUndeliveredRemainder(t *testing.T) {
 	lt := newLoopTest(t)
 	l := lt.newLoop()
 	stream := &chunkingStream{failAfter: 1}
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	n := 2 * maxResultsPerMessage
 	l.handleProbeResults(manyProbeResults(n, lt.now()))
 	if got := len(probeResultMessages(stream)); got != 1 {
@@ -311,7 +311,7 @@ func TestProbeResultsWithInvalidUTF8AreDroppedAndErrorsSanitised(t *testing.T) {
 	lt := newLoopTest(t)
 	l := lt.newLoop()
 	stream := &chunkingStream{}
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	bad := "\xff"
 	res := manyProbeResults(3, lt.now())
 	res[0].Label = &bad

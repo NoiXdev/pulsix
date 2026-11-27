@@ -207,9 +207,9 @@ func (l *Loop) Snapshot() statuspage.Snapshot {
 	assigned := l.probes.Assigned()
 	checkN, checkOldest := l.buffer.Stats()
 	probeN, probeOldest := l.probeBuffer.Stats()
-	l.routeMu.Lock()
-	connected := l.sender != nil
-	l.routeMu.Unlock()
+	l.checkRoute.mu.Lock()
+	connected := l.checkRoute.sender != nil
+	l.checkRoute.mu.Unlock()
 	hostname, _ := os.Hostname()
 
 	r := l.status

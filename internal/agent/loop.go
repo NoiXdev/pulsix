@@ -168,23 +168,27 @@ type Loop struct {
 	localMu  sync.Mutex
 	shadowed []string
 
-	// routeMu guards sender: which stream session, if any, currently
-	// receives check and probe results. A sink's buffer write happens
-	// under it too, so it cannot land in a ring activateSender has drained
-	// (backlog 3.80). See routeResults (route.go), activateSender and
+	// checkRoute is where check results and inventories go, probeRoute
+	// where probe results go: which stream session, if any, currently
+	// receives them live. Each has its own lock (backlog 3.136), so the
+	// probe ring's replay never holds up live check results. A sink's
+	// buffer write happens under its route's lock too, so it cannot land
+	// in a ring the activation has drained (backlog 3.80). See
+	// routeResults (route.go), activateChecks, activateProbes and
 	// deactivateSender (session.go).
-	routeMu sync.Mutex
-	sender  *streamSender
-	// pendingInventory holds, under routeMu, the latest inventory per
-	// check key produced while no stream was up (inventory.go).
+	checkRoute route
+	probeRoute route
+	// pendingInventory holds, under checkRoute's lock, the latest
+	// inventory per check key produced while no stream was up
+	// (inventory.go).
 	pendingInventory map[string]*agentpb.VirtualizationInventory
 	// afterRoute and beforeInstall are test seams, nil in production
 	// (route_test.go). afterRoute runs on a result sink's goroutine once
-	// routeMu is released with the batch routed; beforeInstall runs in
-	// activateSender after both replays, just before the sender goes
-	// live, with routeMu held.
+	// its route's lock is released with the batch routed; beforeInstall
+	// runs in each activation after its replay, just before the sender
+	// goes live on that route, with the route's lock held.
 	afterRoute    func()
-	beforeInstall func()
+	beforeInstall func(*route)
 	// ackTimer is the ack window's timer (ack_window.go); nil is the
 	// wall clock's, tests fire their own.
 	ackTimer ackTimer

@@ -77,6 +77,9 @@ type fakeStream struct {
 	// compared against len(sent) only when an error is set.
 	sendErrAfter int
 	sendErrLater error
+	// holdAcks stops Send's auto-ack: the test acknowledges by hand
+	// (pushManagerMessage), so the ack window stays shut until it does.
+	holdAcks bool
 }
 
 func newFakeStream() *fakeStream {
@@ -96,7 +99,7 @@ func (s *fakeStream) Send(m *agentpb.AgentMessage) error {
 		return err
 	}
 	s.sent = append(s.sent, m)
-	if s.recvC != nil {
+	if s.recvC != nil && !s.holdAcks {
 		select {
 		case s.recvC <- &agentpb.ManagerMessage{Ack: true}:
 		default:

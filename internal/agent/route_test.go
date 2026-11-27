@@ -21,6 +21,8 @@ type routeCase struct {
 	delivered func(stream *chunkingStream) int
 	// left drains this kind's ring and counts what was still in it.
 	left func(l *Loop) int
+	// route is this kind's route.
+	route func(l *Loop) *route
 }
 
 // routeWait bounds every wait in these tests, so a regression fails the
@@ -49,7 +51,8 @@ func routeCases() map[string]routeCase {
 				}
 				return n
 			},
-			left: func(l *Loop) int { return len(l.buffer.Drain()) },
+			left:  func(l *Loop) int { return len(l.buffer.Drain()) },
+			route: func(l *Loop) *route { return &l.checkRoute },
 		},
 		"probe results": {
 			handle: func(l *Loop, at time.Time) { l.handleProbeResults(manyProbeResults(1, at)) },
@@ -60,7 +63,8 @@ func routeCases() map[string]routeCase {
 				}
 				return n
 			},
-			left: func(l *Loop) int { return len(l.probeBuffer.Drain()) },
+			left:  func(l *Loop) int { return len(l.probeBuffer.Drain()) },
+			route: func(l *Loop) *route { return &l.probeRoute },
 		},
 	}
 }
@@ -72,9 +76,9 @@ func routeCases() map[string]routeCase {
 // reach the new stream, not sit in the ring until the next reconnect.
 //
 // The seams force exactly that interleaving: the sink stops once its
-// routing step is over and routeMu is released (afterRoute), and the
-// activation lets it finish only after both replays, just before the
-// install (beforeInstall).
+// routing step is over and its route's lock is released (afterRoute), and
+// the activation lets it finish only after the route's replay, just
+// before the install (beforeInstall).
 func TestResultRoutedWhileDisconnectedIsNotStrandedByTheActivation(t *testing.T) {
 	for name, tc := range routeCases() {
 		t.Run(name, func(t *testing.T) {
@@ -103,7 +107,10 @@ func TestResultRoutedWhileDisconnectedIsNotStrandedByTheActivation(t *testing.T)
 			awaitClosed(t, routed, "the sink to finish routing")
 
 			stream := &chunkingStream{}
-			l.beforeInstall = func() {
+			l.beforeInstall = func(r *route) {
+				if r != tc.route(l) {
+					return
+				}
 				close(release)
 				awaitClosed(t, handled, "the sink to finish buffering")
 			}
@@ -228,4 +235,27 @@ func TestResultWhoseSendFailedWithNoNewerSenderIsBufferedOnce(t *testing.T) {
 			})
 		}
 	}
+}
+
+// setLive makes sender the live destination of both routes without a
+// replay, as an activation with empty rings would.
+func setLive(l *Loop, sender *streamSender) {
+	l.checkRoute.sender = sender
+	l.probeRoute.sender = sender
+}
+
+// activateSender activates both routes in turn, the probe replay awaited:
+// the tests' synchronous stand-in for a session's activation, which runs
+// the probe replay beside the session (streamSession). A failed probe
+// replay takes the check route down again, as the session's teardown
+// would.
+func (l *Loop) activateSender(sender *streamSender) error {
+	if err := l.activateChecks(sender); err != nil {
+		return err
+	}
+	if err := l.activateProbes(sender); err != nil {
+		l.deactivateSender(sender)
+		return err
+	}
+	return nil
 }

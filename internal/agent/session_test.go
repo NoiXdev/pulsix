@@ -208,7 +208,7 @@ func TestHandleResultsDropsOnlyTheChunkItCannotEncode(t *testing.T) {
 			lt := newLoopTest(t)
 			l := lt.newLoop()
 			stream := &staticErrStream{chunkingStream: chunkingStream{failAfter: 1}, err: tc.err}
-			l.sender = newStreamSender(stream)
+			setLive(l, newStreamSender(stream))
 
 			l.handleResults(manyResults(3*maxResultsPerMessage, lt.now()))
 
@@ -259,7 +259,7 @@ func TestHandleResultsDropsResultsWithInvalidUTF8(t *testing.T) {
 		lt.setNow(func() time.Time { return at })
 		l := lt.newLoop()
 		stream := &chunkingStream{}
-		l.sender = newStreamSender(stream)
+		setLive(l, newStreamSender(stream))
 
 		l.handleResults(mixed())
 
@@ -281,7 +281,7 @@ func TestHandleResultsDropsResultsWithInvalidUTF8(t *testing.T) {
 		lt := newLoopTest(t)
 		l := lt.newLoop()
 		stream := &chunkingStream{}
-		l.sender = newStreamSender(stream)
+		setLive(l, newStreamSender(stream))
 
 		l.handleResults([]checks.Result{{CheckKey: "\xff", Metric: "m", At: at}})
 

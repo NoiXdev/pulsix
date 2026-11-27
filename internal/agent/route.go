@@ -1,14 +1,29 @@
 package agent
 
+import "sync"
+
+// route is one kind's routing (backlog 3.136): the stream session's
+// sender that receives the kind live, nil while none does, and the lock
+// under which the kind's sink decides to buffer and buffers and its
+// activation drains, replays and installs. Check results and inventories
+// share the check route; probe results have their own, so the probe
+// ring's replay, which can take most of a minute at the manager's
+// pacing, holds only probe results behind it.
+type route struct {
+	mu     sync.Mutex
+	sender *streamSender
+}
+
 // routeResults is the routing both result sinks share (handleResults for
 // check results, handleProbeResults for probe results): results go out
 // through the live sender, or into their ring through buffer when there
 // is none.
 //
-// Deciding to buffer and buffering are one step under routeMu (backlog
-// 3.80). activateSender drains the rings, replays them and installs its
-// sender under that same lock, so a result is either in a ring before the
-// drain, and replayed, or routed after the install, and sent live. Before
+// Deciding to buffer and buffering are one step under the route's lock
+// (backlog 3.80). The activation drains the route's ring, replays it and
+// installs its sender under that same lock, so a result is either in a
+// ring before the drain, and replayed, or routed after the install, and
+// sent live. Before
 // this, the sink read the sender under the lock and buffered after
 // releasing it, and a result routed while no sender was live could be
 // added to a ring the activation had just drained, then wait behind a live
@@ -29,20 +44,20 @@ package agent
 // Only what did not go out is buffered or retried (unsentAfter): a
 // delivered chunk must not be written twice, and one that cannot be
 // encoded is dropped rather than carried from stream to stream.
-func routeResults[T any](l *Loop, kind string, results []T,
+func routeResults[T any](l *Loop, r *route, kind string, results []T,
 	send func(*streamSender, []T) (int, error), buffer func([]T),
 ) {
 	var failed *streamSender
 	for len(results) > 0 {
-		l.routeMu.Lock()
-		sender := l.sender
+		r.mu.Lock()
+		sender := r.sender
 		if sender == nil || sender == failed {
 			buffer(results)
-			l.routeMu.Unlock()
+			r.mu.Unlock()
 			l.routed()
 			return
 		}
-		l.routeMu.Unlock()
+		r.mu.Unlock()
 		l.routed()
 		sent, err := send(sender, results)
 		if err == nil {

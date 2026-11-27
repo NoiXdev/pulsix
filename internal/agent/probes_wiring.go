@@ -164,7 +164,7 @@ func (l *Loop) handleProbeResults(results []probes.Result) {
 		return
 	}
 	l.status.probeResults(results)
-	routeResults(l, "probe results", results, (*streamSender).sendProbeResultsChunked, func(rest []probes.Result) {
+	routeResults(l, &l.probeRoute, "probe results", results, (*streamSender).sendProbeResultsChunked, func(rest []probes.Result) {
 		if covers, due := l.probeEvictWarn.note(l.now(), l.probeBuffer.Put(rest)); due {
 			l.logProbeEvictions("probe result buffer overflowed while disconnected; oldest samples dropped",
 				covers, "every", probeEvictWarnEvery)
@@ -172,8 +172,8 @@ func (l *Loop) handleProbeResults(results []probes.Result) {
 	})
 }
 
-// replayProbeResults drains the probe ring over sender — activateSender's
-// second half, under routeMu like the first. On a failure only what did
+// replayProbeResults drains the probe ring over sender — activateProbes'
+// replay, under the probe route's lock. On a failure only what did
 // not go out goes back (unsentAfter), and what the put-back evicts is
 // logged.
 func (l *Loop) replayProbeResults(sender *streamSender) error {

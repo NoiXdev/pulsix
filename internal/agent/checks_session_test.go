@@ -411,7 +411,7 @@ func TestHandleResultsChunksToTheIngestContract(t *testing.T) {
 	lt := newLoopTest(t)
 	l := lt.newLoop()
 	stream := &chunkingStream{}
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 
 	n := 2*maxResultsPerMessage + 1
 	l.handleResults(manyResults(n, lt.now()))
@@ -452,7 +452,7 @@ func TestHandleResultsBuffersOnlyTheUndeliveredRemainder(t *testing.T) {
 	lt := newLoopTest(t)
 	l := lt.newLoop()
 	stream := &chunkingStream{failAfter: 1}
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 
 	n := 3 * maxResultsPerMessage
 	l.handleResults(manyResults(n, lt.now()))
@@ -484,7 +484,7 @@ func TestActivateSenderReturnsOnlyTheUnreplayedRemainder(t *testing.T) {
 	if err := l.activateSender(newStreamSender(stream)); err == nil {
 		t.Fatal("a replay that hits a dead stream must fail the activation")
 	}
-	if l.sender != nil {
+	if l.checkRoute.sender != nil || l.probeRoute.sender != nil {
 		t.Fatal("a failed activation must not install the sender")
 	}
 	if got := len(stream.batches()); got != 2 {

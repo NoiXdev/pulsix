@@ -51,7 +51,7 @@ func assertRedactedOnWire(t *testing.T, stream *fakeStream) {
 func TestLoopRedactsCheckResultsBeforeSending(t *testing.T) {
 	_, l := redactLoop(t)
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	label := leaky("label")
 	in := []checks.Result{
 		{CheckKey: "db", Item: leaky("item"), Metric: "db.state", Label: &label},
@@ -80,7 +80,7 @@ func TestLoopRedactsBufferedResults(t *testing.T) {
 func TestLoopRedactsProbeResultsBeforeSending(t *testing.T) {
 	_, l := redactLoop(t)
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	label := leaky("label")
 	l.handleProbeResults([]probes.Result{
 		{TargetHostID: uuid.New(), CheckKey: "http", Item: leaky("item"), Metric: "http.status", Label: &label},
@@ -156,7 +156,7 @@ func TestLoopDropsResultsRedactionPushesOutOfBounds(t *testing.T) {
 	l := lt.newLoop()
 	l.lookAndApplyLocal()
 	stream := newFakeStream()
-	l.sender = newStreamSender(stream)
+	setLive(l, newStreamSender(stream))
 	longItem := "/" + strings.Repeat("m", 505) + "abcd" // 510 bytes, 514 once redacted
 	longLabel := strings.Repeat("l", 508) + "abcd"
 	longErr := strings.Repeat("e", 2040) + "abcd" // 2044 bytes, 2048+ once redacted

@@ -4,7 +4,7 @@ package agent
 // virtualization cluster goes to the manager as its own message, after the
 // round's results. It is a snapshot, not history: while no stream is up
 // only the latest per check key is kept, and it is sent after the
-// buffered results on the next connection (activateSender). Its texts are
+// buffered results on the next connection (activateChecks). Its texts are
 // redacted like check results (owner decision 4 of backlog 3.132), the
 // cluster identity excepted (a digest), and cut to the manager's bounds.
 
@@ -44,7 +44,7 @@ func capped[T any](s []T, n int) []T {
 // handleInventory is the scheduler's inventory sink.
 func (l *Loop) handleInventory(rep checks.InventoryReport) {
 	msg := inventoryProto(rep, l.redactor())
-	routeResults(l, "inventory", []*agentpb.VirtualizationInventory{msg},
+	routeResults(l, &l.checkRoute, "inventory", []*agentpb.VirtualizationInventory{msg},
 		func(s *streamSender, items []*agentpb.VirtualizationInventory) (int, error) {
 			if err := s.sendInventory(items[0]); err != nil {
 				return 0, err
@@ -52,7 +52,7 @@ func (l *Loop) handleInventory(rep checks.InventoryReport) {
 			return 1, nil
 		},
 		func(rest []*agentpb.VirtualizationInventory) {
-			// Called with routeMu held.
+			// Called with the check route's lock held.
 			if l.pendingInventory == nil {
 				l.pendingInventory = map[string]*agentpb.VirtualizationInventory{}
 			}
@@ -67,7 +67,8 @@ func (s *streamSender) sendInventory(m *agentpb.VirtualizationInventory) error {
 }
 
 // replayInventory sends the inventories kept while disconnected, in check
-// key order, after the buffered results. Called with routeMu held; what
+// key order, after the buffered results. Called with the check route's
+// lock held; what
 // does not go out stays for the next connection.
 func (l *Loop) replayInventory(sender *streamSender) error {
 	keys := make([]string, 0, len(l.pendingInventory))
