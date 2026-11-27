@@ -2506,6 +2506,17 @@ file turned the page on.
   parameters), `mysql.up` included, until the manager is updated; and an older manager
   has no rule that asks for replica items on a `postgres` check with a `databases`
   list, so it shows them as not asked until it is updated.
+- **Probe results no longer hold up an agent's check results and heartbeats (backlog
+  3.136, no migration, no protocol change):** the manager paces and stores an agent's
+  probe results beside the stream's receive loop, in a lane of four messages, and
+  acknowledges a probe batch once it is stored, so its acknowledgement may follow those
+  of messages sent after it. The agent sends a probe results message only while fewer
+  than two of its messages are unacknowledged, and replays its probe buffer after a
+  reconnect beside the session, so the first heartbeat and live check results no longer
+  wait for that replay. Version skew: an older agent under a newer manager fills the
+  lane and is then held as before; a newer agent under an older manager has at most two
+  probe batches ahead of a check result instead of everything the connection's window
+  holds. No agent version reads anything into the order of acknowledgements.
 
 ## Roll order
 

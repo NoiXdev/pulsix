@@ -36,15 +36,15 @@
 
 ## Task 1: Manager probe lane
 **Files:** `internal/agentapi/probe_lane.go` (new), `internal/agentapi/stream.go`, `internal/agentapi/registry.go` (`fail`), `internal/agentapi/ingest_budget.go` (comment), `internal/agentapi/probe_lane_test.go` (new), `probes_test.go` (comment).
-- [ ] Failing tests above; lane; `fail`; handler select. Commit `perf(agentapi): store probe results off the stream's receive loop`.
+- [x] Failing tests above; lane; `fail`; handler select. Commit `perf(agentapi): store probe results off the stream's receive loop`.
 
 ## Task 2: Agent ack window
 **Files:** `internal/agent/ack_window.go` (new, + test), `internal/agent/session.go` (`streamSender`, `consumeManagerMessages`), `internal/agent/probes_wiring.go`.
-- [ ] Failing tests; window; session enables it. Commit `perf(agent): send probe results only inside an acknowledgement window`.
+- [x] Failing tests; window; session enables it. Commit `perf(agent): send probe results only inside an acknowledgement window`.
 
 ## Task 3: Separate routes, probe replay off the session's path
 **Files:** `internal/agent/route.go`, `session.go`, `loop.go`, `probes_wiring.go`, `inventory.go`, `status.go`, tests that set `l.sender`.
-- [ ] Failing session test; routes; replay goroutine. Commit `perf(agent): replay buffered probe results beside live check results`.
+- [x] Failing session test; routes; replay goroutine. Commit `perf(agent): replay buffered probe results beside live check results`.
 
 ## Task 4: Docs
-- [ ] Backlog 3.136 → done; `docs/upgrades.md` skew note. Commit `docs: backlog 3.136 done`.
+- [x] Backlog 3.136 → done; `docs/upgrades.md` skew note. Commit `docs: backlog 3.136 done`.
