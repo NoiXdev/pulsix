@@ -300,3 +300,36 @@ func TestMigrationKeepsTheLinkFromARestoredCopy(t *testing.T) {
 	must(s.RecordInventory(ctx, org, h["pve2"], inv("pve2", prod, restore)))
 	linkedTo("later")
 }
+
+// TestLinksStayInTheirOrganization (fix round 1, I3): a host of another
+// organization with the guest's UUID or MAC is never a candidate — the
+// guest links to its own organization's host, or to none.
+func TestLinksStayInTheirOrganization(t *testing.T) {
+	d := testdb.Open(t)
+	org, h := seed(t, d, "virt-link-org", "pve1", "web")
+	_, oh := seed(t, d, "virt-link-other", "web", "db")
+	setFacts(t, d, oh["web"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000101"}`)
+	setFacts(t, d, oh["db"], `{"macs": "bc:24:11:aa:bb:01"}`)
+	s := virt.NewService(virt.NewSQLStore(d), nil, nil, nil)
+	ct := virt.Guest{ID: "203", Type: "lxc", Name: "db", Status: "running", MACs: []string{"bc:24:11:aa:bb:01"}}
+	if err := s.RecordInventory(ctx, org, h["pve1"], inv("pve1", vm("101", "running"), ct)); err != nil {
+		t.Fatal(err)
+	}
+	node, err := s.Host(db.WithOrgScope(ctx, org), org, h["pve1"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range node.Node.Guests {
+		if g.Link != virt.LinkNone || g.LinkedHostID != nil {
+			t.Fatalf("guest %s linked across organizations: %+v", g.ID, g)
+		}
+	}
+	// Its own organization's host with the same UUID links, unambiguously.
+	setFacts(t, d, h["web"], `{"machine_uuid": "0f1e2d3c-0000-4000-8000-000000000101"}`)
+	if err := s.HostFactsChanged(ctx, org, h["web"], "0f1e2d3c-0000-4000-8000-000000000101", ""); err != nil {
+		t.Fatal(err)
+	}
+	if hv, _ := s.Host(db.WithOrgScope(ctx, org), org, h["web"]); hv.Guest == nil || hv.Guest.GuestID != "101" {
+		t.Fatalf("own host = %+v", hv)
+	}
+}

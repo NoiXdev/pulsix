@@ -156,3 +156,42 @@ func TestHostVirtualizationRoute(t *testing.T) {
 		t.Fatalf("unknown host = %d", resp.StatusCode)
 	}
 }
+
+// TestClusterRoutesStayInTheirOrganization (fix round 1, I3): a member of
+// another organization reads none of this one's clusters or a host's
+// virtualization, through its own organization or this one's.
+func TestClusterRoutesStayInTheirOrganization(t *testing.T) {
+	f := newRunFixture(t, "virt-tenancy")
+	recordTestInventory(t, f)
+	outsider := f.s.SeedUser("virt-outsider@example.test", "correct horse battery")
+	f.s.SeedOrg("virt-other", outsider)
+	c := f.s.LoginAs(outsider)
+	var list struct {
+		Clusters []clusterOut `json:"clusters"`
+	}
+	decodeInto(t, requestJSON(t, f.viewerC, http.MethodGet, f.s.HTTP.URL+"/api/v1/orgs/"+f.orgSlug+"/clusters", nil), &list)
+	id := list.Clusters[0].ID
+	for _, url := range []string{
+		"/api/v1/orgs/" + f.orgSlug + "/clusters",
+		"/api/v1/orgs/" + f.orgSlug + "/clusters/" + id,
+		"/api/v1/orgs/" + f.orgSlug + "/hosts/" + f.hostA.String() + "/virtualization",
+	} {
+		if resp := requestJSON(t, c, http.MethodGet, f.s.HTTP.URL+url, nil); resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusForbidden {
+			t.Errorf("%s = %d", url, resp.StatusCode)
+		}
+	}
+	// Through its own organization: the other organization's ids are not found.
+	if resp := requestJSON(t, c, http.MethodGet, f.s.HTTP.URL+"/api/v1/orgs/virt-other/clusters/"+id, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("cluster via own org = %d", resp.StatusCode)
+	}
+	if resp := requestJSON(t, c, http.MethodGet, f.s.HTTP.URL+"/api/v1/orgs/virt-other/hosts/"+f.hostA.String()+"/virtualization", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("host via own org = %d", resp.StatusCode)
+	}
+	var own struct {
+		Clusters []clusterOut `json:"clusters"`
+	}
+	decodeInto(t, requestJSON(t, c, http.MethodGet, f.s.HTTP.URL+"/api/v1/orgs/virt-other/clusters", nil), &own)
+	if len(own.Clusters) != 0 {
+		t.Errorf("own org lists %+v", own.Clusters)
+	}
+}
