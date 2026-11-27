@@ -4772,7 +4772,7 @@ export interface components {
             start: string;
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org";
+            target_kind: "host" | "inventory_group" | "org" | "cluster";
             target_name?: string;
             window_id: string;
         };

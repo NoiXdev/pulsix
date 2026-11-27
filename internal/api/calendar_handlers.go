@@ -27,7 +27,7 @@ type calendarEntryDTO struct {
 type calendarWindowDTO struct {
 	WindowID   string `json:"window_id"`
 	Name       string `json:"name"`
-	TargetKind string `json:"target_kind" enum:"host,inventory_group,org"`
+	TargetKind string `json:"target_kind" enum:"host,inventory_group,org,cluster"`
 	TargetID   string `json:"target_id,omitempty"`
 	TargetName string `json:"target_name,omitempty"`
 	// Reason is why the window exists (v0.4a Task 8, maintenance_handlers.go's

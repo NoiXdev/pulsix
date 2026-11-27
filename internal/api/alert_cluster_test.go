@@ -118,4 +118,9 @@ func TestClusterRouteAndWindow(t *testing.T) {
 	if win.Code != http.StatusCreated || !strings.Contains(win.Body.String(), `"target_name":"lab"`) {
 		t.Fatalf("cluster window = %d %s", win.Code, win.Body)
 	}
+	// Fix round 1, M3: the calendar lists it as a cluster window.
+	cal := s.Get(t, tok, base+"/calendar?from="+now.Add(-time.Hour).Format(time.RFC3339)+"&to="+now.Add(2*time.Hour).Format(time.RFC3339))
+	if cal.Code != http.StatusOK || !strings.Contains(cal.Body.String(), `"target_kind":"cluster"`) {
+		t.Fatalf("calendar = %d %s", cal.Code, cal.Body)
+	}
 }
