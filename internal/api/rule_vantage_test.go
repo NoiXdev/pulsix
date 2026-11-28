@@ -148,3 +148,45 @@ func TestEffectiveRulesLeaveOutPerVantageRules(t *testing.T) {
 		t.Fatalf("effective-rules = %d %s, want no entry of the per-vantage rule %s", resp.StatusCode, text, created.Rule.ID)
 	}
 }
+
+// TestRuleVantageMustBeAHostOfTheOrganization (backlog 3.77 fix round 1,
+// finding 2): a rule naming another organization's host, or no host at
+// all, as its vantage is refused with 422 on create and update and never
+// reaches its name; an alert carrying such a vantage (written before the
+// check) reads no name either.
+func TestRuleVantageMustBeAHostOfTheOrganization(t *testing.T) {
+	f := newRulesFixture(t, "rules-vantage-org")
+	otherOwner := f.s.SeedUser("rules-vantage-org-other@example.test", "correct horse battery")
+	other := f.s.SeedOrg("rules-vantage-org-other", otherOwner)
+	foreign := f.s.SeedHost(t, other)
+
+	for _, id := range []string{foreign.String(), "0198f0a2-0000-7000-8000-000000000001"} {
+		resp := postJSON(t, f.operatorC, f.rulesURL(), vantageRuleBody(id))
+		if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "vantage") || strings.Contains(body, foreign.String()+`","vantage_name`) {
+			t.Fatalf("create naming %s = %d %s, want 422 naming the vantage", id, resp.StatusCode, body)
+		}
+	}
+	resp := postJSON(t, f.operatorC, f.rulesURL(), vantageRuleBody(""))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	var created struct {
+		Rule vantageRuleDTO `json:"rule"`
+	}
+	decodeInto(t, resp, &created)
+	resp = requestJSON(t, f.operatorC, http.MethodPut, f.rulesURL()+"/"+created.Rule.ID, vantageRuleBody(foreign.String()))
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("update naming a foreign host = %d %s, want 422", resp.StatusCode, body)
+	}
+
+	// An alert whose vantage is another organization's host never reads
+	// that host's name (the name join is org-scoped).
+	af := alertFixture{s: f.s, orgID: f.orgID, orgSlug: f.orgSlug, viewerC: f.viewerC}
+	sub := tupleSubject(f.host, "web", "", "http.response_ms")
+	sub.Vantage = foreign.String()
+	af.seedOpenAlert(t, f.host, sub, rules.StateWarn, time.Now().UTC().Add(-time.Minute))
+	resp = requestJSON(t, f.viewerC, http.MethodGet, af.alertsURL(""), nil)
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusOK || strings.Contains(body, "vantage_name") || !strings.Contains(body, foreign.String()) {
+		t.Fatalf("alerts = %d %s, want the foreign vantage without a name", resp.StatusCode, body)
+	}
+}

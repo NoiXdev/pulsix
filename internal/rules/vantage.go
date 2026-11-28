@@ -2,8 +2,12 @@ package rules
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"regexp"
 	"slices"
+
+	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/checkplugins"
 )
@@ -101,4 +105,36 @@ func vanishedVantages(s Snapshot) []Tuple {
 			cmp.Compare(a.Metric, b.Metric), cmp.Compare(a.Vantage, b.Vantage))
 	})
 	return out
+}
+
+// VantageHosts answers whether a host belongs to an organization: the port
+// the service checks an agent vantage through (backlog 3.77 fix round 1,
+// review finding 2). Declared here, satisfied in internal/app.
+type VantageHosts interface {
+	HostInOrg(ctx context.Context, orgID, hostID uuid.UUID) (bool, error)
+}
+
+// WithVantageHosts makes Create, Update and Check refuse a rule whose
+// vantage names a host that is not the organization's.
+func WithVantageHosts(h VantageHosts) Option { return func(s *Service) { s.vantageHosts = h } }
+
+// checkVantageHost refuses an agent vantage that is not a host of orgID:
+// another organization's host, or none at all, would leave a rule that
+// silently judges nothing. The manager and "every vantage" need no host.
+func (s *Service) checkVantageHost(ctx context.Context, orgID uuid.UUID, vantage string) error {
+	if s.vantageHosts == nil || vantage == "" || vantage == VantageManager {
+		return nil
+	}
+	id, err := uuid.Parse(vantage)
+	if err != nil {
+		return invalidf("vantage must be %q or a host id in lower case", VantageManager)
+	}
+	ok, err := s.vantageHosts.HostInOrg(ctx, orgID, id)
+	if err != nil {
+		return fmt.Errorf("look up the vantage's host: %w", err)
+	}
+	if !ok {
+		return invalidf("vantage names no host of this organization")
+	}
+	return nil
 }

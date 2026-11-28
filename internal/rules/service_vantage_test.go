@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -94,5 +95,52 @@ func TestUpdateSeededRuleKeepsPerVantage(t *testing.T) {
 	_, err := rules.NewService(store).Update(ctx, org, id, vantageForm())
 	if !errors.Is(err, rules.ErrInvalidInput) || !strings.Contains(err.Error(), "per-vantage") {
 		t.Fatalf("Update = %v, want ErrInvalidInput naming per-vantage", err)
+	}
+}
+
+type fakeVantageHosts struct {
+	known map[uuid.UUID]uuid.UUID // host → organization
+	err   error
+}
+
+func (f fakeVantageHosts) HostInOrg(_ context.Context, orgID, hostID uuid.UUID) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.known[hostID] == orgID, nil
+}
+
+// TestRuleVantageHostBelongsToTheOrganization (fix round 1, finding 2): an
+// agent vantage must be a host of the rule's organization on create,
+// update and check; the manager and every vantage need none; a failing
+// lookup is a failure, not a refusal.
+func TestRuleVantageHostBelongsToTheOrganization(t *testing.T) {
+	org, other := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	mine, foreign := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	hosts := fakeVantageHosts{known: map[uuid.UUID]uuid.UUID{mine: org, foreign: other}}
+	svc := rules.NewService(newFakeStore(), rules.WithVantageHosts(hosts))
+	with := func(v string) rules.RuleInput { in := vantageForm(); in.Vantage = v; return in }
+
+	for _, v := range []string{"", "manager", mine.String()} {
+		if _, err := svc.Create(ctx, org, with(v)); err != nil {
+			t.Errorf("vantage %q: %v", v, err)
+		}
+	}
+	created, err := svc.Create(ctx, org, with(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, call := range map[string]func() error{
+		"create": func() error { _, err := svc.Create(ctx, org, with(foreign.String())); return err },
+		"update": func() error { _, err := svc.Update(ctx, org, created.ID, with(foreign.String())); return err },
+		"check":  func() error { _, err := svc.Check(ctx, org, with(foreign.String())); return err },
+	} {
+		if err := call(); !errors.Is(err, rules.ErrInvalidInput) || !strings.Contains(err.Error(), "no host of this organization") {
+			t.Errorf("%s naming a foreign host = %v, want ErrInvalidInput", name, err)
+		}
+	}
+	broken := rules.NewService(newFakeStore(), rules.WithVantageHosts(fakeVantageHosts{err: errors.New("db down")}))
+	if _, err := broken.Create(ctx, org, with(mine.String())); err == nil || errors.Is(err, rules.ErrInvalidInput) {
+		t.Errorf("a failing lookup = %v, want a plain failure", err)
 	}
 }

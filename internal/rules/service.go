@@ -46,6 +46,9 @@ type Service struct {
 	store Store
 	rand  io.Reader
 	now   func() time.Time
+	// vantageHosts checks that an agent vantage a rule names is a host of
+	// the rule's organization (backlog 3.77 fix round 1); nil skips it.
+	vantageHosts VantageHosts
 }
 
 // Option configures a Service.
@@ -290,6 +293,9 @@ func (s *Service) createRule(ctx context.Context, orgID uuid.UUID, in RuleInput,
 	if err != nil {
 		return Rule{}, err
 	}
+	if err := s.checkVantageHost(ctx, orgID, r.Vantage); err != nil {
+		return Rule{}, err
+	}
 	r.ID, r.OrgID, r.Origin = s.newID(), orgID, origin
 	r.CreatedAt, r.UpdatedAt = s.now(), s.now()
 	if err := s.store.Create(ctx, r); err != nil {
@@ -320,6 +326,9 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, in RuleInput)
 	}
 	r, _, err := s.buildRule(in)
 	if err != nil {
+		return Rule{}, err
+	}
+	if err := s.checkVantageHost(ctx, orgID, r.Vantage); err != nil {
 		return Rule{}, err
 	}
 	if existing.Origin == originSeed {
@@ -379,10 +388,16 @@ func checkMessage(err error) string {
 // ErrInvalidInput, exactly like Create and Update), so a caller that only
 // wants a yes/no can use errors.Is uniformly across all three methods; a
 // caller that wants the caret position reads Checked instead.
-func (s *Service) Check(_ context.Context, _ uuid.UUID, in RuleInput) (Checked, error) {
+func (s *Service) Check(ctx context.Context, orgID uuid.UUID, in RuleInput) (Checked, error) {
 	r, pos, err := s.buildRule(in)
 	if err != nil {
 		return Checked{Pos: pos, Message: checkMessage(err)}, err
+	}
+	if err := s.checkVantageHost(ctx, orgID, r.Vantage); err != nil {
+		if errors.Is(err, ErrInvalidInput) {
+			return Checked{Message: checkMessage(err)}, err
+		}
+		return Checked{}, err
 	}
 	_, formReady := AsForm(r.Trigger, r.Clear)
 	return Checked{OK: true, FormReady: formReady, Source: r.Source}, nil

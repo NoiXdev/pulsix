@@ -422,7 +422,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// so it is built here for the sole purpose of the hook right below,
 	// exactly the shape a later task (the API surface) will build its own,
 	// separately wired instance from.
-	rulesSvc := rules.NewService(rules.NewSQLStore(appDB))
+	rulesSvc := rules.NewService(rules.NewSQLStore(appDB), rules.WithVantageHosts(NewRulesVantageHosts(hostsSvc)))
 	// The API's own read side onto the evaluator's tables (v0.3b-2 Task
 	// 11): a second, separately wired *rules.SQLStore, exactly as the
 	// comment above anticipated — cheap to build (it holds nothing but the
