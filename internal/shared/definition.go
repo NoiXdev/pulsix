@@ -47,6 +47,10 @@ type RepoDefinition struct {
 	URL     string
 	Branch  string
 	Subpath string
+	// OriginOrgID is the organization whose own repository was made shared
+	// (backlog 2.149, Converter.Share); nil for a definition created as
+	// shared, or whose origin organization was deleted.
+	OriginOrgID *uuid.UUID
 }
 
 // RepoDefinitionInput is a RepoDefinition's editable fields, taken by both

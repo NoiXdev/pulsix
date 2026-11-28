@@ -408,7 +408,7 @@ func (s *SQLStore) ExistingNames(ctx context.Context, exclude uuid.UUID) ([]OrgN
 // toDefinition assembles the package's own RepoDefinition from one
 // gen.SharedRepo row.
 func toDefinition(r gen.SharedRepo) RepoDefinition {
-	return RepoDefinition{ID: r.ID, Name: r.Name, URL: r.Url, Branch: r.Branch, Subpath: r.Subpath}
+	return RepoDefinition{ID: r.ID, Name: r.Name, URL: r.Url, Branch: r.Branch, Subpath: r.Subpath, OriginOrgID: db.UUIDPtr(r.OriginOrgID)}
 }
 
 // --- job templates (Task 6) ---

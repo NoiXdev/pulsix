@@ -44,7 +44,7 @@ INSERT INTO inventory_groups (id, org_id, name, parent_id, assistant_keys, assis
 INSERT INTO inventory_memberships (group_id, host_id, org_id, assistant_keys) VALUES ('00000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000001', '{note}');
 INSERT INTO monitoring_groups (id, org_id, name, selector) VALUES ('00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000001', 'linux', 'env=prod');
 INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000012', '00000000-0000-4000-8000-000000000004', 'excluded');
-INSERT INTO shared_repos (id, name, url, branch) VALUES ('00000000-0000-4000-8000-000000000016', 'shared', 'https://example.com/shared.git', 'main');
+INSERT INTO shared_repos (id, name, url, branch, origin_org_id) VALUES ('00000000-0000-4000-8000-000000000016', 'shared', 'https://example.com/shared.git', 'main', '00000000-0000-4000-8000-000000000001');
 INSERT INTO shared_job_templates (id, name, shared_repo_id, playbook_path) VALUES ('00000000-0000-4000-8000-000000000017', 'shared template', '00000000-0000-4000-8000-000000000016', 'site.yml');
 INSERT INTO shared_check_definitions (id, key, plugin, interval_seconds) VALUES ('00000000-0000-4000-8000-000000000018', 'ping', 'ping', 60);
 INSERT INTO git_repos (id, org_id, name, url, credential_id, vault_credential_id, shared_repo_id) VALUES ('00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000001', 'repo', 'https://example.com/repo.git', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000016');

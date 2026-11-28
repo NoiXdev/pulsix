@@ -78,7 +78,7 @@ const createSharedRepo = `-- name: CreateSharedRepo :one
 
 INSERT INTO shared_repos (id, name, url, branch, subpath)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, name, url, branch, subpath, created_at, updated_at
+RETURNING id, name, url, branch, subpath, created_at, updated_at, origin_org_id
 `
 
 type CreateSharedRepoParams struct {
@@ -128,6 +128,7 @@ func (q *Queries) CreateSharedRepo(ctx context.Context, arg CreateSharedRepoPara
 		&i.Subpath,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OriginOrgID,
 	)
 	return i, err
 }
@@ -345,7 +346,7 @@ func (q *Queries) GetSharedCheckDefinition(ctx context.Context, id uuid.UUID) (S
 }
 
 const getSharedRepo = `-- name: GetSharedRepo :one
-SELECT id, name, url, branch, subpath, created_at, updated_at FROM shared_repos WHERE id = $1
+SELECT id, name, url, branch, subpath, created_at, updated_at, origin_org_id FROM shared_repos WHERE id = $1
 `
 
 func (q *Queries) GetSharedRepo(ctx context.Context, id uuid.UUID) (SharedRepo, error) {
@@ -359,6 +360,7 @@ func (q *Queries) GetSharedRepo(ctx context.Context, id uuid.UUID) (SharedRepo, 
 		&i.Subpath,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OriginOrgID,
 	)
 	return i, err
 }
@@ -1169,7 +1171,7 @@ func (q *Queries) ListSharedCheckDefinitions(ctx context.Context) ([]SharedCheck
 }
 
 const listSharedRepos = `-- name: ListSharedRepos :many
-SELECT id, name, url, branch, subpath, created_at, updated_at FROM shared_repos ORDER BY id
+SELECT id, name, url, branch, subpath, created_at, updated_at, origin_org_id FROM shared_repos ORDER BY id
 `
 
 // Every repository definition, oldest first (uuid v7's own time ordering,
@@ -1194,6 +1196,7 @@ func (q *Queries) ListSharedRepos(ctx context.Context) ([]SharedRepo, error) {
 			&i.Subpath,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.OriginOrgID,
 		); err != nil {
 			return nil, err
 		}
@@ -1520,7 +1523,7 @@ func (q *Queries) UpdateSharedCheckDefinition(ctx context.Context, arg UpdateSha
 const updateSharedRepo = `-- name: UpdateSharedRepo :one
 UPDATE shared_repos SET name = $1, url = $2, branch = $3, subpath = $4, updated_at = now()
 WHERE id = $5
-RETURNING id, name, url, branch, subpath, created_at, updated_at
+RETURNING id, name, url, branch, subpath, created_at, updated_at, origin_org_id
 `
 
 type UpdateSharedRepoParams struct {
@@ -1556,6 +1559,7 @@ func (q *Queries) UpdateSharedRepo(ctx context.Context, arg UpdateSharedRepoPara
 		&i.Subpath,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OriginOrgID,
 	)
 	return i, err
 }

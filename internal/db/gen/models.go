@@ -1139,13 +1139,14 @@ type SharedJobTemplate struct {
 }
 
 type SharedRepo struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Url       string    `json:"url"`
-	Branch    string    `json:"branch"`
-	Subpath   string    `json:"subpath"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	Url         string      `json:"url"`
+	Branch      string      `json:"branch"`
+	Subpath     string      `json:"subpath"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+	OriginOrgID pgtype.UUID `json:"origin_org_id"`
 }
 
 type TotpSecret struct {
