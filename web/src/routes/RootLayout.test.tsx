@@ -290,7 +290,8 @@ describe('RootLayout', () => {
       postSessionMessage({ type: 'locked' });
 
       expect(await screen.findByLabelText('PIN')).toBeInTheDocument();
-      expect(document.documentElement).not.toHaveAttribute('data-density');
+      // The attribute comes off in an effect after the lock screen renders.
+      await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-density'));
     });
 
     it('does not ask for the preferences of a session that is not MFA-complete', async () => {
