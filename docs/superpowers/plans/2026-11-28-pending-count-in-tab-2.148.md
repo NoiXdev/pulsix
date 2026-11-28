@@ -34,15 +34,15 @@
 
 ## Task 1: Open alert count
 **Files:** `web/src/api/hooks/useAlerts.ts`, `web/src/api/hooks/useAlerts.test.tsx` (new).
-- [ ] `useOpenAlertCount(org, { enabled })` → `number | undefined`, polled at `PENDING_POLL_MS`. Commit `feat(web): count the open alerts that need attention`.
+- [x] `useOpenAlertCount(org, { enabled })` → `number | undefined`, polled at `PENDING_POLL_MS`. Commit `feat(web): count the open alerts that need attention`.
 
 ## Task 2: Tab title and icon
 **Files:** `web/src/features/browsertab/{tabTitle.ts,faviconMarks.ts,useTabAttention.ts}` and tests; `web/src/test/setup.ts`.
-- [ ] `withCount(title, n)`, `withoutCount(title)`; `markedIconSvg(original, { requests, alerts })`; `useTabAttention({ pendingRequests, openAlerts }, { loadIcon })`. Commit `feat(web): show pending run requests and open alerts in the browser tab`.
+- [x] `withCount(title, n)`, `withoutCount(title)`; `markedIconSvg(original, { requests, alerts })`; `useTabAttention({ pendingRequests, openAlerts }, { loadIcon })`. Commit `feat(web): show pending run requests and open alerts in the browser tab`.
 
 ## Task 3: Wire into OrgLayout
 **Files:** `web/src/routes/OrgLayout.tsx`, `web/src/routes/OrgLayout.test.tsx`.
-- [ ] Role-gated counts (R1, R4) into `useTabAttention`. Commit `feat(web): mark the browser tab for approvers and alert readers`.
+- [x] Role-gated counts (R1, R4) into `useTabAttention`. Commit `feat(web): mark the browser tab for approvers and alert readers`.
 
 ## Task 4: Docs
-- [ ] Backlog 2.148 → done. Commit `docs: backlog 2.148 done`.
+- [x] Backlog 2.148 → done. Commit `docs: backlog 2.148 done`.
