@@ -18,7 +18,7 @@ import (
 // currentLabels is the checks store's one-tuple read the alert detail
 // needs, on the alerts executor's savepoint.
 type currentLabels interface {
-	CurrentLabel(ctx context.Context, tx pgx.Tx, orgID, hostID uuid.UUID, checkKey, item, metric string) (string, error)
+	CurrentLabel(ctx context.Context, tx pgx.Tx, orgID, hostID uuid.UUID, checkKey, vantage, item, metric string) (string, error)
 }
 
 // hostCheckSet is the checks service's resolution of one host's checks —
@@ -117,7 +117,7 @@ func (h *hostDetails) Detail(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, su
 	if !ok || rest != "up" || !checks.IsSynthetic(plugin) {
 		return "", nil
 	}
-	label, err := h.labels.CurrentLabel(ctx, tx, orgID, sub.HostID, sub.CheckKey, sub.Item, plugin+".failure")
+	label, err := h.labels.CurrentLabel(ctx, tx, orgID, sub.HostID, sub.CheckKey, sub.Vantage, sub.Item, plugin+".failure")
 	if err != nil || label == probe.FailureNone {
 		return "", err
 	}
@@ -126,7 +126,7 @@ func (h *hostDetails) Detail(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, su
 
 // assertion is Detail for <plugin>.assertion of d's plugin.
 func (h *hostDetails) assertion(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, sub alerts.Subject, d assert.Dialect) (string, error) {
-	actual, err := h.labels.CurrentLabel(ctx, tx, orgID, sub.HostID, sub.CheckKey, sub.Item, d.Plugin()+".assertion_actual")
+	actual, err := h.labels.CurrentLabel(ctx, tx, orgID, sub.HostID, sub.CheckKey, sub.Vantage, sub.Item, d.Plugin()+".assertion_actual")
 	if err != nil {
 		return "", err
 	}

@@ -42,21 +42,29 @@ func TestCurrentLabelReadsOneTupleOnTheCallersTransaction(t *testing.T) {
 	if _, err := tx.Exec(ctx, `UPDATE check_current SET label = 'nxdomain' WHERE host_id = $1 AND metric = 'dns.failure'`, host); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := tx.Exec(ctx, `INSERT INTO probe_current (org_id, host_id, check_key, vantage, item, metric, value, label, at)
+		VALUES ($1, $2, 'web', 'manager', '', 'http.failure', NULL, 'refused', now()),
+		       ($1, $2, 'web', 'manager', '', 'http.up', 0, NULL, now())`, org, host); err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range []struct {
-		name                   string
-		org                    uuid.UUID
-		checkKey, item, metric string
-		want                   string
+		name                            string
+		org                             uuid.UUID
+		checkKey, vantage, item, metric string
+		want                            string
 	}{
-		{"a label", org, "web", "", "http.failure", "timeout"},
-		{"the transaction's own write", org, "dns", "", "dns.failure", "nxdomain"},
-		{"a number", org, "web", "", "http.up", ""},
-		{"an error", org, "web", "home", "http.assertion_actual", ""},
-		{"no row", org, "web", "", "http.status", ""},
-		{"another organization", other, "web", "", "http.failure", ""},
+		{"a label", org, "web", "", "", "http.failure", "timeout"},
+		{"the transaction's own write", org, "dns", "", "", "dns.failure", "nxdomain"},
+		{"a number", org, "web", "", "", "http.up", ""},
+		{"an error", org, "web", "", "home", "http.assertion_actual", ""},
+		{"no row", org, "web", "", "", "http.status", ""},
+		{"another organization", other, "web", "", "", "http.failure", ""},
+		{"a vantage point's label", org, "web", "manager", "", "http.failure", "refused"},
+		{"a vantage point without one", org, "web", "manager", "", "http.up", ""},
+		{"a vantage point of another organization", other, "web", "manager", "", "http.failure", ""},
 	} {
-		got, err := st.CurrentLabel(ctx, tx, tc.org, host, tc.checkKey, tc.item, tc.metric)
+		got, err := st.CurrentLabel(ctx, tx, tc.org, host, tc.checkKey, tc.vantage, tc.item, tc.metric)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: CurrentLabel = %q, %v; want %q", tc.name, got, err, tc.want)
 		}

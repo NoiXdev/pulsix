@@ -331,7 +331,7 @@ func (f *Follower) decide(ctx context.Context, tx pgx.Tx, r *resolution, b batch
 	}
 	b.add(routed.channels, ev.EventID, notify.AlertItem{
 		AlertID: ev.AlertID, HostID: ev.HostID, HostName: ev.HostName, ClusterID: clusterRef(ev.ClusterID),
-		CheckKey: ev.CheckKey, Item: ev.Item, Metric: ev.Metric,
+		CheckKey: ev.CheckKey, Item: ev.Item, Metric: ev.Metric, Vantage: ev.Vantage, VantageName: ev.VantageName,
 		Severity: string(ev.Severity), Event: string(ev.Kind), At: ev.At,
 		NotSeenSince: alerts.NotSeenSince(a), Detail: ev.Detail,
 	})

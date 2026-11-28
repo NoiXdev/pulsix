@@ -40,6 +40,10 @@ type View struct {
 	// ClusterName is the alert's cluster's name (backlog 3.133a), "" on a
 	// host alert.
 	ClusterName string
+	// VantageName is the vantage point's name on a per-vantage alert
+	// (backlog 3.77): the probing agent's host name, "" for the manager
+	// and on every other alert.
+	VantageName string
 	Suppression Suppression
 	// NotSeenSince is NotSeenSince's answer for this alert: set on an
 	// open absent warning only (backlog 3.57).

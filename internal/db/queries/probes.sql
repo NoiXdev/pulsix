@@ -116,3 +116,12 @@ WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = 
   AND value BETWEEN -1e100 AND 1e100
 GROUP BY bucket
 ORDER BY bucket;
+
+-- name: GetProbeCurrentLabel :one
+-- One vantage point's current discrete label of one tuple (NULL for a
+-- number or an error), for the detail of a per-vantage alert (backlog
+-- 3.77): GetCheckCurrentLabel's, by probe_current's primary key, run on
+-- the alerts executor's own transaction, so it names org_id itself.
+SELECT label FROM probe_current
+WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = sqlc.arg(check_key)
+  AND vantage = sqlc.arg(vantage) AND item = sqlc.arg(item) AND metric = sqlc.arg(metric);

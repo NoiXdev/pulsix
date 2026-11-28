@@ -93,7 +93,7 @@ func (s *Service) List(ctx context.Context, orgID uuid.UUID, f Filter, cursor st
 		if f.Muted != nil && *f.Muted != sup.Muted {
 			continue
 		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
+		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, VantageName: a.VantageName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
 	}
 	return out, next, nil
 }
@@ -129,7 +129,7 @@ func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p pag
 		if err != nil {
 			return nil, 0, err
 		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
+		out = append(out, View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, VantageName: a.VantageName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
 	}
 	return out, total, nil
 }
@@ -218,7 +218,7 @@ func (s *Service) Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error) 
 		}
 	}
 	return Detail{
-		View:     View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
+		View:     View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, VantageName: a.VantageName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
 		Timeline: mergeTimeline(events, changes), NotificationHold: hold, Reporters: reporters,
 	}, nil
 }

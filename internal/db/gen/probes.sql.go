@@ -112,6 +112,39 @@ func (q *Queries) DeleteProbeCurrentExcept(ctx context.Context, arg DeleteProbeC
 	return err
 }
 
+const getProbeCurrentLabel = `-- name: GetProbeCurrentLabel :one
+SELECT label FROM probe_current
+WHERE org_id = $1 AND host_id = $2 AND check_key = $3
+  AND vantage = $4 AND item = $5 AND metric = $6
+`
+
+type GetProbeCurrentLabelParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	HostID   uuid.UUID `json:"host_id"`
+	CheckKey string    `json:"check_key"`
+	Vantage  string    `json:"vantage"`
+	Item     string    `json:"item"`
+	Metric   string    `json:"metric"`
+}
+
+// One vantage point's current discrete label of one tuple (NULL for a
+// number or an error), for the detail of a per-vantage alert (backlog
+// 3.77): GetCheckCurrentLabel's, by probe_current's primary key, run on
+// the alerts executor's own transaction, so it names org_id itself.
+func (q *Queries) GetProbeCurrentLabel(ctx context.Context, arg GetProbeCurrentLabelParams) (*string, error) {
+	row := q.db.QueryRow(ctx, getProbeCurrentLabel,
+		arg.OrgID,
+		arg.HostID,
+		arg.CheckKey,
+		arg.Vantage,
+		arg.Item,
+		arg.Metric,
+	)
+	var label *string
+	err := row.Scan(&label)
+	return label, err
+}
+
 const insertProbeAssignment = `-- name: InsertProbeAssignment :exec
 INSERT INTO probe_assignments (org_id, agent_host_id, target_host_id, check_key, plugin, params, interval_seconds, address)
 VALUES (

@@ -291,7 +291,26 @@ func alertSubjectText(it AlertItem) string {
 	if it.Metric != "" {
 		what += " " + oneLine(it.Metric)
 	}
+	if from := vantageText(it); from != "" {
+		what += " from " + from
+	}
 	return what
+}
+
+// vantageText names where a per-vantage alert was seen from (backlog
+// 3.77): the Pulsix server for the manager, otherwise the probing agent's
+// host name (a name an operator chose, defused like an item) or, when the
+// host is gone, its id. Empty on every other alert.
+func vantageText(it AlertItem) string {
+	switch {
+	case it.Vantage == "":
+		return ""
+	case it.Vantage == "manager":
+		return "the Pulsix server"
+	case it.VantageName != "":
+		return agentText(it.VantageName)
+	}
+	return oneLine(it.Vantage)
 }
 
 // agentText is oneLine for a string a monitored host's agent chose — an

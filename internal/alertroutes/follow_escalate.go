@@ -323,6 +323,7 @@ func (f *Follower) deliverEscalation(ctx context.Context, tx pgx.Tx, orgID uuid.
 		AlertID: d.chain.AlertID, HostID: d.alert.Subject.HostID, HostName: escalationSubjectName(d.alert),
 		ClusterID: clusterRef(d.alert.Subject.ClusterID),
 		CheckKey:  d.alert.Subject.CheckKey, Item: d.alert.Subject.Item, Metric: d.alert.Subject.Metric,
+		Vantage: d.alert.Subject.Vantage, VantageName: d.alert.VantageName,
 		Severity: string(d.chain.Severity), Event: "escalated", At: now,
 		URL:          alertURL(base, d.alert.Subject.HostID, clusterRef(d.alert.Subject.ClusterID)),
 		NotSeenSince: alerts.NotSeenSince(d.alert),

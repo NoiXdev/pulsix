@@ -106,6 +106,11 @@ type PendingEvent struct {
 	CheckKey string
 	Item     string
 	Metric   string
+	// Vantage and VantageName name the vantage point of a per-vantage
+	// alert (backlog 3.77): "manager" or the agent's host id, and that
+	// host's current name ("" for the manager); both "" otherwise.
+	Vantage     string
+	VantageName string
 
 	Severity rules.State
 	Kind     alerts.EventKind
@@ -149,6 +154,7 @@ func (s *Store) UndecidedEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID,
 	for i, r := range rows {
 		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
 		out[i].StandaloneHostID = r.StandaloneHostID
+		out[i].Vantage, out[i].VantageName = r.Vantage, r.VantageName
 	}
 	return out, nil
 }
@@ -170,6 +176,7 @@ func (s *Store) CatchUpEvents(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, l
 	for i, r := range rows {
 		out[i] = toPendingEvent(r.EventID, r.AlertID, r.HostID, r.ClusterID, r.HostName, r.CheckKey, r.Item, r.Metric, r.Severity, r.Kind, r.At, r.Detail)
 		out[i].StandaloneHostID = r.StandaloneHostID
+		out[i].Vantage, out[i].VantageName = r.Vantage, r.VantageName
 		out[i].Ledger = LedgerState(r.LedgerState)
 	}
 	return out, nil

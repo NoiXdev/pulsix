@@ -205,10 +205,16 @@ type AlertItem struct {
 	CheckKey  string     `json:"check_key"`
 	Item      string     `json:"item,omitempty"`
 	Metric    string     `json:"metric,omitempty"`
-	Severity  string     `json:"severity"`
-	Event     string     `json:"event"`
-	At        time.Time  `json:"at"`
-	URL       string     `json:"url,omitempty"`
+	// Vantage is set on an alert a per-vantage rule raised (backlog 3.77):
+	// "manager" for the Pulsix server's own probe, or the probing agent's
+	// host id. VantageName is that agent's host name, read when the
+	// message is built; empty for the manager.
+	Vantage     string    `json:"vantage,omitempty"`
+	VantageName string    `json:"vantage_name,omitempty"`
+	Severity    string    `json:"severity"`
+	Event       string    `json:"event"`
+	At          time.Time `json:"at"`
+	URL         string    `json:"url,omitempty"`
 	// NotSeenSince is set on a client's open absent warning alone (backlog
 	// 3.57: the host-scope alert at severity warn): its agent's last
 	// contact, read when the message is built. Absent on every other item.

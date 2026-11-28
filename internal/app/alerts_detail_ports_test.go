@@ -13,7 +13,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 )
 
-type labelKey struct{ checkKey, item, metric string }
+type labelKey struct{ checkKey, vantage, item, metric string }
 
 // fakeLabels serves current labels from a map and records the
 // transaction each read ran on.
@@ -23,9 +23,9 @@ type fakeLabels struct {
 	txs    []pgx.Tx
 }
 
-func (f *fakeLabels) CurrentLabel(_ context.Context, tx pgx.Tx, _, _ uuid.UUID, checkKey, item, metric string) (string, error) {
+func (f *fakeLabels) CurrentLabel(_ context.Context, tx pgx.Tx, _, _ uuid.UUID, checkKey, vantage, item, metric string) (string, error) {
 	f.txs = append(f.txs, tx)
-	return f.labels[labelKey{checkKey, item, metric}], f.err
+	return f.labels[labelKey{checkKey, vantage, item, metric}], f.err
 }
 
 // fakeHostChecks serves one host's resolved set and records whether it
@@ -58,6 +58,7 @@ func TestAlertDetailsSaysWhyAnAlertFired(t *testing.T) {
 	sub := func(checkKey, item, metric string) alerts.Subject {
 		return alerts.Subject{HostID: host, Scope: alerts.ScopeTuple, CheckKey: checkKey, Item: item, Metric: metric}
 	}
+	vantageSub := func(s alerts.Subject, vantage string) alerts.Subject { s.Vantage = vantage; return s }
 	set := checks.ResolvedSet{HostID: host, Synthetic: []checks.Resolved{
 		httpCheck("shop", "home=status == 200", "title=html(\"h1\") contains \"Welcome\" @warn", "broken=nonsense"),
 		{Key: "api", Plugin: checks.PluginTCP, Params: map[string]any{"assertions": []any{"home=status == 200"}}},
@@ -66,19 +67,20 @@ func TestAlertDetailsSaysWhyAnAlertFired(t *testing.T) {
 		{Key: "ups", Plugin: checks.PluginSNMP, Params: map[string]any{"oids": []any{"load=1.3.6.1.2.1.33.1.4.4.1.5.1"}, "assertions": []any{`busy=value("load") < 80 @warn`}}},
 	}}
 	labels := map[labelKey]string{
-		{"ping", "", "icmp.failure"}:               "timeout",
-		{"web", "", "tls.failure"}:                 "none",
-		{"shop", "", "http.failure"}:               "certificate",
-		{"shop", "home", "http.assertion_actual"}:  "503",
-		{"shop", "title", "http.assertion_actual"}: `"Maintenance"`,
-		{"shop", "gone", "http.assertion_actual"}:  "absent",
-		{"api", "home", "http.assertion_actual"}:   "500",
-		{"ssh", "banner", "tcp.assertion_actual"}:  `"220 mail"`,
-		{"ns", "ip", "dns.assertion_actual"}:       "absent",
-		{"ups", "busy", "snmp.assertion_actual"}:   "93",
-		{"api", "home", "tcp.assertion_actual"}:    `"x"`,
-		{"box", "", "cpu.failure"}:                 "timeout",
-		{"box", "", "disk.used_pct"}:               "99",
+		{"ping", "", "", "icmp.failure"}:               "timeout",
+		{"web", "", "", "tls.failure"}:                 "none",
+		{"shop", "", "", "http.failure"}:               "certificate",
+		{"shop", "", "home", "http.assertion_actual"}:  "503",
+		{"shop", "", "title", "http.assertion_actual"}: `"Maintenance"`,
+		{"shop", "", "gone", "http.assertion_actual"}:  "absent",
+		{"api", "", "home", "http.assertion_actual"}:   "500",
+		{"ssh", "", "banner", "tcp.assertion_actual"}:  `"220 mail"`,
+		{"ns", "", "ip", "dns.assertion_actual"}:       "absent",
+		{"ups", "", "busy", "snmp.assertion_actual"}:   "93",
+		{"api", "", "home", "tcp.assertion_actual"}:    `"x"`,
+		{"box", "", "", "cpu.failure"}:                 "timeout",
+		{"shop", "manager", "", "http.failure"}:        "refused",
+		{"box", "", "", "disk.used_pct"}:               "99",
 	}
 
 	for _, tc := range []struct {
@@ -87,6 +89,7 @@ func TestAlertDetailsSaysWhyAnAlertFired(t *testing.T) {
 		want string
 	}{
 		{"a down synthetic check says why", sub("ping", "", "icmp.up"), "timeout"},
+		{"a vantage point's alert says its own failure (backlog 3.77)", vantageSub(sub("shop", "", "http.up"), "manager"), "refused"},
 		{"the failure of its own check key", sub("shop", "", "http.up"), "certificate"},
 		{"none is no reason", sub("web", "", "tls.up"), ""},
 		{"no failure reported", sub("dns", "", "dns.up"), ""},
@@ -147,7 +150,7 @@ func TestAlertDetailsReadsAStringList(t *testing.T) {
 func TestAlertDetailsReadsOnTheSavepointAndResolvesScoped(t *testing.T) {
 	org := uuid.Must(uuid.NewV7())
 	tx := &detailTx{}
-	labels := &fakeLabels{labels: map[labelKey]string{{"shop", "home", "http.assertion_actual"}: "503"}}
+	labels := &fakeLabels{labels: map[labelKey]string{{"shop", "", "home", "http.assertion_actual"}: "503"}}
 	hc := &fakeHostChecks{set: checks.ResolvedSet{Synthetic: []checks.Resolved{httpCheck("shop", "home=status == 200")}}}
 	src := alertDetails{labels: labels, checks: hc}
 	if _, err := src.Lookup().Detail(context.Background(), tx, org,
