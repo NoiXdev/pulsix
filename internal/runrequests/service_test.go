@@ -231,9 +231,12 @@ type fakePictures struct {
 	// within what the last BindFollowUp of each was given.
 	live   map[uuid.UUID]runrequests.PictureFollowUp
 	within map[uuid.UUID][]uuid.UUID
+	// calls counts the pictures resolved.
+	calls int
 }
 
 func (f *fakePictures) Picture(context.Context, uuid.UUID, runrequests.Request) (runrequests.Picture, error) {
+	f.calls++
 	return f.p, nil
 }
 
