@@ -65,16 +65,16 @@ func checkEachRoundOnceInOrder(t *testing.T, items []string, rounds, n int) {
 	}
 }
 
-// settle polls cond for up to a second.
-func settle(cond func() bool) bool {
-	deadline := time.Now().Add(time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			return false
-		}
-		time.Sleep(time.Millisecond)
+// probeOutboxQueued is how many results wait in the live probe sender's
+// outbox (none while no sender is live).
+func probeOutboxQueued(l *Loop) int {
+	l.probeRoute.mu.Lock()
+	s := l.probeRoute.sender
+	l.probeRoute.mu.Unlock()
+	if s == nil || s.outbox == nil {
+		return 0
 	}
-	return true
+	return s.outbox.queuedNow()
 }
 
 func probeRouteLive(l *Loop) bool {
@@ -104,12 +104,8 @@ func TestSmallProbeRoundsReachTheAdmittedRateOverASlowRoundTrip(t *testing.T) {
 
 	const rounds, perRound, perTrip = 400, 5, 2 * maxResultsPerMessage
 	const total = rounds * perRound
-	var returned atomic.Int64
 	for i := range rounds {
-		go func() {
-			l.handleProbeResults(smallRound(i, perRound, lt.now()))
-			returned.Add(1)
-		}()
+		go l.handleProbeResults(smallRound(i, perRound, lt.now()))
 	}
 
 	acked, trips := 0, 0
@@ -118,20 +114,18 @@ func TestSmallProbeRoundsReachTheAdmittedRateOverASlowRoundTrip(t *testing.T) {
 			t.Fatalf("%d of %d results delivered after %d round trips, want all within %d",
 				len(deliveredProbeItems(stream)), total, trips, total/perTrip)
 		}
-		// Before the round trip ends, the rounds have queued as many results
-		// as the next two messages carry (one message per round, as before
-		// 3.139, never queues any: each round waits for its own place).
-		queued := func() int { return int(returned.Load())*perRound - len(deliveredProbeItems(stream)) }
+		// Before the round trip ends, the outbox holds as many results as
+		// the next two messages carry (review N2: its own state, not a
+		// deadline; routeWait only guards against a hang).
 		want := min(perTrip, total-len(deliveredProbeItems(stream)))
-		settle(func() bool { return queued() >= want })
+		waitFor(t, routeWait, func() bool { return probeOutboxQueued(l) >= want })
 		before := len(probeResultMessages(stream))
 		for ; acked < len(stream.sentMessages()); acked++ {
 			stream.pushManagerMessage(ackMsg())
 		}
 		trips++
-		settle(func() bool {
-			return len(probeResultMessages(stream)) >= before+probeAckWindow || len(deliveredProbeItems(stream)) == total
-		})
+		messages := min(probeAckWindow, (want+maxResultsPerMessage-1)/maxResultsPerMessage)
+		waitFor(t, routeWait, func() bool { return len(probeResultMessages(stream)) >= before+messages })
 	}
 	if trips > total/perTrip {
 		t.Errorf("%d round trips for %d results, want %d (two full messages each)", trips, total, total/perTrip)
@@ -167,12 +161,13 @@ func TestProbeResultsQueuedAtAFailedStreamAreReplayedOnce(t *testing.T) {
 			returned.Add(1)
 		}()
 	}
-	// One round trip lets two messages out; the rest waits.
-	settle(func() bool { return int(returned.Load()) == rounds })
+	// Every round is queued (300 results fit the outbox); one round trip
+	// lets two messages out, and the rest waits.
+	waitFor(t, routeWait, func() bool { return int(returned.Load()) == rounds })
 	for range len(first.sentMessages()) {
 		first.pushManagerMessage(ackMsg())
 	}
-	settle(func() bool { return len(probeResultMessages(first)) == probeAckWindow })
+	waitFor(t, routeWait, func() bool { return len(probeResultMessages(first)) == probeAckWindow })
 	first.failRecv(errors.New("connection reset"))
 
 	waitFor(t, routeWait, func() bool {
