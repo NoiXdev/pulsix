@@ -33,11 +33,11 @@
 
 ## Task 1: Rules engine and the window statement (`internal/rules`)
 **Files:** `vantage.go` (lift), `evaluate.go` (`WindowRequest.Vantage`, `WindowRequests`, `buildInputs`), `window_sql.go` (vantage array, `probe_samples` branch), tests in `evaluate_vantage_test.go`, `service_vantage_test.go`, `window_vantage_sql_test.go`; `export_test.go` exports the statement for EXPLAIN.
-- [ ] Failing tests; implementation. Commit `feat(rules): window functions over a vantage point's own series`.
+- [x] Failing tests; implementation. Commit `feat(rules): window functions over a vantage point's own series`.
 
 ## Task 2: SPA (`web/src`)
 **Files:** `i18n/en/checks.ts`, `i18n/de/checks.ts` (`perVantageHint`), `features/checks/RuleDialog.vantage.test.tsx` (the hint no longer refuses windows).
-- [ ] Commit `feat(web): time windows on a single probing point`.
+- [x] Commit `feat(web): time windows on a single probing point`.
 
 ## Task 3: Docs
-- [ ] `docs/BACKLOG.md` 3.140 done (and 3.77's "left out" note), `docs/upgrades.md` (R6). Commit `docs: backlog 3.140 done`.
+- [x] `docs/BACKLOG.md` 3.140 done (and 3.77's "left out" note), `docs/upgrades.md` (R6). Commit `docs: backlog 3.140 done`.

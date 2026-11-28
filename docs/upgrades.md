@@ -1491,6 +1491,16 @@ per-vantage rule through it turns it back into a rule on the combined result (an
 replaces the whole rule). A downgrade needs the usual restore: an older manager cannot write
 states on the widened key.
 
+Window functions in per-vantage rules (backlog 3.140) add no migration and no proto change: a
+per-vantage rule may now use `avg`/`min`/`max`/`rate` over a time window, read from the probing
+point's own history (`probe_samples`, through its existing lookup index). The rule evaluator's
+one window statement per host reads both tables. **Skew:** the schema is the one 3.77 left, so a
+3.77 manager may run beside this one or after a rollback. It evaluates a per-vantage rule with a
+window without the window's value: the rule never matches for a vantage (the state reads ok)
+and nothing fails. Saving such a rule through a 3.77 manager is refused (422). An older SPA
+still shows the hint that time windows are unavailable per probing point; the server accepts
+them anyway.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
