@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
 	"github.com/noixdev/pulsix/internal/db"
@@ -356,5 +358,90 @@ func TestSQLExpiryFollowUpWithALaggingManagerClock(t *testing.T) {
 	}
 	if len(closed) != 1 || closed[0].ev.Request.Status != "expired" {
 		t.Fatalf("follow-ups %+v, want one saying expired", closed)
+	}
+}
+
+// TestSQLSettingsRefuseAnotherOrganizationsChannelAndRotation pins review
+// finding 8: a real channel or rotation of another organization is
+// refused like an unknown one (the composite foreign keys).
+func TestSQLSettingsRefuseAnotherOrganizationsChannelAndRotation(t *testing.T) {
+	w := newSQLWorld(t, "rrn-mine")
+	other := newSQLWorld(t, "rrn-theirs")
+	for name, in := range map[string]requestnotify.Input{
+		"channel":  {Channels: []uuid.UUID{other.chA}},
+		"rotation": {RotationID: &other.rotation},
+	} {
+		if _, err := w.settings.Set(w.ctx, w.org, in); !errors.Is(err, requestnotify.ErrInvalidInput) {
+			t.Errorf("another organization's %s: %v, want ErrInvalidInput", name, err)
+		}
+	}
+	if s, err := w.settings.Get(w.ctx, w.org); err != nil || len(s.Channels) != 0 || s.Rotation != nil {
+		t.Fatalf("setting after the refusals = %+v %v", s, err)
+	}
+}
+
+// countingOutbox counts the messages a notifier queues, under a lock.
+type countingOutbox struct {
+	*notify.Outbox
+	mu     *sync.Mutex
+	queued map[string]int
+}
+
+func (c countingOutbox) EnqueueAt(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string, ev notify.Event, channels []uuid.UUID, at time.Time) error {
+	c.mu.Lock()
+	c.queued[key]++
+	c.mu.Unlock()
+	return c.Outbox.EnqueueAt(ctx, tx, orgID, key, ev, channels, at)
+}
+
+// TestSQLTwoManagersTakeEachRequestOnce pins review finding 8: two
+// notifiers scanning the same database at once queue each announcement
+// and each follow-up once between them (the claims, not the delivery
+// key's ON CONFLICT, which would hide a second queueing).
+func TestSQLTwoManagersTakeEachRequestOnce(t *testing.T) {
+	w := newSQLWorld(t, "rrn-two")
+	if _, err := w.settings.Set(w.ctx, w.org, requestnotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	queued := map[string]int{}
+	notifiers := make([]*requestnotify.Notifier, 2)
+	for i := range notifiers {
+		ob := countingOutbox{Outbox: notify.NewOutbox(w.d, "https://pulsix.example.test", time.Now, rand.Reader, nil), mu: &mu, queued: queued}
+		notifiers[i] = requestnotify.NewNotifier(requestnotify.NewSQLStore(w.d), w.svc, ob, oncall.NewSQLStore(w.d), "https://pulsix.example.test", time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}
+	ids := make([]uuid.UUID, 8)
+	for i := range ids {
+		ids[i] = w.request(t, time.Hour)
+	}
+	tickBoth := func() {
+		var wg sync.WaitGroup
+		for _, n := range notifiers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := n.Tick(bg); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	tickBoth()
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1`, w.org); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, err := w.svc.Reject(w.ctx, w.org, id, w.user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tickBoth()
+	for _, id := range ids {
+		for _, key := range []string{"run-request:" + id.String() + ":waiting", "run-request:" + id.String() + ":closed"} {
+			if queued[key] != 1 {
+				t.Errorf("%s queued %d times, want once", key, queued[key])
+			}
+		}
 	}
 }
