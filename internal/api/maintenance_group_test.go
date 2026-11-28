@@ -90,11 +90,56 @@ func TestMonitoringGroupSilenceMutesItsHosts(t *testing.T) {
 		}
 		return out
 	}
+	// filtered reads ?muted=<want> in page mode (the filter runs in the
+	// query and total is exact) and in cursor mode, and returns the ids
+	// both answer, failing when they disagree.
+	filtered := func(want string) []string {
+		t.Helper()
+		resp := requestJSON(t, f.viewerC, http.MethodGet, f.alertsURL("?state=open&muted="+want+"&page=1"), nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("muted=%s page = %d %s", want, resp.StatusCode, mustReadBody(t, resp))
+		}
+		var page struct {
+			Alerts []struct {
+				ID    string `json:"id"`
+				Muted bool   `json:"muted"`
+			} `json:"alerts"`
+			Total *int `json:"total"`
+		}
+		decode(resp, &page)
+		ids := make([]string, len(page.Alerts))
+		for i, r := range page.Alerts {
+			ids[i] = r.ID
+			if r.Muted != (want == "true") {
+				t.Fatalf("muted=%s row %s labelled muted=%v", want, r.ID, r.Muted)
+			}
+		}
+		if page.Total == nil || *page.Total != len(ids) {
+			t.Fatalf("muted=%s total = %v for %d rows", want, page.Total, len(ids))
+		}
+		resp = requestJSON(t, f.viewerC, http.MethodGet, f.alertsURL("?state=open&muted="+want), nil)
+		var cursor struct {
+			Alerts []struct {
+				ID string `json:"id"`
+			} `json:"alerts"`
+		}
+		decode(resp, &cursor)
+		if len(cursor.Alerts) != len(ids) || (len(ids) == 1 && cursor.Alerts[0].ID != ids[0]) {
+			t.Fatalf("muted=%s: page mode %v, cursor mode %+v", want, ids, cursor.Alerts)
+		}
+		return ids
+	}
+
 	got := muted()
 	if got[a.String()] != "silence:"+win.Window.ID || len(got) != 1 {
 		t.Fatalf("muted = %v, want only %s, silenced by %s", got, a, win.Window.ID)
 	}
-	_ = b
+	if ids := filtered("true"); len(ids) != 1 || ids[0] != a.String() {
+		t.Fatalf("muted=true = %v, want only %s", ids, a)
+	}
+	if ids := filtered("false"); len(ids) != 1 || ids[0] != b.String() {
+		t.Fatalf("muted=false = %v, want only %s", ids, b)
+	}
 
 	// Membership is read when the alert is judged: the selector moves with
 	// the tags.
@@ -103,6 +148,12 @@ func TestMonitoringGroupSilenceMutesItsHosts(t *testing.T) {
 	got = muted()
 	if got[b.String()] == "" || len(got) != 1 {
 		t.Fatalf("after retagging, muted = %v, want only %s", got, b)
+	}
+	if ids := filtered("true"); len(ids) != 1 || ids[0] != b.String() {
+		t.Fatalf("after retagging, muted=true = %v, want only %s", ids, b)
+	}
+	if ids := filtered("false"); len(ids) != 1 || ids[0] != a.String() {
+		t.Fatalf("after retagging, muted=false = %v, want only %s", ids, a)
 	}
 
 	cal := requestJSON(t, f.viewerC, http.MethodGet, base+"/calendar?from="+now.Add(-time.Hour).Format(time.RFC3339)+"&to="+now.Add(2*time.Hour).Format(time.RFC3339), nil)
