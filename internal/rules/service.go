@@ -268,10 +268,14 @@ func (s *Service) buildRule(in RuleInput) (Rule, int, error) {
 			return Rule{}, p, wrapped
 		}
 	}
+	if err := validateVantage(in, entry.CheckKey, trigger, clear); err != nil {
+		return Rule{}, 0, err
+	}
 
 	return Rule{
 		Name: name, Enabled: in.Enabled, Scope: in.Scope,
 		GroupID: in.GroupID, HostID: in.HostID, Item: in.Item, ItemCheckKey: itemCheckKey,
+		PerVantage: in.PerVantage, Vantage: in.Vantage,
 		CheckKey: entry.CheckKey, Metric: in.Metric, Severity: in.Severity,
 		Mode: in.Mode, Trigger: trigger, Clear: clear, Source: source, For: in.For,
 	}, 0, nil
@@ -326,6 +330,8 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, in RuleInput)
 			return Rule{}, invalidf("a seeded rule's scope is fixed; copy it to change it")
 		case r.Severity != existing.Severity:
 			return Rule{}, invalidf("a seeded rule's severity is fixed; copy it to change it")
+		case r.PerVantage != existing.PerVantage:
+			return Rule{}, invalidf("a seeded rule's per-vantage choice is fixed; copy it to change it")
 		}
 	}
 	r.ID, r.OrgID, r.Origin = id, orgID, existing.Origin

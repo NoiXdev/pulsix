@@ -86,7 +86,8 @@ func toRule(r gen.CheckRule) (Rule, error) {
 	return Rule{
 		ID: r.ID, OrgID: r.OrgID, Name: r.Name, Enabled: r.Enabled, Origin: r.Origin,
 		Scope: Scope(r.Scope), GroupID: db.UUIDPtr(r.GroupID), HostID: db.UUIDPtr(r.HostID),
-		Item: r.Item, ItemCheckKey: textOf(r.ItemCheckKey), CheckKey: r.CheckKey, Metric: r.Metric,
+		Item: r.Item, ItemCheckKey: textOf(r.ItemCheckKey), PerVantage: r.PerVantage, Vantage: textOf(r.Vantage),
+		CheckKey: r.CheckKey, Metric: r.Metric,
 		Severity: Severity(r.Severity), Mode: r.Mode, Trigger: trigger, Clear: clear, Source: r.Source,
 		For: fromInterval(r.ForDuration), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}, nil
@@ -104,7 +105,8 @@ func (s *SQLStore) Create(ctx context.Context, r Rule) error {
 	err = s.q.CreateRule(ctx, gen.CreateRuleParams{
 		ID: r.ID, OrgID: r.OrgID, Name: r.Name, Enabled: r.Enabled, Origin: r.Origin,
 		Scope: string(r.Scope), GroupID: db.NullUUID(r.GroupID), HostID: db.NullUUID(r.HostID),
-		Item: r.Item, ItemCheckKey: nullableString(r.ItemCheckKey), CheckKey: r.CheckKey, Metric: r.Metric,
+		Item: r.Item, ItemCheckKey: nullableString(r.ItemCheckKey),
+		PerVantage: r.PerVantage, Vantage: nullableString(r.Vantage), CheckKey: r.CheckKey, Metric: r.Metric,
 		Severity: string(r.Severity), Mode: r.Mode, Ast: ast, ClearAst: clearAst, Source: r.Source,
 		ForDuration: toInterval(r.For), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	})
@@ -129,7 +131,8 @@ func (s *SQLStore) Update(ctx context.Context, r Rule) error {
 	n, err := s.q.UpdateRule(ctx, gen.UpdateRuleParams{
 		Name: r.Name, Enabled: r.Enabled, Scope: string(r.Scope),
 		GroupID: db.NullUUID(r.GroupID), HostID: db.NullUUID(r.HostID), Item: r.Item,
-		ItemCheckKey: nullableString(r.ItemCheckKey), CheckKey: r.CheckKey, Metric: r.Metric,
+		ItemCheckKey: nullableString(r.ItemCheckKey),
+		PerVantage:   r.PerVantage, Vantage: nullableString(r.Vantage), CheckKey: r.CheckKey, Metric: r.Metric,
 		Severity: string(r.Severity), Mode: r.Mode, Ast: ast, ClearAst: clearAst, Source: r.Source,
 		ForDuration: toInterval(r.For), UpdatedAt: r.UpdatedAt, OrgID: r.OrgID, ID: r.ID,
 	})

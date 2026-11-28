@@ -79,14 +79,21 @@ type Rule struct {
 	HostID       *uuid.UUID
 	Item         string
 	ItemCheckKey string
-	CheckKey     string
-	Metric       string
-	Severity     Severity
-	Mode         string // "form" | "expression"
-	Trigger      Node
-	Clear        Node // the zero Node when the rule has no clear condition
-	Source       string
-	For          time.Duration
+	// PerVantage makes the rule judge each vantage point of a synthetic
+	// check separately (backlog 3.77): the tuples whose Vantage is set,
+	// never the check's combined result — and a rule without it judges
+	// only the combined result. Vantage narrows it to one vantage point
+	// ("manager" or an agent's host id); "" means every one.
+	PerVantage bool
+	Vantage    string
+	CheckKey   string
+	Metric     string
+	Severity   Severity
+	Mode       string // "form" | "expression"
+	Trigger    Node
+	Clear      Node // the zero Node when the rule has no clear condition
+	Source     string
+	For        time.Duration
 
 	CreatedAt, UpdatedAt time.Time
 }
@@ -107,12 +114,16 @@ type RuleInput struct {
 	// means the plugin's key. Any other scope must leave it empty. It is
 	// trimmed, and must match checkplugins.CheckKeyPattern.
 	ItemCheckKey string
-	Metric       string
-	Severity     Severity
-	Mode         string
-	Form         *Form  // mode "form"
-	Expression   string // mode "expression"
-	For          time.Duration
+	// PerVantage and Vantage are Rule's (backlog 3.77): only for a metric
+	// of a plugin with agent vantage points; Vantage only with PerVantage.
+	PerVantage bool
+	Vantage    string
+	Metric     string
+	Severity   Severity
+	Mode       string
+	Form       *Form  // mode "form"
+	Expression string // mode "expression"
+	For        time.Duration
 }
 
 // Filter narrows List's result. A zero field means "no filter on this

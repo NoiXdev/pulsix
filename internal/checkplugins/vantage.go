@@ -134,3 +134,25 @@ func StripVantage(params map[string]any) map[string]any {
 	}
 	return out
 }
+
+// SupportsVantages reports whether a check of plugin can be probed from
+// agent vantage points (backlog 3.13a): a synthetic plugin with the vantage
+// parameters whose secret is not required. A plugin that always names a
+// secret (snmp) is probed only from the Pulsix server, so it never has
+// per-vantage results for a rule to judge (backlog 3.77).
+func SupportsVantages(plugin string) bool {
+	d, ok := Get(plugin)
+	if !ok || d.Runs != Server {
+		return false
+	}
+	hasGroups := false
+	for _, p := range d.Params {
+		switch {
+		case p.Name == paramVantageGroups:
+			hasGroups = true
+		case p.Name == SecretParamName && p.Required:
+			return false
+		}
+	}
+	return hasGroups
+}

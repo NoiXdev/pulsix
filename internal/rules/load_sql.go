@@ -259,9 +259,18 @@ func (s *EvalSQLStore) Load(ctx context.Context, d Due, now time.Time) (HostLoad
 		return HostLoad{}, err
 	}
 
+	vantages, err := vantageTuples(ctx, q, d, checkCtx, orgRules)
+	if err != nil {
+		return HostLoad{}, err
+	}
+	effective := Resolve(orgRules, HostContext{
+		HostID: d.HostID, Groups: checkCtx.Groups, Tuples: append(reported, tuplesOf(vantages)...),
+	})
+	tuples = append(tuples, judgedVantages(vantages, effective)...)
+
 	return HostLoad{
 		Tuples:       tuples,
-		Effective:    Resolve(orgRules, HostContext{HostID: d.HostID, Groups: checkCtx.Groups, Tuples: reported}),
+		Effective:    effective,
 		Facts:        facts,
 		Previous:     previous,
 		Changes30:    changes30,

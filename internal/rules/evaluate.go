@@ -14,7 +14,6 @@
 package rules
 
 import (
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -181,6 +180,9 @@ type Result struct {
 	// deliberately leaves its row standing (see the skip in Evaluate): an
 	// operator who ignores a volume sitting at crit must not be left with
 	// a row that still says crit, with nothing left to re-judge it. A
+	// stored vantage state whose tuple this evaluation did not load is
+	// dropped too (backlog 3.77, vanishedVantages): its vantage point is
+	// gone, or no per-vantage rule reaches it any more. A
 	// dropped tuple writes no check_state_changes row either — that table
 	// holds states, and "no longer judged" is not one; the audit log is
 	// where the reason for the drop lives.
@@ -258,7 +260,10 @@ func WindowRequests(s Snapshot) []WindowRequest {
 		}
 	}
 	for _, e := range s.Effective {
-		if !reported[e.Tuple] {
+		// A vantage tuple has no window of its own: validation refuses a
+		// window in a per-vantage rule (backlog 3.77), and the windows on
+		// hand are the combined samples' — never a vantage's.
+		if !reported[e.Tuple] || e.Tuple.Vantage != "" {
 			continue
 		}
 		key := itemKeyOf(e.Tuple)
@@ -403,7 +408,7 @@ func Evaluate(s Snapshot) Result {
 		if resolved {
 			next = resolveHeld(s, ts)
 		} else {
-			next, ripensAt = decide(s, ts, inputs[itemKeyOf(ts.Tuple)], byTuple[ts.Tuple], prev)
+			next, ripensAt = decide(s, ts, inputs[inputKeyOf(ts.Tuple)], byTuple[ts.Tuple], prev)
 		}
 
 		// Since marks when the current state started, so it moves only when
@@ -467,14 +472,18 @@ func Evaluate(s Snapshot) Result {
 		}
 	}
 
-	host := rollUp(append(slices.Clip(states), standing...), s.Now, s.PreviousHost)
+	// Vantage states stay out of the host's roll-up (backlog 3.77, R7):
+	// the fail policy already decided what the target's state is, and one
+	// location's path must not turn it red or grey; a vantage's verdict
+	// reaches the operator through its own alert.
+	host := rollUp(append(combinedOnly(states), standing...), s.Now, s.PreviousHost)
 	return Result{
 		States:     states,
 		Changes:    changes,
 		Host:       host,
 		At:         s.Now,
 		NextDue:    graceDue(host, s.Presence, s.Now, nextDue(pending, states, len(changes) > 0, s.Now)),
-		Dropped:    dropped,
+		Dropped:    append(dropped, vanishedVantages(s)...),
 		Unmeasured: unmeasured,
 	}
 }
@@ -598,9 +607,9 @@ func continuous(s Snapshot, ts TupleSnapshot, prev TupleState) bool {
 // any rule is evaluated. A tuple left out of the evaluation is left out
 // here too — "as if it were not in Tuples" includes not being readable by
 // its siblings.
-func buildInputs(s Snapshot) map[ItemKey]Input {
-	inputs := make(map[ItemKey]Input)
-	inputFor := func(key ItemKey) Input {
+func buildInputs(s Snapshot) map[inputKey]Input {
+	inputs := make(map[inputKey]Input)
+	inputFor := func(key inputKey) Input {
 		in, ok := inputs[key]
 		if !ok {
 			in = Input{
@@ -617,7 +626,7 @@ func buildInputs(s Snapshot) map[ItemKey]Input {
 		if !measured(ts) {
 			continue // left out of the evaluation entirely; see Evaluate
 		}
-		in := inputFor(itemKeyOf(ts.Tuple))
+		in := inputFor(inputKeyOf(ts.Tuple))
 		if ts.Value != nil {
 			in.Metrics[ts.Tuple.Metric] = *ts.Value
 		}
@@ -626,7 +635,7 @@ func buildInputs(s Snapshot) map[ItemKey]Input {
 		}
 	}
 	for req, v := range s.Windows {
-		inputFor(req.Key).Windows[WindowKey{Metric: req.Metric, Agg: req.Agg, Seconds: req.Seconds}] = v
+		inputFor(inputKey{ItemKey: req.Key}).Windows[WindowKey{Metric: req.Metric, Agg: req.Agg, Seconds: req.Seconds}] = v
 	}
 	return inputs
 }

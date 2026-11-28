@@ -120,10 +120,10 @@ func insertCheckState(t *testing.T, d *db.DB, org, host uuid.UUID, r stateRow) {
 	_, err := d.Pool().Exec(context.Background(), `
 		INSERT INTO check_states (
 			org_id, host_id, check_key, item, metric, state, since, rule_id,
-			last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at, vantage
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
 		org, host, r.tuple.CheckKey, r.tuple.Item, r.tuple.Metric, string(r.state), r.since, r.ruleID,
-		r.lastValue, r.lastLabel, r.candidateState, r.candidateSince, r.flapping, r.evaluatedAt,
+		r.lastValue, r.lastLabel, r.candidateState, r.candidateSince, r.flapping, r.evaluatedAt, r.tuple.Vantage,
 	)
 	if err != nil {
 		t.Fatal(err)

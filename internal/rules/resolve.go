@@ -129,6 +129,12 @@ func (c candidate) beats(other candidate) bool {
 	if r, o := scopeRank(c.rule.Scope), scopeRank(other.rule.Scope); r != o {
 		return r > o
 	}
+	// At one scope a per-vantage rule naming the vantage is more specific
+	// than one for every vantage (backlog 3.77, R2); combined rules never
+	// compete with per-vantage ones, so this only ever orders the latter.
+	if a, b := c.rule.Vantage != "", other.rule.Vantage != ""; a != b {
+		return a
+	}
 	if c.rule.Scope == ScopeGroup && c.group.ID != other.group.ID {
 		return c.group.beats(other.group)
 	}
@@ -168,7 +174,10 @@ type tupleSeverity struct {
 //
 // An org-, group- or host-scoped rule competes for every tuple whose
 // metric is its own, whatever the tuple's check key; an item-scoped rule
-// names one tuple, under its ItemCheckKey or else the plugin's key.
+// names one tuple, under its ItemCheckKey or else the plugin's key. A
+// per-vantage rule (backlog 3.77) competes only for vantage tuples (every
+// vantage, or the one it names) and every other rule only for combined
+// ones, so the two never shadow each other (judgesVantage).
 //
 // An item-scoped rule always produces an Effective for the tuple it names,
 // even when that tuple is not in host.Tuples — Observed is false in that
@@ -198,8 +207,26 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 	// check runs under — a second nginx check is judged like the first.
 	addToEveryMatchingTuple := func(r Rule, g GroupRank) {
 		for _, t := range host.Tuples {
-			if t.Metric == r.Metric {
+			if t.Metric == r.Metric && judgesVantage(r, t.Vantage) {
 				addCandidate(t, r, g)
+			}
+		}
+	}
+
+	// A per-vantage item rule names every vantage of its item the host
+	// reports, or just its own vantage; one naming its vantage is listed
+	// on that tuple even when the vantage does not report (Observed false,
+	// as for any item rule), one for every vantage then names no tuple —
+	// it must never fall back to the combined one.
+	addItemVantages := func(r Rule) {
+		key := itemCheckKey(r)
+		if r.Vantage != "" {
+			addCandidate(Tuple{CheckKey: key, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage}, r, GroupRank{})
+			return
+		}
+		for _, t := range host.Tuples {
+			if t.CheckKey == key && t.Item == r.Item && t.Metric == r.Metric && t.Vantage != "" {
+				addCandidate(t, r, GroupRank{})
 			}
 		}
 	}
@@ -227,6 +254,10 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 			addToEveryMatchingTuple(r, GroupRank{})
 		case ScopeItem:
 			if r.HostID == nil || *r.HostID != host.HostID {
+				continue
+			}
+			if r.PerVantage {
+				addItemVantages(r)
 				continue
 			}
 			addCandidate(Tuple{CheckKey: itemCheckKey(r), Item: r.Item, Metric: r.Metric}, r, GroupRank{})
@@ -266,6 +297,9 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 		}
 		if a.Metric != b.Metric {
 			return a.Metric < b.Metric
+		}
+		if a.Vantage != b.Vantage {
+			return a.Vantage < b.Vantage
 		}
 		return out[i].Severity < out[j].Severity
 	})

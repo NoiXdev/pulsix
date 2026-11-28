@@ -148,3 +148,17 @@ func TestStripVantage(t *testing.T) {
 		t.Errorf("StripVantage(nil) = %v, want empty non-nil map", got)
 	}
 }
+
+// TestSupportsVantages (backlog 3.77): the plugins a per-vantage rule may
+// judge are the synthetic ones an agent can probe; snmp (a required
+// secret), agent plugins and unknown names are not.
+func TestSupportsVantages(t *testing.T) {
+	for plugin, want := range map[string]bool{
+		"http": true, "tcp": true, "icmp": true, "tls": true, "dns": true,
+		"snmp": false, "disk": false, "cpu": false, "nope": false,
+	} {
+		if got := checkplugins.SupportsVantages(plugin); got != want {
+			t.Errorf("SupportsVantages(%q) = %v, want %v", plugin, got, want)
+		}
+	}
+}
