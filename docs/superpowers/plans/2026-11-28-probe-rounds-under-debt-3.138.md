@@ -18,7 +18,7 @@
 - **R4 The throttle is logged by the runner, at most once a minute** (`throttleLogEvery`, on the runner's injected clock; the first at once, like the probe ring's eviction warning): skipped rounds (a dispatched slot more than one interval behind its due time adds `⌊behind / interval⌋`), the slots they belong to, and the longest time a round's results waited in the sink since the last line, so an operator can tell delivery debt from slow probes. A dispatch that skips nothing logs nothing. — Why: the runner is where rounds are skipped, whatever made them wait; per round would flood the journal at 20 rounds a second. — Cost if wrong: a skip after a laptop suspend is logged too (truthfully).
 - **R5 Check results unaffected.** They have their own scheduler, route and sink; the ack window never holds them (3.136 R7). The agent steady-debt test sends a check result while eight probe rounds wait and expects it on the stream at once.
 - **R6 Skew: unaffected.** Agent-internal scheduling; the messages, their order per slot and the ack window are as before, so any manager version sees the same stream, only fewer probe batches under debt. No `docs/upgrades.md` entry.
-- **R7 The ack window's message rate is left alone** (follow-up row): a ProbeResults message per round, two per acknowledgement round trip, caps delivery by message count, not observation count; with many small rounds and a long round trip that is below the manager's budget, and now shows as skipped rounds in R4's line instead of growing memory. Coalescing rounds into fuller messages is a separate change.
+- **R7 The ack window's message rate is left alone** (follow-up row 3.139): a ProbeResults message per round, two per acknowledgement round trip, caps delivery by message count, not observation count; with many small rounds and a long round trip that is below the manager's budget, and now shows as skipped rounds in R4's line instead of growing memory. Coalescing rounds into fuller messages is a separate change (row 3.139).
 
 ## Review Focus
 - Steady debt, runner: a sink that never returns holds at most `MaxRounds` rounds and the probe registry is called exactly that often, however many intervals pass; `MaxConcurrent` still bounds probes at once (`TestAWaitingSinkBoundsTheRoundsInFlight`).
@@ -30,11 +30,11 @@
 
 ## Task 1: Runner holds a round's place until its results are delivered
 **Files:** `internal/agent/probes/runner.go`, `internal/agent/probes/runner_rounds_test.go` (new).
-- [ ] Failing tests (bound, skip, log), watched failing on the old runner; `MaxRounds`, `probing`, `running`/`inFlight` released after the sink, throttle accounting and log. Commit `fix(probes): hold a probe round's place until its results are delivered`.
+- [x] Failing tests (bound, skip, log), watched failing on the old runner; `MaxRounds`, `probing`, `running`/`inFlight` released after the sink, throttle accounting and log. Commit `fix(probes): hold a probe round's place until its results are delivered`.
 
 ## Task 2: Agent tests for both conditions
 **Files:** `internal/agent/probe_debt_test.go` (new), comments in `probes_wiring.go`, `ack_window.go`.
-- [ ] Steady-debt and replay tests (watched failing with Task 1's runner change reverted). Commit `test(agent): probe rounds stay bounded under debt and during a replay`.
+- [x] Steady-debt and replay tests (watched failing with Task 1's runner change reverted). Commit `test(agent): probe rounds stay bounded under debt and during a replay`.
 
 ## Task 3: Docs
-- [ ] Backlog 3.138 → done; follow-up row for R7. Commit `docs: backlog 3.138 done`.
+- [x] Backlog 3.138 → done; follow-up row for R7. Commit `docs: backlog 3.138 done`.
