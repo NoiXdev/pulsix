@@ -28,7 +28,8 @@ const stretchPage = 64
 
 // LatestCoverageEnd returns the latest end in (from, to] of any stretch of
 // a maintenance or silence window whose target covers hostID — the same
-// candidate set and target resolution as WindowsForHost — and false when
+// candidate set and target resolution as WindowsFor, monitoring groups
+// judged by today's membership (backlog 4.13) — and false when
 // no stretch ended in that range. A stretch still running at to has not
 // ended and does not count; one ending exactly at to does.
 //
@@ -50,9 +51,9 @@ const stretchPage = 64
 // that cannot be evaluated is logged and skipped, the same best-effort
 // contract WindowsForHost keeps (backlog 4.29).
 func (s *SQLStore) LatestCoverageEnd(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time) (time.Time, bool, error) {
-	rows, err := gen.New(s.d).ListMaintenanceWindowsForTarget(ctx, windowParams(orgID, t, from, to))
+	rows, err := s.targetWindows(ctx, orgID, t, from, to)
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("list maintenance windows for host: %w", err)
+		return time.Time{}, false, err
 	}
 	var latest time.Time
 	found := false

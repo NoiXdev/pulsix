@@ -30,7 +30,9 @@ func NewAlertRouteGroups(svc *checks.Service) alertroutes.GroupReader {
 }
 
 // GroupsForHost implements alertroutes.GroupReader: the monitoring groups
-// whose selector currently matches the host.
+// whose selector currently matches the host. It implements
+// alerts.GroupMembership too, so a monitoring-group window mutes exactly
+// the hosts a monitoring-group route reaches (backlog 4.13).
 //
 // A monitoring group's membership is a selector over the organization's
 // hosts, so this covers EVERY member, unmanaged hosts included — which is

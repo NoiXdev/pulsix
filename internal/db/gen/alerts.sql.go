@@ -1068,12 +1068,13 @@ WITH RECURSIVE target AS (
   UNION
   SELECT n.cluster_id FROM virt_nodes n WHERE n.org_id = $1 AND n.host_id = (SELECT host_id FROM target)
 )
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id FROM maintenance_windows w
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, (SELECT host_id FROM target)::uuid AS target_host_id FROM maintenance_windows w
 WHERE w.org_id = $1
   AND (w.target_kind = 'org'
        OR (w.target_kind = 'host' AND w.host_id = (SELECT host_id FROM target))
        OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors))
-       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters)))
+       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters))
+       OR (w.target_kind = 'monitoring_group' AND (SELECT host_id FROM target) IS NOT NULL))
   AND (w.cron IS NOT NULL OR (w.starts_at <= $2::timestamptz AND w.ends_at > $3::timestamptz))
 `
 
@@ -1084,6 +1085,11 @@ type ListMaintenanceWindowsForTargetParams struct {
 	HostID    pgtype.UUID `json:"host_id"`
 	ClusterID pgtype.UUID `json:"cluster_id"`
 	GuestID   string      `json:"guest_id"`
+}
+
+type ListMaintenanceWindowsForTargetRow struct {
+	MaintenanceWindow MaintenanceWindow `json:"maintenance_window"`
+	TargetHostID      uuid.UUID         `json:"target_host_id"`
 }
 
 // Store.WindowsFor's own candidate set: every maintenance window
@@ -1106,10 +1112,14 @@ type ListMaintenanceWindowsForTargetParams struct {
 // for the latest end of a stretch covering a host within (now - delay,
 // now] (backlog 4.41, SQLStore.LatestCoverageEnd); WindowsForHost passes
 // the same instant for both, which is exactly the old point filter, and
-// the Go side trims a window starting at @to_at itself. Monitoring-
-// group targets are deliberately not resolved here, the same gap
-// internal/maintenance.Service's own HostsInMaintenance leaves for the
-// same target kind today.
+// the Go side trims a window starting at @to_at itself.
+//
+// Monitoring-group windows (backlog 4.13) are returned as candidates
+// whenever the target has a host: a group is a tag selector, parsed per
+// group, that SQL cannot evaluate here, so the store keeps a candidate
+// only when target_host_id is in the group at the time it asks
+// (SQLStore.targetWindows). target_host_id is that host — the alert's
+// own, a guest's current node, or a standalone cluster's node.
 //
 // An inventory-group target covers EVERY member here, not only the
 // managed ones HostsInMaintenance counts (backlog 4.30, settled rather
@@ -1130,7 +1140,7 @@ type ListMaintenanceWindowsForTargetParams struct {
 // a guest has no host — only organization and cluster windows reach it —
 // unless its cluster is a standalone node, whose host counts (fix round
 // 1, M5).
-func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListMaintenanceWindowsForTargetParams) ([]MaintenanceWindow, error) {
+func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListMaintenanceWindowsForTargetParams) ([]ListMaintenanceWindowsForTargetRow, error) {
 	rows, err := q.db.Query(ctx, listMaintenanceWindowsForTarget,
 		arg.OrgID,
 		arg.ToAt,
@@ -1143,29 +1153,30 @@ func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListM
 		return nil, err
 	}
 	defer rows.Close()
-	var items []MaintenanceWindow
+	var items []ListMaintenanceWindowsForTargetRow
 	for rows.Next() {
-		var i MaintenanceWindow
+		var i ListMaintenanceWindowsForTargetRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.Name,
-			&i.TargetKind,
-			&i.HostID,
-			&i.GroupID,
-			&i.StartsAt,
-			&i.EndsAt,
-			&i.Cron,
-			&i.DurationSeconds,
-			&i.Timezone,
-			&i.Note,
-			&i.CreatedBy,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Revision,
-			&i.Reason,
-			&i.MonitoringGroupID,
-			&i.ClusterID,
+			&i.MaintenanceWindow.ID,
+			&i.MaintenanceWindow.OrgID,
+			&i.MaintenanceWindow.Name,
+			&i.MaintenanceWindow.TargetKind,
+			&i.MaintenanceWindow.HostID,
+			&i.MaintenanceWindow.GroupID,
+			&i.MaintenanceWindow.StartsAt,
+			&i.MaintenanceWindow.EndsAt,
+			&i.MaintenanceWindow.Cron,
+			&i.MaintenanceWindow.DurationSeconds,
+			&i.MaintenanceWindow.Timezone,
+			&i.MaintenanceWindow.Note,
+			&i.MaintenanceWindow.CreatedBy,
+			&i.MaintenanceWindow.CreatedAt,
+			&i.MaintenanceWindow.UpdatedAt,
+			&i.MaintenanceWindow.Revision,
+			&i.MaintenanceWindow.Reason,
+			&i.MaintenanceWindow.MonitoringGroupID,
+			&i.MaintenanceWindow.ClusterID,
+			&i.TargetHostID,
 		); err != nil {
 			return nil, err
 		}

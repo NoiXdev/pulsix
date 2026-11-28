@@ -405,7 +405,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// (Deps.Alerts, registerAlertRoutes), the evaluation ticker's required
 	// AlertSink and checksSvc's alert closer for forgotten items (backlog
 	// 3.12b) — one wire, not three to keep in sync.
-	alertsSvc := alerts.NewService(alerts.NewSQLStore(appDB), time.Now)
+	alertsStore := alerts.NewSQLStore(appDB)
+	alertsSvc := alerts.NewService(alertsStore, time.Now)
 	// The checks defined in hosts' agent.yaml (backlog 3.5a) resolve from
 	// what each agent last reported in its heartbeat. agentsSvc itself is
 	// built further down, once the CA is; this read needs none of its
@@ -425,6 +426,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// now, after checksSvc — the same post-construction shape as
 	// SetNotifyLedger below.
 	alertsSvc.SetDetailSource(NewAlertDetails(checksStore, checksSvc), slog.Default())
+	// Monitoring-group windows mute the hosts the group's selector matches
+	// when an alert is judged (backlog 4.13): the membership alert routing
+	// reads, through the resolve-generation cache.
+	alertsStore.SetMonitoringGroups(NewAlertRouteGroups(checksSvc))
 	// The rule engine's starter set (v0.3b-2, Task 5): rulesSvc needs no
 	// host ports of its own — SeedForOrg only ever writes org-scoped rows —
 	// so it is built here for the sole purpose of the hook right below,

@@ -603,10 +603,14 @@ ORDER BY at, from_state, to_state;
 -- for the latest end of a stretch covering a host within (now - delay,
 -- now] (backlog 4.41, SQLStore.LatestCoverageEnd); WindowsForHost passes
 -- the same instant for both, which is exactly the old point filter, and
--- the Go side trims a window starting at @to_at itself. Monitoring-
--- group targets are deliberately not resolved here, the same gap
--- internal/maintenance.Service's own HostsInMaintenance leaves for the
--- same target kind today.
+-- the Go side trims a window starting at @to_at itself.
+--
+-- Monitoring-group windows (backlog 4.13) are returned as candidates
+-- whenever the target has a host: a group is a tag selector, parsed per
+-- group, that SQL cannot evaluate here, so the store keeps a candidate
+-- only when target_host_id is in the group at the time it asks
+-- (SQLStore.targetWindows). target_host_id is that host — the alert's
+-- own, a guest's current node, or a standalone cluster's node.
 --
 -- An inventory-group target covers EVERY member here, not only the
 -- managed ones HostsInMaintenance counts (backlog 4.30, settled rather
@@ -645,12 +649,13 @@ WITH RECURSIVE target AS (
   UNION
   SELECT n.cluster_id FROM virt_nodes n WHERE n.org_id = @org_id AND n.host_id = (SELECT host_id FROM target)
 )
-SELECT w.* FROM maintenance_windows w
+SELECT sqlc.embed(w), (SELECT host_id FROM target)::uuid AS target_host_id FROM maintenance_windows w
 WHERE w.org_id = @org_id
   AND (w.target_kind = 'org'
        OR (w.target_kind = 'host' AND w.host_id = (SELECT host_id FROM target))
        OR (w.target_kind = 'inventory_group' AND w.group_id IN (SELECT id FROM ancestors))
-       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters)))
+       OR (w.target_kind = 'cluster' AND w.cluster_id IN (SELECT id FROM clusters))
+       OR (w.target_kind = 'monitoring_group' AND (SELECT host_id FROM target) IS NOT NULL))
   AND (w.cron IS NOT NULL OR (w.starts_at <= @to_at::timestamptz AND w.ends_at > @from_at::timestamptz));
 
 -- name: AcknowledgeAlert :execrows

@@ -138,8 +138,12 @@ func NewFollower(d *db.DB, store *Store, groups GroupReader, rotations RotationR
 	if log == nil {
 		log = slog.Default()
 	}
+	// The mute gate resolves monitoring-group windows through the same
+	// membership routing reads (backlog 4.13).
+	mutes := alerts.NewSQLStore(d)
+	mutes.SetMonitoringGroups(groups)
 	return &Follower{
-		d: d, store: store, groups: groups, rotations: rotations, mutes: alerts.NewSQLStore(d), enq: enq,
+		d: d, store: store, groups: groups, rotations: rotations, mutes: mutes, enq: enq,
 		publicURL: publicURL, now: now, log: log, batch: DefaultFollowBatch,
 	}
 }

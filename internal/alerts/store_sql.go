@@ -196,10 +196,9 @@ type Store interface {
 	// WindowsForHost returns every maintenance window active at now
 	// whose target covers hostID — the organization, the host itself, or
 	// an inventory group hostID descends into, group resolution included
-	// (design doc "Suppression": "that belongs in SQL"). It never
-	// resolves a monitoring-group target, the same gap
-	// internal/maintenance.Service's own HostsInMaintenance leaves open
-	// for that target kind today.
+	// (design doc "Suppression": "that belongs in SQL"). A window on a
+	// monitoring group covers the host when the group's selector matches
+	// it at the time of the call (backlog 4.13, store_sql_groups.go).
 	//
 	// Since backlog 3.133a it takes the alert's MuteTarget: the host, or a
 	// cluster alert's cluster and its guest's current node, and a window
@@ -269,7 +268,12 @@ type Filter struct {
 var _ Store = (*SQLStore)(nil)
 
 // SQLStore implements Store.
-type SQLStore struct{ d *db.DB }
+type SQLStore struct {
+	d *db.DB
+	// groups resolves monitoring-group windows' membership (backlog
+	// 4.13, store_sql_groups.go); nil until SetMonitoringGroups.
+	groups GroupMembership
+}
 
 // NewSQLStore builds the store on d. Only Sweep ever reaches for d's own
 // pool; OpenForHost and Execute run entirely on the pgx.Tx their caller
