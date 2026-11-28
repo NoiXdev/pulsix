@@ -335,7 +335,10 @@ func windowParams(orgID uuid.UUID, t MuteTarget, from, to time.Time) gen.ListMai
 
 // WindowsFor implements Store.
 func (s *SQLStore) WindowsFor(ctx context.Context, orgID uuid.UUID, t MuteTarget, now time.Time) ([]maintenance.Occurrence, error) {
-	rows, err := s.targetWindows(ctx, orgID, t, now, now)
+	rows, err := s.targetWindows(ctx, orgID, t, now, now, func(r gen.MaintenanceWindow) bool {
+		_, active, err := occurrenceAt(r, now)
+		return active || err != nil
+	})
 	if err != nil {
 		return nil, err
 	}

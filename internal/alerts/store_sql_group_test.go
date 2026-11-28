@@ -164,12 +164,13 @@ func TestWindowsForAsksMembershipOnlyForAMonitoringGroupCandidate(t *testing.T) 
 func TestWindowsForReturnsAMembershipError(t *testing.T) {
 	r := newClusterRig(t)
 	st, m := newGroupStore(r)
-	r.groupWindow(t, r.monitoringGroup(t, "db"), "silence", r.now.Add(-time.Hour), r.now.Add(time.Hour))
+	win := r.groupWindow(t, r.monitoringGroup(t, "db"), "silence", r.now.Add(-time.Hour), r.now.Add(time.Hour))
+	createdAt(t, r.d, win, longAgo)
 	m.err = errors.New("resolver down")
 	if _, err := st.WindowsFor(context.Background(), r.org, alerts.HostTarget(r.hosts["pve1"]), r.now); err == nil || !strings.Contains(err.Error(), "resolver down") {
 		t.Fatalf("WindowsFor = %v, want the membership error", err)
 	}
-	if _, _, err := st.LatestCoverageEnd(context.Background(), r.org, alerts.HostTarget(r.hosts["pve1"]), r.now.Add(-time.Hour), r.now); err == nil {
+	if _, _, err := st.LatestCoverageEnd(context.Background(), r.org, alerts.HostTarget(r.hosts["pve1"]), r.now, r.now.Add(2*time.Hour)); err == nil {
 		t.Fatal("LatestCoverageEnd swallowed the membership error")
 	}
 }
@@ -211,5 +212,46 @@ func TestLatestCoverageEndSeesAMonitoringGroupWindow(t *testing.T) {
 	got, ok, err := st.LatestCoverageEnd(context.Background(), r.org, host, r.now.Add(-time.Hour), r.now)
 	if err != nil || !ok || !got.Equal(end) {
 		t.Fatalf("member: %s, %v, %v; want %s", got, ok, err, end)
+	}
+}
+
+// recurringGroupWindow inserts a daily window on a monitoring group,
+// 02:00 to 03:00 UTC, created long ago.
+func (r *clusterRig) recurringGroupWindow(t *testing.T, group uuid.UUID) uuid.UUID {
+	t.Helper()
+	id := uuid.Must(uuid.NewV7())
+	r.exec(t, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, monitoring_group_id, cron, duration_seconds, timezone, reason, created_at)
+		VALUES ($1, $2, $3, 'monitoring_group', $4, '0 2 * * *', 3600, 'UTC', 'silence', $5)`, id, r.org, "mgr"+id.String(), group, longAgo)
+	return id
+}
+
+// TestMembershipIsAskedOnlyForAMonitoringGroupWindowInRange (fix round 1,
+// finding 4): a recurring monitoring-group window is a candidate on every
+// lookup, but membership is asked only when one of its stretches is
+// active at the instant (WindowsFor) or ended in the range
+// (LatestCoverageEnd) — an organization with a weekly window does not pay
+// for it all week.
+func TestMembershipIsAskedOnlyForAMonitoringGroupWindowInRange(t *testing.T) {
+	r := newClusterRig(t) // r.now is 12:00 UTC
+	st, m := newGroupStore(r)
+	g := r.monitoringGroup(t, "db")
+	win := r.recurringGroupWindow(t, g)
+	m.set(r.hosts["pve1"], g)
+	host := alerts.HostTarget(r.hosts["pve1"])
+
+	if ids := windowIDs(t, st, r.org, host, r.now); len(ids) != 0 || m.calls != 0 {
+		t.Fatalf("at noon: windows %v, membership asked %d times; want none and 0", ids, m.calls)
+	}
+	if _, ok, err := st.LatestCoverageEnd(context.Background(), r.org, host, r.now.Add(-time.Hour), r.now); err != nil || ok || m.calls != 0 {
+		t.Fatalf("noon's last hour: ok %v, err %v, membership asked %d times; want no stretch and 0", ok, err, m.calls)
+	}
+
+	at := time.Date(2026, 11, 27, 2, 30, 0, 0, time.UTC)
+	if ids := windowIDs(t, st, r.org, host, at); !ids[win] || m.calls != 1 {
+		t.Fatalf("at 02:30: windows %v, membership asked %d times; want %s and 1", ids, m.calls, win)
+	}
+	end, ok, err := st.LatestCoverageEnd(context.Background(), r.org, host, r.now.Add(-12*time.Hour), r.now)
+	if err != nil || !ok || !end.Equal(time.Date(2026, 11, 27, 3, 0, 0, 0, time.UTC)) || m.calls != 2 {
+		t.Fatalf("the last 12 hours: %s, %v, %v, membership asked %d times; want 03:00 and 2", end, ok, err, m.calls)
 	}
 }

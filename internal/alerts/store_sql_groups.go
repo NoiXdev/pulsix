@@ -37,7 +37,13 @@ func (s *SQLStore) SetMonitoringGroups(g GroupMembership) { s.groups = g }
 // monitoring-group candidates decided: kept when the target's host is in
 // the group now, dropped otherwise. A membership error fails the lookup —
 // read as "in no group" it would page through a silence.
-func (s *SQLStore) targetWindows(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time) ([]gen.MaintenanceWindow, error) {
+//
+// inRange is the caller's own question of a row (active at the instant,
+// or a stretch ended in the range): a candidate it answers no for is
+// dropped before membership is asked, so a recurring window between its
+// stretches costs no lookup (fix round 1, finding 4). It answers yes for
+// a row it cannot evaluate, which the caller then logs.
+func (s *SQLStore) targetWindows(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time, inRange func(gen.MaintenanceWindow) bool) ([]gen.MaintenanceWindow, error) {
 	rows, err := gen.New(s.d).ListMaintenanceWindowsForTarget(ctx, windowParams(orgID, t, from, to))
 	if err != nil {
 		return nil, fmt.Errorf("list maintenance windows for host: %w", err)
@@ -49,6 +55,9 @@ func (s *SQLStore) targetWindows(ctx context.Context, orgID uuid.UUID, t MuteTar
 		w := r.MaintenanceWindow
 		if maintenance.TargetKind(w.TargetKind) != maintenance.TargetMonitoringGroup {
 			out = append(out, w)
+			continue
+		}
+		if !inRange(w) {
 			continue
 		}
 		if s.groups == nil {

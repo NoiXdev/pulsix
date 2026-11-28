@@ -51,7 +51,10 @@ const stretchPage = 64
 // that cannot be evaluated is logged and skipped, the same best-effort
 // contract WindowsForHost keeps (backlog 4.29).
 func (s *SQLStore) LatestCoverageEnd(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time) (time.Time, bool, error) {
-	rows, err := s.targetWindows(ctx, orgID, t, from, to)
+	rows, err := s.targetWindows(ctx, orgID, t, from, to, func(r gen.MaintenanceWindow) bool {
+		_, ok, err := latestEndBetween(r, from, to)
+		return ok || err != nil
+	})
 	if err != nil {
 		return time.Time{}, false, err
 	}
