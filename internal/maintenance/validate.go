@@ -37,7 +37,7 @@ func normalize(in Input, now time.Time) (Window, error) {
 	}
 	w.Note = in.Note
 	switch in.TargetKind {
-	case TargetHost, TargetGroup, TargetMonitoringGroup:
+	case TargetHost, TargetGroup, TargetMonitoringGroup, TargetCluster:
 		if in.TargetID == nil {
 			return w, fmt.Errorf("%w: a %s window needs target_id", ErrInvalidInput, in.TargetKind)
 		}
@@ -46,7 +46,7 @@ func normalize(in Input, now time.Time) (Window, error) {
 			return w, fmt.Errorf("%w: an organization window takes no target_id", ErrInvalidInput)
 		}
 	default:
-		return w, fmt.Errorf("%w: target_kind must be host, inventory_group, monitoring_group or org", ErrInvalidInput)
+		return w, fmt.Errorf("%w: target_kind must be host, inventory_group, monitoring_group, cluster or org", ErrInvalidInput)
 	}
 	w.TargetKind, w.TargetID = in.TargetKind, in.TargetID
 

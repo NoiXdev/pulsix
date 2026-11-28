@@ -16,9 +16,12 @@ import (
 // has no business with an alert's id, its acknowledgement, or its history,
 // only with what a route's three selections are compared against.
 type Subject struct {
-	HostID   uuid.UUID
-	Severity rules.State
-	Event    alerts.EventKind
+	HostID uuid.UUID
+	// ClusterID is the alert's cluster (backlog 3.133a): set on a cluster
+	// alert, whose HostID is uuid.Nil, and on a node's member alert.
+	ClusterID uuid.UUID
+	Severity  rules.State
+	Event     alerts.EventKind
 	// Told lists the routes that already queued a message about this
 	// subject's alert (their escalation base, alert_escalations position
 	// 0). Only an event kind in toldEvents reads it; see MatchRoutes.
@@ -52,7 +55,7 @@ func MatchRoutes(s Subject, hostGroups []uuid.UUID, routes []Route) []Route {
 		if !r.Enabled {
 			continue
 		}
-		if !scopeCovers(r, s.HostID, hostGroups) {
+		if !scopeCovers(r, s.HostID, s.ClusterID, hostGroups) {
 			continue
 		}
 		if !slices.Contains(r.Severities, s.Severity) && !owesTheTold(r, s) {
@@ -94,17 +97,35 @@ func owesTheTold(r Route, s Subject) bool {
 	return tellsTheTold(s.Event) && slices.Contains(s.Told, r.ID)
 }
 
-// scopeCovers reports whether r's scope reaches hostID, given the
-// monitoring groups hostID belongs to (see MatchRoutes' own doc comment for
-// what that set must include).
-func scopeCovers(r Route, hostID uuid.UUID, hostGroups []uuid.UUID) bool {
+// routeHost is the host an alert is routed by: its own, or for a cluster
+// alert without a host on a standalone node, that node's (fix round 1,
+// M5) — a standalone node is a cluster of one, and the routes an operator
+// gave its host should hear its guests' alerts too.
+func routeHost(hostID, standaloneHostID uuid.UUID) uuid.UUID {
+	if hostID == uuid.Nil {
+		return standaloneHostID
+	}
+	return hostID
+}
+
+// scopeCovers reports whether r's scope reaches an alert on hostID and
+// clusterID, given the monitoring groups hostID belongs to (see
+// MatchRoutes' own doc comment for what that set must include). An alert
+// without a host (uuid.Nil) is reached by org and cluster routes only; a
+// host alert outside any cluster (clusterID uuid.Nil) exactly as before
+// backlog 3.133a.
+func scopeCovers(r Route, hostID, clusterID uuid.UUID, hostGroups []uuid.UUID) bool {
 	switch r.Scope {
 	case ScopeOrg:
 		return true
 	case ScopeMonitoringGroup:
-		return r.ScopeID != nil && slices.Contains(hostGroups, *r.ScopeID)
+		return hostID != uuid.Nil && r.ScopeID != nil && slices.Contains(hostGroups, *r.ScopeID)
 	case ScopeHost:
-		return r.ScopeID != nil && *r.ScopeID == hostID
+		return hostID != uuid.Nil && r.ScopeID != nil && *r.ScopeID == hostID
+	case ScopeClusters:
+		return clusterID != uuid.Nil
+	case ScopeCluster:
+		return clusterID != uuid.Nil && r.ScopeID != nil && *r.ScopeID == clusterID
 	default:
 		return false
 	}

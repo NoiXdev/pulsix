@@ -141,7 +141,7 @@ func (s *Service) ForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]Route
 		if !r.Enabled {
 			continue
 		}
-		if scopeCovers(r, hostID, hostGroups) {
+		if scopeCovers(r, hostID, uuid.Nil, hostGroups) {
 			out = append(out, r)
 		}
 	}

@@ -78,7 +78,7 @@ func (s *SQLStore) ListAlerts(ctx context.Context, orgID uuid.UUID, f Filter, cu
 	}
 	rows, err := gen.New(s.d).ListAlerts(ctx, gen.ListAlertsParams{
 		OrgID: orgID, Open: f.Open, Severity: textOrNil(f.Severity), HostID: db.NullUUID(f.HostID),
-		Scope: textOrNil(f.Scope), Acknowledged: f.Acknowledged,
+		ClusterID: db.NullUUID(f.ClusterID), Scope: textOrNil(f.Scope), Acknowledged: f.Acknowledged,
 		CursorOpenedAt: cursorTimeToPg(cursor, cursorAt), CursorID: cursorIDToPg(cursor, cursorID),
 		RowLimit: int32(limit + 1), //nolint:gosec // limit is clamped to MaxListLimit by Service.List before it ever reaches here
 	})
@@ -103,10 +103,12 @@ func (s *SQLStore) ListAlerts(ctx context.Context, orgID uuid.UUID, f Filter, cu
 // window covers at that instant, which Service works out through Mute (the
 // window rules, cron included, live in Go, not in SQL). An alert is muted
 // when it is open and snoozed at Now, snoozed until its severity changes, or
-// on one of HostIDs.
+// on one of HostIDs, or one of AlertIDs — the alerts without a host
+// (backlog 3.133a), whose windows depend on the alert, not on a host.
 type MuteQuery struct {
-	Now     time.Time
-	HostIDs []uuid.UUID
+	Now      time.Time
+	HostIDs  []uuid.UUID
+	AlertIDs []uuid.UUID
 }
 
 // Sort keys of ListPage; the default is SortOpened, newest first. Peak and
@@ -131,17 +133,21 @@ func (s *SQLStore) ListAlertsPage(ctx context.Context, orgID uuid.UUID, f Filter
 		return nil, 0, fmt.Errorf("%w: unknown sort key %q", ErrInvalidInput, p.Sort)
 	}
 	q := gen.New(s.d)
-	hostIDs := m.HostIDs
+	hostIDs, alertIDs := m.HostIDs, m.AlertIDs
 	if hostIDs == nil {
 		hostIDs = []uuid.UUID{}
 	}
+	if alertIDs == nil {
+		alertIDs = []uuid.UUID{}
+	}
 	open, severity, hostID, scope := f.Open, textOrNil(f.Severity), db.NullUUID(f.HostID), textOrNil(f.Scope)
+	clusterID := db.NullUUID(f.ClusterID)
 	offset, limit := int32(p.Offset()), int32(p.Size) //nolint:gosec // the page size is one of paging.Sizes, the offset is capped by paging.MaxPage
 	out := []AlertWithHost{}
 	if p.Sort == SortOpened && p.Desc {
 		rows, err := q.ListAlertsPage(ctx, gen.ListAlertsPageParams{
-			OrgID: orgID, Open: open, Severity: severity, HostID: hostID, Scope: scope, Acknowledged: f.Acknowledged,
-			Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs, RowOffset: offset, RowLimit: limit,
+			OrgID: orgID, Open: open, Severity: severity, HostID: hostID, ClusterID: clusterID, Scope: scope, Acknowledged: f.Acknowledged,
+			Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs, MutedAlertIds: alertIDs, RowOffset: offset, RowLimit: limit,
 		})
 		if err != nil {
 			return nil, 0, fmt.Errorf("list alerts page: %w", err)
@@ -151,8 +157,8 @@ func (s *SQLStore) ListAlertsPage(ctx context.Context, orgID uuid.UUID, f Filter
 		}
 	} else {
 		rows, err := q.ListAlertsPageSorted(ctx, gen.ListAlertsPageSortedParams{
-			OrgID: orgID, Open: open, Severity: severity, HostID: hostID, Scope: scope, Acknowledged: f.Acknowledged,
-			Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs, SortKey: p.Sort, SortDesc: p.Desc, RowOffset: offset, RowLimit: limit,
+			OrgID: orgID, Open: open, Severity: severity, HostID: hostID, ClusterID: clusterID, Scope: scope, Acknowledged: f.Acknowledged,
+			Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs, MutedAlertIds: alertIDs, SortKey: p.Sort, SortDesc: p.Desc, RowOffset: offset, RowLimit: limit,
 		})
 		if err != nil {
 			return nil, 0, fmt.Errorf("list alerts page: %w", err)
@@ -162,8 +168,8 @@ func (s *SQLStore) ListAlertsPage(ctx context.Context, orgID uuid.UUID, f Filter
 		}
 	}
 	total, err := q.CountAlerts(ctx, gen.CountAlertsParams{
-		OrgID: orgID, Open: open, Severity: severity, HostID: hostID, Scope: scope, Acknowledged: f.Acknowledged,
-		Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs,
+		OrgID: orgID, Open: open, Severity: severity, HostID: hostID, ClusterID: clusterID, Scope: scope, Acknowledged: f.Acknowledged,
+		Muted: f.Muted, Now: m.Now, MutedHostIds: hostIDs, MutedAlertIds: alertIDs,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("count alerts: %w", err)
@@ -232,7 +238,7 @@ func (s *SQLStore) StateChanges(ctx context.Context, orgID uuid.UUID, subject Su
 // occurrenceAt decides whether one raw maintenance_windows row (r) covers
 // the instant now and, if so, the stretch's own Start/End — the same
 // question internal/maintenance.ActiveAt answers, kept here rather than
-// exported from that package because WindowsForHost is the only caller
+// exported from that package because WindowsFor is the only caller
 // and needs the stretch's bounds, not just a bool. A one-off window reads
 // its own starts_at/ends_at directly; a recurring one delegates to
 // maintenance.ActiveAt for the yes/no and maintenance.Occurrences — asked
@@ -319,11 +325,17 @@ func missingRecurringField(r gen.MaintenanceWindow) string {
 	}
 }
 
-// WindowsForHost implements Store.
-func (s *SQLStore) WindowsForHost(ctx context.Context, orgID, hostID uuid.UUID, now time.Time) ([]maintenance.Occurrence, error) {
-	rows, err := gen.New(s.d).ListMaintenanceWindowsForHost(ctx, gen.ListMaintenanceWindowsForHostParams{
-		OrgID: orgID, HostID: db.NullUUID(&hostID), FromAt: now, ToAt: now,
-	})
+// windowParams is the window lookup's target in the query's terms.
+func windowParams(orgID uuid.UUID, t MuteTarget, from, to time.Time) gen.ListMaintenanceWindowsForTargetParams {
+	return gen.ListMaintenanceWindowsForTargetParams{
+		OrgID: orgID, HostID: db.NullUUIDUnlessNil(t.HostID), ClusterID: db.NullUUIDUnlessNil(t.ClusterID),
+		GuestID: t.GuestID, FromAt: from, ToAt: to,
+	}
+}
+
+// WindowsFor implements Store.
+func (s *SQLStore) WindowsFor(ctx context.Context, orgID uuid.UUID, t MuteTarget, now time.Time) ([]maintenance.Occurrence, error) {
+	rows, err := gen.New(s.d).ListMaintenanceWindowsForTarget(ctx, windowParams(orgID, t, now, now))
 	if err != nil {
 		return nil, fmt.Errorf("list maintenance windows for host: %w", err)
 	}
@@ -338,7 +350,7 @@ func (s *SQLStore) WindowsForHost(ctx context.Context, orgID, hostID uuid.UUID, 
 			// looking for why a silenced alert paged has a line naming
 			// the window (backlog 4.29).
 			slog.ErrorContext(ctx, "maintenance window cannot be evaluated and is suppressing nothing",
-				"window", r.ID, "org", orgID, "host", hostID, "err", err)
+				"window", r.ID, "org", orgID, "host", t.HostID, "cluster", t.ClusterID, "err", err)
 			continue
 		}
 		if active {

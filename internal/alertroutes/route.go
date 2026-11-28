@@ -27,6 +27,13 @@ const (
 	ScopeOrg             Scope = "org"
 	ScopeMonitoringGroup Scope = "monitoring_group"
 	ScopeHost            Scope = "host"
+	// ScopeClusters covers every virtualization cluster's alerts and
+	// ScopeCluster one cluster's (backlog 3.133a): the alerts whose
+	// subject is a cluster, and a node's member alert. Host and monitoring
+	// group routes never match an alert without a host; an org route
+	// matches everything, cluster alerts included (plan R10).
+	ScopeClusters Scope = "clusters"
+	ScopeCluster  Scope = "cluster"
 )
 
 // Sentinels the API maps to HTTP.
@@ -97,11 +104,11 @@ func Validate(in Input) error {
 		return fmt.Errorf("%w: a route needs a name", ErrInvalidInput)
 	}
 	switch in.Scope {
-	case ScopeOrg, ScopeMonitoringGroup, ScopeHost:
+	case ScopeOrg, ScopeMonitoringGroup, ScopeHost, ScopeClusters, ScopeCluster:
 	default:
 		return fmt.Errorf("%w: unknown scope %q", ErrInvalidInput, in.Scope)
 	}
-	if (in.Scope == ScopeOrg) != (in.ScopeID == nil) {
+	if (in.Scope == ScopeOrg || in.Scope == ScopeClusters) != (in.ScopeID == nil) {
 		return fmt.Errorf("%w: scope %q and its target disagree", ErrInvalidInput, in.Scope)
 	}
 	if err := checkSet("route", "severity", in.Severities, func(s rules.State) bool {

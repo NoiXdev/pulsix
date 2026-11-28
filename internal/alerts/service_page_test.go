@@ -164,12 +164,12 @@ type changingWindows struct {
 	n int
 }
 
-func (c *changingWindows) WindowsForHost(ctx context.Context, org, host uuid.UUID, at time.Time) ([]maintenance.Occurrence, error) {
+func (c *changingWindows) WindowsFor(ctx context.Context, org uuid.UUID, t alerts.MuteTarget, at time.Time) ([]maintenance.Occurrence, error) {
 	c.n++
 	if c.n > 1 {
 		return nil, nil
 	}
-	return c.pageStore.WindowsForHost(ctx, org, host, at)
+	return c.pageStore.WindowsFor(ctx, org, t, at)
 }
 
 func TestListPageMutedLookupScope(t *testing.T) {

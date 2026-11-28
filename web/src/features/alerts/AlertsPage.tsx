@@ -12,7 +12,7 @@ import { AlertFilters } from './AlertFilters.tsx';
 import { ALERTS_FILTERS } from './alertsSearch.ts';
 import { alertPermissions } from './alertActions.ts';
 import { alertColumns } from './alertColumns.tsx';
-import { alertToRowAlert, subjectLabel } from './alertRow.ts';
+import { alertToRowAlert, subjectLabel, subjectName } from './alertRow.ts';
 import { useAlertListActions } from './useAlertListActions.tsx';
 
 /**
@@ -101,7 +101,7 @@ export function AlertsPage() {
         columns={columns}
         rows={rows}
         rowKey={(a) => a.id}
-        rowLabel={(a) => t.alerts.list.rowLabel(a.hostName, subjectLabel(a, t, fmt))}
+        rowLabel={(a) => t.alerts.list.rowLabel(subjectName(a, t), subjectLabel(a, t, fmt))}
         rowActions={actions.rowActions}
         onRowActivate={actions.showTimeline}
         loading={alerts.isPending || alerts.isPlaceholderData}

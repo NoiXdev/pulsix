@@ -55,6 +55,8 @@ export const enAlerts = {
     open: 'Open',
     closed: (reason: string) => (reason === '' ? 'Closed' : `Closed · ${reason}`),
     subjectHost: 'Host',
+    /** Backlog 3.133a: a cluster alert's subject in place of a host. */
+    cluster: (name: string) => `Cluster ${name}`,
     // Backlog 3.57: the absent warning (a host-scope warn alert) on a
     // client not seen for days.
     subjectNotSeenSince: (when: string) => `Not seen since ${when}`,
@@ -134,5 +136,18 @@ export const enAlerts = {
     fullHistory: 'Full history, including closed alerts',
     readFailed: 'Could not read this host’s alerts.',
     none: 'No open alerts for this host right now — it is healthy.',
+  },
+  /** Backlog 3.133a: the cluster page's open alerts. */
+  clusterCard: {
+    readFailed: 'Could not read this cluster’s alerts.',
+    none: 'No open alerts for this cluster right now.',
+  },
+  /** Backlog 3.133a: which node reports what about a cluster alert. */
+  reporters: {
+    title: 'Reported by',
+    node: 'Node',
+    state: 'State',
+    value: 'Value',
+    none: 'No node reports this right now.',
   },
 };

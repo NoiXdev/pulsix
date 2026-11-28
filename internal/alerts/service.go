@@ -19,8 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/noixdev/pulsix/internal/maintenance"
-	"github.com/noixdev/pulsix/internal/paging"
 	"github.com/noixdev/pulsix/internal/rules"
 )
 
@@ -38,7 +36,10 @@ import (
 // directly instead of ids to resolve.
 type View struct {
 	Alert
-	HostName    string
+	HostName string
+	// ClusterName is the alert's cluster's name (backlog 3.133a), "" on a
+	// host alert.
+	ClusterName string
 	Suppression Suppression
 	// NotSeenSince is NotSeenSince's answer for this alert: set on an
 	// open absent warning only (backlog 3.57).
@@ -69,6 +70,10 @@ type Detail struct {
 	// why this is a value fetched through an interface rather than a
 	// field this package could ever compute itself.
 	NotificationHold string
+	// Reporters is "which nodes reported what" for a merged alert (backlog
+	// 3.133a, plan R8): every node's current state of its item and metric,
+	// read now. Nil for a host alert.
+	Reporters []Reporter
 }
 
 // NotifyLedger is the one read this package needs from internal/alertroutes'
@@ -131,7 +136,32 @@ func NewService(store Store, clock func() time.Time) *Service {
 // or moves, Execute carries it out — all on tx, the evaluator's own per-host
 // transaction (store_sql.go's own doc comment on why). It adds no decision
 // of its own, and does nothing at all when Reconcile returns no actions.
+//
+// A cluster node's evaluation (backlog 3.133a) is split first: the tuples
+// that belong to its cluster leave the host's own Reconcile (splitMerged),
+// and the cluster pass (applyCluster) decides them across every node.
 func (s *Service) Apply(ctx context.Context, tx pgx.Tx, in rules.AlertInput) error {
+	cs, clustered := s.store.(ClusterStore)
+	var node NodeContext
+	var keys []string
+	if clustered && !in.Frozen {
+		var err error
+		if node, err = cs.NodeContext(ctx, tx, in.OrgID, in.HostID); err != nil {
+			return fmt.Errorf("apply: %w", err)
+		}
+		in, keys = splitMerged(in, node)
+	}
+	if err := s.applyHost(ctx, tx, in); err != nil {
+		return err
+	}
+	if !node.IsNode() {
+		return nil
+	}
+	return s.applyCluster(ctx, tx, cs, in.OrgID, node.ClusterID, keys, in.At)
+}
+
+// applyHost is the host's own lifecycle: OpenForHost, Reconcile, Execute.
+func (s *Service) applyHost(ctx context.Context, tx pgx.Tx, in rules.AlertInput) error {
 	open, err := s.store.OpenForHost(ctx, tx, in.OrgID, in.HostID)
 	if err != nil {
 		return fmt.Errorf("apply: load open alerts: %w", err)
@@ -193,203 +223,6 @@ func (s *Service) CloseForgottenMetric(ctx context.Context, tx pgx.Tx, orgID, ho
 		return 0, fmt.Errorf("close forgotten %s/%q/%s on host %s: %w", checkKey, item, metric, hostID, err)
 	}
 	return n, nil
-}
-
-// suppression computes Mute's verdict for one alert, fetching the windows
-// that cover its host right now — or, when cache is non-nil, reusing a
-// prior fetch for the same host within this same call. Get passes a nil
-// cache (exactly one alert, nothing to reuse); List passes one shared
-// across every row.
-//
-// Review finding (Important) corrected an earlier version of this
-// comment, which argued *against* caching on the grounds that "a window
-// can start or end between two alerts' own lookups" — backwards: List
-// pins `now` once (its own caller, below) and hands the identical instant
-// to every Mute either way, so two alerts on the same host already get
-// the same verdict as of the same instant whether or not the windows
-// fetch is shared. Sharing it is strictly more consistent, not less, and
-// turns what was an unbounded N+1 — one recursive CTE per alert, for
-// every alert List returns — into one fetch per distinct host.
-func (s *Service) suppression(ctx context.Context, orgID uuid.UUID, a Alert, now time.Time, cache map[uuid.UUID][]maintenance.Occurrence) (Suppression, error) {
-	if a.ClosedAt != nil {
-		// A closed episode cannot be muted: suppression answers "would
-		// this notify right now", and a closed alert will never notify
-		// again whatever window covers its host (v0.4a final review, Minor
-		// 8). Computing it anyway rendered a resolved alert on a host
-		// currently in maintenance as "Muted — in maintenance until …",
-		// which reads as a claim about an episode that ended hours ago,
-		// and cost a recursive-CTE fetch per distinct host to produce.
-		return Suppression{}, nil
-	}
-	windows, ok := cache[a.Subject.HostID]
-	if !ok {
-		var err error
-		windows, err = s.store.WindowsForHost(ctx, orgID, a.Subject.HostID, now)
-		if err != nil {
-			return Suppression{}, fmt.Errorf("windows for host %s: %w", a.Subject.HostID, err)
-		}
-		if cache != nil {
-			cache[a.Subject.HostID] = windows
-		}
-	}
-	return Mute(a, windows, now), nil
-}
-
-// List returns one page of the organization's alerts matching f, each with
-// its own Suppression, plus the cursor for the next page (empty when there
-// is none). Muted has no SQL column to filter on (Filter's own doc
-// comment) — it is applied here, after Mute has run for the row. now is
-// pinned once, and the per-host windows cache is shared across every row
-// (suppression's own doc comment) — one WindowsForHost call per distinct
-// host among the results, not one per alert.
-//
-// The page is bounded because the alerts table is not: it has no retention
-// policy by design (an alert must outlive check_state_changes' 90 days),
-// so an unpaginated list grew without limit and Mute ran over all of it
-// (v0.4a final review, Important). limit is clamped here rather than at
-// the transport, the same place hosts.Service.ListHosts clamps its own.
-//
-// The Muted filter is applied AFTER the page is cut, so a page can come
-// back shorter than limit — occasionally even empty — while next is still
-// non-empty. That is deliberate and the cursor stays correct either way:
-// it is encoded from the last row the QUERY returned, not the last row
-// this filter kept, so following it never skips an alert. A caller that
-// filters on muted should follow the cursor until it comes back empty
-// rather than until a page looks short, which is what useAlerts'
-// infinite query already does.
-func (s *Service) List(ctx context.Context, orgID uuid.UUID, f Filter, cursor string, limit int) ([]View, string, error) {
-	rows, next, err := s.store.ListAlerts(ctx, orgID, f, cursor, clampLimit(limit))
-	if err != nil {
-		return nil, "", fmt.Errorf("list alerts: %w", err)
-	}
-	now := s.clock()
-	cache := map[uuid.UUID][]maintenance.Occurrence{}
-	out := make([]View, 0, len(rows))
-	for _, a := range rows {
-		sup, err := s.suppression(ctx, orgID, a.Alert, now, cache)
-		if err != nil {
-			return nil, "", err
-		}
-		if f.Muted != nil && *f.Muted != sup.Muted {
-			continue
-		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
-	}
-	return out, next, nil
-}
-
-// ListPage returns one offset page of the organization's alerts matching f,
-// each with its Suppression, and the number of matches in all (backlog 3.97).
-// Unlike List it filters on Muted in the database, so the total is right: it
-// first works out which hosts a maintenance or silence window covers right
-// now, through the same Mute that labels the rows, and hands the store those
-// ids with the instant they are valid for. now is pinned once for the filter
-// and the labels alike. Without a muted filter no host list is built.
-func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p paging.Page) ([]View, int, error) {
-	now := s.clock()
-	m := MuteQuery{Now: now}
-	cache := map[uuid.UUID][]maintenance.Occurrence{}
-	if f.Muted != nil {
-		ids, err := s.mutedHostIDs(ctx, orgID, f, now, cache)
-		if err != nil {
-			return nil, 0, err
-		}
-		m.HostIDs = ids
-	}
-	rows, total, err := s.store.ListAlertsPage(ctx, orgID, f, m, p)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list alerts page: %w", err)
-	}
-	out := make([]View, 0, len(rows))
-	for _, a := range rows {
-		sup, err := s.suppression(ctx, orgID, a.Alert, now, cache)
-		if err != nil {
-			return nil, 0, err
-		}
-		out = append(out, View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)})
-	}
-	return out, total, nil
-}
-
-// mutedHostIDs returns the hosts with an open alert that a maintenance or
-// silence window covers at now: for each candidate host, the windows covering
-// it, then Mute's verdict on an alert with no snooze of its own, so the SQL
-// filter and the row labels cannot disagree about a window. The windows it
-// fetched are stored in cache, which ListPage then hands to suppression: the
-// labels use exactly the snapshot the filter used. Candidates are the open
-// alert hosts, or just f.HostID when set; none when only closed alerts are
-// asked for (a closed alert is never muted).
-func (s *Service) mutedHostIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[uuid.UUID][]maintenance.Occurrence) ([]uuid.UUID, error) {
-	muted := []uuid.UUID{}
-	if f.Open != nil && !*f.Open {
-		return muted, nil
-	}
-	var hostIDs []uuid.UUID
-	if f.HostID != nil {
-		hostIDs = []uuid.UUID{*f.HostID}
-	} else {
-		var err error
-		if hostIDs, err = s.store.OpenAlertHostIDs(ctx, orgID); err != nil {
-			return nil, fmt.Errorf("open alert hosts: %w", err)
-		}
-	}
-	for _, h := range hostIDs {
-		windows, err := s.store.WindowsForHost(ctx, orgID, h, now)
-		if err != nil {
-			return nil, fmt.Errorf("windows for host %s: %w", h, err)
-		}
-		cache[h] = windows
-		if Mute(Alert{}, windows, now).Muted {
-			muted = append(muted, h)
-		}
-	}
-	return muted, nil
-}
-
-// Get returns one alert with its Suppression and its timeline: the
-// alert's own alert_events merged with the check_state_changes rows
-// inside [OpenedAt, ClosedAt] (mergeTimeline, timeline.go) — or, for a
-// still-open alert, [OpenedAt, now), since there is no ClosedAt yet to
-// bound it. A host-scope alert (alert.go's own ScopeHost) never reaches
-// StateChanges at all: check_host_states is a roll-up with no change log,
-// so its timeline is its own events only, by construction rather than by
-// a query that happens to match nothing.
-func (s *Service) Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error) {
-	a, err := s.store.GetAlert(ctx, orgID, id)
-	if err != nil {
-		return Detail{}, err
-	}
-	now := s.clock()
-	sup, err := s.suppression(ctx, orgID, a.Alert, now, nil)
-	if err != nil {
-		return Detail{}, err
-	}
-	events, err := s.store.Events(ctx, orgID, a.ID)
-	if err != nil {
-		return Detail{}, fmt.Errorf("get alert %s events: %w", id, err)
-	}
-	var changes []StateChange
-	if a.Subject.Scope == ScopeTuple {
-		to := now
-		if a.ClosedAt != nil {
-			to = *a.ClosedAt
-		}
-		changes, err = s.store.StateChanges(ctx, orgID, a.Subject, a.OpenedAt, to)
-		if err != nil {
-			return Detail{}, fmt.Errorf("get alert %s state changes: %w", id, err)
-		}
-	}
-	var hold string
-	if s.ledger != nil {
-		hold, err = s.ledger.NotifyStatusForAlert(ctx, orgID, a.ID)
-		if err != nil {
-			return Detail{}, fmt.Errorf("get alert %s notify hold: %w", id, err)
-		}
-	}
-	return Detail{
-		View:     View{Alert: a.Alert, HostName: a.HostName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
-		Timeline: mergeTimeline(events, changes), NotificationHold: hold,
-	}, nil
 }
 
 // invalidf builds an ErrInvalidInput failure carrying a message an

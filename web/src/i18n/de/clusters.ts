@@ -9,6 +9,12 @@ export const deClusters: Messages['clusters'] = {
   notFound: 'Diesen Cluster gibt es nicht, oder er hat keinen Knoten mehr.',
   kind: { proxmox: 'Proxmox VE' },
   standalone: 'Einzelner Knoten',
+  noNodesReporting: 'Kein Knoten meldet',
+  delete: 'Cluster löschen',
+  deleteTitle: (name: string) => `${name} löschen?`,
+  deleteWarning:
+    'Kein Knoten meldet mehr in diesen Cluster. Mit ihm werden auch sein Alarmverlauf, die Alarmrouten für ihn und seine Wartungsfenster gelöscht. Meldet ein Knoten ihn erneut, wird er neu angelegt.',
+  deleteFailed: 'Der Cluster konnte nicht gelöscht werden.',
   columns: {
     cluster: 'Cluster',
     nodes: 'Knoten',
@@ -50,6 +56,7 @@ export const deClusters: Messages['clusters'] = {
     contestedTitle: 'Mehrere Gäste passen zum selben Host, daher ist keiner verknüpft.',
   },
   panels: {
+    alerts: 'Alarme',
     nodes: 'Knoten',
     guests: 'Gäste',
     storages: 'Storages',

@@ -826,7 +826,7 @@ func TestWindowsForHostResolvesOrgHostAndInventoryGroupTargets(t *testing.T) {
 	_ = oneOffWindow(t, d, org, &otherHost, nil, maintenance.ReasonSilence, now.Add(-time.Hour), now.Add(time.Hour)) // unrelated host
 	_ = oneOffWindow(t, d, org, &host, nil, maintenance.ReasonSilence, now.Add(-3*time.Hour), now.Add(-2*time.Hour)) // already ended
 
-	got, err := st.WindowsForHost(context.Background(), org, host, now)
+	got, err := st.WindowsFor(context.Background(), org, alerts.HostTarget(host), now)
 	if err != nil {
 		t.Fatalf("WindowsForHost: %v", err)
 	}
@@ -879,7 +879,7 @@ func TestWindowsForHostResolvesARecurringWindowMidStretch(t *testing.T) {
 	windowID := recurringWindow(t, d, org, &host, maintenance.ReasonMaintenance, "0 12 * * *", "UTC", 2*time.Hour)
 
 	midStretch := time.Date(2026, 1, 1, 13, 0, 0, 0, time.UTC)
-	got, err := st.WindowsForHost(context.Background(), org, host, midStretch)
+	got, err := st.WindowsFor(context.Background(), org, alerts.HostTarget(host), midStretch)
 	if err != nil {
 		t.Fatalf("WindowsForHost (mid-stretch): %v", err)
 	}
@@ -893,7 +893,7 @@ func TestWindowsForHostResolvesARecurringWindowMidStretch(t *testing.T) {
 	}
 
 	afterStretch := time.Date(2026, 1, 1, 15, 0, 0, 0, time.UTC)
-	got, err = st.WindowsForHost(context.Background(), org, host, afterStretch)
+	got, err = st.WindowsFor(context.Background(), org, alerts.HostTarget(host), afterStretch)
 	if err != nil {
 		t.Fatalf("WindowsForHost (after the stretch): %v", err)
 	}
@@ -1137,7 +1137,7 @@ func TestWindowsForHostLogsAWindowItCannotEvaluate(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	got, err := st.WindowsForHost(context.Background(), org, host, now)
+	got, err := st.WindowsFor(context.Background(), org, alerts.HostTarget(host), now)
 	if err != nil {
 		t.Fatalf("WindowsForHost must not fail over a bad row: %v", err)
 	}

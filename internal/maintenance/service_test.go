@@ -350,3 +350,19 @@ func TestHostsInMaintenanceIgnoresSilenceWindows(t *testing.T) {
 		t.Fatal("a maintenance window did not cover the host")
 	}
 }
+
+// TestHostsInMaintenanceIgnoresClusterWindows (backlog 3.133a): a cluster
+// window mutes alerts but guards no Ansible run.
+func TestHostsInMaintenanceIgnoresClusterWindows(t *testing.T) {
+	now := at("2026-11-27T10:30:00Z")
+	store := newFakeStore()
+	org, host, cluster := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	svc := maintenance.NewService(store, fakeGroups{}, func() time.Time { return now }, nil, quiet)
+	in := maintenance.Input{Name: "c", TargetKind: maintenance.TargetCluster, TargetID: &cluster, StartsAt: ptr(now.Add(-time.Hour)), EndsAt: ptr(now.Add(time.Hour))}
+	if _, err := svc.Create(ctx, org, uuid.Must(uuid.NewV7()), in); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := svc.HostsInMaintenance(ctx, org, []uuid.UUID{host}, now); err != nil || len(got) != 0 {
+		t.Fatalf("in maintenance = %v, %v; want none", got, err)
+	}
+}

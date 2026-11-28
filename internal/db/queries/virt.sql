@@ -59,9 +59,38 @@ FROM jsonb_to_recordset(sqlc.arg(storages)::jsonb)
   AS s(name text, type text, shared boolean, active boolean, used bigint, total bigint)
 ON CONFLICT (node_host_id, name) DO NOTHING;
 
+-- name: CloseEmptyVirtClusterAlerts :execrows
+-- Backlog 3.133a fix round 1 (I2): when a cluster is left without nodes
+-- (its nodes silent or unassigned and swept, a rename or a standalone
+-- node joining a cluster, which change the identity), its open merged
+-- alerts close 'stale' with their 'closed' event — the same close a host
+-- alert gets when its subject stops reporting (SweepStaleAlerts), heard by
+-- routes like a resolve. Runs right before DeleteEmptyVirtClusters, in the
+-- same transaction; nothing reports an emptied cluster any more, so no
+-- cluster pass would ever close them.
+WITH emptied AS (
+  SELECT c.id FROM virt_clusters c
+  WHERE c.org_id = sqlc.arg(org_id) AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+), closed AS (
+  UPDATE alerts a SET closed_at = sqlc.arg(now), closed_reason = 'stale'
+  WHERE a.org_id = sqlc.arg(org_id) AND a.closed_at IS NULL AND a.cluster_id IN (SELECT id FROM emptied)
+  RETURNING a.id, a.org_id
+)
+INSERT INTO alert_events (org_id, alert_id, at, kind)
+SELECT org_id, id, sqlc.arg(now), 'closed' FROM closed;
+
 -- name: DeleteEmptyVirtClusters :exec
+-- A cluster without nodes goes, unless an alert, an alert route or a
+-- maintenance window names it (backlog 3.133a fix round 1, I2): then it is
+-- kept, its history and the operator's routes and windows with it, and a
+-- node reporting the same identity again reattaches to it
+-- (UpsertVirtCluster). Explicitly deleting a cluster still cascades
+-- (migration 00141).
 DELETE FROM virt_clusters c
-WHERE c.org_id = sqlc.arg(org_id) AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id);
+WHERE c.org_id = sqlc.arg(org_id) AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = c.org_id AND a.cluster_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM alert_routes r WHERE r.org_id = c.org_id AND r.scope_cluster_id = c.id)
+  AND NOT EXISTS (SELECT 1 FROM maintenance_windows w WHERE w.org_id = c.org_id AND w.cluster_id = c.id);
 
 -- name: VirtOrgHasGuests :one
 SELECT EXISTS (SELECT 1 FROM virt_guests WHERE org_id = sqlc.arg(org_id))::boolean;
@@ -99,21 +128,31 @@ WHERE EXISTS (SELECT 1 FROM hosts h WHERE h.org_id = sqlc.arg(org_id) AND h.id =
   AND EXISTS (SELECT 1 FROM virt_clusters c WHERE c.org_id = sqlc.arg(org_id) AND c.id = l.cluster_id);
 
 -- name: ListVirtClusters :many
--- Clusters with at least one node (a cluster whose last node's host was
--- deleted is hidden until the next inventory removes it).
+-- Clusters with at least one node, and clusters kept without nodes because
+-- an alert, route or window names them (backlog 3.133a fix round 1, I2;
+-- shown with no nodes reporting). An empty cluster nothing names (its last
+-- node's host was just deleted) is hidden until the next inventory or
+-- sweep removes it.
 SELECT c.id, c.kind, c.name, c.standalone, c.extra, c.updated_at,
   (SELECT count(*) FROM virt_nodes n WHERE n.cluster_id = c.id)::int AS nodes,
   (SELECT count(*) FROM virt_guests g WHERE g.cluster_id = c.id)::int AS guests,
   (SELECT count(*) FROM virt_guests g WHERE g.cluster_id = c.id AND g.status = 'running')::int AS guests_running
 FROM virt_clusters c
-WHERE c.org_id = sqlc.arg(org_id) AND EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+WHERE c.org_id = sqlc.arg(org_id)
+  AND (EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = c.org_id AND a.cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM alert_routes r WHERE r.org_id = c.org_id AND r.scope_cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM maintenance_windows w WHERE w.org_id = c.org_id AND w.cluster_id = c.id))
 ORDER BY lower(c.name), c.id;
 
 -- name: GetVirtCluster :one
 SELECT c.id, c.kind, c.name, c.standalone, c.extra, c.updated_at
 FROM virt_clusters c
 WHERE c.org_id = sqlc.arg(org_id) AND c.id = sqlc.arg(id)
-  AND EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id);
+  AND (EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM alerts a WHERE a.org_id = c.org_id AND a.cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM alert_routes r WHERE r.org_id = c.org_id AND r.scope_cluster_id = c.id)
+       OR EXISTS (SELECT 1 FROM maintenance_windows w WHERE w.org_id = c.org_id AND w.cluster_id = c.id));
 
 -- name: ListVirtClusterNodes :many
 SELECT n.host_id, n.name, n.extra, n.reported_at, h.name AS host_name
@@ -177,3 +216,17 @@ DELETE FROM virt_nodes WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(ho
 -- The organizations with guests or remembered host links, for the sweep's
 -- relink (instance-level).
 SELECT org_id FROM virt_guests UNION SELECT org_id FROM virt_host_links ORDER BY 1;
+
+-- name: VirtClusterNodeCount :one
+-- The cluster's nodes, for an operator's delete (fix round 2, R21); no
+-- row when the organization has no such cluster.
+SELECT (SELECT count(*) FROM virt_nodes n WHERE n.cluster_id = c.id)::int AS nodes
+FROM virt_clusters c WHERE c.org_id = sqlc.arg(org_id) AND c.id = sqlc.arg(id);
+
+-- name: DeleteVirtCluster :execrows
+-- An operator's delete of a cluster no node reports into: its alerts,
+-- alert routes and maintenance windows go with it (ON DELETE CASCADE,
+-- migration 00141).
+DELETE FROM virt_clusters c
+WHERE c.org_id = sqlc.arg(org_id) AND c.id = sqlc.arg(id)
+  AND NOT EXISTS (SELECT 1 FROM virt_nodes n WHERE n.cluster_id = c.id);

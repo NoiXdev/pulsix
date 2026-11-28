@@ -1332,6 +1332,43 @@ Every ten minutes one manager (advisory lock 8319) removes the nodes whose host 
 the `proxmox` check that reported them, and the nodes silent for longer than
 `PULSIX_ITEM_EXPIRY` (0 keeps silent nodes), with their guests and storages.
 
+Proxmox VE monitoring, part 2 (backlog 3.133a) adds migration 00141: cluster alerts, cluster
+routes and windows, and eleven seeded rules. `alerts` gains `cluster_id` (→ `virt_clusters`, ON
+DELETE CASCADE: a deleted cluster takes its alerts, as a deleted host does) and
+`unreported_since`; `alerts.host_id` loses its NOT NULL, replaced by two CHECKs (an alert has a
+host or a cluster; only a tuple alert can lack a host) that every existing row passes, and a
+partial unique index keeps one open alert per cluster subject. `alert_routes` gains
+`scope_cluster_id` and the scopes `clusters` and `cluster`; `maintenance_windows` gains `cluster_id`
+and the target kind `cluster` (both CHECKs widened, no row changes). Nothing is rewritten. Adding
+the two CHECKs scans `alerts` and the partial indexes are built under a lock on it; alerts have no
+retention, so on a long alert history the first start after the upgrade takes correspondingly
+longer. **Stop every manager instance before the new version starts:** an older manager still
+running alongside does not fail, it reads a cluster alert's missing host as the all-zero id and
+carries on — its sweep closes every open cluster alert `stale` and the new manager reopens it, so
+notifications repeat; its evaluator opens per-node alerts from the seeded rules without merging
+them, each notified; and its reconcile can close a node's member alert or fail that node's
+evaluation on the one-open-alert index. A cluster that loses its last node (a rename, a
+standalone node joining a cluster, its nodes silent or its check unassigned) is kept while an
+alert, a route or a window names it — its open alerts close `stale`, and a node reporting the same
+cluster again reattaches to it with its routes and windows; a cluster nothing names goes, as
+before. The host and monitoring-group routes of a standalone node also deliver its guests'
+alerts. The backfill writes the
+eleven Proxmox VE rules (`Proxmox cluster not quorate`, `Proxmox node offline`, `Proxmox storage
+not active`, `Proxmox storage usage warning` / `critical` (85/80 % and 95/90 %), `Proxmox guest not
+running`, `Proxmox backup too old` (2 days), `Proxmox HA error`, `Ceph health warning` / `error`,
+`Proxmox replication failed`) for every existing organization, skipping a name the organization
+already uses. **Behaviour change:** they match nothing without a `proxmox` check; on a node that
+has one, a bad state alerts on the first evaluation after the upgrade. The node-wide tuples a
+check reports about its cluster (quorum, HA, Ceph, replication, a shared storage's usage, the
+guests, members online) no longer alert per node: one alert per cluster, merged across the
+nodes' states (a member offline lands on the offline node's own host); an alert an operator's
+own rule had open on such a tuple per node closes `stale` on the node's next evaluation and the
+cluster's alert takes over. An existing route matches exactly what it did for host alerts; an
+`org` route also matches cluster alerts, host and monitoring-group routes do not (add a
+`clusters` or `cluster` route for them). Notifications about a cluster alert carry the cluster's
+name as their subject, the all-zero `host_id` and a new `cluster_id`, and link to the cluster
+page. Agents and workers are not affected.
+
 The `network` check's default interface set on Linux now also skips Proxmox VE's per-guest
 firewall interfaces (`fwbr*`, `fwpr*`, `fwln*`; backlog 3.133). On a node with the guest
 firewall on, those items stop reporting after the agent update and age out under

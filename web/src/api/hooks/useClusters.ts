@@ -46,3 +46,16 @@ export function useTurnOnProxmox(org: string, hostId: string) {
     },
   });
 }
+
+/** useDeleteCluster deletes a cluster no node reports into any more, with
+ * its alert history, routes and windows (backlog 3.133a fix round 2). */
+export function useDeleteCluster(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/orgs/{org}/clusters/{id}', { params: { path: { org, id } } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['clusters', org] });
+      void qc.invalidateQueries({ queryKey: ['alerts', org] });
+    },
+  });
+}

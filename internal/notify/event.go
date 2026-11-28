@@ -161,16 +161,22 @@ type AlertBatch struct {
 // where, and nothing else: no log output, no variables, no secrets, the
 // same promise the rest of this package makes.
 type AlertItem struct {
-	AlertID  uuid.UUID `json:"alert_id"`
+	AlertID uuid.UUID `json:"alert_id"`
+	// HostID is the all-zero id on a cluster alert, which has no host
+	// (backlog 3.133a); HostName then carries the cluster's name and
+	// ClusterID names the cluster.
 	HostID   uuid.UUID `json:"host_id"`
 	HostName string    `json:"host_name"`
-	CheckKey string    `json:"check_key"`
-	Item     string    `json:"item,omitempty"`
-	Metric   string    `json:"metric,omitempty"`
-	Severity string    `json:"severity"`
-	Event    string    `json:"event"`
-	At       time.Time `json:"at"`
-	URL      string    `json:"url,omitempty"`
+	// ClusterID is set on an alert about a virtualization cluster: a
+	// cluster alert, or a node's member alert (backlog 3.133a).
+	ClusterID *uuid.UUID `json:"cluster_id,omitempty"`
+	CheckKey  string     `json:"check_key"`
+	Item      string     `json:"item,omitempty"`
+	Metric    string     `json:"metric,omitempty"`
+	Severity  string     `json:"severity"`
+	Event     string     `json:"event"`
+	At        time.Time  `json:"at"`
+	URL       string     `json:"url,omitempty"`
 	// NotSeenSince is set on a client's open absent warning alone (backlog
 	// 3.57: the host-scope alert at severity warn): its agent's last
 	// contact, read when the message is built. Absent on every other item.

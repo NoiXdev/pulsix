@@ -88,7 +88,7 @@ type AgentEnrollment struct {
 type Alert struct {
 	ID                   uuid.UUID          `json:"id"`
 	OrgID                uuid.UUID          `json:"org_id"`
-	HostID               uuid.UUID          `json:"host_id"`
+	HostID               pgtype.UUID        `json:"host_id"`
 	Scope                string             `json:"scope"`
 	CheckKey             string             `json:"check_key"`
 	Item                 string             `json:"item"`
@@ -108,6 +108,8 @@ type Alert struct {
 	SeverityChangedAt    time.Time          `json:"severity_changed_at"`
 	Detail               *string            `json:"detail"`
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
+	ClusterID            pgtype.UUID        `json:"cluster_id"`
+	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
 }
 
 type AlertEscalation struct {
@@ -151,6 +153,7 @@ type AlertRoute struct {
 	WindowDurationSeconds *int32      `json:"window_duration_seconds"`
 	WindowTimezone        *string     `json:"window_timezone"`
 	RotationID            pgtype.UUID `json:"rotation_id"`
+	ScopeClusterID        pgtype.UUID `json:"scope_cluster_id"`
 }
 
 type AlertRouteBreakthroughSeverity struct {
@@ -694,6 +697,7 @@ type MaintenanceWindow struct {
 	Revision          int64              `json:"revision"`
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
+	ClusterID         pgtype.UUID        `json:"cluster_id"`
 }
 
 type MonitoringGroup struct {

@@ -12,7 +12,8 @@ import (
 // rows, never a default hidden in Go code (the design's own position — an
 // operator must be able to see a threshold, change it and delete it, and
 // deleting it must mean "no rule", not "silently fall back to a hardcoded
-// value"). All twenty-four bind at scope org, in form mode.
+// value"). All thirty-five bind at scope org, in form mode except the one
+// Proxmox expression rule (proxmoxSeedRules).
 //
 // The two script rules (backlog 3.6g) judge the verdict a host-defined
 // script reports: crit is critical, warn and unknown are warnings (a script
@@ -52,7 +53,8 @@ import (
 // backfill migrations encode the same rows in SQL for organizations that
 // already existed — 00045 the first five, 00094 the two script rules,
 // 00097 the two SNMP rules, 00104 the seven synthetic-check rules, 00134
-// the six assertion rules, 00135 the two snmp assertion rules. A migration
+// the six assertion rules, 00135 the two snmp assertion rules, 00141 the
+// eleven Proxmox VE rules (TestProxmoxRulesMigrationMatchesSeedForOrg). A migration
 // cannot call Go code, so keep them
 // in sync by hand when either changes (TestRulesBackfillMatchesSeedRules,
 // TestScriptRulesMigrationMatchesSeedForOrg and
@@ -61,7 +63,7 @@ import (
 // TestAssertionRulesMigrationMatchesSeedForOrg and
 // TestSNMPAssertionRulesMigrationMatchesSeedForOrg compare them).
 func SeedRules() []RuleInput {
-	return []RuleInput{
+	return append([]RuleInput{
 		{
 			Name: "Disk usage warning", Enabled: true, Scope: ScopeOrg,
 			Metric: "disk.used_pct", Severity: SeverityWarn, Mode: modeForm,
@@ -153,6 +155,73 @@ func SeedRules() []RuleInput {
 		assertionRule("TLS assertion failed (critical)", "tls", SeverityCrit),
 		assertionRule("SNMP assertion failed", "snmp", SeverityWarn),
 		assertionRule("SNMP assertion failed (critical)", "snmp", SeverityCrit),
+	}, proxmoxSeedRules()...)
+}
+
+// proxmoxSeedRules are the Proxmox VE defaults (backlog 3.133a, spec
+// "Default alerts"). Each node judges its own pve.* tuples with them like
+// any other rule; internal/alerts merges what concerns the cluster into one
+// alert per cluster (its cluster.go). They match nothing in an organization
+// without a proxmox check. Two deliberate gaps: pending updates are shown,
+// not alerted on, and no rule reads pve.version, which the first round
+// after an agent start does not have yet. "HA error" counts only guests
+// whose HA state is error (fence and recovery are not counted). A guest
+// that never had a backup reports no backup age and raises nothing.
+//
+// "Guest not running" is the one seeded expression rule: it judges
+// pve.status and needs its sibling pve.should_run, two metrics the form
+// editor cannot hold.
+func proxmoxSeedRules() []RuleInput {
+	lt1 := func(name, metric string) RuleInput {
+		return RuleInput{
+			Name: name, Enabled: true, Scope: ScopeOrg, Metric: metric, Severity: SeverityCrit, Mode: modeForm,
+			Form: &Form{Metric: metric, Op: "<", Value: 1},
+		}
+	}
+	return []RuleInput{
+		lt1("Proxmox cluster not quorate", "pve.quorate"),
+		lt1("Proxmox node offline", "pve.online"),
+		lt1("Proxmox storage not active", "pve.active"),
+		{
+			Name: "Proxmox storage usage warning", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.used_pct", Severity: SeverityWarn, Mode: modeForm,
+			Form: &Form{Metric: "pve.used_pct", Op: ">=", Value: 85, ClearOp: "<", ClearValue: 80},
+		},
+		{
+			Name: "Proxmox storage usage critical", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.used_pct", Severity: SeverityCrit, Mode: modeForm,
+			Form: &Form{Metric: "pve.used_pct", Op: ">=", Value: 95, ClearOp: "<", ClearValue: 90},
+		},
+		{
+			Name: "Proxmox guest not running", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.status", Severity: SeverityCrit, Mode: modeExpression,
+			Expression: `pve.status != "running" and pve.should_run == 1`,
+		},
+		{
+			Name: "Proxmox backup too old", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.backup_age_seconds", Severity: SeverityWarn, Mode: modeForm,
+			Form: &Form{Metric: "pve.backup_age_seconds", Op: ">", Value: 2 * 24 * 3600},
+		},
+		{
+			Name: "Proxmox HA error", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.ha_errors", Severity: SeverityCrit, Mode: modeForm,
+			Form: &Form{Metric: "pve.ha_errors", Op: ">", Value: 0},
+		},
+		{
+			Name: "Ceph health warning", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.ceph_health", Severity: SeverityWarn, Mode: modeForm,
+			Form: &Form{Metric: "pve.ceph_health", Op: "in", Labels: []string{"HEALTH_WARN"}},
+		},
+		{
+			Name: "Ceph health error", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.ceph_health", Severity: SeverityCrit, Mode: modeForm,
+			Form: &Form{Metric: "pve.ceph_health", Op: "in", Labels: []string{"HEALTH_ERR"}},
+		},
+		{
+			Name: "Proxmox replication failed", Enabled: true, Scope: ScopeOrg,
+			Metric: "pve.replication_fail_count", Severity: SeverityCrit, Mode: modeForm,
+			Form: &Form{Metric: "pve.replication_fail_count", Op: ">", Value: 0},
+		},
 	}
 }
 

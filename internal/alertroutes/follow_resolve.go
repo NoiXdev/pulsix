@@ -120,7 +120,7 @@ type resolution struct {
 	now     time.Time
 	routes  []Route
 	groups  map[uuid.UUID][]uuid.UUID
-	windows map[uuid.UUID][]maintenance.Occurrence
+	windows map[alerts.MuteTarget][]maintenance.Occurrence
 	alerts  map[uuid.UUID]alerts.AlertWithHost
 	oncall  map[uuid.UUID]uuid.UUID
 	gates   map[uuid.UUID]bool
@@ -161,6 +161,9 @@ type routing struct {
 // nothing that changes mid-tick, the same argument this file's own
 // resolution doc comment already makes for the rotation and window caches.
 func (r *resolution) hostGroupsFor(ctx context.Context, hostID uuid.UUID) ([]uuid.UUID, error) {
+	if hostID == uuid.Nil {
+		return nil, nil // a cluster alert without a host is in no group
+	}
 	hostGroups, ok := r.groups[hostID]
 	if !ok {
 		var err error
@@ -182,11 +185,12 @@ func (r *resolution) hostGroupsFor(ctx context.Context, hostID uuid.UUID) ([]uui
 // applied to the union would hold a Saturday alert until Monday so the
 // weekday route could have it too, which is a stale page nobody can act on.
 func (r *resolution) route(ctx context.Context, ev PendingEvent) (routing, error) {
-	hostGroups, err := r.hostGroupsFor(ctx, ev.HostID)
+	host := routeHost(ev.HostID, ev.StandaloneHostID)
+	hostGroups, err := r.hostGroupsFor(ctx, host)
 	if err != nil {
 		return routing{}, err
 	}
-	subject := Subject{HostID: ev.HostID, Severity: ev.Severity, Event: ev.Kind}
+	subject := Subject{HostID: host, ClusterID: ev.ClusterID, Severity: ev.Severity, Event: ev.Kind}
 	var told Told
 	if tellsTheTold(ev.Kind) {
 		// The routes that delivered about this alert are owed its resolve
@@ -387,14 +391,15 @@ func (r *resolution) muted(ctx context.Context, ev PendingEvent) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	windows, ok := r.windows[ev.HostID]
+	target := a.Subject.MuteTarget()
+	windows, ok := r.windows[target]
 	if !ok {
 		var err error
-		windows, err = r.f.mutes.WindowsForHost(ctx, r.orgID, ev.HostID, r.now)
+		windows, err = r.f.mutes.WindowsFor(ctx, r.orgID, target, r.now)
 		if err != nil {
-			return false, fmt.Errorf("windows for host %s: %w", ev.HostID, err)
+			return false, fmt.Errorf("windows for %+v: %w", target, err)
 		}
-		r.windows[ev.HostID] = windows
+		r.windows[target] = windows
 	}
 	return alerts.Mute(a.Alert, windows, r.now).Muted, nil
 }

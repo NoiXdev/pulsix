@@ -176,6 +176,9 @@ func (s *Service) HostsInMaintenance(ctx context.Context, orgID uuid.UUID, hostI
 			for _, h := range members {
 				covered[h] = true
 			}
+		case TargetMonitoringGroup, TargetCluster:
+			// Monitoring notions: they mute alerts, they guard no run
+			// (backlog 3.133a for the cluster).
 		}
 	}
 	out := map[uuid.UUID]bool{}

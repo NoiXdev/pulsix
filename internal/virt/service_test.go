@@ -254,8 +254,9 @@ func TestMergeMembers(t *testing.T) {
 	}
 }
 
-func (f *fakeStore) SweepNodes(context.Context) ([]SweepNode, error) { return nil, nil }
-func (f *fakeStore) DeleteNode(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+func (f *fakeStore) SweepNodes(context.Context) ([]SweepNode, error)           { return nil, nil }
+func (f *fakeStore) DeleteCluster(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (f *fakeStore) DeleteNode(context.Context, uuid.UUID, uuid.UUID, time.Time) (bool, error) {
 	return false, nil
 }
 func (f *fakeStore) OrgsWithLinks(context.Context) ([]uuid.UUID, error) { return nil, nil }

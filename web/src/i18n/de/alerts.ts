@@ -47,6 +47,7 @@ export const deAlerts: Messages['alerts'] = {
     open: 'Offen',
     closed: (reason: string) => (reason === '' ? 'Geschlossen' : `Geschlossen · ${reason}`),
     subjectHost: 'Host',
+    cluster: (name: string) => `Cluster ${name}`,
     subjectNotSeenSince: (when: string) => `Seit ${when} nicht gesehen`,
     subjectNotSeen: 'Nicht gesehen',
     flapping: 'instabil',
@@ -124,5 +125,16 @@ export const deAlerts: Messages['alerts'] = {
     fullHistory: 'Vollständiger Verlauf, einschließlich geschlossener Alarme',
     readFailed: 'Die Alarme dieses Hosts konnten nicht gelesen werden.',
     none: 'Derzeit keine offenen Alarme für diesen Host – er ist in Ordnung.',
+  },
+  clusterCard: {
+    readFailed: 'Die Alarme dieses Clusters konnten nicht gelesen werden.',
+    none: 'Derzeit keine offenen Alarme für diesen Cluster.',
+  },
+  reporters: {
+    title: 'Gemeldet von',
+    node: 'Knoten',
+    state: 'Zustand',
+    value: 'Wert',
+    none: 'Derzeit meldet kein Knoten diesen Wert.',
   },
 };

@@ -28,6 +28,14 @@ func TestSeedRulesCompileAgainstCatalogue(t *testing.T) {
 			if entry.CheckKey == "" {
 				t.Fatalf("metric %q has no check key", in.Metric)
 			}
+			if in.Mode == "expression" {
+				// The one expression seed (backlog 3.133a): it must parse
+				// and judge the rule's own metric.
+				if _, err := rules.Parse(in.Expression); err != nil {
+					t.Fatalf("SeedRules() entry %q does not parse: %v", in.Name, err)
+				}
+				return
+			}
 			if in.Form == nil {
 				t.Fatalf("entry %q has no form", in.Name)
 			}
@@ -61,7 +69,8 @@ func TestSeedRulesExcludesServiceState(t *testing.T) {
 // rows are migration 00045's, the two script rows migration 00094's
 // (backlog 3.6g), the two SNMP rows migration 00097's (backlog 3.13d), the seven synthetic-check rows migration 00104's (backlog 3.13b), the six
 // assertion rows migration 00134's (backlog 3.87), the two snmp assertion
-// rows migration 00135's (backlog 3.134).
+// rows migration 00135's (backlog 3.134), the eleven Proxmox VE rows
+// migration 00141's (backlog 3.133a; expr marks the one expression rule).
 func TestSeedRulesExactSet(t *testing.T) {
 	want := []struct {
 		name       string
@@ -73,31 +82,43 @@ func TestSeedRulesExactSet(t *testing.T) {
 		clearOp    string
 		clearValue float64
 		forDur     time.Duration
+		expr       string
 	}{
-		{"Disk usage warning", "disk.used_pct", rules.SeverityWarn, ">=", 85, nil, "<", 80, 0},
-		{"Disk usage critical", "disk.used_pct", rules.SeverityCrit, ">=", 95, nil, "<", 90, 0},
-		{"Memory usage warning", "mem.used_pct", rules.SeverityWarn, ">=", 90, nil, "", 0, 10 * time.Minute},
-		{"Memory usage critical", "mem.used_pct", rules.SeverityCrit, ">=", 97, nil, "", 0, 5 * time.Minute},
-		{"CPU usage warning", "cpu.used_pct", rules.SeverityWarn, ">=", 90, nil, "", 0, 15 * time.Minute},
-		{"Script reports critical", "script.status", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
-		{"Script reports warning", "script.status", rules.SeverityWarn, "in", 0, []string{"warn", "unknown"}, "", 0, 0},
-		{"SNMP device unreachable", "snmp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"Interface down", "snmp.if.status", rules.SeverityWarn, "in", 0, []string{"down"}, "", 0, 0},
-		{"Web assertion failed", "http.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0},
-		{"Web assertion failed (critical)", "http.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
-		{"Ping check down", "icmp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"TCP check down", "tcp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"HTTP check down", "http.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"TLS check down", "tls.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"DNS check down", "dns.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0},
-		{"TCP assertion failed", "tcp.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0},
-		{"TCP assertion failed (critical)", "tcp.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
-		{"DNS assertion failed", "dns.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0},
-		{"DNS assertion failed (critical)", "dns.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
-		{"TLS assertion failed", "tls.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0},
-		{"TLS assertion failed (critical)", "tls.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
-		{"SNMP assertion failed", "snmp.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0},
-		{"SNMP assertion failed (critical)", "snmp.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0},
+		{"Disk usage warning", "disk.used_pct", rules.SeverityWarn, ">=", 85, nil, "<", 80, 0, ""},
+		{"Disk usage critical", "disk.used_pct", rules.SeverityCrit, ">=", 95, nil, "<", 90, 0, ""},
+		{"Memory usage warning", "mem.used_pct", rules.SeverityWarn, ">=", 90, nil, "", 0, 10 * time.Minute, ""},
+		{"Memory usage critical", "mem.used_pct", rules.SeverityCrit, ">=", 97, nil, "", 0, 5 * time.Minute, ""},
+		{"CPU usage warning", "cpu.used_pct", rules.SeverityWarn, ">=", 90, nil, "", 0, 15 * time.Minute, ""},
+		{"Script reports critical", "script.status", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"Script reports warning", "script.status", rules.SeverityWarn, "in", 0, []string{"warn", "unknown"}, "", 0, 0, ""},
+		{"SNMP device unreachable", "snmp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"Interface down", "snmp.if.status", rules.SeverityWarn, "in", 0, []string{"down"}, "", 0, 0, ""},
+		{"Web assertion failed", "http.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0, ""},
+		{"Web assertion failed (critical)", "http.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"Ping check down", "icmp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"TCP check down", "tcp.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"HTTP check down", "http.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"TLS check down", "tls.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"DNS check down", "dns.up", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"TCP assertion failed", "tcp.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0, ""},
+		{"TCP assertion failed (critical)", "tcp.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"DNS assertion failed", "dns.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0, ""},
+		{"DNS assertion failed (critical)", "dns.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"TLS assertion failed", "tls.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0, ""},
+		{"TLS assertion failed (critical)", "tls.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"SNMP assertion failed", "snmp.assertion", rules.SeverityWarn, "in", 0, []string{"warn"}, "", 0, 0, ""},
+		{"SNMP assertion failed (critical)", "snmp.assertion", rules.SeverityCrit, "in", 0, []string{"crit"}, "", 0, 0, ""},
+		{"Proxmox cluster not quorate", "pve.quorate", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"Proxmox node offline", "pve.online", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"Proxmox storage not active", "pve.active", rules.SeverityCrit, "<", 1, nil, "", 0, 0, ""},
+		{"Proxmox storage usage warning", "pve.used_pct", rules.SeverityWarn, ">=", 85, nil, "<", 80, 0, ""},
+		{"Proxmox storage usage critical", "pve.used_pct", rules.SeverityCrit, ">=", 95, nil, "<", 90, 0, ""},
+		{"Proxmox guest not running", "pve.status", rules.SeverityCrit, "", 0, nil, "", 0, 0, `pve.status != "running" and pve.should_run == 1`},
+		{"Proxmox backup too old", "pve.backup_age_seconds", rules.SeverityWarn, ">", 172800, nil, "", 0, 0, ""},
+		{"Proxmox HA error", "pve.ha_errors", rules.SeverityCrit, ">", 0, nil, "", 0, 0, ""},
+		{"Ceph health warning", "pve.ceph_health", rules.SeverityWarn, "in", 0, []string{"HEALTH_WARN"}, "", 0, 0, ""},
+		{"Ceph health error", "pve.ceph_health", rules.SeverityCrit, "in", 0, []string{"HEALTH_ERR"}, "", 0, 0, ""},
+		{"Proxmox replication failed", "pve.replication_fail_count", rules.SeverityCrit, ">", 0, nil, "", 0, 0, ""},
 	}
 
 	got := rules.SeedRules()
@@ -118,6 +139,12 @@ func TestSeedRulesExactSet(t *testing.T) {
 		if in.For != w.forDur {
 			t.Fatalf("entry %d (%s %s) for = %s, want %s", i, in.Metric, in.Severity, in.For, w.forDur)
 		}
+		if w.expr != "" {
+			if in.Mode != "expression" || in.Expression != w.expr || in.Form != nil {
+				t.Fatalf("entry %d (%s %s) = mode %q expression %q, want expression %q", i, in.Metric, in.Severity, in.Mode, in.Expression, w.expr)
+			}
+			continue
+		}
 		if in.Form == nil {
 			t.Fatalf("entry %d (%s %s) has no form", i, in.Metric, in.Severity)
 		}
@@ -130,11 +157,11 @@ func TestSeedRulesExactSet(t *testing.T) {
 	}
 }
 
-// TestSeedForOrgWritesTwentyFourSeedRows proves the service side of the seed: a
+// TestSeedForOrgWritesEverySeedRow proves the service side of the seed: a
 // fresh organization's rules, seeded through Service.SeedForOrg against an
-// in-memory store (no database needed), are exactly the twenty-four SeedRules()
+// in-memory store (no database needed), are exactly the thirty-five SeedRules()
 // entries, each org-scoped and stamped origin "seed".
-func TestSeedForOrgWritesTwentyFourSeedRows(t *testing.T) {
+func TestSeedForOrgWritesEverySeedRow(t *testing.T) {
 	store := newFakeStore()
 	svc := rules.NewService(store)
 	orgID := uuid.Must(uuid.NewV7())
@@ -147,8 +174,8 @@ func TestSeedForOrgWritesTwentyFourSeedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 24 {
-		t.Fatalf("seeded %d rules, want exactly 24: %+v", len(got), got)
+	if len(got) != len(rules.SeedRules()) || len(got) != 35 {
+		t.Fatalf("seeded %d rules, want exactly the 35 of SeedRules(): %+v", len(got), got)
 	}
 	seen := map[string]bool{}
 	for _, r := range got {
@@ -163,7 +190,7 @@ func TestSeedForOrgWritesTwentyFourSeedRows(t *testing.T) {
 		}
 		seen[r.Metric+"/"+string(r.Severity)] = true
 	}
-	for _, want := range []string{"disk.used_pct/warn", "disk.used_pct/crit", "mem.used_pct/warn", "mem.used_pct/crit", "cpu.used_pct/warn", "script.status/crit", "script.status/warn", "snmp.up/crit", "snmp.if.status/warn", "http.assertion/warn", "http.assertion/crit", "icmp.up/crit", "tcp.up/crit", "http.up/crit", "tls.up/crit", "dns.up/crit"} {
+	for _, want := range []string{"disk.used_pct/warn", "disk.used_pct/crit", "mem.used_pct/warn", "mem.used_pct/crit", "cpu.used_pct/warn", "script.status/crit", "script.status/warn", "snmp.up/crit", "snmp.if.status/warn", "http.assertion/warn", "http.assertion/crit", "icmp.up/crit", "tcp.up/crit", "http.up/crit", "tls.up/crit", "dns.up/crit", "pve.quorate/crit", "pve.status/crit", "pve.used_pct/warn", "pve.used_pct/crit"} {
 		if !seen[want] {
 			t.Fatalf("seed set missing %q, got %+v", want, got)
 		}

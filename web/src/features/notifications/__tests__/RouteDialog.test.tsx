@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RouteDialog } from '../RouteDialog.tsx';
+import { pickOption } from '../../../test/pickOption.ts';
 
 describe('RouteDialog', () => {
   it('groups the seven event kinds into state and operator action', () => {
@@ -31,6 +32,29 @@ describe('RouteDialog', () => {
     await userEvent.type(screen.getByLabelText(/name/i), 'ops');
     await userEvent.click(screen.getByRole('checkbox', { name: /ops mail/i }));
     expect(screen.getByRole('button', { name: /save/i })).toBeDisabled();
+  });
+});
+
+describe('RouteDialog cluster scopes (backlog 3.133a)', () => {
+  it('saves a route for one cluster with its id, and one for every cluster without', async () => {
+    const onSave = vi.fn();
+    render(
+      <RouteDialog open onClose={vi.fn()} onSave={onSave} channels={[{ id: 'c1', name: 'Ops mail' }]} clusters={[{ id: 'k1', name: 'lab' }]} />,
+    );
+    await userEvent.type(screen.getByLabelText(/name/i), 'lab');
+    await userEvent.click(screen.getByRole('checkbox', { name: /critical/i }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /opened/i }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /ops mail/i }));
+    await pickOption(screen, 'Applies to', { value: 'cluster' });
+    await pickOption(screen, 'Cluster', { value: 'k1' });
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ scope: 'cluster', scope_id: 'k1' }));
+
+    await pickOption(screen, 'Applies to', { value: 'clusters' });
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+    const body = onSave.mock.lastCall?.[0] as Record<string, unknown>;
+    expect(body.scope).toBe('clusters');
+    expect(body).not.toHaveProperty('scope_id');
   });
 });
 

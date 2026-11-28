@@ -2,7 +2,7 @@ import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
 import { Pill, type Tone } from '../../ui/badge.tsx';
 import { CELL_MINOR } from '../../ui/data-list/index.ts';
-import { closeReasonLabel, detailText, isAckCovering, muteLabel, subjectLabel, type AlertRowAlert } from './alertRow.ts';
+import { closeReasonLabel, detailText, isAckCovering, muteLabel, subjectLabel, subjectName, type AlertRowAlert } from './alertRow.ts';
 
 /**
  * The cells of an alert, one component per fact, shared by the Alerts
@@ -23,8 +23,8 @@ export function AlertHostCell({ alert }: CellProps) {
   const fmt = useFormat();
   const detail = detailText(alert.detail, t);
   return (
-    <span className="flex min-w-0 flex-col" title={alert.hostId} data-testid="alert-host">
-      <span className="truncate font-medium">{alert.hostName}</span>
+    <span className="flex min-w-0 flex-col" title={alert.hostId || alert.clusterId} data-testid="alert-host">
+      <span className="truncate font-medium">{subjectName(alert, t)}</span>
       <span className={`truncate text-muted-foreground ${CELL_MINOR}`}>{subjectLabel(alert, t, fmt)}</span>
       {/* Backlog 3.13b: why it fired, under what it is about. */}
       {detail && (

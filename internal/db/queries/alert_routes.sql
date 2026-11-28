@@ -19,10 +19,10 @@
 -- legal (TestAlertRouteScheduleColumns' own "always" case), and a route's
 -- channel source may still be the fixed alert_route_channels list rather
 -- than a rotation.
-INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id,
+INSERT INTO alert_routes (id, org_id, name, enabled, scope, scope_group_id, scope_host_id, scope_cluster_id,
   window_cron, window_duration_seconds, window_timezone, rotation_id, created_at, updated_at)
 VALUES (@id, @org_id, @name, @enabled, @scope, sqlc.narg(scope_group_id), sqlc.narg(scope_host_id),
-  sqlc.narg(window_cron), sqlc.narg(window_duration_seconds), sqlc.narg(window_timezone),
+  sqlc.narg(scope_cluster_id), sqlc.narg(window_cron), sqlc.narg(window_duration_seconds), sqlc.narg(window_timezone),
   sqlc.narg(rotation_id), @created_at, @updated_at)
 RETURNING *;
 
@@ -42,7 +42,7 @@ SELECT * FROM alert_routes WHERE org_id = @org_id ORDER BY name;
 UPDATE alert_routes SET
   name = @name, enabled = @enabled, scope = @scope,
   scope_group_id = sqlc.narg(scope_group_id), scope_host_id = sqlc.narg(scope_host_id),
-  window_cron = sqlc.narg(window_cron), window_duration_seconds = sqlc.narg(window_duration_seconds),
+  scope_cluster_id = sqlc.narg(scope_cluster_id), window_cron = sqlc.narg(window_cron), window_duration_seconds = sqlc.narg(window_duration_seconds),
   window_timezone = sqlc.narg(window_timezone), rotation_id = sqlc.narg(rotation_id),
   revision = revision + 1, updated_at = @updated_at
 WHERE org_id = @org_id AND id = @id AND revision = @revision;
@@ -212,15 +212,25 @@ ORDER BY route_id;
 -- needs: the design's own "Resolution" section is explicit that severity
 -- is "the one on the alerts row at the time the follower processes the
 -- event, not a value frozen into the event" — so this reads a.severity
--- live rather than anything carried in ae.payload. Every joined column is
--- NOT NULL in its own table, so there is no UNION-style nullability
--- hazard here (see ListRouteSelections' own doc comment for what that
--- looks like when it does bite).
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+-- live rather than anything carried in ae.payload.
+--
+-- A cluster alert (backlog 3.133a, migration 00141) has no host: hosts and
+-- virt_clusters are both LEFT JOINed, and host_name falls back to the
+-- cluster's name — an inner join on hosts would drop every cluster alert's
+-- events here without a trace, which is the silent non-delivery the
+-- spec's "Cluster alerts" section rules out. standalone_host_id is the one
+-- node of a standalone cluster (fix round 1, M5): host and monitoring-group
+-- routes covering that node also hear its cluster alerts.
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 --
 -- The anti-join names the organization on BOTH sides. Migration 00053
 -- made a ledger row whose org_id disagrees with its event's impossible —
@@ -263,13 +273,18 @@ LIMIT @lim;
 -- now" — an event moves from 'deferred' to 'suppressed' the moment a
 -- maintenance window opens over it, and a catch-up pass that wrote nothing
 -- whenever the event was still held would leave the stale reason behind.
-SELECT ae.id AS event_id, ae.alert_id, a.host_id, h.name AS host_name,
+SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
+       COALESCE(h.name, c.name, '')::text AS host_name,
+       COALESCE((SELECT sn.host_id FROM virt_nodes sn
+         WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
+         '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
        a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.id = ae.alert_id
-JOIN hosts h ON h.id = a.host_id
+LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
+LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
 WHERE s.org_id = @org_id AND s.state IN ('suppressed', 'deferred') AND a.closed_at IS NULL
 ORDER BY ae.at, ae.id
 LIMIT @lim;

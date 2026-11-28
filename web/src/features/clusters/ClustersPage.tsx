@@ -63,7 +63,11 @@ function ClusterRow({ org, cluster }: { org: string; cluster: ClusterSummary }) 
       <Link to="/o/$org/clusters/$id" params={{ org, id: cluster.id }} className="truncate font-medium hover:text-primary">
         {cluster.name}
       </Link>
-      <span>{c.membersOnline(cluster.members_online, cluster.members)}</span>
+      <span>
+        {/* Backlog 3.133a fix round 1 (I2): a cluster kept for its alerts,
+            routes or windows after its last node left. */}
+        {cluster.nodes === 0 ? <Pill tone="unknown">{c.noNodesReporting}</Pill> : c.membersOnline(cluster.members_online, cluster.members)}
+      </span>
       <span>{c.guestsRunning(cluster.guests_running, cluster.guests)}</span>
       <span>
         {cluster.standalone || cluster.quorate == null ? (

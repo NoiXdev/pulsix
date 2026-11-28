@@ -27,6 +27,22 @@ func UUIDPtr(v pgtype.UUID) *uuid.UUID {
 	return &id
 }
 
+// UUIDOrNil is UUIDPtr for a caller that reads a missing id as uuid.Nil.
+func UUIDOrNil(v pgtype.UUID) uuid.UUID {
+	if !v.Valid {
+		return uuid.Nil
+	}
+	return uuid.UUID(v.Bytes)
+}
+
+// NullUUIDUnlessNil is NullUUID for an id whose absence is uuid.Nil.
+func NullUUIDUnlessNil(id uuid.UUID) pgtype.UUID {
+	if id == uuid.Nil {
+		return pgtype.UUID{}
+	}
+	return pgtype.UUID{Bytes: id, Valid: true}
+}
+
 // NullTime converts an optional time to a nullable timestamptz.
 func NullTime(t *time.Time) pgtype.Timestamptz {
 	if t == nil {

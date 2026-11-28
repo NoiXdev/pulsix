@@ -23,10 +23,10 @@ func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d)} }
 
 // columns maps a window onto its nullable columns.
 type columns struct {
-	hostID, groupID, monitoringGroupID pgtype.UUID
-	startsAt, endsAt                   pgtype.Timestamptz
-	cron, timezone                     *string
-	duration                           *int32
+	hostID, groupID, monitoringGroupID, clusterID pgtype.UUID
+	startsAt, endsAt                              pgtype.Timestamptz
+	cron, timezone                                *string
+	duration                                      *int32
 }
 
 func toColumns(w Window) columns {
@@ -38,6 +38,8 @@ func toColumns(w Window) columns {
 		c.groupID = db.NullUUID(w.TargetID)
 	case TargetMonitoringGroup:
 		c.monitoringGroupID = db.NullUUID(w.TargetID)
+	case TargetCluster:
+		c.clusterID = db.NullUUID(w.TargetID)
 	}
 	if w.Recurring() {
 		cron, tz := w.Cron, w.Timezone
@@ -53,7 +55,7 @@ func (st *SQLStore) Create(ctx context.Context, w Window) (Window, error) {
 	c := toColumns(w)
 	id, err := st.q.CreateMaintenanceWindow(ctx, gen.CreateMaintenanceWindowParams{
 		ID: w.ID, OrgID: w.OrgID, Name: w.Name, TargetKind: string(w.TargetKind), HostID: c.hostID, GroupID: c.groupID,
-		MonitoringGroupID: c.monitoringGroupID, StartsAt: c.startsAt, EndsAt: c.endsAt, Cron: c.cron,
+		MonitoringGroupID: c.monitoringGroupID, ClusterID: c.clusterID, StartsAt: c.startsAt, EndsAt: c.endsAt, Cron: c.cron,
 		DurationSeconds: c.duration, Timezone: c.timezone, Note: w.Note, Reason: string(reasonOrDefault(w.Reason)),
 		CreatedBy: db.NullUUID(w.CreatedBy),
 	})
@@ -90,7 +92,7 @@ func (st *SQLStore) Update(ctx context.Context, w Window, revision int64) (Windo
 	c := toColumns(w)
 	n, err := st.q.UpdateMaintenanceWindow(ctx, gen.UpdateMaintenanceWindowParams{
 		Name: w.Name, TargetKind: string(w.TargetKind), HostID: c.hostID, GroupID: c.groupID,
-		MonitoringGroupID: c.monitoringGroupID, StartsAt: c.startsAt, EndsAt: c.endsAt, Cron: c.cron,
+		MonitoringGroupID: c.monitoringGroupID, ClusterID: c.clusterID, StartsAt: c.startsAt, EndsAt: c.endsAt, Cron: c.cron,
 		DurationSeconds: c.duration, Timezone: c.timezone, Note: w.Note, Reason: string(reasonOrDefault(w.Reason)),
 		OrgID: w.OrgID, ID: w.ID, Revision: revision,
 	})
@@ -158,6 +160,8 @@ func toWindow(r gen.ListMaintenanceWindowsRow) Window {
 		w.TargetID = db.UUIDPtr(r.GroupID)
 	case TargetMonitoringGroup:
 		w.TargetID = db.UUIDPtr(r.MonitoringGroupID)
+	case TargetCluster:
+		w.TargetID = db.UUIDPtr(r.ClusterID)
 	}
 	if r.Cron != nil {
 		w.Cron = *r.Cron
