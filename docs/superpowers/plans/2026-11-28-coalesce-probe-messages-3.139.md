@@ -34,3 +34,7 @@
 
 ## Task 2: Docs
 - [x] Backlog 3.139 → done. Commit `docs: backlog 3.139 done`.
+
+## Fix round 1 (review 2026-11-28)
+- [x] N1 manager: on `ErrTargetGone` `recordProbeResults` re-reads the assignments once and stores what still fits; a second `ErrTargetGone` drops the rest as unassigned (`TestAGoneTargetKeepsTheOtherTargetsResults` with the deletion injected between the filter and the store, `TestAGoneTargetIsRetriedOnlyOnce`). R5's cost is gone. Commit `fix(agentapi): keep other targets' probe results when one target goes`.
+- [x] N2 the coalescing tests wait on the outbox's own state (`probeOutboxQueued`), `routeWait` only as a hang guard. Commit `test(agent): wait on the probe outbox's state in the coalescing tests`.
