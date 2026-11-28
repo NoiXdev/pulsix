@@ -652,16 +652,11 @@ func New(t *testing.T, opts ...Option) *Server {
 	// else — Apply and Sweep are driven by the evaluation ticker, not
 	// exercised here, the same way the schedule/notification tickers below
 	// are not started either.
-	alertsStore := alerts.NewSQLStore(d)
-	s.Alerts = alerts.NewService(alertsStore, time.Now)
-	s.Checks = checks.NewService(checks.NewSQLStore(d),
-		checks.WithAlertCloser(s.Alerts),
-		checks.WithMatcher(app.NewChecksHostMatcher(hostsSvc)),
-		checks.WithHostRoster(app.NewChecksHostRoster(hostsSvc)),
-		checks.WithLocalChecks(app.NewChecksLocalChecks(agents.NewService(agents.NewSQLStore(d)))))
-	// Monitoring-group windows' membership, as production wires it
-	// (backlog 4.13).
-	alertsStore.SetMonitoringGroups(app.NewAlertRouteGroups(s.Checks))
+	// Built by the same constructor as production (app.NewAlertsAndChecks):
+	// the resolve cache and the monitoring-group membership of the alert
+	// store (backlog 4.13) cannot drift between the two.
+	ac := app.NewAlertsAndChecks(d, hostsSvc)
+	s.Alerts, s.Checks = ac.Alerts, ac.Checks
 	// The rule engine (v0.3b-2): SeedForOrg is wired into the hook right
 	// below, alongside checksSvc's own, exactly like production wiring
 	// (internal/app/app.go) — rulesSvc needs no host ports of its own,

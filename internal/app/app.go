@@ -405,31 +405,17 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// (Deps.Alerts, registerAlertRoutes), the evaluation ticker's required
 	// AlertSink and checksSvc's alert closer for forgotten items (backlog
 	// 3.12b) — one wire, not three to keep in sync.
-	alertsStore := alerts.NewSQLStore(appDB)
-	alertsSvc := alerts.NewService(alertsStore, time.Now)
-	// The checks defined in hosts' agent.yaml (backlog 3.5a) resolve from
-	// what each agent last reported in its heartbeat. agentsSvc itself is
-	// built further down, once the CA is; this read needs none of its
-	// ports, so a plain agents.Service over the same database serves it.
-	checksStore := checks.NewSQLStore(appDB)
-	checksSvc := checks.NewService(checksStore,
-		checks.WithAlertCloser(alertsSvc),
-		checks.WithMatcher(NewChecksHostMatcher(hostsSvc)),
-		checks.WithHostRoster(NewChecksHostRoster(hostsSvc)),
-		checks.WithLocalChecks(NewChecksLocalChecks(agents.NewService(agents.NewSQLStore(appDB)))),
-		checks.WithProbeWrites(cfg.ProbeWriteMethods),
-		// Agent heartbeats resolve from inputs cached per organization
-		// under its resolve generation (backlog 3.19).
-		checks.WithResolveCache(checksStore, checks.DefaultResolveCacheMaxAge))
+	// The two are built together (alerts_checks.go): the check service
+	// resolves from inputs cached per organization under its resolve
+	// generation (backlog 3.19), and the alert store resolves
+	// monitoring-group windows through the same group membership (4.13).
+	ac := NewAlertsAndChecks(appDB, hostsSvc, checks.WithProbeWrites(cfg.ProbeWriteMethods))
+	alertsSvc, checksStore, checksSvc := ac.Alerts, ac.ChecksStore, ac.Checks
 	// Why an alert fired (backlog 3.13b): the executor asks the checks
 	// store and service through this port, which is why it is wired only
 	// now, after checksSvc — the same post-construction shape as
 	// SetNotifyLedger below.
 	alertsSvc.SetDetailSource(NewAlertDetails(checksStore, checksSvc), slog.Default())
-	// Monitoring-group windows mute the hosts the group's selector matches
-	// when an alert is judged (backlog 4.13): the membership alert routing
-	// reads, through the resolve-generation cache.
-	alertsStore.SetMonitoringGroups(NewAlertRouteGroups(checksSvc))
 	// The rule engine's starter set (v0.3b-2, Task 5): rulesSvc needs no
 	// host ports of its own — SeedForOrg only ever writes org-scoped rows —
 	// so it is built here for the sole purpose of the hook right below,
