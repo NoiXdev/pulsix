@@ -32,9 +32,9 @@
 
 ## Review Focus
 - Combined rules unchanged with vantage rows present: `TestResolvePerVantageRulesJudgeOnlyVantageTuples` (an org rule never reaches a vantage tuple), `TestLoadSkipsVantagesWithoutPerVantageRule` (no extra read, no vantage states).
-- One alert per (host, check, item, metric, vantage), naming the location: `TestReconcileOpensOneAlertPerVantage` (alerts), `TestPerVantageRuleOpensAlertNamingTheVantage` (alerts, SQL, end to end through the ticker), notify `TestAlertSubjectTextNamesTheVantage`.
+- One alert per (host, check, item, metric, vantage), naming the location: `TestReconcileOpensOneAlertPerVantage` (alerts), `TestPerVantageRuleOpensAlertNamingTheVantage` (alerts, SQL, through `Service.Apply`, list and get), notify `TestAlertSubjectTextNamesTheVantage`.
 - Host colour stays the combined verdict's: `TestEvaluateVantageStatesStayOutOfTheRollUp` (an unknown and a crit vantage on an ok host).
-- Disappearing vantage closes stale: `TestEvaluateDropsVanishedVantageStates`, `TestVanishedVantageAlertClosesStale` (SQL).
+- Disappearing vantage closes stale: `TestEvaluateDropsVanishedVantageStates`, `TestLoadReadsVantageTuples` (the pruned agent's state row goes), `TestPerVantageRuleOpensAlertNamingTheVantage` (the sweep closes its alert stale, the other stays).
 - Validation: `TestBuildRulePerVantage` (table: non-vantage plugin, window function, bad filter, filter without per_vantage, seed flip).
 - Precedence: `TestResolveVantageFilterBeatsUnfilteredAtSameScope`, `TestResolveScopeBeatsVantageFilter`.
 - Backup round-trip with a per-vantage rule, state and alert (`internal/backup` fixture).
@@ -42,31 +42,31 @@
 ## Task 1: Migration 00148 and queries (`internal/db`)
 - `00148_rules_per_vantage.sql`: the columns, CHECKs, key and index changes of R1/R5; Down reverses.
 - Queries: rules (`CreateRule`, `UpdateRule`, read), `CountStateChanges*` grouped by vantage, `UpsertCheckState` (+vantage, new conflict target), `MarkCheckStatesUnmeasured`, `InsertCheckStateChange`, `DeleteCheckState`; alerts `InsertAlert` (+vantage; flapping lookup by vantage), `ListRecentlyClosedAlertsForHost` (DISTINCT ON incl. vantage), `SweepStaleAlerts` (match incl. vantage), `ListStateChangesForTuple` (+vantage), `GetAlert`/`ListAlerts*` (+`vantage_name`), the follower's pending-event and escalation reads (+vantage, name).
-- Tests: `TestRulesPerVantageSchema` (defaults, CHECKs, two vantages of one tuple coexist, one open alert per vantage).
-- [ ] Commit `feat(db): vantage dimension for rules, states and alerts`.
+- Tests: `TestVantageSchema` (alerts package: defaults, CHECKs, two vantages of one tuple coexist, one open alert per vantage).
+- [x] Commit `feat(db): vantage dimension for rules, states and alerts`.
 
 ## Task 2: Rules engine (`internal/rules`)
 - `Rule.PerVantage`, `Rule.Vantage`, `RuleInput` likewise; `buildRule` validation (R3, R4, R11); store mapping.
 - `Tuple.Vantage`; `Resolve` (R1, R2); `Evaluate` (inputs per vantage, `Dropped` for vanished vantage tuples, roll-up of combined states only, no windows for vantage tuples); `Load` (R6); `Apply` writes vantage.
-- Tests: those named in Review Focus plus `TestLoadReadsVantageTuples`, `TestApplyWritesVantageStates` (SQL).
-- [ ] Commit `feat(rules): judge single vantage points`.
+- Tests: those named in Review Focus plus `TestLoadReadsVantageTuples`, `TestRuleStoreKeepsPerVantage`, `TestEvaluateJudgesEachVantageOnItsOwnValues`, `TestWindowRequestsSkipVantageTuples`, `TestResolvePerVantageItemRuleUnobserved`, `TestSupportsVantages` (checkplugins).
+- [x] Commit `feat(rules): judge single vantage points`.
 
 ## Task 3: Alerts and notifications (`internal/alerts`, `internal/alertroutes`, `internal/notify`, `internal/app`, `internal/checks`)
 - `Subject.Vantage`; `Reconcile`/`staleActions` carry it; store mapping and `AlertWithHost.VantageName`; the detail lookup reads the vantage's `probe_current` label.
 - `notify.AlertItem.Vantage`, `.VantageName`; `alertSubjectText` appends the location; follower and escalation fill both.
-- Tests: Review Focus items, `TestDetailReadsTheVantagesFailure` (app), hostile-text coverage for `vantage_name`.
-- [ ] Commit `feat(alerts): alerts per vantage point name their location`.
+- Tests: Review Focus items, a vantage case in `TestAlertDetailsSaysWhyAnAlertFired` (app) and `TestCurrentLabelReadsOneTupleOnTheCallersTransaction` (checks), `TestPendingEventsNameTheVantage` (alertroutes), the hostile-name case of `TestAlertSubjectTextNamesTheVantage`.
+- [x] Commit `feat(alerts): alerts per vantage point name their location`.
 
 ## Task 4: API (`internal/api`) and client
 - Rule DTO/body fields, metrics `per_vantage`, vantage states on the host checks response, alert DTO fields; `web/scripts/api-gen.sh`.
 - Tests: `TestRulesPerVantageRoundTrip`, `TestRuleMetricsMarkVantageCapable`, `TestHostChecksVantageStates`, `TestAlertsCarryTheVantage`.
-- [ ] Commit `feat(api): per-vantage rules, states and alerts`.
+- [x] Commit `feat(api): per-vantage rules, states and alerts`.
 
 ## Task 5: SPA (`web/src`)
 - `RuleDialog` switch and location select (feature-level host list), rules list badge, vantage table state column, alert row location; en/de.
-- Tests: `RuleDialog.vantage.test.tsx`, `vantages.test.ts` (state), `alertRow` test.
-- [ ] Commit `feat(web): rules and alerts per probing point`.
+- Tests: `RuleDialog.vantage.test.tsx`, `ruleVantage.test.ts`, `vantages.test.ts` (verdict), `VantageTable.test.tsx`, `AlertRow.test.tsx` (subject label).
+- [x] Commit `feat(web): rules and alerts per probing point`.
 
 ## Task 6: Docs
-- `docs/BACKLOG.md` 3.77 done (+ follow-up row: per-vantage window aggregates), `docs/upgrades.md` (migration 00148, R12).
-- [ ] Commit `docs: backlog 3.77 done`.
+- `docs/BACKLOG.md` 3.77 done (+ follow-up row: per-vantage window aggregates, backlog 3.140), `docs/upgrades.md` (migration 00148, R12).
+- [x] Commit `docs: backlog 3.77 done`.

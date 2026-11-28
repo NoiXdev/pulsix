@@ -1468,6 +1468,28 @@ manager ignores the triggers. A downgrade needs the usual restore; one that keep
 instead has the same failures for as long as any group without a selector exists, and loses the
 members and exclusions (the table is otherwise harmless to an older manager).
 
+Rules and alerts on single vantage points (backlog 3.77) add migration 00148 and no proto
+change. 00148 adds `check_rules.per_vantage` (default false) and `check_rules.vantage` (NULL, a
+CHECK: only on a per-vantage rule, `manager` or a lower-case host id), and a `vantage` column
+(default `''`, the check's combined result) to `check_states`, `check_state_changes` and
+`alerts`, with CHECKs on the first and the last (`''`, `manager` or a host id; on an alert only a
+tuple alert without a cluster). `check_states`' primary key becomes
+`(host_id, check_key, item, metric, vantage)` and `alerts_one_open_per_subject` gains `vantage`;
+both are rebuilt under a lock on their table during the first start, which takes longer on a
+long alert history. Nothing is rewritten and every existing row reads as the combined result,
+so every existing rule, state and alert behaves as before. A backup carries the columns. API
+additions, all additive: `per_vantage`, `vantage`, `vantage_name` on rules, `per_vantage` on
+the metric catalogue, `vantage`, `vantage_name` on alerts and on a webhook's alert items, and
+`state`, `since`, `flapping` on a check's vantage values with a worst `state` per vantage.
+**Skew:** an older manager refuses to start on this schema. One still running while the new
+one migrates fails its rule state writes (their conflict target no longer matches the widened
+key) and logs evaluation errors until it is stopped; it writes no wrong state, and the new
+manager re-evaluates every host. Stop every manager instance before the new version starts.
+An older SPA served by a new manager does not show the per-vantage choice, and saving a
+per-vantage rule through it turns it back into a rule on the combined result (an update
+replaces the whole rule). A downgrade needs the usual restore: an older manager cannot write
+states on the widened key.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
