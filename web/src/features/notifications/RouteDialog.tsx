@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Dialog } from '../../ui/dialog.tsx';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
-import { TimeField } from '../../ui/TimeField.tsx';
 import { Label } from '../../ui/label.tsx';
 import { Switch } from '../../ui/switch.tsx';
 import { Select } from '../../ui/Select.tsx';
 import type { AlertRoute, AlertRouteEventKind, AlertRouteInput, AlertRouteScope, AlertRouteSeverity, AlertRouteStep } from '../../api/types.ts';
-import { WEEKDAYS, compileWindow, decompileWindow, severityLabel, type Weekday, type WindowDraft } from './alertRoute.ts';
+import { compileWindow, decompileWindow, severityLabel, type WindowDraft } from './alertRoute.ts';
 import { StepsEditor } from './StepsEditor.tsx';
+import { DeliveryWindowFields } from './DeliveryWindowFields.tsx';
 import { stepsAreComplete } from './steps.ts';
 import { useT } from '../../i18n/useT.ts';
 
@@ -123,10 +123,6 @@ export function RouteDialog({ open, route, channels, hosts = [], groups = [], cl
   // incomplete route-level channel source already gates Save below.
   const stepsValid = stepsAreComplete(steps);
   const valid = name.trim() !== '' && severities.length > 0 && events.length > 0 && channelsValid && windowValid && stepsValid;
-
-  function toggleWeekday(day: Weekday) {
-    setWindowDraft({ ...windowDraft, days: toggle(windowDraft.days, day) });
-  }
 
   function body(): AlertRouteInput {
     return {
@@ -287,38 +283,7 @@ export function RouteDialog({ open, route, channels, hosts = [], groups = [], cl
           <Switch id="rt-window-enabled" checked={windowEnabled} onCheckedChange={setWindowEnabled} />
           <label htmlFor="rt-window-enabled">{d.windowOnly}</label>
         </div>
-        {windowEnabled && (
-          <fieldset className="flex flex-col gap-2 rounded-md border border-border p-2.5">
-            <legend className="px-1 text-[11px] font-medium text-muted-foreground">{d.deliveryWindow}</legend>
-            <div className="flex flex-wrap gap-3">
-              {WEEKDAYS.map((day) => (
-                <label key={day} className="flex items-center gap-1.5 text-xs">
-                  <input type="checkbox" checked={windowDraft.days.includes(day)} onChange={() => toggleWeekday(day)} />
-                  {m.weekdayShort[day]}
-                </label>
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="rt-window-from">{m.from}</Label>
-                <TimeField id="rt-window-from" value={windowDraft.from} onChange={(v) => setWindowDraft({ ...windowDraft, from: v })} required />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="rt-window-until">{m.until}</Label>
-                <TimeField id="rt-window-until" value={windowDraft.until} onChange={(v) => setWindowDraft({ ...windowDraft, until: v })} required />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="rt-window-tz">{m.timezone}</Label>
-                <Input
-                  id="rt-window-tz"
-                  className="font-mono"
-                  value={windowDraft.timezone}
-                  onChange={(e) => setWindowDraft({ ...windowDraft, timezone: e.target.value })}
-                />
-              </div>
-            </div>
-          </fieldset>
-        )}
+        {windowEnabled && <DeliveryWindowFields idPrefix="rt-window" legend={d.deliveryWindow} draft={windowDraft} onChange={setWindowDraft} />}
         {windowEnabled && (
           <fieldset className="flex flex-col gap-1.5 rounded-md border border-border p-2.5">
             <legend className="px-1 text-[11px] font-medium text-muted-foreground">{d.breakthrough}</legend>

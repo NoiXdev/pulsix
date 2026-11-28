@@ -266,6 +266,7 @@ type Service struct {
 	validator Validator
 	syncer    Syncer
 	auto      Automation
+	notifier  DecisionNotifier
 	now       func() time.Time
 	newID     func() uuid.UUID
 }
@@ -463,6 +464,7 @@ func (s *Service) Reject(ctx context.Context, orgID, id, by uuid.UUID) (Request,
 		r.ExpiresAt = at
 	}
 	s.withTokensAfterWrite(ctx, orgID, &r)
+	s.notifyDecided(ctx, orgID, id)
 	return r, nil
 }
 

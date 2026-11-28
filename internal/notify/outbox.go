@@ -354,9 +354,55 @@ func (o *Outbox) Enqueue(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key st
 	})
 }
 
-// insert queues one delivery per channel; the unique event key makes a
-// repeated insert a no-op.
+// EnqueueAt is Enqueue for a delivery that must not go out before at: the
+// dispatcher claims it once at has passed (backlog 2.117, a run request's
+// announcement held by a delivery window). An at in the past is due at
+// once.
+func (o *Outbox) EnqueueAt(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string, ev Event, channels []uuid.UUID, at time.Time) error {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin notification savepoint: %w", err)
+	}
+	return o.inSavepoint(ctx, sp, func(q *gen.Queries) error {
+		return o.insertAt(ctx, q, orgID, key, ev, channels, at)
+	})
+}
+
+// Withdraw takes event key's deliveries that have not gone out off the
+// queue, inside tx: every pending one no manager holds a lease on. The
+// result names each withdrawn delivery's channel and whether it had been
+// attempted (a failed attempt waiting for its retry may have reached some
+// recipients). Sent, failed and leased deliveries stay.
+func (o *Outbox) Withdraw(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string) (map[uuid.UUID]bool, error) {
+	rows, err := gen.New(tx).WithdrawHeldNotificationDeliveries(ctx, gen.WithdrawHeldNotificationDeliveriesParams{OrgID: orgID, EventKey: key})
+	if err != nil {
+		return nil, fmt.Errorf("withdraw notification deliveries: %w", err)
+	}
+	out := make(map[uuid.UUID]bool, len(rows))
+	for _, r := range rows {
+		out[r.ChannelID] = r.Attempts > 0
+	}
+	return out, nil
+}
+
+// ChannelsOf lists the channels event key was queued for, inside tx,
+// whatever became of each delivery.
+func (o *Outbox) ChannelsOf(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, key string) ([]uuid.UUID, error) {
+	ids, err := gen.New(tx).ListNotificationDeliveryChannels(ctx, gen.ListNotificationDeliveryChannelsParams{OrgID: orgID, EventKey: key})
+	if err != nil {
+		return nil, fmt.Errorf("list notification delivery channels: %w", err)
+	}
+	return ids, nil
+}
+
+// insert queues one delivery per channel, due now; the unique event key
+// makes a repeated insert a no-op.
 func (o *Outbox) insert(ctx context.Context, q *gen.Queries, orgID uuid.UUID, key string, ev Event, channels []uuid.UUID) error {
+	return o.insertAt(ctx, q, orgID, key, ev, channels, o.now())
+}
+
+// insertAt is insert with the first attempt at at.
+func (o *Outbox) insertAt(ctx context.Context, q *gen.Queries, orgID uuid.UUID, key string, ev Event, channels []uuid.UUID, at time.Time) error {
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		return fmt.Errorf("encode notification event: %w", err)
@@ -369,7 +415,7 @@ func (o *Outbox) insert(ctx context.Context, q *gen.Queries, orgID uuid.UUID, ke
 		}
 		if _, err := q.InsertNotificationDelivery(ctx, gen.InsertNotificationDeliveryParams{
 			ID: id, OrgID: orgID, ChannelID: ch, EventKey: key, EventKind: string(ev.Kind), Payload: payload,
-			Status: string(DeliveryPending), NextAttemptAt: now, CreatedAt: now,
+			Status: string(DeliveryPending), NextAttemptAt: at, CreatedAt: now,
 		}); err != nil {
 			return fmt.Errorf("queue notification delivery: %w", err)
 		}

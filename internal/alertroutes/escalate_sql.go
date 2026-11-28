@@ -108,9 +108,18 @@ func (s *Store) ClaimStep(ctx context.Context, tx pgx.Tx, orgID, alertID, routeI
 
 // Told is what an alert's escalation ledger says about who heard of it:
 // each route that queued a message about the alert (it holds the alert's
-// base, position 0), mapped to the positions of its escalation steps that
-// fired since, ascending — none for a route whose ladder never climbed.
-type Told map[uuid.UUID][]int
+// base, position 0), mapped to what its escalation ladder did since.
+type Told map[uuid.UUID]ToldRoute
+
+// ToldRoute is one told route's ladder for the alert: the positions of its
+// steps that fired, ascending — none for a route whose ladder never
+// climbed — and whether one of them reached a channel when it fired
+// (Woke), which lets the route's resolve and acknowledgements cross its
+// shut delivery window (backlog 2.147).
+type ToldRoute struct {
+	Fired []int
+	Woke  bool
+}
 
 // Routes lists the told routes, sorted by their raw bytes so a caller's
 // result does not depend on map order.
@@ -136,13 +145,17 @@ func (s *Store) Told(ctx context.Context, tx pgx.Tx, orgID, alertID uuid.UUID) (
 	told := Told{}
 	for _, r := range rows {
 		if r.Position == 0 {
-			told[r.RouteID] = nil
+			told[r.RouteID] = ToldRoute{}
 		}
 	}
 	for _, r := range rows {
-		if _, ok := told[r.RouteID]; ok && r.Position > 0 {
-			told[r.RouteID] = append(told[r.RouteID], int(r.Position))
+		tr, ok := told[r.RouteID]
+		if !ok || r.Position == 0 {
+			continue
 		}
+		tr.Fired = append(tr.Fired, int(r.Position))
+		tr.Woke = tr.Woke || r.Woke
+		told[r.RouteID] = tr
 	}
 	return told, nil
 }
@@ -155,7 +168,10 @@ func (s *Store) Told(ctx context.Context, tx pgx.Tx, orgID, alertID uuid.UUID) (
 // a step whose own channels are gone still fires and is still worth a
 // timeline entry naming that nobody was reached, the same "survives and
 // says so" ruling v0.4b already gives a route that reaches nobody.
-func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID uuid.UUID, position int, channels []uuid.UUID, at time.Time) error {
+// routeID is the route whose step fired; the payload carries it so the
+// told read can tie a step that reached somebody to its own route
+// (backlog 2.147).
+func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID, routeID uuid.UUID, position int, channels []uuid.UUID, at time.Time) error {
 	if channels == nil {
 		// A nil slice marshals as JSON null; an unreachable step's payload
 		// should still read as "reached nobody" — an empty list — not as
@@ -166,7 +182,7 @@ func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID 
 	// same column back into that struct (alert_handlers.go), and one shared
 	// definition is what keeps the write and read sides from drifting apart
 	// on their json tags.
-	payload, err := json.Marshal(alerts.EscalatedPayload{Position: position, Channels: channels})
+	payload, err := json.Marshal(alerts.EscalatedPayload{Position: position, Channels: channels, RouteID: routeID})
 	if err != nil {
 		return fmt.Errorf("marshal escalated payload: %w", err)
 	}

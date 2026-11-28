@@ -60,6 +60,7 @@ import (
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/repos"
+	"github.com/noixdev/pulsix/internal/requestnotify"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedule"
@@ -115,8 +116,8 @@ type App struct {
 	// stopChain stops the follow-up starter (job chaining), waiting for a
 	// batch in flight.
 	stopChain func()
-	// stopRunRequests stops the run request sweep (sync_first), waiting
-	// for a pass in flight.
+	// stopRunRequests stops the run request sweep (sync_first) and the
+	// run request notifier (backlog 2.117), waiting for a pass in flight.
 	stopRunRequests func()
 	// stopAuthReaper stops the expired-ceremony and expired-session reaper
 	// (backlog 1.21), waiting until its goroutine has returned.
@@ -771,7 +772,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Repos: reposSvc, Shared: sharedSvc, Playbooks: playbooksSvc, Templates: templatesSvc,
 		Assistant:   assistantSvc,
 		RunRequests: runRequestsSvc,
-		Jobs:        jobsSvc, Chain: chainStore, ChainDismisser: chain.NewDismisser(jobsSvc, chainStore, time.Now), Schedules: schedulesSvc, Triggers: triggersSvc, Version: cfg.Version,
+		// The run request notification setting (backlog 2.117); the
+		// notifier that reads it starts below with the other loops.
+		RunRequestNotify: requestnotify.NewService(requestnotify.NewSQLStore(appDB)),
+		Jobs:             jobsSvc, Chain: chainStore, ChainDismisser: chain.NewDismisser(jobsSvc, chainStore, time.Now), Schedules: schedulesSvc, Triggers: triggersSvc, Version: cfg.Version,
 		Workers: workersSvc, WorkerEndpoint: api.WorkerEndpoint{Addr: cfg.GRPCPublicAddr, ServerName: cfg.CAListenHost()},
 		// The Agents page and the host Agent card read the same registry
 		// the gRPC enrollment surface writes (agentapi above).
@@ -903,7 +907,15 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// sync that ended before its request was stored, one that never ends,
 	// a manager stopped in between). Several managers sweeping are safe:
 	// a request only moves while it still waits.
-	runRequestStop := startLoop(func(ctx context.Context) { runRequestsSvc.RunSweeper(ctx, runrequests.SweepInterval) })
+	runRequestSweepStop := startLoop(func(ctx context.Context) { runRequestsSvc.RunSweeper(ctx, runrequests.SweepInterval) })
+	// The run request notifier (backlog 2.117): announces a request that
+	// waits for approval on the organization's chosen channels and follows
+	// up its end, through the outbox above. One per manager; its claims'
+	// SKIP LOCKED make several safe. A decision reports itself at once.
+	requestNotifier := requestnotify.NewNotifier(requestnotify.NewSQLStore(appDB), runRequestsSvc, outbox, oncallStore, cfg.PublicURL, time.Now, slog.Default())
+	runRequestsSvc.SetNotifier(requestNotifier)
+	requestNotifyStop := startLoop(func(ctx context.Context) { requestNotifier.Run(ctx, requestnotify.DefaultInterval) })
+	runRequestStop := func() { requestNotifyStop(); runRequestSweepStop() }
 
 	// The notification dispatcher (spec §5): one per manager; the claim's
 	// SKIP LOCKED and lease make several safe. Stopped in Close and on

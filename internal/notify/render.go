@@ -86,9 +86,16 @@ func sampleEvent() Event {
 				Severity: "warn", Event: "severity_raised", At: finished,
 				URL: "https://pulsix.example/o/example/alerts?host=" + id.String()},
 		}},
+		Request: &RequestSummary{
+			ID: id, Kind: "run", Status: "pending", RequestedBy: "claude-laptop", ViaToken: true,
+			Hosts: &sampleRequestHosts, ExpiresAt: finished.Add(time.Hour), DecidedBy: "Alice Admin",
+		},
 		URL: "https://pulsix.example/o/example/runs/" + id.String(),
 	}
 }
+
+// sampleRequestHosts is the sample request's host count.
+var sampleRequestHosts = 3
 
 // renderEmail renders the plain-text e-mail for an event.
 func renderEmail(ev Event) (subject, body string) {
@@ -196,6 +203,15 @@ func renderEmail(ev Event) (subject, body string) {
 			}
 		} else {
 			subject = fmt.Sprintf("[Pulsix] alerts for %s", ev.Org.Name)
+		}
+	case EventRunRequestWaiting, EventRunRequestClosed:
+		subject = "[Pulsix] " + oneLine(requestTitle(ev))
+		for _, f := range requestFields(ev) {
+			label := f[0]
+			if label == "Requested by" {
+				label = "Requested" // the column is ten wide
+			}
+			line(label, oneLine(f[1]))
 		}
 	default:
 		subject = fmt.Sprintf("[Pulsix] Test notification from %s", ev.Org.Name)

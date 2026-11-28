@@ -211,7 +211,7 @@ func (r *resolution) route(ctx context.Context, ev PendingEvent) (routing, error
 		owed := owesTheTold(rt, subject)
 		var chans []uuid.UUID
 		if owed {
-			chans = r.audienceOf(ctx, rt, told[rt.ID])
+			chans = r.audienceOf(ctx, rt, told[rt.ID].Fired)
 		} else {
 			chans = r.channelsOf(ctx, rt)
 		}
@@ -234,7 +234,19 @@ func (r *resolution) route(ctx context.Context, ev PendingEvent) (routing, error
 			}
 			breaks = append(breaks, a.Peak)
 		}
-		if !r.windowOpen(ctx, rt, breaks...) {
+		// A route whose escalation step woke somebody about this alert
+		// (Told's Woke: a fired step that reached a channel) owes them the
+		// resolve and the acknowledgements at once: the step fired through
+		// the shut window (dueStep has no window gate), and a held event of
+		// an alert that closed is retired unsent, so the person woken at
+		// 18:10 would never hear that it ended (backlog 2.147, owner
+		// decision 2026-11-28). The window is the only gate this lifts;
+		// the mute gate was asked before (decide). A route whose ladder
+		// never woke anybody keeps the gate below. An event held before
+		// the step fired is re-decided by the next tick's catch-up pass
+		// and goes out then.
+		woken := owed && told[rt.ID].Woke
+		if !woken && !r.windowOpen(ctx, rt, breaks...) {
 			// Debug, because this is ordinary operation and on a tick where
 			// nothing is shut there is nothing to say. It is said at all
 			// because of the asymmetric case: when ANOTHER route delivers,

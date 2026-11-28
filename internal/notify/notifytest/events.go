@@ -43,6 +43,8 @@ func Cases() []Case {
 		{"alerts_closed", AlertsClosed()},
 		{"hostile", Hostile()},
 		{"test", Test()},
+		{"request_waiting", RequestWaiting()},
+		{"request_approved", RequestApproved()},
 	}
 }
 
@@ -162,6 +164,30 @@ func LargeBatch(n, extra int) notify.Event {
 		}
 	}
 	return notify.Event{Kind: notify.EventAlertBatch, At: At, Org: org(), Alerts: &notify.AlertBatch{Count: n + extra, Items: items}, URL: Base + "/alerts"}
+}
+
+// RequestWaiting is a run request an assistant token made, waiting for
+// approval (backlog 2.117).
+func RequestWaiting() notify.Event {
+	hosts := 3
+	return notify.Event{
+		Kind: notify.EventRunRequestWaiting, At: At, Org: org(),
+		Template: &notify.NamedRef{ID: ID(3), Name: "patch-all"},
+		Request: &notify.RequestSummary{
+			ID: ID(30), Kind: "run", Status: "pending", RequestedBy: "claude-laptop", ViaToken: true,
+			Hosts: &hosts, ExpiresAt: At.Add(time.Hour),
+		},
+		URL: Base + "/runs/requests/" + ID(30).String(),
+	}
+}
+
+// RequestApproved is the follow-up of RequestWaiting once a person
+// approved it.
+func RequestApproved() notify.Event {
+	ev := RequestWaiting()
+	ev.Kind = notify.EventRunRequestClosed
+	ev.Request.Status, ev.Request.DecidedBy = "approved", "Alice Admin"
+	return ev
 }
 
 // Test is the "Send test" message.

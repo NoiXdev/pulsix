@@ -1425,6 +1425,30 @@ replaced: create those selectors after every manager runs this release. An older
 ignores the trigger. A downgrade needs the usual restore; the trigger is harmless if left in
 place.
 
+Notifications for run requests that wait for approval (backlog 2.117) add migration 00146, no
+proto change and no dependency. 00146 adds two org-scoped tables, `run_request_notify_settings`
+(an optional on-call rotation, `ON DELETE SET NULL (rotation_id)`, and an optional delivery window
+in `alert_routes`' three-column shape with the same all-or-none CHECK) and
+`run_request_notify_channels` (channels cascade with their channel); two nullable columns on
+`run_requests`, `notified_waiting_at` and `notified_closed_at`, with two partial indexes for the
+notifier's scans; and it widens `notification_deliveries_event_kind_check` with
+`run_request.waiting` and `run_request.closed` (the six existing kinds stay).
+A request pending and unexpired at the upgrade is announced once by the first scan after it
+(if the organization chose channels), one decided before is never followed up, and one still
+stored pending but already expired is marked handled by the migration.
+A backup carries the tables and the columns. API additions, all additive: `GET` and `PUT
+/api/v1/orgs/{org}/run-request-notifications` (channels.read, channels.write), the two event
+kinds in the delivery log's `event_kind`, and the `request` section of a webhook's default
+body and its `request.*` placeholders. Nothing is sent until an organization picks channels or
+a rotation. **Skew:** an older manager still running during a rolling upgrade ignores the
+setting and the columns. Requests it creates are announced by a new manager's scan; a
+decision it records is followed up by a new manager's scan within ten seconds, the approval of
+a run or a retry five minutes later. But its dispatcher does not know the two event kinds: a delivery of one it claims goes
+out as its renderer's default, a test message, by e-mail and to chat presets. Stop every
+manager instance before the new version starts. A downgrade needs the usual restore; the
+tables and columns are harmless to an older manager if left in place, but the new deliveries
+in its queue would go out as test messages, so restore rather than downgrade in place.
+
 Manual members and exclusions of monitoring groups (backlog 4.1) add migration 00147 and no
 proto change: a new table `monitoring_group_hosts` (one row per group and host, mode `added` or
 `excluded`, composite foreign keys to the group and the host that cascade on delete, the
@@ -1623,6 +1647,22 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
+  2.147, owner decision, no migration):** once an escalation step of a route has reached a
+  channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
+  messages for the alert cross its shut delivery window and go out immediately, to the
+  step's channels and the route's own, instead of being held (and, for an alert that
+  closed, dropped). Expect such messages outside a route's hours from now on; a maintenance
+  window or silence still holds them. Routes whose ladder never reached anybody behave as
+  before. Steps that fired before the upgrade count, so on the first tick after it, held
+  acknowledgements (and voided acknowledgements) of open alerts whose route already
+  escalated go out at once, possibly hours after the acknowledgement and outside the
+  route's hours; a held resolve of an alert that already closed was retired before the
+  upgrade and stays unsent. Since
+  fix round 1 the escalation record names its route; one written by an older manager
+  matches any route with a step at the same position fired at the same instant. While managers of both versions run, a tick an older manager takes holds the event
+  as before, and a held event of an alert that closed is still retired unsent; downgrading
+  restores the old behaviour.
 - **The agent replaces secret values before it sends anything (backlog 3.132, owner
   decision, no migration):** every value of a secret field in the agent's own `agent.yaml`
   that is 4 characters or longer is replaced by `[secret]` in check results (item, label and

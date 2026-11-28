@@ -42,6 +42,7 @@ import (
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/repos"
+	"github.com/noixdev/pulsix/internal/requestnotify"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedules"
@@ -215,7 +216,7 @@ func baseHealthzDeps(t *testing.T) api.Deps {
 	return api.Deps{
 		Sessions: auth.NewSessions(nil, time.Now), Auth: fakeAuthService{}, TOTP: auth.NewTOTP(nil, nil, "test", time.Now),
 		Passkeys: testPasskeys(t), Tokens: auth.NewTokens(nil, time.Now), Enrolment: &auth.Enrolment{}, Tenancy: testTenancy(), Audit: testAudit(),
-		Assistant: &assistant.Service{}, RunRequests: &runrequests.Service{}, Preferences: preferences.NewService(nil), PersonalTokens: &personaltokens.Service{},
+		Assistant: &assistant.Service{}, RunRequests: &runrequests.Service{}, RunRequestNotify: &requestnotify.Service{}, Preferences: preferences.NewService(nil), PersonalTokens: &personaltokens.Service{},
 		Accounts: &accounts.Service{},
 		ClientIP: clientip.New(nil),
 		Setup:    testSetup(), Mailer: testMailer(), Hosts: testHosts(), Credentials: testCredentials(), SSH: testSSH(),

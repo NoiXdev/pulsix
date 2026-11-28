@@ -578,8 +578,8 @@ func TestToldIsScopedToOrganizationAndBase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Told: %v", err)
 	}
-	want := alertroutes.Told{climbed: {1, 2}, flat: nil}
-	if len(got) != len(want) || !slices.Equal(got[climbed], want[climbed]) || len(got[flat]) != 0 {
+	want := alertroutes.Told{climbed: {Fired: []int{1, 2}}, flat: {}}
+	if len(got) != len(want) || !slices.Equal(got[climbed].Fired, want[climbed].Fired) || len(got[flat].Fired) != 0 {
 		t.Errorf("Told(own org) = %v, want %v", got, want)
 	}
 	if _, ok := got[flat]; !ok {
@@ -593,5 +593,150 @@ func TestToldIsScopedToOrganizationAndBase(t *testing.T) {
 	}
 	if got, err := s.Told(ctx, tx, orgA, stepOnly); err != nil || len(got) != 0 {
 		t.Errorf("Told(step row only) = %v, %v; want nothing", got, err)
+	}
+}
+
+// mustEscalate writes the 'escalated' event a step leaves on its alert's
+// timeline (RecordEscalation) in its own committed transaction.
+func mustEscalate(t *testing.T, d *db.DB, org, alert, route uuid.UUID, position int, channels []uuid.UUID, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	tx := beginTx(t, d)
+	if err := alertroutes.NewSQLStore(d).RecordEscalation(ctx, tx, org, alert, route, position, channels, at); err != nil {
+		t.Fatalf("record escalation: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("commit escalation: %v", err)
+	}
+}
+
+// TestToldReportsWhichRoutesAStepWoke pins ruling R1 of the 2.147 plan: a
+// told route is woken when one of its fired steps reached a channel, read
+// from that step's own 'escalated' event — same alert, same instant, same
+// position, a non-empty channel list. A step that fired and reached
+// nobody, or a reaching event at another instant (another route's step 1),
+// wakes nobody.
+func TestToldReportsWhichRoutesAStepWoke(t *testing.T) {
+	d := testdb.Open(t)
+	ctx := context.Background()
+	org := seedOrg(t, d)
+	ch := seedChannel(t, d, org)
+	alert := seedOpenAlert(t, d, org, seedHost(t, d, org))
+	steps := []alertroutes.Step{{Position: 1, Delay: time.Minute}}
+	woken, silent, other, flat := seedRouteWithSteps(t, d, org, steps), seedRouteWithSteps(t, d, org, steps),
+		seedRouteWithSteps(t, d, org, steps), seedRouteWithSteps(t, d, org, steps)
+	base := time.Now().UTC().Truncate(time.Second)
+	for _, r := range []uuid.UUID{woken, silent, other, flat} {
+		mustClaim(t, d, org, alert, r, 0, base)
+	}
+	mustClaim(t, d, org, alert, woken, 1, base.Add(time.Minute))
+	mustEscalate(t, d, org, alert, woken, 1, []uuid.UUID{ch}, base.Add(time.Minute))
+	mustClaim(t, d, org, alert, silent, 1, base.Add(2*time.Minute))
+	mustEscalate(t, d, org, alert, silent, 1, nil, base.Add(2*time.Minute))
+	mustClaim(t, d, org, alert, other, 1, base.Add(3*time.Minute))
+	tx := beginTx(t, d)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	got, err := alertroutes.NewSQLStore(d).Told(ctx, tx, org, alert)
+	if err != nil {
+		t.Fatalf("Told: %v", err)
+	}
+	for _, c := range []struct {
+		name  string
+		route uuid.UUID
+		woke  bool
+	}{{"a step that reached a channel", woken, true}, {"a step that reached nobody", silent, false},
+		{"a step with no event at its own instant", other, false}, {"no step fired", flat, false}} {
+		tr, ok := got[c.route]
+		if !ok {
+			t.Errorf("%s: route not told", c.name)
+			continue
+		}
+		if tr.Woke != c.woke {
+			t.Errorf("%s: Woke = %v, want %v", c.name, tr.Woke, c.woke)
+		}
+	}
+}
+
+// TestToldTiesAWokenStepToItsRoute pins fix round 1, finding 1: two routes
+// that paged in the same tick and share a ladder shape fire step 1 in the
+// same tick, so their escalated events carry the same instant and
+// position. Only the route whose own step reached a channel is woken; the
+// event's route_id tells them apart.
+func TestToldTiesAWokenStepToItsRoute(t *testing.T) {
+	d := testdb.Open(t)
+	ctx := context.Background()
+	org := seedOrg(t, d)
+	ch := seedChannel(t, d, org)
+	alert := seedOpenAlert(t, d, org, seedHost(t, d, org))
+	steps := []alertroutes.Step{{Position: 1, Delay: time.Minute}}
+	reached, nobody := seedRouteWithSteps(t, d, org, steps), seedRouteWithSteps(t, d, org, steps)
+	base := time.Now().UTC().Truncate(time.Second)
+	fired := base.Add(time.Minute)
+	for _, r := range []uuid.UUID{reached, nobody} {
+		mustClaim(t, d, org, alert, r, 0, base)
+		mustClaim(t, d, org, alert, r, 1, fired)
+	}
+	mustEscalate(t, d, org, alert, reached, 1, []uuid.UUID{ch}, fired)
+	mustEscalate(t, d, org, alert, nobody, 1, nil, fired)
+	tx := beginTx(t, d)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	got, err := alertroutes.NewSQLStore(d).Told(ctx, tx, org, alert)
+	if err != nil {
+		t.Fatalf("Told: %v", err)
+	}
+	if !got[reached].Woke {
+		t.Errorf("the route whose step reached a channel: Woke = false, want true")
+	}
+	if got[nobody].Woke {
+		t.Errorf("the route whose step reached nobody at the same instant: Woke = true, want false")
+	}
+}
+
+// TestToldMatchesALegacyEventOnItsPosition pins the position predicate and
+// the fallback for an escalated event an older manager wrote without a
+// route_id (fix round 1, findings 1 and 2). At one instant route X's step 2
+// reached a channel and route Y's step 1 reached nobody (X steps at +10 and
+// +20, Y at +20): X is woken through the fallback, and Y is not, because
+// X's event names position 2.
+func TestToldMatchesALegacyEventOnItsPosition(t *testing.T) {
+	d := testdb.Open(t)
+	ctx := context.Background()
+	org := seedOrg(t, d)
+	ch := seedChannel(t, d, org)
+	alert := seedOpenAlert(t, d, org, seedHost(t, d, org))
+	x := seedRouteWithSteps(t, d, org, []alertroutes.Step{{Position: 1, Delay: 10 * time.Minute}, {Position: 2, Delay: 10 * time.Minute}})
+	y := seedRouteWithSteps(t, d, org, []alertroutes.Step{{Position: 1, Delay: 20 * time.Minute}})
+	base := time.Now().UTC().Truncate(time.Second)
+	at := base.Add(20 * time.Minute)
+	for _, r := range []uuid.UUID{x, y} {
+		mustClaim(t, d, org, alert, r, 0, base)
+	}
+	mustClaim(t, d, org, alert, x, 1, base.Add(10*time.Minute))
+	mustClaim(t, d, org, alert, x, 2, at)
+	mustClaim(t, d, org, alert, y, 1, at)
+	for _, p := range []string{
+		`{"position": 2, "channels": ["` + ch.String() + `"]}`,
+		`{"position": 1, "channels": []}`,
+	} {
+		if _, err := d.Pool().Exec(ctx, `
+			INSERT INTO alert_events (org_id, alert_id, at, kind, payload)
+			VALUES ($1, $2, $3, 'escalated', $4::jsonb)`, org, alert, at, p); err != nil {
+			t.Fatalf("insert legacy escalated event: %v", err)
+		}
+	}
+	tx := beginTx(t, d)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	got, err := alertroutes.NewSQLStore(d).Told(ctx, tx, org, alert)
+	if err != nil {
+		t.Fatalf("Told: %v", err)
+	}
+	if !got[x].Woke {
+		t.Errorf("route X, whose step 2 reached a channel: Woke = false, want true")
+	}
+	if got[y].Woke {
+		t.Errorf("route Y, whose step 1 reached nobody at the same instant: Woke = true, want false")
 	}
 }

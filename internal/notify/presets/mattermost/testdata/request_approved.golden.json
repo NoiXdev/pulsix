@@ -1,0 +1,12 @@
+{
+  "attachments": [
+    {
+      "fallback": "Run request approved by Alice Admin: patch-all",
+      "color": "#34D399",
+      "title": "Run request approved by Alice Admin: patch-all",
+      "title_link": "https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030",
+      "text": "**Template:** patch\\-all\n**Requested by:** claude\\-laptop \\(assistant token\\)\n**Hosts:** 3",
+      "footer": "Pulsix · Acme"
+    }
+  ]
+}

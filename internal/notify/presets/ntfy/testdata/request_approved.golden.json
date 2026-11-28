@@ -1,0 +1,15 @@
+[
+  {
+    "path": "/",
+    "json": {
+      "topic": "pulsix-alerts",
+      "title": "Run request approved by Alice Admin: patch-all",
+      "message": "Template: patch-all\nRequested by: claude-laptop (assistant token)\nHosts: 3",
+      "priority": 2,
+      "tags": [
+        "white_check_mark"
+      ],
+      "click": "https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030"
+    }
+  }
+]

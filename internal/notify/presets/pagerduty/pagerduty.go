@@ -130,6 +130,12 @@ func (preset) Render(ev notify.Event, t notify.Target) ([]notify.Request, error)
 	if ev.Kind == notify.EventAlertBatch && ev.Alerts != nil && len(ev.Alerts.Items) > 0 {
 		return alertEvents(ev, key, t.Closed)
 	}
+	// A run request's end resolves the incident its announcement opened
+	// (backlog 2.117), so PagerDuty does not keep showing it as waiting.
+	if ev.Kind == notify.EventRunRequestClosed && ev.Request != nil {
+		body, err := marshal(event{RoutingKey: key, EventAction: "resolve", DedupKey: dedupKey(ev)})
+		return []notify.Request{{Body: body}}, err
+	}
 	m := notify.Compose(ev)
 	lines, omitted := detailLines(m)
 	p := payload{
@@ -227,12 +233,14 @@ func detailLines(m notify.Message) ([]string, int) {
 	return notify.FitWithin(lines, m.Omitted, notify.Budget{Limit: notify.MaxRenderedLines, Size: func(s string) int { return notify.JSONSize(s) + 2 }})
 }
 
-// dedupKey names the incident a failure or warning opens: per run, or per
-// schedule occurrence.
+// dedupKey names the incident a failure or warning opens: per run, per run
+// request, or per schedule occurrence.
 func dedupKey(ev notify.Event) string {
 	switch {
 	case ev.Run != nil:
 		return "pulsix:run:" + ev.Run.ID.String()
+	case ev.Request != nil:
+		return "pulsix:run-request:" + ev.Request.ID.String()
 	case ev.Schedule != nil && ev.Decision != nil:
 		return "pulsix:schedule:" + ev.Schedule.ID.String() + ":" + strconv.FormatInt(ev.Decision.DueAt.Unix(), 10)
 	}

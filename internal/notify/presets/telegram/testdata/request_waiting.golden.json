@@ -1,0 +1,8 @@
+{
+  "chat_id": "-1001234567890",
+  "text": "🟡 <b>Run request waits for approval: patch-all</b>\n\n<b>Template:</b> patch-all\n<b>Requested by:</b> claude-laptop (assistant token)\n<b>Hosts:</b> 3\n<b>Expires:</b> 2026-11-27T09:30:00Z\n\n<a href=\"https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030\">Open in Pulsix</a>",
+  "parse_mode": "HTML",
+  "link_preview_options": {
+    "is_disabled": true
+  }
+}

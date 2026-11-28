@@ -1037,6 +1037,22 @@ type RunRequest struct {
 	Payload             []byte             `json:"payload"`
 	TargetID            pgtype.UUID        `json:"target_id"`
 	ApprovedFollowUps   []byte             `json:"approved_follow_ups"`
+	NotifiedWaitingAt   pgtype.Timestamptz `json:"notified_waiting_at"`
+	NotifiedClosedAt    pgtype.Timestamptz `json:"notified_closed_at"`
+}
+
+type RunRequestNotifyChannel struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+}
+
+type RunRequestNotifySetting struct {
+	OrgID                 uuid.UUID   `json:"org_id"`
+	RotationID            pgtype.UUID `json:"rotation_id"`
+	WindowCron            *string     `json:"window_cron"`
+	WindowDurationSeconds *int32      `json:"window_duration_seconds"`
+	WindowTimezone        *string     `json:"window_timezone"`
+	UpdatedAt             time.Time   `json:"updated_at"`
 }
 
 type Schedule struct {

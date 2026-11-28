@@ -1,6 +1,7 @@
 package alertroutes
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -65,6 +66,25 @@ func TestMinOccurrenceGapAnswersAreUnchangedByTheProbeCap(t *testing.T) {
 		}
 		if gap != tc.want {
 			t.Errorf("%s: smallest gap = %s, want %s", tc.spec, gap, tc.want)
+		}
+	}
+}
+
+// Window.Validate is the route's own check, lent to another owner of a
+// delivery window (backlog 2.117).
+func TestWindowValidateIsTheRoutesCheck(t *testing.T) {
+	ok := Window{Cron: "0 7 * * 1-5", Duration: 15 * time.Hour, Timezone: "Europe/Berlin"}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("valid window: %v", err)
+	}
+	for _, w := range []Window{
+		{Cron: "nope", Duration: time.Hour, Timezone: "UTC"},
+		{Cron: "0 7 * * *", Duration: time.Hour, Timezone: "Mars/Olympus"},
+		{Cron: "0 7 * * *", Duration: 0, Timezone: "UTC"},
+		{Cron: "0 7 * * *", Duration: 25 * time.Hour, Timezone: "UTC"},
+	} {
+		if err := w.Validate(); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%+v: %v, want ErrInvalidInput", w, err)
 		}
 	}
 }

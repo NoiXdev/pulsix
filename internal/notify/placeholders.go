@@ -320,6 +320,39 @@ var placeholderFields = map[string]func(Event) (any, bool){
 	"alerts.items_note": func(ev Event) (any, bool) {
 		return alertField(ev.Alerts, func(a AlertBatch) any { return alertTruncationNote(a) })
 	},
+
+	// A run request's announcement and follow-up (backlog 2.117). Like
+	// every other section: names, counts, times and a link, never the
+	// request's reason, extra vars or secrets.
+	"request.id": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.ID.String(), true })
+	},
+	"request.kind": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.Kind, true })
+	},
+	"request.status": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.Status, true })
+	},
+	"request.requested_by": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.RequestedBy, true })
+	},
+	"request.via_token": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.ViaToken, true })
+	},
+	"request.hosts": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) {
+			if r.Hosts == nil {
+				return nil, false
+			}
+			return *r.Hosts, true
+		})
+	},
+	"request.expires_at": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return formatTime(r.ExpiresAt), !r.ExpiresAt.IsZero() })
+	},
+	"request.decided_by": func(ev Event) (any, bool) {
+		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.DecidedBy, r.DecidedBy != "" })
+	},
 }
 
 // formatTime writes an instant as RFC 3339 in UTC: the right default for
@@ -382,7 +415,7 @@ func alertField(a *AlertBatch, get func(AlertBatch) any) (any, bool) {
 // exactly as long as it took a route to name a templated channel.
 func sampleEventKinds() []EventKind {
 	return []EventKind{EventRunFinished, EventScheduleSkipped, EventScheduleFailed,
-		EventDigest, EventAlertBatch, EventTest}
+		EventDigest, EventAlertBatch, EventTest, EventRunRequestWaiting, EventRunRequestClosed}
 }
 
 // sampleEventForKind is sampleEvent() cut down to the sections a real
@@ -391,6 +424,9 @@ func sampleEventKinds() []EventKind {
 func sampleEventForKind(kind EventKind) Event {
 	ev := sampleEvent()
 	ev.Kind = kind
+	if kind != EventRunRequestWaiting && kind != EventRunRequestClosed {
+		ev.Request = nil
+	}
 	switch kind {
 	case EventRunFinished:
 		ev.Decision, ev.Digest, ev.Alerts = nil, nil, nil
@@ -408,6 +444,19 @@ func sampleEventForKind(kind EventKind) Event {
 	case EventTest:
 		ev.Schedule, ev.Template, ev.FollowUpOf, ev.Run, ev.Decision, ev.Digest = nil, nil, nil, nil, nil, nil
 		ev.Alerts, ev.Categories, ev.URL = nil, nil, ""
+	case EventRunRequestWaiting, EventRunRequestClosed:
+		// A request names its template and nothing of a schedule, a run
+		// or an alert (requestnotify builds it); the announcement has no
+		// decider yet.
+		ev.Schedule, ev.FollowUpOf, ev.Run, ev.Decision, ev.Digest, ev.Alerts = nil, nil, nil, nil, nil, nil
+		ev.Categories = nil
+		r := *ev.Request
+		if kind == EventRunRequestWaiting {
+			r.DecidedBy = ""
+		} else {
+			r.Status = "approved"
+		}
+		ev.Request = &r
 	}
 	return ev
 }
@@ -437,6 +486,11 @@ func hostileSampleEventForKind(kind EventKind) Event {
 	}
 	if ev.Digest != nil {
 		ev.Digest.Timezone = hostile
+	}
+	if ev.Request != nil {
+		r := *ev.Request
+		r.Kind, r.Status, r.RequestedBy, r.DecidedBy = hostile, hostile, hostile, hostile
+		ev.Request = &r
 	}
 	if ev.Alerts != nil {
 		items := slices.Clone(ev.Alerts.Items)

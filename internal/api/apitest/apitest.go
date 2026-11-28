@@ -63,6 +63,7 @@ import (
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/repos"
+	"github.com/noixdev/pulsix/internal/requestnotify"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedules"
@@ -891,7 +892,10 @@ func New(t *testing.T, opts ...Option) *Server {
 		Alerts:          s.Alerts,
 		AlertRoutes:     s.AlertRoutes,
 		Oncall:          s.Oncall,
-		Backups:         s.newBackups(),
+		// The run request notification setting (backlog 2.117); its
+		// notifier is not started here, like the other tickers.
+		RunRequestNotify: requestnotify.NewService(requestnotify.NewSQLStore(d)),
+		Backups:          s.newBackups(),
 		// What an enrollment snippet names; tests that need the worker
 		// endpoint disabled clear it through an option.
 		WorkerEndpoint: api.WorkerEndpoint{Addr: "localhost:8444", ServerName: "pulsix-manager"},

@@ -43,6 +43,11 @@ const (
 	EventDigest          EventKind = "digest.weekly"
 	EventTest            EventKind = "test"
 	EventAlertBatch      EventKind = "alert.batch"
+	// EventRunRequestWaiting announces a run request that waits for a
+	// person's approval, EventRunRequestClosed its end once it was
+	// announced: approved, rejected or expired (backlog 2.117).
+	EventRunRequestWaiting EventKind = "run_request.waiting"
+	EventRunRequestClosed  EventKind = "run_request.closed"
 )
 
 // Event is the fixed structure every message is rendered from — the
@@ -64,7 +69,34 @@ type Event struct {
 	Decision   *DecisionSummary `json:"decision,omitempty"`
 	Digest     *DigestSummary   `json:"digest,omitempty"`
 	Alerts     *AlertBatch      `json:"alerts,omitempty"`
+	Request    *RequestSummary  `json:"request,omitempty"`
 	URL        string           `json:"url,omitempty"`
+}
+
+// RequestSummary is a run request as its notifications name it (backlog
+// 2.117): what it asks for, who asked, how many hosts a run reaches, when
+// it expires and who decided it. Never its reason (free text an assistant
+// wrote), its extra vars or overrides, or a secret; the link (Event.URL)
+// leads to the page that shows the rest.
+type RequestSummary struct {
+	ID uuid.UUID `json:"id"`
+	// Kind is the request's kind: run, retry_failed, schedule, trigger,
+	// schedule_review or trigger_review.
+	Kind string `json:"kind"`
+	// Status is pending on the announcement and approved, rejected or
+	// expired on the follow-up.
+	Status string `json:"status"`
+	// RequestedBy is the assistant token's name when ViaToken, else the
+	// person's display name.
+	RequestedBy string `json:"requested_by"`
+	ViaToken    bool   `json:"via_token"`
+	// Hosts is the number of hosts a run or retry targets; nil for the
+	// other kinds and when the run picture could not be resolved.
+	Hosts     *int      `json:"hosts,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// DecidedBy is the deciding person's display name on an approval or
+	// rejection; empty otherwise.
+	DecidedBy string `json:"decided_by,omitempty"`
 }
 
 // OrgRef names the organization a message is about.

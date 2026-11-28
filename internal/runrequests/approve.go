@@ -71,7 +71,18 @@ func (s *Service) Approve(ctx context.Context, orgID, id, by uuid.UUID, fingerpr
 // (approveSchedule); a trigger request may.WriteTemplates or, for a
 // repository sync trigger, may.WriteRepos (approveTrigger); a review the
 // permission its item needs (approveReview).
+//
+// An approval that stands is reported to the decision notifier (backlog
+// 2.117); a refused or reverted one is not.
 func (s *Service) ApproveWith(ctx context.Context, orgID, id, by uuid.UUID, fingerprint string, followUps *[]uuid.UUID, may Approver) (Approved, error) {
+	a, err := s.approveWith(ctx, orgID, id, by, fingerprint, followUps, may)
+	if err == nil {
+		s.notifyDecided(ctx, orgID, id)
+	}
+	return a, err
+}
+
+func (s *Service) approveWith(ctx context.Context, orgID, id, by uuid.UUID, fingerprint string, followUps *[]uuid.UUID, may Approver) (Approved, error) {
 	r, p, current, err := s.Get(ctx, orgID, id)
 	if err != nil {
 		return Approved{}, err

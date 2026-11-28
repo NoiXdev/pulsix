@@ -1,0 +1,9 @@
+[
+  {
+    "json": {
+      "routing_key": "R0123456789abcdef0123456789abcde",
+      "event_action": "resolve",
+      "dedup_key": "pulsix:run-request:00000000-0000-7000-8000-000000000030"
+    }
+  }
+]
