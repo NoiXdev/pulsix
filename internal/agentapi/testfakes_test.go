@@ -344,7 +344,7 @@ func (f *fakeAgentStore) Touch(_ context.Context, serial, version string) error 
 
 // Heartbeat is Touch plus the secrets and local checks reports, which it
 // records and stores on the agent row the way the SQL store does.
-func (f *fakeAgentStore) Heartbeat(ctx context.Context, serial, version string, secrets agents.SecretsReport, local agents.LocalChecksReport, probesSupported bool, statusPage *string) (agents.Names, error) {
+func (f *fakeAgentStore) Heartbeat(ctx context.Context, serial, version string, secrets agents.SecretsReport, local agents.LocalChecksReport, probesSupported bool, statusPage *string, drops agents.ResultDrops) (agents.Names, error) {
 	if err := f.Touch(ctx, serial, version); err != nil {
 		return agents.Names{}, err
 	}
@@ -358,6 +358,10 @@ func (f *fakeAgentStore) Heartbeat(ctx context.Context, serial, version string, 
 			f.agentsR[i].Secrets = secrets
 			f.agentsR[i].LocalChecks = local
 			f.agentsR[i].StatusPage = statusPage
+			f.agentsR[i].Drops = drops.Totals
+			if drops.Loss != nil {
+				f.agentsR[i].LastCheckLoss = drops.Loss
+			}
 			return agents.Names{Org: "Org " + f.agentsR[i].OrgID.String(), Host: "Host " + f.agentsR[i].HostID.String()}, nil
 		}
 	}

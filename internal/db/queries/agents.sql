@@ -71,8 +71,9 @@ ORDER BY h.agent_name;
 -- carries the previous serials — the service marks the old one revoked in
 -- the same transaction. Like last_seen, the configuration check (00089)
 -- starts over: the new registration has not been compared yet. The
--- agent's reports — secrets (00086), local checks (00095) and the status
--- page mode (00138), which the heartbeat writes together — start over on a re-enrollment, which may be
+-- agent's reports — secrets (00086), local checks (00095), the status
+-- page mode (00138) and the result drops (00144), which the heartbeat
+-- writes together — start over on a re-enrollment, which may be
 -- another agent, and are kept when keep_reports is set: a certificate
 -- renewal is the same agent on a new serial, so what it last said about
 -- its agent.yaml still holds, and resetting would leave its local checks
@@ -99,6 +100,12 @@ SET agent_name = EXCLUDED.agent_name, cert_serial = EXCLUDED.cert_serial,
     local_checks = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.local_checks END,
     local_check_problems = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.local_check_problems END,
     status_page = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.status_page END,
+    result_drops_since = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.result_drops_since END,
+    dropped_check_results = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.dropped_check_results END,
+    dropped_probe_results = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.dropped_probe_results END,
+    check_loss_count = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.check_loss_count END,
+    check_loss_oldest = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.check_loss_oldest END,
+    check_loss_newest = CASE WHEN sqlc.arg(keep_reports)::boolean THEN host_agents.check_loss_newest END,
     config_version = NULL, config_expected = NULL, config_checked_at = NULL
 RETURNING *;
 
@@ -160,11 +167,22 @@ WHERE cert_serial = sqlc.arg(serial);
 -- an agent older than the page. The statement answers with the names of
 -- the agent's organization and host, which the manager sends back on the
 -- heartbeat's ack for the agent's status page; no row for an unknown
--- serial, which the caller treats as no names.
+-- serial, which the caller treats as no names. The result drops (00144,
+-- backlog 3.27): the totals are replaced as sent, NULL from an agent older
+-- than the count; the latest check loss only by a heartbeat that carries
+-- one, so it outlives the agent's restart.
 WITH updated AS (
 UPDATE host_agents SET last_seen = now(), version = sqlc.arg(version),
   probes_supported = sqlc.arg(probes_supported),
   status_page = sqlc.narg(status_page),
+  result_drops_since = sqlc.narg(result_drops_since)::timestamptz,
+  dropped_check_results = sqlc.narg(dropped_check_results)::bigint,
+  dropped_probe_results = sqlc.narg(dropped_probe_results)::bigint,
+  check_loss_count = COALESCE(sqlc.narg(check_loss_count)::bigint, check_loss_count),
+  check_loss_oldest = CASE WHEN sqlc.narg(check_loss_count)::bigint IS NULL
+    THEN check_loss_oldest ELSE sqlc.narg(check_loss_oldest)::timestamptz END,
+  check_loss_newest = CASE WHEN sqlc.narg(check_loss_count)::bigint IS NULL
+    THEN check_loss_newest ELSE sqlc.narg(check_loss_newest)::timestamptz END,
   secret_names = sqlc.narg(secret_names)::text[], secrets_state = sqlc.narg(secrets_state),
   local_checks = CASE WHEN local_checks IS DISTINCT FROM sqlc.narg(local_checks)::jsonb
     THEN sqlc.narg(local_checks)::jsonb ELSE local_checks END,

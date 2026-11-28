@@ -186,7 +186,7 @@ func (q *Queries) GetAgentEnrollmentOrg(ctx context.Context, id uuid.UUID) (uuid
 }
 
 const getHostAgent = `-- name: GetHostAgent :one
-SELECT h.host_id, h.org_id, h.agent_name, h.cert_serial, h.last_seen, h.version, h.created_at, h.secret_names, h.secrets_state, h.connected_since, h.config_version, h.config_expected, h.config_checked_at, h.online_since, h.local_checks, h.local_check_problems, h.probes_supported, h.heartbeat_interval_s, h.status_page, c.not_after AS cert_not_after, ho.name AS host_name
+SELECT h.host_id, h.org_id, h.agent_name, h.cert_serial, h.last_seen, h.version, h.created_at, h.secret_names, h.secrets_state, h.connected_since, h.config_version, h.config_expected, h.config_checked_at, h.online_since, h.local_checks, h.local_check_problems, h.probes_supported, h.heartbeat_interval_s, h.status_page, h.result_drops_since, h.dropped_check_results, h.dropped_probe_results, h.check_loss_count, h.check_loss_oldest, h.check_loss_newest, c.not_after AS cert_not_after, ho.name AS host_name
 FROM host_agents h
 JOIN hosts ho ON ho.org_id = h.org_id AND ho.id = h.host_id
 LEFT JOIN agent_certificates c ON c.serial = h.cert_serial
@@ -229,6 +229,12 @@ func (q *Queries) GetHostAgent(ctx context.Context, arg GetHostAgentParams) (Get
 		&i.HostAgent.ProbesSupported,
 		&i.HostAgent.HeartbeatIntervalS,
 		&i.HostAgent.StatusPage,
+		&i.HostAgent.ResultDropsSince,
+		&i.HostAgent.DroppedCheckResults,
+		&i.HostAgent.DroppedProbeResults,
+		&i.HostAgent.CheckLossCount,
+		&i.HostAgent.CheckLossOldest,
+		&i.HostAgent.CheckLossNewest,
 		&i.CertNotAfter,
 		&i.HostName,
 	)
@@ -306,7 +312,7 @@ func (q *Queries) ListAgentLocalChecks(ctx context.Context, arg ListAgentLocalCh
 }
 
 const listHostAgents = `-- name: ListHostAgents :many
-SELECT h.host_id, h.org_id, h.agent_name, h.cert_serial, h.last_seen, h.version, h.created_at, h.secret_names, h.secrets_state, h.connected_since, h.config_version, h.config_expected, h.config_checked_at, h.online_since, h.local_checks, h.local_check_problems, h.probes_supported, h.heartbeat_interval_s, h.status_page, c.not_after AS cert_not_after, ho.name AS host_name
+SELECT h.host_id, h.org_id, h.agent_name, h.cert_serial, h.last_seen, h.version, h.created_at, h.secret_names, h.secrets_state, h.connected_since, h.config_version, h.config_expected, h.config_checked_at, h.online_since, h.local_checks, h.local_check_problems, h.probes_supported, h.heartbeat_interval_s, h.status_page, h.result_drops_since, h.dropped_check_results, h.dropped_probe_results, h.check_loss_count, h.check_loss_oldest, h.check_loss_newest, c.not_after AS cert_not_after, ho.name AS host_name
 FROM host_agents h
 JOIN hosts ho ON ho.org_id = h.org_id AND ho.id = h.host_id
 LEFT JOIN agent_certificates c ON c.serial = h.cert_serial
@@ -352,6 +358,12 @@ func (q *Queries) ListHostAgents(ctx context.Context, orgID uuid.UUID) ([]ListHo
 			&i.HostAgent.ProbesSupported,
 			&i.HostAgent.HeartbeatIntervalS,
 			&i.HostAgent.StatusPage,
+			&i.HostAgent.ResultDropsSince,
+			&i.HostAgent.DroppedCheckResults,
+			&i.HostAgent.DroppedProbeResults,
+			&i.HostAgent.CheckLossCount,
+			&i.HostAgent.CheckLossOldest,
+			&i.HostAgent.CheckLossNewest,
 			&i.CertNotAfter,
 			&i.HostName,
 		); err != nil {
@@ -687,23 +699,31 @@ WITH updated AS (
 UPDATE host_agents SET last_seen = now(), version = $1,
   probes_supported = $2,
   status_page = $3,
-  secret_names = $4::text[], secrets_state = $5,
-  local_checks = CASE WHEN local_checks IS DISTINCT FROM $6::jsonb
-    THEN $6::jsonb ELSE local_checks END,
-  local_check_problems = CASE WHEN local_check_problems IS DISTINCT FROM $7::text[]
-    THEN $7::text[] ELSE local_check_problems END,
+  result_drops_since = $4::timestamptz,
+  dropped_check_results = $5::bigint,
+  dropped_probe_results = $6::bigint,
+  check_loss_count = COALESCE($7::bigint, check_loss_count),
+  check_loss_oldest = CASE WHEN $7::bigint IS NULL
+    THEN check_loss_oldest ELSE $8::timestamptz END,
+  check_loss_newest = CASE WHEN $7::bigint IS NULL
+    THEN check_loss_newest ELSE $9::timestamptz END,
+  secret_names = $10::text[], secrets_state = $11,
+  local_checks = CASE WHEN local_checks IS DISTINCT FROM $12::jsonb
+    THEN $12::jsonb ELSE local_checks END,
+  local_check_problems = CASE WHEN local_check_problems IS DISTINCT FROM $13::text[]
+    THEN $13::text[] ELSE local_check_problems END,
   connected_since = CASE
     WHEN connected_since IS NULL
       OR (last_seen IS NOT NULL
-          AND last_seen < now() - make_interval(secs => $8::double precision))
+          AND last_seen < now() - make_interval(secs => $14::double precision))
     THEN now() ELSE connected_since END,
   online_since = CASE
     WHEN last_seen IS NULL OR online_since IS NULL
-      OR last_seen < now() - make_interval(secs => LEAST($9::double precision,
-          GREATEST($10::double precision,
-            $11::double precision * COALESCE(heartbeat_interval_s, 0))))
+      OR last_seen < now() - make_interval(secs => LEAST($15::double precision,
+          GREATEST($16::double precision,
+            $17::double precision * COALESCE(heartbeat_interval_s, 0))))
     THEN now() ELSE online_since END
-WHERE cert_serial = $12
+WHERE cert_serial = $18
 RETURNING org_id, host_id
 )
 SELECT o.name AS org_name, h.name AS host_name
@@ -713,18 +733,24 @@ JOIN hosts h ON h.org_id = u.org_id AND h.id = u.host_id
 `
 
 type RecordAgentHeartbeatParams struct {
-	Version                   string   `json:"version"`
-	ProbesSupported           bool     `json:"probes_supported"`
-	StatusPage                *string  `json:"status_page"`
-	SecretNames               []string `json:"secret_names"`
-	SecretsState              *string  `json:"secrets_state"`
-	LocalChecks               []byte   `json:"local_checks"`
-	LocalCheckProblems        []string `json:"local_check_problems"`
-	ReconnectGapSeconds       float64  `json:"reconnect_gap_seconds"`
-	BufferWindowSeconds       float64  `json:"buffer_window_seconds"`
-	OnlineWindowFloorSeconds  float64  `json:"online_window_floor_seconds"`
-	HeartbeatsPerOnlineWindow float64  `json:"heartbeats_per_online_window"`
-	Serial                    string   `json:"serial"`
+	Version                   string             `json:"version"`
+	ProbesSupported           bool               `json:"probes_supported"`
+	StatusPage                *string            `json:"status_page"`
+	ResultDropsSince          pgtype.Timestamptz `json:"result_drops_since"`
+	DroppedCheckResults       *int64             `json:"dropped_check_results"`
+	DroppedProbeResults       *int64             `json:"dropped_probe_results"`
+	CheckLossCount            *int64             `json:"check_loss_count"`
+	CheckLossOldest           pgtype.Timestamptz `json:"check_loss_oldest"`
+	CheckLossNewest           pgtype.Timestamptz `json:"check_loss_newest"`
+	SecretNames               []string           `json:"secret_names"`
+	SecretsState              *string            `json:"secrets_state"`
+	LocalChecks               []byte             `json:"local_checks"`
+	LocalCheckProblems        []string           `json:"local_check_problems"`
+	ReconnectGapSeconds       float64            `json:"reconnect_gap_seconds"`
+	BufferWindowSeconds       float64            `json:"buffer_window_seconds"`
+	OnlineWindowFloorSeconds  float64            `json:"online_window_floor_seconds"`
+	HeartbeatsPerOnlineWindow float64            `json:"heartbeats_per_online_window"`
+	Serial                    string             `json:"serial"`
 }
 
 type RecordAgentHeartbeatRow struct {
@@ -745,12 +771,21 @@ type RecordAgentHeartbeatRow struct {
 // an agent older than the page. The statement answers with the names of
 // the agent's organization and host, which the manager sends back on the
 // heartbeat's ack for the agent's status page; no row for an unknown
-// serial, which the caller treats as no names.
+// serial, which the caller treats as no names. The result drops (00144,
+// backlog 3.27): the totals are replaced as sent, NULL from an agent older
+// than the count; the latest check loss only by a heartbeat that carries
+// one, so it outlives the agent's restart.
 func (q *Queries) RecordAgentHeartbeat(ctx context.Context, arg RecordAgentHeartbeatParams) (RecordAgentHeartbeatRow, error) {
 	row := q.db.QueryRow(ctx, recordAgentHeartbeat,
 		arg.Version,
 		arg.ProbesSupported,
 		arg.StatusPage,
+		arg.ResultDropsSince,
+		arg.DroppedCheckResults,
+		arg.DroppedProbeResults,
+		arg.CheckLossCount,
+		arg.CheckLossOldest,
+		arg.CheckLossNewest,
 		arg.SecretNames,
 		arg.SecretsState,
 		arg.LocalChecks,
@@ -917,8 +952,14 @@ SET agent_name = EXCLUDED.agent_name, cert_serial = EXCLUDED.cert_serial,
     local_checks = CASE WHEN $7::boolean THEN host_agents.local_checks END,
     local_check_problems = CASE WHEN $7::boolean THEN host_agents.local_check_problems END,
     status_page = CASE WHEN $7::boolean THEN host_agents.status_page END,
+    result_drops_since = CASE WHEN $7::boolean THEN host_agents.result_drops_since END,
+    dropped_check_results = CASE WHEN $7::boolean THEN host_agents.dropped_check_results END,
+    dropped_probe_results = CASE WHEN $7::boolean THEN host_agents.dropped_probe_results END,
+    check_loss_count = CASE WHEN $7::boolean THEN host_agents.check_loss_count END,
+    check_loss_oldest = CASE WHEN $7::boolean THEN host_agents.check_loss_oldest END,
+    check_loss_newest = CASE WHEN $7::boolean THEN host_agents.check_loss_newest END,
     config_version = NULL, config_expected = NULL, config_checked_at = NULL
-RETURNING host_id, org_id, agent_name, cert_serial, last_seen, version, created_at, secret_names, secrets_state, connected_since, config_version, config_expected, config_checked_at, online_since, local_checks, local_check_problems, probes_supported, heartbeat_interval_s, status_page
+RETURNING host_id, org_id, agent_name, cert_serial, last_seen, version, created_at, secret_names, secrets_state, connected_since, config_version, config_expected, config_checked_at, online_since, local_checks, local_check_problems, probes_supported, heartbeat_interval_s, status_page, result_drops_since, dropped_check_results, dropped_probe_results, check_loss_count, check_loss_oldest, check_loss_newest
 `
 
 type UpsertHostAgentParams struct {
@@ -937,8 +978,9 @@ type UpsertHostAgentParams struct {
 // carries the previous serials — the service marks the old one revoked in
 // the same transaction. Like last_seen, the configuration check (00089)
 // starts over: the new registration has not been compared yet. The
-// agent's reports — secrets (00086), local checks (00095) and the status
-// page mode (00138), which the heartbeat writes together — start over on a re-enrollment, which may be
+// agent's reports — secrets (00086), local checks (00095), the status
+// page mode (00138) and the result drops (00144), which the heartbeat
+// writes together — start over on a re-enrollment, which may be
 // another agent, and are kept when keep_reports is set: a certificate
 // renewal is the same agent on a new serial, so what it last said about
 // its agent.yaml still holds, and resetting would leave its local checks
@@ -982,6 +1024,12 @@ func (q *Queries) UpsertHostAgent(ctx context.Context, arg UpsertHostAgentParams
 		&i.ProbesSupported,
 		&i.HeartbeatIntervalS,
 		&i.StatusPage,
+		&i.ResultDropsSince,
+		&i.DroppedCheckResults,
+		&i.DroppedProbeResults,
+		&i.CheckLossCount,
+		&i.CheckLossOldest,
+		&i.CheckLossNewest,
 	)
 	return i, err
 }

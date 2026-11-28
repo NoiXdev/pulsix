@@ -217,7 +217,7 @@ func (f *integAgentStore) Touch(_ context.Context, serial, version string) error
 
 // Heartbeat records like Touch: this harness asserts that heartbeats
 // arrive, not what they report about the agent.yaml file.
-func (f *integAgentStore) Heartbeat(ctx context.Context, serial, version string, _ agents.SecretsReport, _ agents.LocalChecksReport, _ bool, _ *string) (agents.Names, error) {
+func (f *integAgentStore) Heartbeat(ctx context.Context, serial, version string, _ agents.SecretsReport, _ agents.LocalChecksReport, _ bool, _ *string, _ agents.ResultDrops) (agents.Names, error) {
 	return agents.Names{}, f.Touch(ctx, serial, version)
 }
 

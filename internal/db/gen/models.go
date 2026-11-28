@@ -450,25 +450,31 @@ type Host struct {
 }
 
 type HostAgent struct {
-	HostID             uuid.UUID          `json:"host_id"`
-	OrgID              uuid.UUID          `json:"org_id"`
-	AgentName          string             `json:"agent_name"`
-	CertSerial         string             `json:"cert_serial"`
-	LastSeen           pgtype.Timestamptz `json:"last_seen"`
-	Version            string             `json:"version"`
-	CreatedAt          time.Time          `json:"created_at"`
-	SecretNames        []string           `json:"secret_names"`
-	SecretsState       *string            `json:"secrets_state"`
-	ConnectedSince     pgtype.Timestamptz `json:"connected_since"`
-	ConfigVersion      *string            `json:"config_version"`
-	ConfigExpected     *string            `json:"config_expected"`
-	ConfigCheckedAt    pgtype.Timestamptz `json:"config_checked_at"`
-	OnlineSince        pgtype.Timestamptz `json:"online_since"`
-	LocalChecks        []byte             `json:"local_checks"`
-	LocalCheckProblems []string           `json:"local_check_problems"`
-	ProbesSupported    bool               `json:"probes_supported"`
-	HeartbeatIntervalS *int32             `json:"heartbeat_interval_s"`
-	StatusPage         *string            `json:"status_page"`
+	HostID              uuid.UUID          `json:"host_id"`
+	OrgID               uuid.UUID          `json:"org_id"`
+	AgentName           string             `json:"agent_name"`
+	CertSerial          string             `json:"cert_serial"`
+	LastSeen            pgtype.Timestamptz `json:"last_seen"`
+	Version             string             `json:"version"`
+	CreatedAt           time.Time          `json:"created_at"`
+	SecretNames         []string           `json:"secret_names"`
+	SecretsState        *string            `json:"secrets_state"`
+	ConnectedSince      pgtype.Timestamptz `json:"connected_since"`
+	ConfigVersion       *string            `json:"config_version"`
+	ConfigExpected      *string            `json:"config_expected"`
+	ConfigCheckedAt     pgtype.Timestamptz `json:"config_checked_at"`
+	OnlineSince         pgtype.Timestamptz `json:"online_since"`
+	LocalChecks         []byte             `json:"local_checks"`
+	LocalCheckProblems  []string           `json:"local_check_problems"`
+	ProbesSupported     bool               `json:"probes_supported"`
+	HeartbeatIntervalS  *int32             `json:"heartbeat_interval_s"`
+	StatusPage          *string            `json:"status_page"`
+	ResultDropsSince    pgtype.Timestamptz `json:"result_drops_since"`
+	DroppedCheckResults *int64             `json:"dropped_check_results"`
+	DroppedProbeResults *int64             `json:"dropped_probe_results"`
+	CheckLossCount      *int64             `json:"check_loss_count"`
+	CheckLossOldest     pgtype.Timestamptz `json:"check_loss_oldest"`
+	CheckLossNewest     pgtype.Timestamptz `json:"check_loss_newest"`
 }
 
 type HostConnectionTest struct {

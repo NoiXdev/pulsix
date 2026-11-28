@@ -95,6 +95,14 @@ type Agent struct {
 	// when the agent never reported one (older than the page, or no
 	// heartbeat since it enrolled). Reads fill it.
 	StatusPage *string
+	// Drops is what the agent last reported it dropped from its disconnect
+	// buffers since it started (backlog 3.27): nil when it never reported
+	// (older than the count, or no heartbeat since it enrolled), which is
+	// not zero. LastCheckLoss is its latest loss of check results, kept
+	// across the agent's restarts; nil when none was reported. Reads fill
+	// both.
+	Drops         *DropTotals
+	LastCheckLoss *CheckLoss
 }
 
 // StatusPageMode is whether an agent's local status page is on, and where,
@@ -289,7 +297,9 @@ type Store interface {
 	// "unknown" (NULL), replacing any earlier one. It answers with the
 	// names of the agent's organization and host; an unknown serial writes
 	// nothing and answers no names, without an error.
-	Heartbeat(ctx context.Context, serial, version string, secrets SecretsReport, local LocalChecksReport, probesSupported bool, statusPage *string) (Names, error)
+	// The result drops (00144, backlog 3.27) are written with it: absent
+	// totals as NULL, an absent loss keeps the stored one.
+	Heartbeat(ctx context.Context, serial, version string, secrets SecretsReport, local LocalChecksReport, probesSupported bool, statusPage *string, drops ResultDrops) (Names, error)
 	// LocalChecksByHosts reads the local checks reports of the listed
 	// hosts' agents, org-scoped; a host without an agent has no entry.
 	LocalChecksByHosts(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID) (map[uuid.UUID]LocalChecksReport, error)
@@ -638,6 +648,9 @@ type HeartbeatReport struct {
 	// StatusPage is the agent's status page mode; an unknown or empty one
 	// is stored as unknown.
 	StatusPage StatusPageMode
+	// Drops is the agent's report on its dropped results; nil from an
+	// agent older than it (backlog 3.27).
+	Drops *DropsInput
 }
 
 // Heartbeat records a heartbeat message: last_seen becomes now, version
@@ -664,7 +677,7 @@ func (s *Service) RecordHeartbeat(ctx context.Context, serial string, r Heartbea
 		logDroppedLocalChecks(ctx, s.log, serial, dropped)
 	}
 	return s.store.Heartbeat(ctx, serial, boundVersion(r.Version), secretsReportOf(r.SecretNames, r.SecretsState), local,
-		r.ProbesSupported, r.StatusPage.stored())
+		r.ProbesSupported, r.StatusPage.stored(), resultDropsOf(r.Drops))
 }
 
 // List returns orgID's agents ordered by agent name.
