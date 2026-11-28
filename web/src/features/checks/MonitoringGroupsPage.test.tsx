@@ -62,6 +62,15 @@ describe('MonitoringGroupsPage', () => {
     expect(screen.getByText('20')).toBeInTheDocument();
   });
 
+  it('names a group without a selector as manual members only', async () => {
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group({ selector: '' })] },
+    });
+    renderPage();
+    expect(await screen.findByText('Manual members only')).toBeInTheDocument();
+  });
+
   it('shows a viewer the groups and their hosts but no write affordances', async () => {
     const user = userEvent.setup();
     mockApi({

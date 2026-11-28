@@ -599,6 +599,7 @@ export const enChecks = {
     selectorHint:
       'Conditions joined with and: key = value, key != value, key in (a, b) or key exists, on the hosts’ tags. host.kind = server or host.kind = client selects by host kind; a tag named kind is still kind = …. Leave it empty for a group of hosts you pick by hand under Hosts.',
     typeSelector: 'Type a selector to see which hosts it matches.',
+    manualOnly: 'Manual members only',
     previewSource: { added: 'added', excluded: 'excluded' },
     members: {
       action: 'Hosts',

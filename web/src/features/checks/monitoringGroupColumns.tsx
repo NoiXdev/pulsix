@@ -28,7 +28,13 @@ export function monitoringGroupColumns(t: Messages): DataListColumn<MonitoringGr
       sortKey: 'selector',
       sortValue: (r) => r.selector,
       defaultVisible: true,
-      render: (r) => <Tag className="truncate">{r.selector}</Tag>,
+      // An empty selector is a group of hand-picked hosts (backlog 4.1).
+      render: (r) =>
+        r.selector === '' ? (
+          <span className="block truncate text-xs italic text-muted-foreground">{t.checks.groups.manualOnly}</span>
+        ) : (
+          <Tag className="truncate">{r.selector}</Tag>
+        ),
     },
     {
       id: 'priority',

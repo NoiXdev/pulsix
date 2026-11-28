@@ -131,7 +131,7 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("created monitoring group %q (%s)", g.Name, g.Selector))
+		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("created monitoring group %q (%s)", g.Name, auditSelector(g.Selector)))
 		// No push: a group nothing is bound to yet cannot change any
 		// host's resolved set, whatever its selector matches. The write
 		// that binds a definition to it is what pushes — the same rule
@@ -170,7 +170,7 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("updated monitoring group %q (%s, priority %d)", g.Name, g.Selector, g.Priority))
+		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("updated monitoring group %q (%s, priority %d)", g.Name, auditSelector(g.Selector), g.Priority))
 		pushAffected(ctx, deps, scope.OrgID, affected)
 		out := &monitoringGroupOutput{}
 		out.Body.Group = toMonitoringGroupDTO(g)
@@ -271,4 +271,13 @@ func hostsByID(ctx context.Context, deps Deps, orgID uuid.UUID) (map[uuid.UUID]h
 type hostSummary struct {
 	Name      string
 	Monitored bool
+}
+
+// auditSelector is a group's selector as an audit summary names it: an
+// empty one is a group of manually added hosts only (backlog 4.1).
+func auditSelector(sel string) string {
+	if sel == "" {
+		return "manual members only"
+	}
+	return sel
 }

@@ -172,6 +172,15 @@ func (f checksFixture) activityHas(t *testing.T, s string) bool {
 func TestMonitoringGroupManualOnly(t *testing.T) {
 	f := newChecksFixture(t, "members-manual")
 	g := f.createGroup(t, map[string]any{"name": "pets", "selector": ""})
+	if !f.activityHas(t, `created monitoring group "pets" (manual members only)`) {
+		t.Fatal("the audit summary of a group without a selector does not say it has manual members only")
+	}
+	if resp := requestJSON(t, f.operatorC, http.MethodPut, f.groupsURL()+"/"+g.ID, map[string]any{"name": "pets", "selector": "", "priority": 2}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("update = %d", resp.StatusCode)
+	}
+	if !f.activityHas(t, `updated monitoring group "pets" (manual members only, priority 2)`) {
+		t.Fatal("the update's audit summary does not say it has manual members only")
+	}
 	if got := f.members(t, f.viewerC, g.ID); got.Count != 0 || len(got.Hosts) != 0 {
 		t.Fatalf("members of an empty selector = %+v, want none", got)
 	}
