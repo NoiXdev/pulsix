@@ -80,6 +80,33 @@ message Heartbeat {
   // Whether the agent's local status page is on, and where (backlog
   // 3.132). UNSPECIFIED from an agent older than the page.
   StatusPageMode status_page = 9;
+  // The results this agent process dropped from its disconnect buffers
+  // since it started (backlog 3.27). Absent from an agent older than the
+  // count, which is "not reported", not zero.
+  ResultDrops result_drops = 10;
+}
+
+// ResultDrops counts the results the agent dropped without sending them:
+// its buffer overflowed while it was disconnected, or a reconnect's replay
+// failed and the put-back aged out. The counts run from since; a later
+// since than the last report means the agent restarted and began again.
+message ResultDrops {
+  google.protobuf.Timestamp since = 1;
+  // The host's own check results.
+  uint64 check_results = 2;
+  // Probe results for other hosts' synthetic checks.
+  uint64 probe_results = 3;
+  // The latest loss of check results: those dropped between two
+  // successful reconnects. Absent when none was dropped since since.
+  ResultLoss last_check_loss = 4;
+}
+
+// ResultLoss is one loss of results: how many, and the oldest and newest
+// of their own timestamps (the agent's clock, as the samples carry it).
+message ResultLoss {
+  uint64 count = 1;
+  google.protobuf.Timestamp oldest = 2;
+  google.protobuf.Timestamp newest = 3;
 }
 
 // StatusPageMode is the state of the agent's local status page. Only the
