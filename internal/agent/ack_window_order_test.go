@@ -229,3 +229,33 @@ func (s *syncWriter) String() string {
 	defer s.mu.Unlock()
 	return s.w.String()
 }
+
+// TestAStalledWindowPausesOnceForAllItsWaiters (backlog 3.136 re-review
+// R1-N1): when acknowledgements stop altogether, the safety net is one
+// window-wide wait, as R8 says — each probeAckWait without an
+// acknowledgement frees the window once, letting probeAckWindow messages
+// through, not one resync per waiting message.
+func TestAStalledWindowPausesOnceForAllItsWaiters(t *testing.T) {
+	const waiters = 6
+	clock := &fakeClock{}
+	w := newAckWindow(clock.start, slog.New(slog.DiscardHandler))
+	w.sent()
+	w.sent()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for range waiters {
+		go func() { _ = w.reserve(ctx) }()
+	}
+	waitFor(t, routeWait, func() bool { return w.waiting() == waiters })
+	for round := 1; round <= 2; round++ {
+		clock.advance(probeAckWait)
+		want := waiters - round*probeAckWindow
+		waitFor(t, routeWait, func() bool { return w.resyncCount() >= round && w.waiting() <= want })
+		if got := w.waiting(); got != want {
+			t.Fatalf("after %d stalled waits %d messages still wait, want %d: each wait must free the window once", round, got, want)
+		}
+		if got := w.resyncCount(); got != round {
+			t.Fatalf("resyncs after %d stalled waits = %d, want %d", round, got, round)
+		}
+	}
+}
