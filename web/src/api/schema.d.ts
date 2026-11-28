@@ -8817,7 +8817,7 @@ export interface components {
             /** @description form or expression */
             mode: string;
             name: string;
-            /** @description Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; no window functions). Update replaces the whole rule, so an update without it judges the combined result again */
+            /** @description Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; window functions read that vantage point's own history). Update replaces the whole rule, so an update without it judges the combined result again */
             per_vantage?: boolean;
             /** @description One of org, group, host, item */
             scope: string;

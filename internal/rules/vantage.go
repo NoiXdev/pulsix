@@ -22,11 +22,17 @@ var vantagePattern = regexp.MustCompile(`^(manager|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a
 
 // validateVantage checks a rule's per-vantage choice (backlog 3.77, plan
 // R3, R4): only a metric of a plugin with agent vantage points can be
-// judged per vantage, without window functions (per-vantage history is not
-// aggregated per tick), and a vantage filter is "manager" or a canonical
+// judged per vantage, and a vantage filter is "manager" or a canonical
 // host id on a per-vantage rule only. The filter is checked for its form
 // alone: a host deleted later leaves a rule that matches nothing.
-func validateVantage(in RuleInput, plugin string, trees ...Node) error {
+//
+// Window functions are allowed (backlog 3.140): a vantage's window reads
+// that vantage's own series in probe_samples, which holds every reading a
+// vantage reports — the combined result is a copy of one vantage's round
+// (probes.combineVantages) — so every metric a window may name here (a
+// numeric one of the rule's own, vantage-capable check, buildRule's other
+// checks) has a series per vantage, and no metric needs refusing.
+func validateVantage(in RuleInput, plugin string) error {
 	if in.Vantage != "" {
 		if !in.PerVantage {
 			return invalidf("vantage is only for a per_vantage rule")
@@ -40,11 +46,6 @@ func validateVantage(in RuleInput, plugin string, trees ...Node) error {
 	}
 	if !checkplugins.SupportsVantages(plugin) {
 		return invalidf("per_vantage is only for a metric of a check probed from several vantage points; %q is not", plugin)
-	}
-	for _, tree := range trees {
-		if len(WindowKeys(tree)) > 0 {
-			return invalidf("window functions are not available in a per_vantage rule; use for_duration")
-		}
 	}
 	return nil
 }

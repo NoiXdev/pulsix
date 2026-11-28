@@ -89,18 +89,56 @@ func TestEvaluateDropsVanishedVantageStates(t *testing.T) {
 	}
 }
 
-// TestWindowRequestsSkipVantageTuples: a per-vantage rule has no window
-// (validation refuses one); were it to carry one, no window would be
-// fetched for a vantage tuple from the combined samples.
-func TestWindowRequestsSkipVantageTuples(t *testing.T) {
+// TestWindowRequestsCarryTheVantage (backlog 3.140, R1): a per-vantage
+// rule's window is requested once per vantage it judges, each request
+// naming its vantage, and a combined rule's identical window stays a
+// separate request on the combined series.
+func TestWindowRequestsCarryTheVantage(t *testing.T) {
 	r := slowFromAnywhere()
 	r.Trigger = compare(">", window("http.response_ms", "avg", 300), number(500))
+	combined := evalRule(uuid.MustParse("66666666-6666-4666-8666-666666666666"), webT, rules.SeverityCrit, r.Trigger)
+	combined.CheckKey = "http"
 	got := rules.WindowRequests(rules.Snapshot{
-		Now:       at(10),
-		Tuples:    []rules.TupleSnapshot{snap(webManagerT, 900, at(10), oneMin)},
-		Effective: []rules.Effective{eff(r, webManagerT)},
+		Now: at(10),
+		Tuples: []rules.TupleSnapshot{
+			snap(webT, 120, at(10), oneMin), snap(webManagerT, 900, at(10), oneMin), snap(webAgentT, 80, at(10), oneMin),
+		},
+		Effective: []rules.Effective{eff(combined, webT), eff(r, webManagerT), eff(r, webAgentT)},
 	})
-	if len(got) != 0 {
-		t.Fatalf("window requests = %+v, want none", got)
+	item := rules.ItemKey{CheckKey: "web"}
+	want := []rules.WindowRequest{
+		{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300},
+		{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300, Vantage: "manager"},
+		{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300, Vantage: webAgent},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("window requests = %+v, want %+v", got, want)
+	}
+}
+
+// TestEvaluateJudgesEachVantageOnItsOwnWindow (R1, R4): each vantage reads
+// its own window — the manager's slow average fires — and a vantage whose
+// window held no sample does not match, though the combined series' same
+// window would.
+func TestEvaluateJudgesEachVantageOnItsOwnWindow(t *testing.T) {
+	r := slowFromAnywhere()
+	r.Trigger = compare(">", window("http.response_ms", "avg", 300), number(500))
+	item := rules.ItemKey{CheckKey: "web"}
+	res := rules.Evaluate(rules.Snapshot{
+		Now:       at(10),
+		Tuples:    []rules.TupleSnapshot{snap(webManagerT, 100, at(10), oneMin), snap(webAgentT, 100, at(10), oneMin)},
+		Effective: []rules.Effective{eff(r, webManagerT), eff(r, webAgentT)},
+		Windows: map[rules.WindowRequest]float64{
+			{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300, Vantage: "manager"}: 900,
+			{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300}:                     900,
+		},
+	})
+	got := map[rules.Tuple]rules.State{}
+	for _, st := range res.States {
+		got[st.Tuple] = st.State
+	}
+	want := map[rules.Tuple]rules.State{webManagerT: rules.StateCrit, webAgentT: rules.StateOK}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("states = %v, want %v", got, want)
 	}
 }

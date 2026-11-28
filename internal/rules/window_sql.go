@@ -71,18 +71,24 @@ import (
 // statement and so postponing the host's every rule while it stays in
 // the window. NaN sorts above every number in PostgreSQL, so BETWEEN
 // leaves it out too.
-const windowStatement = `
-SELECT idx, value FROM (
-  SELECT r.idx AS idx,
-         CASE r.agg
-           WHEN 'avg'  THEN a.avg_value
-           WHEN 'min'  THEN a.min_value
-           WHEN 'max'  THEN a.max_value
-           WHEN 'rate' THEN (a.last_value - a.first_value) / NULLIF(r.seconds, 0)
-         END AS value
-  FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::double precision[])
-       WITH ORDINALITY AS r(check_key, item, metric, agg, from_at, seconds, idx)
-  CROSS JOIN LATERAL (
+//
+// The requests carry a vantage too (backlog 3.140): "" is the combined
+// series, check_samples, as above; a vantage point reads its own series,
+// probe_samples, through probe_samples_lookup_idx (org_id, host_id,
+// check_key, vantage, item, metric, at DESC — 00098), with the same
+// filters and aggregates. The requests are unnested once (the CTE r) and
+// each branch filters r on the vantage before its lateral join, so a
+// request is aggregated over exactly one table and a host whose rules
+// name no per-vantage window runs the probe_samples branch over no row.
+// The leading comment names the statement for statement-count tests.
+const windowStatement = `-- name: EvalWindows (rules/window_sql.go)
+WITH r AS (
+  SELECT * FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::double precision[], $10::text[])
+       WITH ORDINALITY AS r(check_key, item, metric, agg, from_at, seconds, vantage, idx)
+),
+a AS (
+  SELECT r.idx, r.agg, r.seconds, x.*
+  FROM r CROSS JOIN LATERAL (
     SELECT count(s.value) AS samples,
            avg(s.value) AS avg_value,
            min(s.value) AS min_value,
@@ -94,7 +100,34 @@ SELECT idx, value FROM (
       AND s.check_key = r.check_key AND s.item = r.item AND s.metric = r.metric
       AND s.at >= r.from_at AND s.value IS NOT NULL
       AND s.value BETWEEN -$9::double precision AND $9::double precision
-  ) a
+  ) x
+  WHERE r.vantage = ''
+  UNION ALL
+  SELECT r.idx, r.agg, r.seconds, x.*
+  FROM r CROSS JOIN LATERAL (
+    SELECT count(s.value) AS samples,
+           avg(s.value) AS avg_value,
+           min(s.value) AS min_value,
+           max(s.value) AS max_value,
+           first(s.value, s.at) AS first_value,
+           last(s.value, s.at) AS last_value
+    FROM probe_samples s
+    WHERE s.org_id = $1 AND s.host_id = $2
+      AND s.check_key = r.check_key AND s.vantage = r.vantage AND s.item = r.item AND s.metric = r.metric
+      AND s.at >= r.from_at AND s.value IS NOT NULL
+      AND s.value BETWEEN -$9::double precision AND $9::double precision
+  ) x
+  WHERE r.vantage <> ''
+)
+SELECT idx, value FROM (
+  SELECT a.idx AS idx,
+         CASE a.agg
+           WHEN 'avg'  THEN a.avg_value
+           WHEN 'min'  THEN a.min_value
+           WHEN 'max'  THEN a.max_value
+           WHEN 'rate' THEN (a.last_value - a.first_value) / NULLIF(a.seconds, 0)
+         END AS value
+  FROM a
   WHERE a.samples > 0
 ) w
 WHERE value IS NOT NULL`
@@ -135,6 +168,7 @@ func (s *EvalSQLStore) Windows(ctx context.Context, d Due, reqs []WindowRequest,
 	aggs := make([]string, len(reqs))
 	froms := make([]time.Time, len(reqs))
 	seconds := make([]float64, len(reqs))
+	vantages := make([]string, len(reqs))
 	for i, req := range reqs {
 		checkKeys[i] = req.Key.CheckKey
 		items[i] = req.Key.Item
@@ -142,10 +176,11 @@ func (s *EvalSQLStore) Windows(ctx context.Context, d Due, reqs []WindowRequest,
 		aggs[i] = req.Agg
 		froms[i] = now.Add(-time.Duration(req.Seconds) * time.Second)
 		seconds[i] = float64(req.Seconds)
+		vantages[i] = req.Vantage
 	}
 
 	rows, err := s.conn(ctx).Query(ctx, windowStatement,
-		d.OrgID, d.HostID, checkKeys, items, metrics, aggs, froms, seconds, WindowValueBound)
+		d.OrgID, d.HostID, checkKeys, items, metrics, aggs, froms, seconds, WindowValueBound, vantages)
 	if err != nil {
 		return nil, fmt.Errorf("fetch window aggregates: %w", err)
 	}

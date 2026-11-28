@@ -3,12 +3,14 @@ package rules_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/checkplugins"
 	"github.com/noixdev/pulsix/internal/rules"
 )
 
@@ -24,8 +26,8 @@ func vantageForm() rules.RuleInput {
 }
 
 // TestBuildRulePerVantage pins R3, R4 of the 3.77 plan: per_vantage only
-// on a metric of a plugin with agent vantage points, no window functions,
-// and a vantage filter that is "manager" or a canonical host id, only on a
+// on a metric of a plugin with agent vantage points — window functions
+// included since backlog 3.140 — and a vantage filter that is "manager" or a canonical host id, only on a
 // per-vantage rule.
 func TestBuildRulePerVantage(t *testing.T) {
 	org := uuid.Must(uuid.NewV7())
@@ -52,7 +54,7 @@ func TestBuildRulePerVantage(t *testing.T) {
 			in := vantageForm()
 			in.Mode, in.Form, in.Expression = "expression", nil, "avg(http.response_ms, 5m) > 500"
 			return in
-		}, "window"},
+		}, ""},
 		{"a vantage on a combined rule", func() rules.RuleInput {
 			in := vantageForm()
 			in.PerVantage, in.Vantage = false, "manager"
@@ -77,6 +79,31 @@ func TestBuildRulePerVantage(t *testing.T) {
 				t.Fatalf("Create = %v, want ErrInvalidInput naming %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestPerVantageWindowOnEveryVantageMetric (backlog 3.140, R3): every
+// numeric metric of a plugin with vantage points has a series per vantage
+// (probe_samples), so a window over any of them validates per vantage —
+// in the trigger and in the clear condition.
+func TestPerVantageWindowOnEveryVantageMetric(t *testing.T) {
+	org := uuid.Must(uuid.NewV7())
+	svc := rules.NewService(newFakeStore())
+	n := 0
+	for name, entry := range rules.Catalogue() {
+		if entry.Kind != rules.MetricNumeric || !checkplugins.SupportsVantages(entry.CheckKey) {
+			continue
+		}
+		n++
+		in := vantageForm()
+		in.Metric, in.Form = name, nil
+		in.Mode, in.Expression = "expression", fmt.Sprintf("rate(%s, 10m) > 1 and max(%s, 1h) >= min(%s, 2m)", name, name, name)
+		if _, err := svc.Create(ctx, org, in); err != nil {
+			t.Errorf("per-vantage window on %s: %v", name, err)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no numeric metric of a vantage-capable plugin in the catalogue")
 	}
 }
 

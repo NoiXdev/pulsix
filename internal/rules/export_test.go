@@ -44,3 +44,7 @@ func (s *EvalSQLStore) SetHostDeadline(d time.Duration) { s.hostDeadline = d }
 
 // ReplayHoldCap exposes replayHoldCap to the external tests.
 const ReplayHoldCap = replayHoldCap
+
+// WindowStatement exposes the window statement for EXPLAIN in the tests
+// (backlog 3.140: the per-vantage branch's index).
+const WindowStatement = windowStatement

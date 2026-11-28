@@ -89,7 +89,7 @@ type ruleBody struct {
 	HostID       string       `json:"host_id,omitempty" format:"uuid" doc:"Required for scope=host or scope=item, forbidden otherwise"`
 	Item         string       `json:"item,omitempty" doc:"Required for scope=item, forbidden otherwise"`
 	ItemCheckKey string       `json:"item_check_key,omitempty" doc:"For scope=item: the key of the check whose item this rule judges, e.g. nginx-internal; empty or absent means the plugin's key. Forbidden on other scopes. Update replaces the whole rule, so an update without it falls back to the plugin's key"`
-	PerVantage   bool         `json:"per_vantage,omitempty" doc:"Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; no window functions). Update replaces the whole rule, so an update without it judges the combined result again"`
+	PerVantage   bool         `json:"per_vantage,omitempty" doc:"Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; window functions read that vantage point's own history). Update replaces the whole rule, so an update without it judges the combined result again"`
 	Vantage      string       `json:"vantage,omitempty" doc:"With per_vantage: the one vantage point to judge, manager or an agent's host id in lower case; empty or absent means every vantage point"`
 	Metric       string       `json:"metric" doc:"One of the metrics GET /rules/metrics lists"`
 	Severity     string       `json:"severity" doc:"warn or crit"`

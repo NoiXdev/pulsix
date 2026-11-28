@@ -85,11 +85,15 @@ type TupleSnapshot struct {
 // WindowRequest is one window aggregate to fetch, addressed by item rather
 // than by metric: a rule tree's WindowKey says which metric and which
 // aggregate, and the tuple being judged says which item that applies to.
+// Vantage is the judged tuple's: "" reads the combined series
+// (check_samples), a vantage point reads that point's own series
+// (probe_samples, backlog 3.140).
 type WindowRequest struct {
 	Key     ItemKey
 	Metric  string
 	Agg     string
 	Seconds int
+	Vantage string
 }
 
 // Snapshot is everything one host's evaluation reads. Now is the only
@@ -250,9 +254,9 @@ func WindowRequests(s Snapshot) []WindowRequest {
 
 	seen := make(map[WindowRequest]bool)
 	var out []WindowRequest
-	collect := func(key ItemKey, n Node) {
+	collect := func(key inputKey, n Node) {
 		for _, wk := range WindowKeys(n) {
-			req := WindowRequest{Key: key, Metric: wk.Metric, Agg: wk.Agg, Seconds: wk.Seconds}
+			req := WindowRequest{Key: key.ItemKey, Metric: wk.Metric, Agg: wk.Agg, Seconds: wk.Seconds, Vantage: key.Vantage}
 			if !seen[req] {
 				seen[req] = true
 				out = append(out, req)
@@ -260,13 +264,13 @@ func WindowRequests(s Snapshot) []WindowRequest {
 		}
 	}
 	for _, e := range s.Effective {
-		// A vantage tuple has no window of its own: validation refuses a
-		// window in a per-vantage rule (backlog 3.77), and the windows on
-		// hand are the combined samples' — never a vantage's.
-		if !reported[e.Tuple] || e.Tuple.Vantage != "" {
+		if !reported[e.Tuple] {
 			continue
 		}
-		key := itemKeyOf(e.Tuple)
+		// A vantage tuple's windows are its own vantage's (backlog 3.140):
+		// the request carries the vantage, so the store reads that point's
+		// series and buildInputs hands the value to that point alone.
+		key := inputKeyOf(e.Tuple)
 		// Both trees: hysteresis evaluates Clear, so its windows have to be
 		// on hand too. WindowKeys of the zero Node is empty, which is what
 		// a rule with no clear condition carries.
@@ -635,7 +639,7 @@ func buildInputs(s Snapshot) map[inputKey]Input {
 		}
 	}
 	for req, v := range s.Windows {
-		inputFor(inputKey{ItemKey: req.Key}).Windows[WindowKey{Metric: req.Metric, Agg: req.Agg, Seconds: req.Seconds}] = v
+		inputFor(inputKey{ItemKey: req.Key, Vantage: req.Vantage}).Windows[WindowKey{Metric: req.Metric, Agg: req.Agg, Seconds: req.Seconds}] = v
 	}
 	return inputs
 }
