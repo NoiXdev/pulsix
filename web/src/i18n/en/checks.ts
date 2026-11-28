@@ -699,6 +699,8 @@ export const enChecks = {
     vantageServer: 'Pulsix server',
     vantageAgent: 'One agent',
     vantageAgentHost: 'Probing agent',
+    vantageAgentChoose: 'Choose an agent…',
+    vantageNoAgents: 'No agent of this organization probes other hosts yet.',
     form: {
       operator: 'Operator',
       value: 'Value',

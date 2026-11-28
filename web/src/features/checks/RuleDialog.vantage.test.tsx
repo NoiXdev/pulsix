@@ -27,12 +27,19 @@ function renderDialog(rule?: Rule, metrics: RuleMetric[] = METRICS) {
 
 const SWITCH = 'Judge each probing point separately';
 
+// The organization's agents: two that probe, one opted out (3.82).
+const AGENTS = [
+  { host_id: 'h9', host_name: 'probe-fra', probes_supported: true },
+  { host_id: 'h7', host_name: 'probe-ams', probes_supported: true },
+  { host_id: 'h3', host_name: 'laptop-1', probes_supported: false },
+];
+
 describe('RuleDialog per probing point', () => {
   it('sends per_vantage with the chosen agent, and nothing for a combined rule', async () => {
     const user = userEvent.setup();
     let posted: Record<string, unknown> = {};
     mockApi({
-      'GET /api/v1/orgs/acme/hosts': { hosts: [{ id: 'h9', name: 'probe-fra' }], next_cursor: '' },
+      'GET /api/v1/orgs/acme/agents': { agents: AGENTS },
       'POST /api/v1/orgs/acme/rules': (req: MockRequest) => ((posted = req.body as Record<string, unknown>), { rule: { id: 'n' } }),
     });
     renderDialog();
@@ -107,5 +114,24 @@ describe('RuleDialog per probing point', () => {
     await waitFor(() => expect(put.name).toBe('Slow from Frankfurt'));
     expect(put.per_vantage).toBe(true);
     expect(put.vantage).toBe('h9');
+  });
+
+  // Fix round 1, finding 7: only agents that can probe are offered.
+  it('offers only the agents that probe other hosts', async () => {
+    const user = userEvent.setup();
+    mockApi({ 'GET /api/v1/orgs/acme/agents': { agents: AGENTS } });
+    renderDialog();
+
+    await user.click(screen.getByLabelText(SWITCH));
+    await pickOption(screen, 'Probing point', { value: 'agent' });
+    await user.click(await screen.findByLabelText('Probing agent'));
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole('option')
+          .filter((o) => o.getAttribute('data-value'))
+          .map((o) => o.textContent),
+      ).toEqual(['probe-ams', 'probe-fra']),
+    );
   });
 });

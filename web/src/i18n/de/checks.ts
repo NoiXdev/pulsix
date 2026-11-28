@@ -672,6 +672,8 @@ export const deChecks: Messages['checks'] = {
     vantageServer: 'Pulsix-Server',
     vantageAgent: 'Ein Agent',
     vantageAgentHost: 'Prüfender Agent',
+    vantageAgentChoose: 'Agent wählen…',
+    vantageNoAgents: 'Noch prüft kein Agent dieser Organisation andere Hosts.',
     form: {
       operator: 'Operator',
       value: 'Wert',

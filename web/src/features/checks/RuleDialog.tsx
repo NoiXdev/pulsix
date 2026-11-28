@@ -315,6 +315,7 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
             mode={vantageMode}
             onModeChange={setVantageMode}
             agentHostId={vantageHost}
+            agentName={rule?.vantage === vantageHost ? rule?.vantage_name : undefined}
             onAgentHostChange={setVantageHost}
             disabled={seeded}
           />
