@@ -144,3 +144,28 @@ export function useSetDigest(org: string) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['notification-digest', org] }),
   });
 }
+
+/** useRunRequestNotifications reads the organization's run request
+ * notification setting (backlog 2.117): the channels a waiting run request
+ * is announced on, an optional on-call rotation and delivery window. */
+export function useRunRequestNotifications(org: string, enabled = true) {
+  return useQuery({
+    queryKey: ['run-request-notifications', org],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/run-request-notifications', { params: { path: { org } } })),
+    enabled: !!org && enabled,
+  });
+}
+
+export type RunRequestNotifyInput = {
+  channels: string[];
+  rotation_id?: string;
+  window?: { cron: string; duration_seconds: number; timezone: string };
+};
+
+export function useSetRunRequestNotifications(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RunRequestNotifyInput) => unwrap(api.PUT('/api/v1/orgs/{org}/run-request-notifications', { params: { path: { org } }, body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['run-request-notifications', org] }),
+  });
+}

@@ -3055,6 +3055,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/run-request-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org run request notifications */
+        get: operations["get-api-v1-orgs-by-org-run-request-notifications"];
+        /** Put API v1 orgs by org run request notifications */
+        put: operations["updateRunRequestNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/run-requests": {
         parameters: {
             query?: never;
@@ -8891,6 +8909,48 @@ export interface components {
              */
             readonly $schema?: string;
             requests: components["schemas"]["RunRequestDTO"][] | null;
+        };
+        RunRequestNotifyBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunRequestNotifyBody.json
+             */
+            readonly $schema?: string;
+            /** @description The channels a run request that waits for approval is announced on */
+            channels: string[] | null;
+            /** @description An on-call rotation whose current channel is told as well */
+            rotation_id?: string;
+            /** @description A delivery window; absent means messages go out at any time */
+            window?: components["schemas"]["AlertRouteWindowDTO"];
+        };
+        RunRequestNotifyChannelDTO: {
+            /** @description A disabled channel is skipped */
+            enabled: boolean;
+            id: string;
+            /** @enum {string} */
+            kind: "email" | "webhook";
+            name: string;
+        };
+        RunRequestNotifyDTO: {
+            channels: components["schemas"]["RunRequestNotifyChannelDTO"][] | null;
+            /** @description An on-call rotation whose channel on call when a message goes out is told as well */
+            rotation?: components["schemas"]["RunRequestNotifyRotationDTO"];
+            /** @description When messages may go out, as an alert route's delivery window; one created while it is shut waits for its next opening. Absent means at any time */
+            window?: components["schemas"]["AlertRouteWindowDTO"];
+        };
+        RunRequestNotifyOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunRequestNotifyOutputBody.json
+             */
+            readonly $schema?: string;
+            notifications: components["schemas"]["RunRequestNotifyDTO"];
+        };
+        RunRequestNotifyRotationDTO: {
+            id: string;
+            name: string;
         };
         RunRequestOutputBody: {
             /**
@@ -18729,6 +18789,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-run-request-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRequestNotifyOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateRunRequestNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRequestNotifyBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRequestNotifyOutputBody"];
                 };
             };
             /** @description Error */

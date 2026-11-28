@@ -17,6 +17,7 @@ import { useListFilters } from '../lists/filterSearch.ts';
 import { useListView } from '../lists/useListView.ts';
 import { CHANNEL_KINDS, CHANNELS_FILTERS, ENABLED_STATES, filterChannels } from './notificationsSearch.ts';
 import { DigestCard } from './DigestCard.tsx';
+import { RunRequestNotifyCard } from './RunRequestNotifyCard.tsx';
 import { PageHeader } from '../../ui/settings.tsx';
 
 /** ChannelsPage is Settings → Notifications (spec 2026-09-18 §5): the
@@ -111,6 +112,9 @@ export function ChannelsPage() {
       {/* A settings card: the settings column's width, not the table's. */}
       <div className="max-w-[880px]">
         <DigestCard org={org} channels={list} canWrite={canWrite} />
+      </div>
+      <div className="max-w-[880px]">
+        <RunRequestNotifyCard org={org} channels={list} canWrite={canWrite} />
       </div>
       {actions.dialogs}
     </>
