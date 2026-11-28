@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useParams } from '@tanstack/react-router';
+import { MakeOrgOnlyDialog } from './MakeOrgOnlyDialog.tsx';
 import { SharedListFrame } from './SharedListFrame.tsx';
 import { useSharedRowActions } from './useSharedRowActions.ts';
 import { sharedRepoColumns } from './sharedRepoColumns.tsx';
@@ -29,7 +31,9 @@ import { SHARED_FILTERS, filterSharedRepos } from './sharedSearch.ts';
  * the definitions are instance-wide.
  *
  * A row opens SharedRepoFormPage; Delete… confirms and then deletes
- * (useSharedRowActions, which also shows a refused delete's own message).
+ * (useSharedRowActions, which also shows a refused delete's own message);
+ * Make organization-only… gives the repository to one organization
+ * (MakeOrgOnlyDialog, backlog 2.149).
  * List id `shared-repos`: one request, sorted and paged in the browser.
  */
 export function SharedReposPage() {
@@ -37,12 +41,14 @@ export function SharedReposPage() {
   const t = useT();
   const definitions = useRepoDefinitions();
   const remove = useDeleteRepoDefinition();
+  const [unsharing, setUnsharing] = useState<RepoDefinition | null>(null);
   const rowActions = useSharedRowActions<RepoDefinition>({
     org,
     to: '/o/$org/settings/shared/repos/$id',
     remove: remove.mutateAsync,
     confirmMessage: (d) => t.instance.shared.repos.confirmDelete(d.name),
     deletedMessage: (d) => t.instance.shared.repos.deleted(d.name),
+    extra: (d) => [{ id: 'unshare', label: t.instance.shared.repos.unshare.action, onSelect: () => setUnsharing(d) }],
   });
   const columns = sharedRepoColumns(t);
   const { filters, active, setFilter, reset } = useListFilters(SHARED_FILTERS);
@@ -81,6 +87,7 @@ export function SharedReposPage() {
         }
         {...view.listProps(total, s.count)}
       />
+      {unsharing && <MakeOrgOnlyDialog definition={unsharing} onClose={() => setUnsharing(null)} />}
     </SharedListFrame>
   );
 }

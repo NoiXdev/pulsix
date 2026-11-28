@@ -38,6 +38,26 @@ export const enRepos = {
     sync: 'Sync',
     empty: 'No repositories yet.',
   },
+  /** "Make shared": an instance admin turns this organization's own
+   * repository into one every organization gets (backlog 2.149). */
+  share: {
+    action: 'Make shared…',
+    title: (name: string) => `Make ${name} shared`,
+    intro: 'Every organization gets this repository. Its name, URL, branch and subpath then belong to the installation: they are read-only here and changed under Shared repositories.',
+    keeps: 'This organization keeps the repository as it is, with its templates, schedules, triggers, run history and credential.',
+    others: (n: number) =>
+      n === 0
+        ? 'There are no other organizations yet; each new one gets it too.'
+        : n === 1
+          ? '1 other organization gets it, without a credential: it adds its own.'
+          : `${n} other organizations get it, without a credential: each adds its own.`,
+    noDelete: 'It can no longer be renamed or deleted inside an organization.',
+    nameTaken: (name: string) => `These organizations already have their own repository named ${name}. Rename one of them first:`,
+    sameUrl: 'These organizations have their own repository at the same address. They keep it and get the shared one as well:',
+    confirm: 'Make shared',
+    done: (name: string) => `${name} is now shared with every organization`,
+    failed: 'Making the repository shared failed',
+  },
   dialog: {
     newTitle: 'New repository',
     managedNote: "Name, URL, branch and subpath belong to the installation's definition.",

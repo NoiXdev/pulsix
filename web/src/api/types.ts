@@ -76,6 +76,11 @@ export type TemplateInput = components['schemas']['TemplateCreateInputBody'];
 // covers both verbs.
 export type RepoDefinition = components['schemas']['RepoDefinitionDTO'];
 export type RepoDefinitionInput = components['schemas']['RepoDefinitionBody'];
+// What "Make shared" and "Make organization-only" would do (backlog 2.149).
+export type SharePreview = components['schemas']['SharePreviewDTO'];
+export type UnsharePreview = components['schemas']['UnsharePreviewDTO'];
+export type UnshareOrg = components['schemas']['UnshareOrgDTO'];
+export type OrgRef = components['schemas']['OrgRefDTO'];
 
 // TemplateDefinition is the same idea as RepoDefinition, for job templates
 // (v0.2f Task 6, features/instance/shared): name, the shared repository it

@@ -8,19 +8,25 @@ import { useToast } from '../../ui/toastContext.ts';
 import { TriggersDialog } from '../triggers/TriggersDialog.tsx';
 import { useDeleteRepoCommand } from './useDeleteRepoCommand.ts';
 import { RepoDialog } from './RepoDialog.tsx';
+import { MakeSharedDialog } from './MakeSharedDialog.tsx';
 
-type OpenDialog = { kind: 'edit' | 'triggers'; repo: Repo } | { kind: 'new' };
+type OpenDialog = { kind: 'edit' | 'triggers' | 'share'; repo: Repo } | { kind: 'new' };
 
 export interface RepoListActionsOptions {
   canWrite: boolean;
   credentials: Credential[];
   canCreateCredential: boolean;
+  /** Set for an instance admin: the organization's id, which "Make
+   * shared…" (backlog 2.149) needs. */
+  shareOrgId?: string;
 }
 
 /**
  * useRepoListActions is the repositories list's row menu for every row:
  * Sync (a run view opens on the sync's job), Triggers, Edit and Delete (not
- * for a projected repository: the server refuses it). `dialogs` holds the
+ * for a projected repository: the server refuses it), and for an instance
+ * admin "Make shared…" on a repository that is not a projection yet
+ * (backlog 2.149). `dialogs` holds the
  * one dialog an entry opened; `openNew` is the page's "Add repository".
  */
 export function useRepoListActions(org: string, opts: RepoListActionsOptions): { rowActions: (repo: Repo) => RowAction[]; dialogs: ReactNode; openNew: () => void; edit?: (row: Repo) => void } {
@@ -61,6 +67,9 @@ export function useRepoListActions(org: string, opts: RepoListActionsOptions): {
     if (opts.canWrite && !repo.shared_repo_id) {
       items.push({ id: 'delete', label: t.common.delete, destructive: true, onSelect: () => void remove.run(repo), disabled: remove.isPending });
     }
+    if (opts.shareOrgId && !repo.shared_repo_id) {
+      items.push({ id: 'share', label: t.repos.share.action, onSelect: () => setDialog({ kind: 'share', repo }) });
+    }
     return items;
   }
 
@@ -78,6 +87,9 @@ export function useRepoListActions(org: string, opts: RepoListActionsOptions): {
             canRun={opts.canWrite}
             onClose={close}
           />
+        )}
+        {dialog.kind === 'share' && opts.shareOrgId && (
+          <MakeSharedDialog org={org} orgId={opts.shareOrgId} repo={{ id: dialog.repo.id, name: dialog.repo.name }} onClose={close} />
         )}
         {dialog.kind === 'new' && (
           <RepoDialog org={org} credentials={opts.credentials} canCreateCredential={opts.canCreateCredential} onClose={close} />

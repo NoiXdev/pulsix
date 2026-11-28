@@ -86,6 +86,30 @@ export const enInstance = {
       hint: 'Projected into every organization as a read-only repository; each one supplies its own credential here, not on this definition.',
       saved: (name: string) => `Repository definition ${name} saved`,
       created: (name: string) => `Repository definition ${name} created`,
+      /** "Make organization-only" (backlog 2.149). */
+      unshare: {
+        action: 'Make organization-only…',
+        title: (name: string) => `Make ${name} organization-only`,
+        intro: 'The chosen organization keeps this repository as its own, with everything attached to it. Every other organization loses it.',
+        target: 'Organization that keeps it',
+        targetPlaceholder: 'Choose an organization…',
+        origin: 'made shared from here',
+        removed: (n: number) =>
+          n === 0 ? 'No other organization has it.' : n === 1 ? '1 other organization loses it.' : `${n} other organizations lose it.`,
+        configured: 'These organizations had set a credential for it. That setting goes with it; the credential itself stays:',
+        templates: 'Job template definitions use this repository. Delete them or point them at another shared repository first:',
+        usedBy: 'Still used by these organizations, so it cannot leave them:',
+        uses: {
+          job_template: 'job templates',
+          schedule: 'schedules',
+          run: 'runs',
+          job_trigger: 'triggers',
+          playbook: 'a playbook',
+        },
+        confirm: 'Make organization-only',
+        done: (name: string, org: string) => `${name} now belongs to ${org} only`,
+        failed: 'Making the repository organization-only failed',
+      },
     },
     templates: {
       label: 'Job template definitions',

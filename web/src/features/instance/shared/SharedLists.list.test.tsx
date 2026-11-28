@@ -48,12 +48,12 @@ describe('SharedReposPage list', () => {
     expect(await acceptConfirm(user)).toBe('Delete repository definition repo30? This removes it from every organization.');
   });
 
-  it('lists Open and Delete… in the row menu', async () => {
+  it('lists Open, Make organization-only… and Delete… in the row menu', async () => {
     const user = userEvent.setup();
     setup();
     await screen.findByText('1–25 of 30 repository definitions');
     await openRowMenu(user, 'repo30');
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open', 'Delete…']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open', 'Make organization-only…', 'Delete…']);
   });
 
   it('keeps the read-only hint the old count line carried', async () => {

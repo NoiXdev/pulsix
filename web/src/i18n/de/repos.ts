@@ -40,6 +40,24 @@ export const deRepos: Messages['repos'] = {
     sync: 'Synchronisieren',
     empty: 'Noch keine Repositories.',
   },
+  share: {
+    action: 'Für alle freigeben…',
+    title: (name: string) => `${name} für alle freigeben`,
+    intro: 'Jede Organisation erhält dieses Repository. Name, URL, Branch und Unterpfad gehören dann der Installation: Sie sind hier schreibgeschützt und werden unter Gemeinsame Repositories geändert.',
+    keeps: 'Diese Organisation behält das Repository wie es ist, mit seinen Vorlagen, Zeitplänen, Triggern, dem Lauf-Verlauf und seinen Zugangsdaten.',
+    others: (n: number) =>
+      n === 0
+        ? 'Es gibt noch keine weiteren Organisationen; jede neue erhält es ebenfalls.'
+        : n === 1
+          ? '1 weitere Organisation erhält es, ohne Zugangsdaten: Sie hinterlegt ihre eigenen.'
+          : `${n} weitere Organisationen erhalten es, ohne Zugangsdaten: Jede hinterlegt ihre eigenen.`,
+    noDelete: 'Innerhalb einer Organisation kann es dann nicht mehr umbenannt oder gelöscht werden.',
+    nameTaken: (name: string) => `Diese Organisationen haben bereits ein eigenes Repository namens ${name}. Benennen Sie zuerst eines davon um:`,
+    sameUrl: 'Diese Organisationen haben ein eigenes Repository mit derselben Adresse. Sie behalten es und erhalten zusätzlich das gemeinsame:',
+    confirm: 'Für alle freigeben',
+    done: (name: string) => `${name} ist jetzt für jede Organisation freigegeben`,
+    failed: 'Freigeben des Repositorys fehlgeschlagen',
+  },
   dialog: {
     newTitle: 'Neues Repository',
     managedNote: 'Name, URL, Branch und Unterverzeichnis gehören zur Definition der Installation.',

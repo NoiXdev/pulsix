@@ -22,12 +22,15 @@ export function useSharedRowActions<T extends { id: string }>({
   remove,
   confirmMessage,
   deletedMessage,
+  extra,
 }: {
   org: string;
   to: EditPath;
   remove: (id: string) => Promise<unknown>;
   confirmMessage: (definition: T) => string;
   deletedMessage: (definition: T) => string;
+  /** Entries this kind adds between Open and Delete…. */
+  extra?: (definition: T) => RowAction[];
 }): (definition: T) => RowAction[] {
   const t = useT();
   const toast = useToast();
@@ -41,6 +44,7 @@ export function useSharedRowActions<T extends { id: string }>({
   } as ConfirmedDeleteOptions<T>);
   return (d) => [
     { id: 'open', label: t.instance.shared.open, onSelect: () => void navigate({ to, params: { org, id: d.id } }) },
+    ...(extra?.(d) ?? []),
     { id: 'delete', label: t.instance.shared.deleteItem, destructive: true, disabled: del.pending.has(d.id), onSelect: () => void del.run(d) },
   ];
 }

@@ -8,6 +8,7 @@ import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { useOrg } from '../../api/hooks/useOrgs.ts';
 import { useCredentials } from '../../api/hooks/useCredentials.ts';
 import { useRepos } from '../../api/hooks/useRepos.ts';
+import { useCachedMe } from '../../api/hooks/useMe.ts';
 import { may } from '../../lib/roles.ts';
 import type { Messages } from '../../i18n/types.ts';
 import { useT } from '../../i18n/useT.ts';
@@ -38,7 +39,11 @@ export function ReposPage() {
   const credentials = useCredentials(org, { enabled: !!orgInfo.data && canReadCredentials });
   const names = credentials.data?.credentials ?? [];
 
-  const actions = useRepoListActions(org, { canWrite, credentials: names, canCreateCredential });
+  // An instance admin may make a repository shared (backlog 2.149); the
+  // signed-in account is already loaded by the organization layout.
+  const me = useCachedMe();
+  const shareOrgId = me.data?.instance_admin ? orgInfo.data?.org.id : undefined;
+  const actions = useRepoListActions(org, { canWrite, credentials: names, canCreateCredential, shareOrgId });
   const columns = repoColumns({ t, credentialName: (id) => credentialName(names, id, t) });
   const { filters, active, setFilter, reset } = useListFilters(REPOS_FILTERS);
   const view = useListView('repos', columns, { mode: 'client', rowKey: (r) => r.id, resetKey: JSON.stringify(filters) });
