@@ -157,7 +157,9 @@ func (l *Loop) applyProbeConfig(pc *agentpb.ProbeConfig) {
 // round's results to the current session's sender, or to the probe ring
 // when no stream is up (or the send just failed and no newer stream is
 // live), by the same routeResults. It runs on the runner's probe
-// goroutines.
+// goroutines, and while it waits — on the probe route's lock during a
+// replay, or for the ack window — the round keeps its place in the runner,
+// which starts no further round once probes.MaxRounds wait (backlog 3.138).
 func (l *Loop) handleProbeResults(results []probes.Result) {
 	results = l.validUTF8ProbeResults(l.redactProbeResults(results))
 	if len(results) == 0 {

@@ -40,9 +40,11 @@ func wallAckTimer(d time.Duration) (<-chan time.Time, func() bool) {
 // after messages sent behind it.
 //
 // Waiting probe messages are granted the window in the order they began to
-// wait (review I1): several rounds of one probe slot can wait at once, and
-// the manager keeps the reading stored last, so they must go out in the
-// order they were produced. An acknowledgement that frees a place grants it
+// wait (review I1): the manager keeps the reading stored last, so they
+// must go out in the order they were produced. Since backlog 3.138 the
+// probe runner holds a slot until its round's results are sent, so one
+// slot has at most one round waiting; the order still keeps the waiting
+// rounds fair and a replay's chunks in sequence. An acknowledgement that frees a place grants it
 // to the oldest waiter directly, so a message that never waited cannot
 // overtake one that did.
 type ackWindow struct {
