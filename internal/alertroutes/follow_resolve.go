@@ -211,7 +211,7 @@ func (r *resolution) route(ctx context.Context, ev PendingEvent) (routing, error
 		owed := owesTheTold(rt, subject)
 		var chans []uuid.UUID
 		if owed {
-			chans = r.audienceOf(ctx, rt, told[rt.ID])
+			chans = r.audienceOf(ctx, rt, told[rt.ID].Fired)
 		} else {
 			chans = r.channelsOf(ctx, rt)
 		}
