@@ -837,19 +837,20 @@ func New(t *testing.T, opts ...Option) *Server {
 		// PUT /admin/settings/smtp — no separate fake needed, since the
 		// real *mail.SMTP simply fails to dial when nothing is configured
 		// (or the test's own tests want that failure).
-		Mailer:      mail.NewSMTP(setupSvc.LoadSMTP),
-		Hosts:       hostsSvc,
-		Credentials: credsSvc,
-		OrgSecrets:  newOrgSecrets(d, s.Checks, nil), // backlog 3.13d; WithOrgSecretsPlugins swaps the descriptors
-		SSH:         sshSvc,
-		Inventory:   inventorySvc,
-		Renderer:    renderer,
-		Repos:       reposSvc,
-		Shared:      s.Shared,
-		Playbooks:   playbooksSvc,
-		Templates:   templatesSvc,
-		Jobs:        jobsSvc,
-		Assistant:   assistant.NewService(assistant.NewSQLStore(d)),
+		Mailer:            mail.NewSMTP(setupSvc.LoadSMTP),
+		Hosts:             hostsSvc,
+		Credentials:       credsSvc,
+		OrgSecrets:        newOrgSecrets(d, s.Checks, nil), // backlog 3.13d; WithOrgSecretsPlugins swaps the descriptors
+		SSH:               sshSvc,
+		Inventory:         inventorySvc,
+		Renderer:          renderer,
+		Repos:             reposSvc,
+		Shared:            s.Shared,
+		SharedConversions: shared.NewConverter(shared.NewSQLStore(d), nil),
+		Playbooks:         playbooksSvc,
+		Templates:         templatesSvc,
+		Jobs:              jobsSvc,
+		Assistant:         assistant.NewService(assistant.NewSQLStore(d)),
 		// RunRequests is set below, once the services it reads exist on
 		// s.Deps (newRunRequests).
 		Chain: chainStore,

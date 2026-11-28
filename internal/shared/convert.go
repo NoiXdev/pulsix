@@ -360,17 +360,25 @@ func (c *Converter) readUnshare(ctx context.Context, defID uuid.UUID) (UnsharePr
 	return UnsharePreview{Definition: def, Templates: tpls, Usage: usage}, nil
 }
 
+// UnshareResult is what Unshare did: the definition as it was before it
+// was deleted, and the id of the repository the target organization keeps.
+type UnshareResult struct {
+	Definition RepoDefinition
+	RepoID     uuid.UUID
+}
+
 // Unshare turns the shared repository defID into target's own repository
 // (plan rulings O2, R4–R6, R11), in one transaction, and returns the
-// repository's id (target's projection, kept). Refused with ErrInUse
+// definition it removed and the repository's id (target's projection,
+// kept). Refused with ErrInUse
 // while a template definition resolves against it, and with
 // *UsedElsewhereError while another organization uses its projection;
 // otherwise every other projection is removed, target's projection
 // becomes an ordinary repository, and the definition is deleted.
 // ErrNotFound when the definition does not exist or target has no
 // projection of it.
-func (c *Converter) Unshare(ctx context.Context, defID, target uuid.UUID) (uuid.UUID, error) {
-	var repoID uuid.UUID
+func (c *Converter) Unshare(ctx context.Context, defID, target uuid.UUID) (UnshareResult, error) {
+	var res UnshareResult
 	err := c.store.InInstanceTx(ctx, func(ctx context.Context) error {
 		p, err := c.readUnshare(ctx, defID)
 		if err != nil {
@@ -393,15 +401,16 @@ func (c *Converter) Unshare(ctx context.Context, defID, target uuid.UUID) (uuid.
 				return err
 			}
 		}
-		if repoID, err = c.store.UnlinkProjection(ctx, target, defID); err != nil {
+		res.Definition = p.Definition
+		if res.RepoID, err = c.store.UnlinkProjection(ctx, target, defID); err != nil {
 			return err
 		}
 		return c.store.DeleteDefinition(ctx, defID)
 	})
 	if err != nil {
-		return uuid.Nil, err
+		return UnshareResult{}, err
 	}
-	return repoID, nil
+	return res, nil
 }
 
 func quoteAll(names []string) string {

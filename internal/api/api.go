@@ -116,6 +116,10 @@ type Deps struct {
 	// the three wires is instance-admin-only; nothing org-scoped calls this
 	// field.
 	Shared *shared.Service
+	// SharedConversions makes an organization's repository shared and back
+	// (backlog 2.149); see registerSharedRepoConversionRoutes. Instance-admin
+	// only, like Shared.
+	SharedConversions *shared.Converter
 	// Playbooks stores repo and editor playbooks; see registerPlaybookRoutes.
 	Playbooks *playbooks.Service
 	// Templates is the job-template registry (a run's playbook, scope,
@@ -668,6 +672,9 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	// /admin/repos/definitions... — instance admin, session only (spec
 	// v0.2f decision 8: no org_id, no per-org access at all).
 	registerSharedRepoRoutes(hapi, deps)
+	// /admin/repos/definitions/share..., /{id}/unshare... — backlog 2.149,
+	// the same posture.
+	registerSharedRepoConversionRoutes(hapi, deps)
 	// /admin/templates/definitions... — Task 6's own application of the
 	// same posture, for job templates.
 	registerSharedTemplateRoutes(hapi, deps)

@@ -250,11 +250,11 @@ func TestUnshareRemovesUnusedProjections(t *testing.T) {
 		t.Fatalf("blockers for idle = %+v, want origin", b)
 	}
 
-	got, err := c.Unshare(ctx, def.ID, origin)
+	res, err := c.Unshare(ctx, def.ID, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != repoID {
+	if got := res.RepoID; got != repoID || res.Definition.ID != def.ID {
 		t.Fatalf("unshare returned %s, want the origin row %s", got, repoID)
 	}
 	s, cred := repoRow(t, d, repoID)
@@ -295,8 +295,8 @@ func TestUnshareToAnOrgWithoutOriginAndUnknownTargets(t *testing.T) {
 	}
 	bProj, _, _, _, _ := projectionRow(t, d, b, def.ID)
 	got, err := c.Unshare(ctx, def.ID, b)
-	if err != nil || got != bProj {
-		t.Fatalf("unshare to b = %s, %v; want %s", got, err, bProj)
+	if err != nil || got.RepoID != bProj {
+		t.Fatalf("unshare to b = %+v, %v; want %s", got, err, bProj)
 	}
 	if projectionExists(t, d, a, def.ID) {
 		t.Fatal("a's projection survived")

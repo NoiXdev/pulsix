@@ -769,7 +769,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		MFAOptional:   cfg.MFAOptional,
 		Credentials:   credsSvc, SSH: sshSvc, OrgSecrets: orgSecretsSvc,
 		Inventory: inventorySvc, Renderer: renderer,
-		Repos: reposSvc, Shared: sharedSvc, Playbooks: playbooksSvc, Templates: templatesSvc,
+		Repos: reposSvc, Shared: sharedSvc, SharedConversions: shared.NewConverter(shared.NewSQLStore(appDB), nil), Playbooks: playbooksSvc, Templates: templatesSvc,
 		Assistant:   assistantSvc,
 		RunRequests: runRequestsSvc,
 		// The run request notification setting (backlog 2.117); the

@@ -146,6 +146,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/repos/definitions/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 admin repos definitions share */
+        post: operations["shareOrgRepo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/repos/definitions/share-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 admin repos definitions share preview */
+        get: operations["get-api-v1-admin-repos-definitions-share-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/repos/definitions/{id}": {
         parameters: {
             query?: never;
@@ -160,6 +194,40 @@ export interface paths {
         post?: never;
         /** Delete API v1 admin repos definitions by ID */
         delete: operations["deleteRepoDefinition"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/repos/definitions/{id}/unshare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 admin repos definitions by ID unshare */
+        post: operations["unshareRepoDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/repos/definitions/{id}/unshare-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 admin repos definitions by ID unshare preview */
+        get: operations["get-api-v1-admin-repos-definitions-by-id-unshare-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7625,6 +7693,11 @@ export interface components {
             readonly $schema?: string;
             org: components["schemas"]["OrgDTO"];
         };
+        OrgRefDTO: {
+            id: string;
+            name: string;
+            slug: string;
+        };
         OrgSecretDTO: {
             /** Format: date-time */
             created_at: string;
@@ -8583,6 +8656,7 @@ export interface components {
             branch: string;
             id: string;
             name: string;
+            origin_org_id?: string;
             subpath: string;
             url: string;
         };
@@ -9371,6 +9445,35 @@ export interface components {
             default_locale: "en" | "de";
             mfa_optional: boolean;
             version: string;
+        };
+        ShareInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ShareInputBody.json
+             */
+            readonly $schema?: string;
+            org_id: string;
+            repo_id: string;
+        };
+        SharePreviewDTO: {
+            branch: string;
+            name: string;
+            name_taken_by: components["schemas"]["OrgRefDTO"][] | null;
+            /** Format: int64 */
+            projections: number;
+            same_url: components["schemas"]["OrgRefDTO"][] | null;
+            subpath: string;
+            url: string;
+        };
+        SharePreviewOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SharePreviewOutputBody.json
+             */
+            readonly $schema?: string;
+            preview: components["schemas"]["SharePreviewDTO"];
         };
         Simple: {
             /** Format: int64 */
@@ -10172,6 +10275,47 @@ export interface components {
             ok?: boolean;
             title?: string;
         };
+        UnshareInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/UnshareInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The organization that keeps the repository as its own */
+            org_id: string;
+        };
+        UnshareOrgDTO: {
+            configured: boolean;
+            org: components["schemas"]["OrgRefDTO"];
+            origin: boolean;
+            repo_id: string;
+            uses: ("job_template" | "schedule" | "run" | "job_trigger" | "playbook")[] | null;
+        };
+        UnshareOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/UnshareOutputBody.json
+             */
+            readonly $schema?: string;
+            org_id: string;
+            repo_id: string;
+        };
+        UnsharePreviewDTO: {
+            definition: components["schemas"]["RepoDefinitionDTO"];
+            organizations: components["schemas"]["UnshareOrgDTO"][] | null;
+            templates: string[] | null;
+        };
+        UnsharePreviewOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/UnsharePreviewOutputBody.json
+             */
+            readonly $schema?: string;
+            preview: components["schemas"]["UnsharePreviewDTO"];
+        };
         UpdateOrgJobSettingsRequest: {
             /**
              * Format: uri
@@ -10750,6 +10894,71 @@ export interface operations {
             };
         };
     };
+    shareOrgRepo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoDefinitionDetailOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-admin-repos-definitions-share-preview": {
+        parameters: {
+            query: {
+                org_id: string;
+                repo_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePreviewOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-admin-repos-definitions-by-id": {
         parameters: {
             query?: never;
@@ -10834,6 +11043,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    unshareRepoDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnshareInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnshareOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-admin-repos-definitions-by-id-unshare-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnsharePreviewOutputBody"];
                 };
             };
             /** @description Error */

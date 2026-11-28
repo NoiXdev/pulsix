@@ -28,13 +28,20 @@ type repoDefinitionDTO struct {
 	URL     string `json:"url"`
 	Branch  string `json:"branch"`
 	Subpath string `json:"subpath"`
+	// OriginOrgID is the organization the repository was made shared from
+	// (backlog 2.149); absent for one created as shared.
+	OriginOrgID string `json:"origin_org_id,omitempty"`
 }
 
 // toRepoDefinitionDTO redacts the URL's userinfo (backlog 7.103): a
 // definition stored before credentials were refused may still carry one,
 // and every instance admin who lists definitions would read it.
 func toRepoDefinitionDTO(d shared.RepoDefinition) repoDefinitionDTO {
-	return repoDefinitionDTO{ID: d.ID.String(), Name: d.Name, URL: repos.RedactURL(d.URL), Branch: d.Branch, Subpath: d.Subpath}
+	dto := repoDefinitionDTO{ID: d.ID.String(), Name: d.Name, URL: repos.RedactURL(d.URL), Branch: d.Branch, Subpath: d.Subpath}
+	if d.OriginOrgID != nil {
+		dto.OriginOrgID = d.OriginOrgID.String()
+	}
+	return dto
 }
 
 type repoDefinitionListOutput struct {
@@ -596,6 +603,14 @@ func mapSharedErr(ctx context.Context, deps Deps, err error) error {
 		}
 		return huma.Error409Conflict(msg)
 	}
+	var used *shared.UsedElsewhereError
+	if errors.As(err, &used) {
+		parts := make([]string, len(used.Orgs))
+		for i, u := range used.Orgs {
+			parts[i] = fmt.Sprintf("%s (%s)", resolveOrgLabel(ctx, deps, u.OrgID), strings.Join(usageWords(u.Reasons()), ", "))
+		}
+		return huma.Error409Conflict("the shared repository is still used by " + strings.Join(parts, "; "))
+	}
 	var inUse *shared.InUseError
 	if errors.As(err, &inUse) {
 		label := resolveOrgLabel(ctx, deps, inUse.OrgID)
@@ -613,6 +628,8 @@ func mapSharedErr(ctx context.Context, deps Deps, err error) error {
 	switch {
 	case errors.Is(err, shared.ErrNotFound):
 		return huma.Error404NotFound("not found")
+	case errors.Is(err, shared.ErrAlreadyShared):
+		return huma.Error409Conflict(err.Error())
 	// Neither bare sentinel below ever carries an organization (that is
 	// exactly what the richer *NameCollisionError/*InUseError forms above
 	// are for — see their own doc comments on when the store returns the
@@ -662,6 +679,20 @@ func resolveOrgLabels(ctx context.Context, deps Deps, ids []uuid.UUID) []string 
 	out := make([]string, len(ids))
 	for i, id := range ids {
 		out[i] = resolveOrgLabel(ctx, deps, id)
+	}
+	return out
+}
+
+// usageWords spells shared.ProjectionUsage's reason codes for the
+// instance-admin conflict message (the SPA words the codes itself).
+func usageWords(codes []string) []string {
+	words := map[string]string{
+		shared.UsageJobTemplate: "job templates", shared.UsageSchedule: "schedules", shared.UsageRun: "runs",
+		shared.UsageJobTrigger: "job triggers", shared.UsagePlaybook: "a playbook",
+	}
+	out := make([]string, len(codes))
+	for i, c := range codes {
+		out[i] = words[c]
 	}
 	return out
 }
