@@ -14,12 +14,12 @@ const METRICS: RuleMetric[] = [
   { name: 'cpu.used_pct', check_key: 'cpu', kind: 'numeric', per_vantage: false },
 ];
 
-function renderDialog(rule?: Rule) {
+function renderDialog(rule?: Rule, metrics: RuleMetric[] = METRICS) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ConfirmProvider>
-        <RuleDialog org="acme" metrics={METRICS} groups={[]} onClose={() => {}} rule={rule} />
+        <RuleDialog org="acme" metrics={metrics} groups={[]} onClose={() => {}} rule={rule} />
       </ConfirmProvider>
     </QueryClientProvider>,
   );
@@ -82,5 +82,30 @@ describe('RuleDialog per probing point', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put.per_vantage).toBe(true));
     expect(put.vantage).toBe('manager');
+  });
+
+  // Fix round 1, finding 3: an edit saved while the metric catalogue is
+  // still loading (or failed) must not turn the rule into a combined one.
+  it('keeps a per-vantage rule per vantage while the metric catalogue is unknown', async () => {
+    const user = userEvent.setup();
+    let put: Record<string, unknown> = {};
+    mockApi({ 'PUT /api/v1/orgs/acme/rules/r2': (req: MockRequest) => ((put = req.body as Record<string, unknown>), { rule: { id: 'r2' } }) });
+    renderDialog(
+      {
+        id: 'r2', name: 'Slow from an agent', enabled: true, origin: 'user', scope: 'org', per_vantage: true, vantage: 'h9', vantage_name: 'probe-fra',
+        check_key: 'http', metric: 'http.response_ms', severity: 'warn', mode: 'form',
+        form: { metric: 'http.response_ms', op: '>', value: 500 }, source: 'http.response_ms > 500',
+        for_seconds: 0, created_at: '', updated_at: '',
+      },
+      [],
+    );
+
+    expect(screen.getByLabelText(SWITCH)).toBeChecked();
+    await user.clear(screen.getByLabelText('Name'));
+    await user.type(screen.getByLabelText('Name'), 'Slow from Frankfurt');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put.name).toBe('Slow from Frankfurt'));
+    expect(put.per_vantage).toBe(true);
+    expect(put.vantage).toBe('h9');
   });
 });

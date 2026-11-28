@@ -102,7 +102,10 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
   const defaultCheckKey = pluginKey === undefined || pluginCheckKeys.length === 0 || pluginCheckKeys.includes(pluginKey) ? pluginKey ?? '' : pluginCheckKeys[0]!;
   const effectiveCheckKey = itemCheckKey || defaultCheckKey;
   const kind = metrics.find((m) => m.name === metric)?.kind ?? 'numeric';
-  const vantageCapable = metrics.find((m) => m.name === metric)?.per_vantage ?? false;
+  // While the metric catalogue is unknown (loading, or its read failed) the
+  // stored rule's own choice stands: saving an edit then must not turn a
+  // per-vantage rule into a combined one (backlog 3.77 fix round 1).
+  const vantageCapable = metrics.find((m) => m.name === metric)?.per_vantage ?? rule?.per_vantage ?? false;
 
   const initialForm = rule?.form;
   const [op, setOp] = useState(initialForm?.op ?? defaultOpFor(kind));
@@ -122,7 +125,7 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
   function onMetricChange(next: string) {
     setMetric(next);
     setItemCheckKey('');
-    if (!(metrics.find((m) => m.name === next)?.per_vantage ?? false)) setPerVantage(false);
+    if (metrics.find((m) => m.name === next)?.per_vantage === false) setPerVantage(false);
     const nextKind = metrics.find((m) => m.name === next)?.kind ?? 'numeric';
     setOp(defaultOpFor(nextKind));
     setValue('');
