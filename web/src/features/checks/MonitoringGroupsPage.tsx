@@ -256,17 +256,26 @@ function SelectorPreview({ org, selector, groupId }: { org: string; selector: st
     return <span className="text-[11px] text-muted-foreground">{t.checks.matching}</span>;
   }
   const hosts = preview.data.hosts ?? [];
-  if (preview.data.count === 0) {
+  // For a saved group the count is its members — the selector's matches
+  // plus the added hosts minus the excluded ones — so it says so, with the
+  // three parts; a new group has only the selector.
+  const by = (source: string) => hosts.filter((h) => (h.source ?? 'selector') === source).length;
+  const summary = groupId
+    ? t.checks.groups.groupMembers(preview.data.count, by('selector'), by('added'), by('excluded'))
+    : preview.data.count === 0
+      ? t.checks.groups.noMatch
+      : t.checks.groups.matches(preview.data.count);
+  if (preview.data.count === 0 && hosts.length === 0) {
     return (
       <span data-no-match="true" className="text-xs font-semibold text-[var(--px-warn)]">
-        {t.checks.groups.noMatch}
+        {summary}
       </span>
     );
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-xs font-semibold text-[var(--px-ok)]">
-        {t.checks.groups.matches(preview.data.count)}
+      <span data-no-match={preview.data.count === 0 ? 'true' : undefined} className={preview.data.count === 0 ? 'text-xs font-semibold text-[var(--px-warn)]' : 'text-xs font-semibold text-[var(--px-ok)]'}>
+        {summary}
       </span>
       <div className="flex max-h-24 flex-wrap gap-1 overflow-auto">
         {hosts.map((h) => {

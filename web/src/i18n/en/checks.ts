@@ -627,6 +627,8 @@ export const enChecks = {
     resolveFailed: 'Could not resolve this selector',
     noMatch: 'No host matches this selector',
     matches: (n: number) => `Matches ${n} host${n === 1 ? '' : 's'}`,
+    groupMembers: (n: number, bySelector: number, added: number, excluded: number) =>
+      `${n === 0 ? 'No members' : n === 1 ? '1 member' : `${n} members`} (${bySelector} by selector, ${added} added, ${excluded} excluded)`,
     notMonitored: (name: string) => `${name} (not monitored)`,
   },
   rules: {

@@ -242,7 +242,7 @@ describe('MonitoringGroupsPage', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     // A saved selector is worth resolving straight away: the operator is
     // about to change it and needs to see what it matches now.
-    expect(await screen.findByText('Matches 1 host')).toBeInTheDocument();
+    expect(await screen.findByText('1 member (1 by selector, 0 added, 0 excluded)')).toBeInTheDocument();
     await user.clear(screen.getByLabelText('Priority'));
     await user.type(screen.getByLabelText('Priority'), '30');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -374,7 +374,8 @@ describe('MonitoringGroupsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
-    expect(await screen.findByText('Matches 2 hosts')).toBeInTheDocument();
+    // The count is the group's members, not the selector's matches.
+    expect(await screen.findByText('2 members (1 by selector, 1 added, 1 excluded)')).toBeInTheDocument();
     expect(screen.getByText('db-1 (not monitored) · added')).toBeInTheDocument();
     expect(screen.getByText('web-2 · excluded')).toBeInTheDocument();
     expect(asked[0]).toEqual({ selector: 'role=web', group_id: 'g1' });
@@ -382,5 +383,19 @@ describe('MonitoringGroupsPage', () => {
     // A saved group may drop its selector: its added hosts still count.
     await user.clear(screen.getByLabelText('Selector'));
     await waitFor(() => expect(asked).toContainEqual({ selector: '', group_id: 'g1' }));
+  });
+
+  it('says a saved group would have no members, rather than that its selector matches nothing', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group()] },
+      'POST /api/v1/orgs/acme/monitoring-groups/preview': { count: 0, hosts: [{ id: 'h1', name: 'web-1', monitored: true, source: 'excluded' }] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    const none = await screen.findByText('No members (0 by selector, 0 added, 1 excluded)');
+    expect(none).toHaveAttribute('data-no-match', 'true');
   });
 });

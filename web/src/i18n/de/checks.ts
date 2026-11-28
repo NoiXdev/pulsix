@@ -601,6 +601,8 @@ export const deChecks: Messages['checks'] = {
     resolveFailed: 'Dieser Selektor konnte nicht aufgelöst werden',
     noMatch: 'Kein Host trifft auf diesen Selektor zu',
     matches: (n: number) => (n === 1 ? 'Trifft auf 1 Host zu' : `Trifft auf ${n} Hosts zu`),
+    groupMembers: (n: number, bySelector: number, added: number, excluded: number) =>
+      `${n === 0 ? 'Keine Mitglieder' : n === 1 ? '1 Mitglied' : `${n} Mitglieder`} (${bySelector} über Selektor, ${added} hinzugefügt, ${excluded} ausgeschlossen)`,
     notMonitored: (name: string) => `${name} (nicht überwacht)`,
   },
   rules: {
