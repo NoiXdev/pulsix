@@ -114,6 +114,11 @@ func minOccurrenceGap(expr cronexpr.Expr, loc *time.Location, start time.Time) (
 	return minGap, nil
 }
 
+// Validate checks the window by the rules a route's window follows
+// (validateWindow), for another owner of a delivery window (backlog 2.117:
+// run request notifications). Its errors wrap ErrInvalidInput.
+func (w Window) Validate() error { return validateWindow(&w) }
+
 // validateWindow rejects a window whose cron does not parse, whose
 // timezone is not a known IANA zone, whose duration is not positive, or
 // whose duration exceeds the smallest gap between any two of its own
