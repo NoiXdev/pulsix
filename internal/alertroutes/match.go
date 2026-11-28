@@ -91,8 +91,10 @@ func tellsTheTold(kind alerts.EventKind) bool {
 // somebody has it (backlog 2.144, 2.145). Only the severity selection is
 // waived: the route must still be enabled, cover the host and ask for the
 // kind; the mute and delivery-window gates still apply
-// (resolution.route judges breakthrough at the alert's peak too, and adds
-// the channels of the route's escalation steps that fired, backlog 2.146).
+// (resolution.route judges breakthrough at the alert's peak too, lets the
+// event through a shut window outright once a step of the route woke
+// somebody, backlog 2.147, and adds the channels of the route's escalation
+// steps that fired, backlog 2.146).
 func owesTheTold(r Route, s Subject) bool {
 	return tellsTheTold(s.Event) && slices.Contains(s.Told, r.ID)
 }
