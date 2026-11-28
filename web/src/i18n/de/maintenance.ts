@@ -60,7 +60,7 @@ export const deMaintenance: Messages['maintenance'] = {
       org: 'Die ganze Organisation',
       host: 'Ein Host',
       inventory_group: 'Eine Inventargruppe (und ihre Untergruppen)',
-      monitoring_group: 'Eine Überwachungsgruppe (die Hosts, auf die ihr Selektor passt)',
+      monitoring_group: 'Eine Überwachungsgruppe (ihre Hosts)',
       cluster: 'Ein Cluster (seine Alarme und die seiner Knoten)',
     },
     cluster: 'Cluster',
@@ -69,7 +69,7 @@ export const deMaintenance: Messages['maintenance'] = {
     monitoringGroup: 'Überwachungsgruppe',
     chooseMonitoringGroup: 'Überwachungsgruppe auswählen…',
     monitoringGroupHint:
-      'Schaltet die Alarme der Hosts stumm, auf die ihr Selektor gerade passt: Ein Host, der später per Tag in die Gruppe kommt, wird ebenfalls stummgeschaltet, einer, der sie verlässt, nicht mehr. Geplante Läufe werden nicht angehalten.',
+      'Schaltet die Alarme der Hosts stumm, die gerade zur Gruppe gehören – die Hosts, auf die ihr Selektor passt, dazu die hinzugefügten, ohne die ausgeschlossenen: Ein Host, der später in die Gruppe kommt, wird ebenfalls stummgeschaltet, einer, der sie verlässt, nicht mehr. Geplante Läufe werden nicht angehalten.',
     findHost: 'Host suchen',
     findHostPlaceholder: 'Hosts nach Name filtern',
     host: 'Host',

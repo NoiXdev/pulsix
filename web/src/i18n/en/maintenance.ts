@@ -63,7 +63,7 @@ export const enMaintenance = {
       org: 'The whole organization',
       host: 'One host',
       inventory_group: 'An inventory group (and its subgroups)',
-      monitoring_group: 'A monitoring group (the hosts its selector matches)',
+      monitoring_group: 'A monitoring group (its hosts)',
       cluster: 'A cluster (its alerts and its nodes’ alerts)',
     },
     cluster: 'Cluster',
@@ -72,7 +72,7 @@ export const enMaintenance = {
     monitoringGroup: 'Monitoring group',
     chooseMonitoringGroup: 'Choose a monitoring group…',
     monitoringGroupHint:
-      'Mutes the alerts of the hosts its selector matches at the time: a host tagged into the group later is muted too, one tagged out no longer is. Scheduled runs are not paused.',
+      'Mutes the alerts of the group’s hosts at the time — the hosts its selector matches, plus the hosts added to it, minus the hosts excluded from it: a host that joins the group later is muted too, one that leaves it no longer is. Scheduled runs are not paused.',
     findHost: 'Find host',
     findHostPlaceholder: 'Filter hosts by name',
     host: 'Host',

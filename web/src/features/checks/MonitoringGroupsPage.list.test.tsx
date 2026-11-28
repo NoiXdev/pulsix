@@ -59,10 +59,12 @@ describe('MonitoringGroupsPage list', () => {
     await waitFor(() => expect(deleted).toBe(1));
   });
 
-  it('gives a viewer no row menu', async () => {
+  it('gives a viewer a row menu with Hosts alone', async () => {
+    const user = userEvent.setup();
     setup({ role: 'viewer' });
     await screen.findByText('1–25 of 30 monitoring groups');
-    expect(screen.queryAllByRole('button', { name: /^Actions for/ })).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Actions for mg30' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Hosts']);
   });
 
   it('opens the row\'s dialog from the row itself', async () => {

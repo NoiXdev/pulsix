@@ -100,25 +100,78 @@ export function useDeleteMonitoringGroup(org: string) {
 /**
  * useMonitoringGroupPreview resolves a selector without saving anything.
  *
- * `selector` is null whenever there is nothing to ask — the caller passes
- * null for an empty field and only hands over a value once its own
- * debounce has settled (see MonitoringGroupsPage). The route expands the
- * expression across the organization's whole host table, so one request
- * per keystroke would be a self-inflicted load problem, and an empty
- * selector has no answer worth a round trip at all.
+ * `selector` is null whenever there is nothing to ask — the caller only
+ * hands over a value once its own debounce has settled (see
+ * MonitoringGroupsPage). The route expands the expression across the
+ * organization's whole host table, so one request per keystroke would be a
+ * self-inflicted load problem. With `groupId` (a saved group's editor) the
+ * group's added and excluded hosts are applied to the typed selector, so
+ * the count is the group's members (backlog 4.1); an empty selector is then
+ * worth asking too, since the added hosts still count.
  *
  * retry: false, because the interesting failure is a 400 carrying the
  * parser's own message about where the expression went wrong — retrying
  * it three times only delays showing the operator what is wrong.
  */
-export function useMonitoringGroupPreview(org: string, selector: string | null) {
+export function useMonitoringGroupPreview(org: string, selector: string | null, groupId?: string) {
   return useQuery({
-    queryKey: ['monitoring-group-preview', org, selector],
+    queryKey: ['monitoring-group-preview', org, selector, groupId ?? ''],
     queryFn: () =>
-      unwrap(api.POST('/api/v1/orgs/{org}/monitoring-groups/preview', { params: { path: { org } }, body: { selector: selector! } })),
+      unwrap(
+        api.POST('/api/v1/orgs/{org}/monitoring-groups/preview', {
+          params: { path: { org } },
+          body: groupId ? { selector: selector!, group_id: groupId } : { selector: selector! },
+        }),
+      ),
     enabled: !!org && selector !== null,
     retry: false,
   });
+}
+
+/**
+ * useMonitoringGroupMembers lists a group's hosts and why each is listed:
+ * the selector matches it, it was added by hand, or it was excluded by
+ * hand (backlog 4.1).
+ */
+export function useMonitoringGroupMembers(org: string, groupId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['monitoring-group-members', org, groupId],
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/orgs/{org}/monitoring-groups/{id}/members', { params: { path: { org, id: groupId } } })),
+    enabled: enabled && !!org && !!groupId,
+  });
+}
+
+/**
+ * useMonitoringGroupMemberWrites adds, excludes and removes a host's entry
+ * in a group. An entry changes which hosts the group's checks, rules,
+ * routes and windows reach, so the check lists are refreshed with the
+ * members list and any open preview.
+ */
+export function useMonitoringGroupMemberWrites(org: string, groupId: string) {
+  const qc = useQueryClient();
+  const invalidate = useInvalidate(org);
+  const onSuccess = () => {
+    invalidate();
+    void qc.invalidateQueries({ queryKey: ['monitoring-group-members', org, groupId] });
+    void qc.invalidateQueries({ queryKey: ['monitoring-group-preview', org] });
+  };
+  const set = useMutation({
+    mutationFn: ({ hostId, mode }: { hostId: string; mode: 'added' | 'excluded' }) =>
+      unwrap(
+        api.PUT('/api/v1/orgs/{org}/monitoring-groups/{id}/members/{host_id}', {
+          params: { path: { org, id: groupId, host_id: hostId } },
+          body: { mode },
+        }),
+      ),
+    onSuccess,
+  });
+  const remove = useMutation({
+    mutationFn: (hostId: string) =>
+      unwrap(api.DELETE('/api/v1/orgs/{org}/monitoring-groups/{id}/members/{host_id}', { params: { path: { org, id: groupId, host_id: hostId } } })),
+    onSuccess,
+  });
+  return { set, remove };
 }
 
 /**

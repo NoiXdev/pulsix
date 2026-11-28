@@ -18,6 +18,7 @@ import type { MonitoringGroup } from '../../api/types.ts';
 import { useListFilters } from '../lists/filterSearch.ts';
 import { useListView } from '../lists/useListView.ts';
 import { ChecksTabs } from './ChecksTabs.tsx';
+import { GroupMembersDialog } from './GroupMembersDialog.tsx';
 import { monitoringGroupColumns } from './monitoringGroupColumns.tsx';
 import { MONITORING_GROUPS_FILTERS, filterMonitoringGroups } from './monitoringGroupsSearch.ts';
 import { useMonitoringGroupListActions } from './useMonitoringGroupListActions.tsx';
@@ -44,7 +45,12 @@ export function MonitoringGroupsPage() {
   const canRead = may(role, 'checks.read');
   const canWrite = may(role, 'checks.write');
   const groups = useMonitoringGroups(org, !!orgInfo.data && canRead);
-  const actions = useMonitoringGroupListActions(org, canWrite, (group, onClose) => <GroupDialog org={org} group={group} onClose={onClose} />);
+  const actions = useMonitoringGroupListActions(
+    org,
+    canWrite,
+    (group, onClose) => <GroupDialog org={org} group={group} onClose={onClose} />,
+    (group, onClose) => <GroupMembersDialog org={org} group={group} canWrite={canWrite} onClose={onClose} />,
+  );
   const columns = monitoringGroupColumns(t);
   const { filters, active, setFilter, reset } = useListFilters(MONITORING_GROUPS_FILTERS);
   const view = useListView('monitoring-groups', columns, { mode: 'client', rowKey: (g) => g.id, resetKey: JSON.stringify(filters) });
@@ -182,14 +188,13 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
           className="font-mono"
           value={selector}
           onChange={(e) => setSelector(e.target.value)}
-          required
           placeholder="role = web and host.kind = server"
           aria-describedby="mg-selector-hint"
         />
         <p id="mg-selector-hint" className="text-[11px] text-muted-foreground">
           {t.checks.groups.selectorHint}
         </p>
-        <SelectorPreview org={org} selector={selector} />
+        <SelectorPreview org={org} selector={selector} groupId={group?.id} />
         {error && (
           <p role="alert" className="text-xs text-[var(--px-crit)]">
             {error}
@@ -212,27 +217,30 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
  * SelectorPreview resolves what the typed selector currently matches.
  *
  * Two things it deliberately does not do. It does not ask on every
- * keystroke: the field settles for PREVIEW_DEBOUNCE_MS first, and an empty
- * selector is never sent at all (there is no answer worth a round trip,
- * and the server would refuse it anyway). And it does not judge the
- * expression itself — an unparseable selector is reported with the
- * server's own message, which names where the expression went wrong;
- * a second, client-side parser here could only drift from the one that
- * decides.
+ * keystroke: the field settles for PREVIEW_DEBOUNCE_MS first, and a new
+ * group's empty selector is never sent at all (it matches no host). And it
+ * does not judge the expression itself — an unparseable selector is
+ * reported with the server's own message, which names where the
+ * expression went wrong; a second, client-side parser here could only
+ * drift from the one that decides.
+ *
+ * For a saved group (`groupId`) the group's added and excluded hosts are
+ * applied (backlog 4.1), so the count is the group's members, and an empty
+ * selector is asked too: the added hosts still count.
  *
  * Zero matches is the case this exists for, so it reads as its own
  * sentence in the warning colour rather than as the number 0 in the same
  * type as any other count.
  */
-function SelectorPreview({ org, selector }: { org: string; selector: string }) {
+function SelectorPreview({ org, selector, groupId }: { org: string; selector: string; groupId?: string }) {
   const t = useT();
   const trimmed = selector.trim();
-  const [debounced, setDebounced] = useState<string | null>(trimmed === '' ? null : trimmed);
+  const [debounced, setDebounced] = useState<string | null>(trimmed === '' && !groupId ? null : trimmed);
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(trimmed === '' ? null : trimmed), PREVIEW_DEBOUNCE_MS);
+    const timer = setTimeout(() => setDebounced(trimmed === '' && !groupId ? null : trimmed), PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [trimmed]);
-  const preview = useMonitoringGroupPreview(org, debounced);
+  }, [trimmed, groupId]);
+  const preview = useMonitoringGroupPreview(org, debounced, groupId);
 
   if (debounced === null) {
     return <span className="text-[11px] text-muted-foreground">{t.checks.groups.typeSelector}</span>;
@@ -261,9 +269,15 @@ function SelectorPreview({ org, selector }: { org: string; selector: string }) {
         {t.checks.groups.matches(preview.data.count)}
       </span>
       <div className="flex max-h-24 flex-wrap gap-1 overflow-auto">
-        {hosts.map((h) => (
-          <Tag key={h.id}>{h.monitored ? h.name : t.checks.groups.notMonitored(h.name)}</Tag>
-        ))}
+        {hosts.map((h) => {
+          const name = h.monitored ? h.name : t.checks.groups.notMonitored(h.name);
+          const source = h.source === 'added' || h.source === 'excluded' ? t.checks.groups.previewSource[h.source] : '';
+          return (
+            <Tag key={h.id} className={h.source === 'excluded' ? 'line-through' : undefined}>
+              {source ? `${name} · ${source}` : name}
+            </Tag>
+          );
+        })}
       </div>
     </div>
   );

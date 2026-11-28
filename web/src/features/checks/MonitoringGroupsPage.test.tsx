@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
@@ -14,6 +14,17 @@ const org = (role: string) => ({ org: { id: 'o', name: 'Acme', slug: 'acme', rol
 
 const group = (over: Record<string, unknown> = {}) => ({
   id: 'g1', name: 'Web tier', selector: 'role=web', priority: 10, created_at: '', updated_at: '', ...over,
+});
+
+// The hosts of g1 (backlog 4.1): web-1 via the selector, web-2 excluded,
+// db-1 added and not monitored.
+const members = () => ({
+  count: 2,
+  hosts: [
+    { id: 'h3', name: 'db-1', monitored: false, source: 'added' },
+    { id: 'h1', name: 'web-1', monitored: true, source: 'selector' },
+    { id: 'h2', name: 'web-2', monitored: true, source: 'excluded' },
+  ],
 });
 
 function renderPage() {
@@ -51,27 +62,23 @@ describe('MonitoringGroupsPage', () => {
     expect(screen.getByText('20')).toBeInTheDocument();
   });
 
-  it('shows a viewer the groups but no write affordances', async () => {
+  it('shows a viewer the groups and their hosts but no write affordances', async () => {
+    const user = userEvent.setup();
     mockApi({
       'GET /api/v1/orgs/acme': org('viewer'),
       'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group()] },
+      'GET /api/v1/orgs/acme/monitoring-groups/g1/members': members(),
     });
     renderPage();
 
     expect(await screen.findByText('Web tier')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New group' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Actions for / })).not.toBeInTheDocument();
-  });
-
-  it('offers a viewer no row menu', async () => {
-    mockApi({
-      'GET /api/v1/orgs/acme': org('viewer'),
-      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group(), group({ id: 'g2', name: 'Databases' })] },
-    });
-    renderPage();
-
-    expect(await screen.findByText('Databases')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Actions for / })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for Web tier' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Hosts']);
+    await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hosts of Web tier' });
+    expect(await within(dialog).findByText('web-1')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /^(Add|Exclude|Remove|Include again)/ })).not.toBeInTheDocument();
   });
 
   it('rows are not links', async () => {
@@ -197,7 +204,7 @@ describe('MonitoringGroupsPage', () => {
     renderPage();
 
     await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
-    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Edit', 'Delete…']);
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['Edit', 'Hosts', 'Delete…']);
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
     expect(await screen.findByRole('dialog', { name: 'Edit Web tier' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -290,5 +297,81 @@ describe('MonitoringGroupsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(posted).toEqual({ name: 'Web tier', selector: 'role=web', priority: 10 }));
+  });
+
+  it('lists a group\'s hosts with why each is there, and adds, excludes and removes entries', async () => {
+    const user = userEvent.setup();
+    const puts: unknown[] = [];
+    const deletes: string[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group()] },
+      'GET /api/v1/orgs/acme/monitoring-groups/g1/members': members(),
+      'GET /api/v1/orgs/acme/hosts': { hosts: [{ id: 'h9', name: 'cache-1' }], next_cursor: '' },
+      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h9': (req: MockRequest) => {
+        puts.push(req.body);
+        return { member: { group_id: 'g1', host_id: 'h9', mode: 'added', created_at: '' } };
+      },
+      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': (req: MockRequest) => {
+        puts.push(req.body);
+        return { member: { group_id: 'g1', host_id: 'h1', mode: 'excluded', created_at: '' } };
+      },
+      'DELETE /api/v1/orgs/acme/monitoring-groups/g1/members/h3': () => {
+        deletes.push('h3');
+        return {};
+      },
+      'DELETE /api/v1/orgs/acme/monitoring-groups/g1/members/h2': () => {
+        deletes.push('h2');
+        return {};
+      },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hosts of Web tier' });
+    expect(await within(dialog).findByText('2 members')).toBeInTheDocument();
+    const list = within(dialog).getByRole('list', { name: 'Hosts of the group' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows.map((r) => r.getAttribute('data-source'))).toEqual(['added', 'selector', 'excluded']);
+    expect(within(rows[0]).getByText('added')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('not monitored')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('via selector')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('excluded')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Exclude web-1' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove db-1' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Include again web-2' }));
+    await waitFor(() => expect(deletes).toEqual(['h3', 'h2']));
+
+    await user.click(within(dialog).getByRole('combobox', { name: 'Choose a host' }));
+    await user.click(await screen.findByRole('option', { name: 'cache-1' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(puts).toEqual([{ mode: 'excluded' }, { mode: 'added' }]));
+  });
+
+  it('previews a saved group with its added and excluded hosts, an empty selector included', async () => {
+    const user = userEvent.setup();
+    const asked: unknown[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group()] },
+      'POST /api/v1/orgs/acme/monitoring-groups/preview': (req: MockRequest) => {
+        asked.push(req.body);
+        return members();
+      },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(await screen.findByText('Matches 2 hosts')).toBeInTheDocument();
+    expect(screen.getByText('db-1 (not monitored) · added')).toBeInTheDocument();
+    expect(screen.getByText('web-2 · excluded')).toBeInTheDocument();
+    expect(asked[0]).toEqual({ selector: 'role=web', group_id: 'g1' });
+
+    // A saved group may drop its selector: its added hosts still count.
+    await user.clear(screen.getByLabelText('Selector'));
+    await waitFor(() => expect(asked).toContainEqual({ selector: '', group_id: 'g1' }));
   });
 });

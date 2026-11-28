@@ -139,7 +139,7 @@ describe('MaintenancePage', () => {
     await user.type(within(dialog).getByLabelText('Name'), 'db silence');
     await pickOption(within(dialog), 'Why', { value: 'silence' });
     await pickOption(within(dialog), 'Applies to', { value: 'monitoring_group' });
-    expect(within(dialog).getByText(/hosts its selector matches at the time/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/group’s hosts at the time/)).toBeInTheDocument();
     await within(dialog).findByLabelText('Monitoring group');
     await pickOption(within(dialog), 'Monitoring group', { value: 'm1' });
     await user.click(within(dialog).getByRole('radio', { name: 'Recurring' }));
