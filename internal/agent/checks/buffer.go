@@ -45,10 +45,15 @@ type Ring[T any] struct {
 }
 
 // Evicted is what one Put dropped: Aged entries fell out of the window,
-// OverCap entries left to bring a capped ring back under its cap.
+// OverCap entries left to bring a capped ring back under its cap. Oldest
+// and Newest are the earliest and latest own timestamp among them — the
+// gap the drop leaves in a graph (backlog 3.27) — and zero when Put
+// dropped nothing.
 type Evicted struct {
 	Aged    int
 	OverCap int
+	Oldest  time.Time
+	Newest  time.Time
 }
 
 // Buffer is the ring of check Results.
@@ -126,6 +131,7 @@ func (b *Ring[T]) Put(r []T) Evicted {
 	if i == b.head {
 		return e
 	}
+	e.Oldest, e.Newest = b.span(b.items[b.head:i])
 	clear(b.items[b.head:i])
 	b.head = i
 	if live := len(b.items) - b.head; b.head > live {
@@ -138,6 +144,22 @@ func (b *Ring[T]) Put(r []T) Evicted {
 		b.items, b.head = b.items[:n], 0
 	}
 	return e
+}
+
+// span is the earliest and latest timestamp in xs (not empty): entries
+// need not arrive in timestamp order, several checks adding to one ring.
+func (b *Ring[T]) span(xs []T) (oldest, newest time.Time) {
+	oldest, newest = b.at(xs[0]), b.at(xs[0])
+	for _, x := range xs[1:] {
+		at := b.at(x)
+		if at.Before(oldest) {
+			oldest = at
+		}
+		if at.After(newest) {
+			newest = at
+		}
+	}
+	return oldest, newest
 }
 
 // release takes x's cost off a capped ring's total.

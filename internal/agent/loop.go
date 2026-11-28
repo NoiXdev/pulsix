@@ -200,6 +200,9 @@ type Loop struct {
 	redactWarn invalidUTF8Warner
 	// probeEvictWarn rate-limits the probe ring's overflow warning.
 	probeEvictWarn probeEvictWarner
+	// drops counts what both rings dropped since the loop was built, for
+	// the heartbeat (backlog 3.27, drops.go).
+	drops *dropCounter
 
 	// logRing holds the last log lines for the status page (backlog
 	// 3.132); nil when the binary keeps none (tests).
@@ -282,6 +285,7 @@ func NewLoop(cfg Config, dial Dialer, facts Collector, opts ...LoopOption) *Loop
 	l.buffer = checks.NewBuffer(bufferWindow, l.now)
 	l.probes = l.newProbeRunner()
 	l.probeBuffer = newProbeBuffer(l.now)
+	l.drops = newDropCounter(l.now())
 	l.status = newStatusRecorder()
 	l.statusPage = l.newStatusPage()
 	return l
