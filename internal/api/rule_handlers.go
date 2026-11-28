@@ -173,7 +173,6 @@ type effectiveRuleDTO struct {
 	CheckKey string    `json:"check_key" doc:"The key of the check that reports this tuple, which may differ from the winner's check_key (the plugin's)"`
 	Item     string    `json:"item,omitempty"`
 	Metric   string    `json:"metric"`
-	Vantage  string    `json:"vantage,omitempty" doc:"The vantage point a per-vantage item rule names (manager or an agent's host id); absent for a check's combined result. The view lists the combined values' rules and such named vantage points only"`
 	Severity string    `json:"severity" enum:"warn,crit"`
 	Winner   ruleDTO   `json:"winner"`
 	Shadowed []ruleDTO `json:"shadowed"`
@@ -448,7 +447,7 @@ func toEffectiveDTO(e rules.Effective) effectiveRuleDTO {
 		shadowed[i] = toRuleDTO(r)
 	}
 	return effectiveRuleDTO{
-		CheckKey: e.Tuple.CheckKey, Item: e.Tuple.Item, Metric: e.Tuple.Metric, Vantage: e.Tuple.Vantage,
+		CheckKey: e.Tuple.CheckKey, Item: e.Tuple.Item, Metric: e.Tuple.Metric,
 		Severity: string(e.Severity), Winner: toRuleDTO(e.Winner), Shadowed: shadowed, Observed: e.Observed,
 	}
 }
@@ -719,9 +718,17 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		host := rules.HostContext{HostID: hostID, Groups: toGroupRanks(groups), Tuples: toTuples(current, resolved)}
 		effective := rules.Resolve(all, host)
 		out := &effectiveRulesOutput{}
-		out.Body.Effective = make([]effectiveRuleDTO, len(effective))
-		for i, e := range effective {
-			out.Body.Effective[i] = toEffectiveDTO(e)
+		out.Body.Effective = make([]effectiveRuleDTO, 0, len(effective))
+		for _, e := range effective {
+			// The view is the combined values' rules (backlog 3.77, R10): a
+			// per-vantage item rule naming a vantage resolves onto that
+			// vantage's tuple, which is no combined value and not an item
+			// the host stopped reporting. Its verdict shows in the check's
+			// probing-point table instead.
+			if e.Tuple.Vantage != "" {
+				continue
+			}
+			out.Body.Effective = append(out.Body.Effective, toEffectiveDTO(e))
 		}
 		return out, nil
 	})

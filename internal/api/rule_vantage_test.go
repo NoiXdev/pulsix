@@ -125,3 +125,26 @@ func TestAlertsCarryTheVantage(t *testing.T) {
 		t.Fatalf("detail = %d %s, want the vantage's name", resp.StatusCode, body)
 	}
 }
+
+// TestEffectiveRulesLeaveOutPerVantageRules (backlog 3.77 fix round 1,
+// finding 1, R10): the host's effective rules are the combined values'
+// rules. A per-vantage item rule naming a vantage is not listed — neither
+// on the combined value nor as an item the host no longer reports.
+func TestEffectiveRulesLeaveOutPerVantageRules(t *testing.T) {
+	f := newRulesFixture(t, "rules-effective-vantage")
+	body := vantageRuleBody(rules.VantageManager)
+	body["scope"], body["host_id"], body["item"] = "item", f.host.String(), "home"
+	resp := postJSON(t, f.operatorC, f.rulesURL(), body)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	var created struct {
+		Rule vantageRuleDTO `json:"rule"`
+	}
+	decodeInto(t, resp, &created)
+
+	resp = requestJSON(t, f.viewerC, http.MethodGet, f.hostURL(f.host)+"/effective-rules", nil)
+	if text := mustReadBody(t, resp); resp.StatusCode != http.StatusOK || strings.Contains(text, created.Rule.ID) {
+		t.Fatalf("effective-rules = %d %s, want no entry of the per-vantage rule %s", resp.StatusCode, text, created.Rule.ID)
+	}
+}

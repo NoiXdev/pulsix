@@ -5405,8 +5405,6 @@ export interface components {
             /** @enum {string} */
             severity: "warn" | "crit";
             shadowed: components["schemas"]["RuleDTO"][] | null;
-            /** @description The vantage point a per-vantage item rule names (manager or an agent's host id); absent for a check's combined result. The view lists the combined values' rules and such named vantage points only */
-            vantage?: string;
             winner: components["schemas"]["RuleDTO"];
         };
         EffectiveRulesOutputBody: {
