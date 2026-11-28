@@ -415,13 +415,27 @@ ORDER BY item;
 SELECT * FROM monitoring_group_hosts WHERE org_id = sqlc.arg(org_id) ORDER BY group_id, host_id;
 
 -- name: UpsertMonitoringGroupHost :one
--- One row per (group, host): setting a mode replaces the other one. The
--- composite foreign keys refuse a group or host of another organization.
-INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
-VALUES (sqlc.arg(org_id), sqlc.arg(group_id), sqlc.arg(host_id), sqlc.arg(mode))
-ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode
-  WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
-RETURNING *;
+-- One row per (group, host): setting a mode replaces the other one and
+-- stamps updated_at; setting the mode the host already has writes nothing
+-- and returns the row as it is, with changed false. The composite foreign
+-- keys refuse a group or host of another organization; a conflicting row
+-- of another organization returns no row at all. The outer SELECT sees the
+-- table as it was before the INSERT (one snapshot), so its second branch
+-- is exactly the existing row the INSERT left alone.
+WITH up AS (
+  INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
+  VALUES (sqlc.arg(org_id), sqlc.arg(group_id), sqlc.arg(host_id), sqlc.arg(mode))
+  ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()
+    WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
+      AND monitoring_group_hosts.mode <> EXCLUDED.mode
+  RETURNING org_id, group_id, host_id, mode, updated_at
+)
+SELECT up.org_id, up.group_id, up.host_id, up.mode, up.updated_at, true AS changed FROM up
+UNION ALL
+SELECT m.org_id, m.group_id, m.host_id, m.mode, m.updated_at, false AS changed
+FROM monitoring_group_hosts m
+WHERE m.org_id = sqlc.arg(org_id) AND m.group_id = sqlc.arg(group_id) AND m.host_id = sqlc.arg(host_id)
+  AND NOT EXISTS (SELECT 1 FROM up);
 
 -- name: DeleteMonitoringGroupHost :execrows
 DELETE FROM monitoring_group_hosts

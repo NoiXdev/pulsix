@@ -319,11 +319,11 @@ describe('MonitoringGroupsPage', () => {
       'GET /api/v1/orgs/acme/hosts': { hosts: [{ id: 'h9', name: 'cache-1' }], next_cursor: '' },
       'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h9': (req: MockRequest) => {
         puts.push(req.body);
-        return { member: { group_id: 'g1', host_id: 'h9', mode: 'added', created_at: '' } };
+        return { member: { group_id: 'g1', host_id: 'h9', mode: 'added', updated_at: '' } };
       },
       'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': (req: MockRequest) => {
         puts.push(req.body);
-        return { member: { group_id: 'g1', host_id: 'h1', mode: 'excluded', created_at: '' } };
+        return { member: { group_id: 'g1', host_id: 'h1', mode: 'excluded', updated_at: '' } };
       },
       'DELETE /api/v1/orgs/acme/monitoring-groups/g1/members/h3': () => {
         deletes.push('h3');

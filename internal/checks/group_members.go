@@ -26,11 +26,12 @@ const (
 )
 
 // GroupMember is one manual entry: a host added to or excluded from a
-// group. A host has at most one entry per group.
+// group. A host has at most one entry per group. UpdatedAt is when it got
+// its current mode.
 type GroupMember struct {
 	OrgID, GroupID, HostID uuid.UUID
 	Mode                   MemberMode
-	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 // MemberSource says why a host is listed with a group.
@@ -221,12 +222,13 @@ func validateSelector(sel string) error {
 }
 
 // SetGroupMember adds hostID to or excludes it from the group identified by
-// (orgID, groupID), replacing its other mode. A group or host that is not
-// the organization's is ErrNotFound; a mode other than added or excluded
-// ErrInvalidInput.
-func (s *Service) SetGroupMember(ctx context.Context, orgID, groupID, hostID uuid.UUID, mode MemberMode) (GroupMember, error) {
+// (orgID, groupID), replacing its other mode. changed is false when the
+// host already had that mode: nothing was written. A group or host that is
+// not the organization's is ErrNotFound; a mode other than added or
+// excluded ErrInvalidInput.
+func (s *Service) SetGroupMember(ctx context.Context, orgID, groupID, hostID uuid.UUID, mode MemberMode) (m GroupMember, changed bool, err error) {
 	if mode != MemberAdded && mode != MemberExcluded {
-		return GroupMember{}, fmt.Errorf("%w: mode must be added or excluded", ErrInvalidInput)
+		return GroupMember{}, false, fmt.Errorf("%w: mode must be added or excluded", ErrInvalidInput)
 	}
 	return s.store.SetGroupMember(ctx, GroupMember{OrgID: orgID, GroupID: groupID, HostID: hostID, Mode: mode})
 }

@@ -267,16 +267,16 @@ func TestResolveGenerationMovesOnEveryInputWrite(t *testing.T) {
 		}},
 		// A group's manual entries (backlog 4.1, migration 00147).
 		{"group member added", func(t *testing.T, w *resolveWorld) {
-			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
+			if _, _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		{"group member flipped to excluded", func(t *testing.T, w *resolveWorld) {
-			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
+			if _, _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
 				t.Fatal(err)
 			}
 			before := w.generation(t, w.org)
-			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
+			if _, _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
 				t.Fatal(err)
 			}
 			if w.generation(t, w.org) == before {
@@ -284,7 +284,7 @@ func TestResolveGenerationMovesOnEveryInputWrite(t *testing.T) {
 			}
 		}},
 		{"group member removed", func(t *testing.T, w *resolveWorld) {
-			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
+			if _, _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
 				t.Fatal(err)
 			}
 			before := w.generation(t, w.org)
@@ -427,11 +427,11 @@ func TestResolveGenerationIgnoresAnUnchangedGroupMember(t *testing.T) {
 	d := testdb.Open(t)
 	w := newResolveWorld(t, d, "gen-member-quiet")
 	m := checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}
-	if _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
+	if _, _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
 		t.Fatal(err)
 	}
 	before := w.generation(t, w.org)
-	if _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
+	if _, _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
 		t.Fatal(err)
 	}
 	if w.generation(t, w.org) != before {

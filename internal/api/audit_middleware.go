@@ -56,6 +56,9 @@ type auditCarrierKey struct{}
 // comment describes.
 type auditCarrier struct {
 	haveScope bool
+	// skip is set by a handler whose request succeeded without changing
+	// anything (skipAudit): there is no event to record.
+	skip bool
 	// tokenID is the API token the request authenticated with (spec
 	// 2026-11-16 assistant access, "Audit"), captured with the scope.
 	tokenID *uuid.UUID
@@ -156,6 +159,15 @@ func setAuditScopeAs(ctx context.Context, orgID *uuid.UUID, userID uuid.UUID, ki
 func setAuditObject(ctx context.Context, objectID, summary string) {
 	if c, ok := auditCarrierFromContext(ctx); ok {
 		c.objectID, c.summary = objectID, summary
+	}
+}
+
+// skipAudit records that the request, though it succeeds, changed nothing
+// — setting a monitoring group entry to the mode it already has — so no
+// event is written for it.
+func skipAudit(ctx context.Context) {
+	if c, ok := auditCarrierFromContext(ctx); ok {
+		c.skip = true
 	}
 }
 
@@ -305,7 +317,7 @@ func auditMiddleware(deps Deps) func(huma.Context, func(huma.Context)) {
 		reqCtx, carrier := withAuditCarrier(ctx.Context())
 		next(huma.WithContext(ctx, reqCtx))
 
-		if ctx.Status() >= 300 || !carrier.haveScope {
+		if ctx.Status() >= 300 || !carrier.haveScope || carrier.skip {
 			return
 		}
 		objType, _ := op.Metadata["auditObject"].(string)

@@ -39,7 +39,7 @@ func newMembersFixture(t *testing.T) *membersFixture {
 
 func (f *membersFixture) set(t *testing.T, host uuid.UUID, mode checks.MemberMode) {
 	t.Helper()
-	if _, err := f.store.SetGroupMember(ctx, checks.GroupMember{OrgID: f.org, GroupID: f.group.ID, HostID: host, Mode: mode}); err != nil {
+	if _, _, err := f.store.SetGroupMember(ctx, checks.GroupMember{OrgID: f.org, GroupID: f.group.ID, HostID: host, Mode: mode}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -133,7 +133,7 @@ func TestManualOnlyGroup(t *testing.T) {
 		t.Fatalf("selector = %q, want empty", g.Selector)
 	}
 	host := uuid.Must(uuid.NewV7())
-	if _, err := svc.SetGroupMember(ctx, org, g.ID, host, checks.MemberAdded); err != nil {
+	if _, _, err := svc.SetGroupMember(ctx, org, g.ID, host, checks.MemberAdded); err != nil {
 		t.Fatal(err)
 	}
 	got, err := svc.GroupMembers(ctx, org, g.ID)
@@ -223,10 +223,10 @@ func TestPreviewGroupAppliesMembers(t *testing.T) {
 func TestSetGroupMemberValidates(t *testing.T) {
 	f := newMembersFixture(t)
 	svc := f.svc()
-	if _, err := svc.SetGroupMember(ctx, f.org, f.group.ID, f.d, checks.MemberMode("both")); !errors.Is(err, checks.ErrInvalidInput) {
+	if _, _, err := svc.SetGroupMember(ctx, f.org, f.group.ID, f.d, checks.MemberMode("both")); !errors.Is(err, checks.ErrInvalidInput) {
 		t.Fatalf("bad mode = %v, want ErrInvalidInput", err)
 	}
-	if _, err := svc.SetGroupMember(ctx, f.org, uuid.Must(uuid.NewV7()), f.d, checks.MemberAdded); !errors.Is(err, checks.ErrNotFound) {
+	if _, _, err := svc.SetGroupMember(ctx, f.org, uuid.Must(uuid.NewV7()), f.d, checks.MemberAdded); !errors.Is(err, checks.ErrNotFound) {
 		t.Fatalf("unknown group = %v, want ErrNotFound", err)
 	}
 	if err := svc.RemoveGroupMember(ctx, f.org, f.group.ID, f.d); !errors.Is(err, checks.ErrNotFound) {

@@ -904,7 +904,7 @@ func (q *Queries) ListExpiredMetrics(ctx context.Context, arg ListExpiredMetrics
 }
 
 const listMonitoringGroupHosts = `-- name: ListMonitoringGroupHosts :many
-SELECT org_id, group_id, host_id, mode, created_at FROM monitoring_group_hosts WHERE org_id = $1 ORDER BY group_id, host_id
+SELECT org_id, group_id, host_id, mode, updated_at FROM monitoring_group_hosts WHERE org_id = $1 ORDER BY group_id, host_id
 `
 
 // Every manual entry (backlog 4.1) of the organization's monitoring groups.
@@ -922,7 +922,7 @@ func (q *Queries) ListMonitoringGroupHosts(ctx context.Context, orgID uuid.UUID)
 			&i.GroupID,
 			&i.HostID,
 			&i.Mode,
-			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1345,11 +1345,20 @@ func (q *Queries) UpsertCheckCurrent(ctx context.Context, arg UpsertCheckCurrent
 }
 
 const upsertMonitoringGroupHost = `-- name: UpsertMonitoringGroupHost :one
-INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode
-  WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
-RETURNING org_id, group_id, host_id, mode, created_at
+WITH up AS (
+  INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
+  VALUES ($1, $2, $3, $4)
+  ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode, updated_at = now()
+    WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
+      AND monitoring_group_hosts.mode <> EXCLUDED.mode
+  RETURNING org_id, group_id, host_id, mode, updated_at
+)
+SELECT up.org_id, up.group_id, up.host_id, up.mode, up.updated_at, true AS changed FROM up
+UNION ALL
+SELECT m.org_id, m.group_id, m.host_id, m.mode, m.updated_at, false AS changed
+FROM monitoring_group_hosts m
+WHERE m.org_id = $1 AND m.group_id = $2 AND m.host_id = $3
+  AND NOT EXISTS (SELECT 1 FROM up)
 `
 
 type UpsertMonitoringGroupHostParams struct {
@@ -1359,22 +1368,37 @@ type UpsertMonitoringGroupHostParams struct {
 	Mode    string    `json:"mode"`
 }
 
-// One row per (group, host): setting a mode replaces the other one. The
-// composite foreign keys refuse a group or host of another organization.
-func (q *Queries) UpsertMonitoringGroupHost(ctx context.Context, arg UpsertMonitoringGroupHostParams) (MonitoringGroupHost, error) {
+type UpsertMonitoringGroupHostRow struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	GroupID   uuid.UUID `json:"group_id"`
+	HostID    uuid.UUID `json:"host_id"`
+	Mode      string    `json:"mode"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Changed   bool      `json:"changed"`
+}
+
+// One row per (group, host): setting a mode replaces the other one and
+// stamps updated_at; setting the mode the host already has writes nothing
+// and returns the row as it is, with changed false. The composite foreign
+// keys refuse a group or host of another organization; a conflicting row
+// of another organization returns no row at all. The outer SELECT sees the
+// table as it was before the INSERT (one snapshot), so its second branch
+// is exactly the existing row the INSERT left alone.
+func (q *Queries) UpsertMonitoringGroupHost(ctx context.Context, arg UpsertMonitoringGroupHostParams) (UpsertMonitoringGroupHostRow, error) {
 	row := q.db.QueryRow(ctx, upsertMonitoringGroupHost,
 		arg.OrgID,
 		arg.GroupID,
 		arg.HostID,
 		arg.Mode,
 	)
-	var i MonitoringGroupHost
+	var i UpsertMonitoringGroupHostRow
 	err := row.Scan(
 		&i.OrgID,
 		&i.GroupID,
 		&i.HostID,
 		&i.Mode,
-		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Changed,
 	)
 	return i, err
 }

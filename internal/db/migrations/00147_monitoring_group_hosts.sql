@@ -13,7 +13,9 @@ CREATE TABLE monitoring_group_hosts (
   group_id   uuid NOT NULL,
   host_id    uuid NOT NULL,
   mode       text NOT NULL CHECK (mode IN ('added', 'excluded')),
-  created_at timestamptz NOT NULL DEFAULT now(),
+  -- When the host got its current mode: set on insert and on a change of
+  -- mode, left alone when the same mode is set again.
+  updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (group_id, host_id),
   FOREIGN KEY (org_id, group_id) REFERENCES monitoring_groups (org_id, id) ON DELETE CASCADE,
   FOREIGN KEY (org_id, host_id) REFERENCES hosts (org_id, id) ON DELETE CASCADE

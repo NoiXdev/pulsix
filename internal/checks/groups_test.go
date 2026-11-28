@@ -134,17 +134,17 @@ func (f *fakeStore) ListGroupMembers(_ context.Context, orgID uuid.UUID) ([]chec
 	return out, nil
 }
 
-func (f *fakeStore) SetGroupMember(_ context.Context, m checks.GroupMember) (checks.GroupMember, error) {
+func (f *fakeStore) SetGroupMember(_ context.Context, m checks.GroupMember) (checks.GroupMember, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {
-		return checks.GroupMember{}, f.err
+		return checks.GroupMember{}, false, f.err
 	}
 	if g, ok := f.byID[m.GroupID]; !ok || g.OrgID != m.OrgID {
-		return checks.GroupMember{}, checks.ErrNotFound
+		return checks.GroupMember{}, false, checks.ErrNotFound
 	}
 	if f.hosts != nil && !slices.Contains(f.hosts[m.OrgID], m.HostID) {
-		return checks.GroupMember{}, checks.ErrNotFound
+		return checks.GroupMember{}, false, checks.ErrNotFound
 	}
 	if f.members == nil {
 		f.members = map[uuid.UUID]map[uuid.UUID]checks.GroupMember{}
@@ -152,9 +152,12 @@ func (f *fakeStore) SetGroupMember(_ context.Context, m checks.GroupMember) (che
 	if f.members[m.GroupID] == nil {
 		f.members[m.GroupID] = map[uuid.UUID]checks.GroupMember{}
 	}
-	m.CreatedAt = f.now()
+	if cur, ok := f.members[m.GroupID][m.HostID]; ok && cur.Mode == m.Mode {
+		return cur, false, nil
+	}
+	m.UpdatedAt = f.now()
 	f.members[m.GroupID][m.HostID] = m
-	return m, nil
+	return m, true, nil
 }
 
 func (f *fakeStore) DeleteGroupMember(_ context.Context, orgID, groupID, hostID uuid.UUID) error {

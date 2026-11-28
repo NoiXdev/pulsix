@@ -317,7 +317,7 @@ describe('useMonitoringGroupPreview', () => {
 describe('useMonitoringGroupMemberWrites', () => {
   it('refreshes the fleet and the host views after an add, an exclude and a removal', async () => {
     mockApi({
-      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': { member: { group_id: 'g1', host_id: 'h1', mode: 'added', created_at: '' } },
+      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': { member: { group_id: 'g1', host_id: 'h1', mode: 'added', updated_at: '' } },
       'DELETE /api/v1/orgs/acme/monitoring-groups/g1/members/h1': {},
     });
     const qc = new QueryClient();

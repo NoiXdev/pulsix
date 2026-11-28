@@ -13,7 +13,7 @@ import (
 )
 
 func toGroupMember(r gen.MonitoringGroupHost) GroupMember {
-	return GroupMember{OrgID: r.OrgID, GroupID: r.GroupID, HostID: r.HostID, Mode: MemberMode(r.Mode), CreatedAt: r.CreatedAt}
+	return GroupMember{OrgID: r.OrgID, GroupID: r.GroupID, HostID: r.HostID, Mode: MemberMode(r.Mode), UpdatedAt: r.UpdatedAt}
 }
 
 // ListGroupMembers implements Store: every manual entry of orgID's
@@ -32,17 +32,19 @@ func (s *SQLStore) ListGroupMembers(ctx context.Context, orgID uuid.UUID) ([]Gro
 
 // SetGroupMember implements Store. A group or host that is not the
 // organization's violates a composite foreign key and is ErrNotFound.
-func (s *SQLStore) SetGroupMember(ctx context.Context, m GroupMember) (GroupMember, error) {
+func (s *SQLStore) SetGroupMember(ctx context.Context, m GroupMember) (GroupMember, bool, error) {
 	row, err := s.q.UpsertMonitoringGroupHost(ctx, gen.UpsertMonitoringGroupHostParams{
 		OrgID: m.OrgID, GroupID: m.GroupID, HostID: m.HostID, Mode: string(m.Mode),
 	})
 	if err != nil {
 		if db.IsForeignKeyViolation(err) || errors.Is(err, pgx.ErrNoRows) {
-			return GroupMember{}, ErrNotFound
+			return GroupMember{}, false, ErrNotFound
 		}
-		return GroupMember{}, fmt.Errorf("set monitoring group member: %w", err)
+		return GroupMember{}, false, fmt.Errorf("set monitoring group member: %w", err)
 	}
-	return toGroupMember(row), nil
+	return GroupMember{
+		OrgID: row.OrgID, GroupID: row.GroupID, HostID: row.HostID, Mode: MemberMode(row.Mode), UpdatedAt: row.UpdatedAt,
+	}, row.Changed, nil
 }
 
 // DeleteGroupMember implements Store; ErrNotFound when the host has no

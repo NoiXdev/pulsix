@@ -721,7 +721,7 @@ type MonitoringGroupHost struct {
 	GroupID   uuid.UUID `json:"group_id"`
 	HostID    uuid.UUID `json:"host_id"`
 	Mode      string    `json:"mode"`
-	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type NotificationChannel struct {

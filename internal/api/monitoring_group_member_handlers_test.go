@@ -93,6 +93,12 @@ func TestMonitoringGroupMembers(t *testing.T) {
 	if pushes := f.s.Push.Pushes(); len(pushes) != 1 || pushes[0].HostID != f.dbHost {
 		t.Fatalf("adding db-1 pushed %+v, want db-1 alone", pushes)
 	}
+	// Adding db-1 again changes nothing: no push, and (below) no audit entry.
+	f.s.Push.Reset()
+	f.setMember(t, g.ID, f.dbHost, "added", http.StatusOK)
+	if pushes := f.s.Push.Pushes(); len(pushes) != 0 {
+		t.Fatalf("re-adding db-1 pushed %+v, want nothing", pushes)
+	}
 	f.setMember(t, g.ID, f.web, "excluded", http.StatusOK)
 
 	got := f.members(t, f.viewerC, g.ID)

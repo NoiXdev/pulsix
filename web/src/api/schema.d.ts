@@ -5705,12 +5705,15 @@ export interface components {
             groups: components["schemas"]["GroupSummaryDTO"][] | null;
         };
         GroupMemberDTO: {
-            /** Format: date-time */
-            created_at: string;
             group_id: string;
             host_id: string;
             /** @enum {string} */
             mode: "added" | "excluded";
+            /**
+             * Format: date-time
+             * @description When the host got its current mode
+             */
+            updated_at: string;
         };
         GroupMemberOutputBody: {
             /**

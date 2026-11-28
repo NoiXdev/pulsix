@@ -26,15 +26,39 @@ func TestSQLStoreGroupMembersRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	added, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberAdded})
+	added, changed, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberAdded})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added.Mode != checks.MemberAdded || added.CreatedAt.IsZero() {
-		t.Fatalf("added = %+v", added)
+	if !changed || added.Mode != checks.MemberAdded || added.UpdatedAt.IsZero() {
+		t.Fatalf("added = %+v, changed %v", added, changed)
 	}
-	if _, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberExcluded}); err != nil {
+	// Backdate the entry, so the comparisons below do not depend on two
+	// statements' now() differing.
+	if _, err := d.Pool().Exec(ctx, `UPDATE monitoring_group_hosts SET updated_at = updated_at - interval '1 hour' WHERE group_id = $1`, g.ID); err != nil {
 		t.Fatal(err)
+	}
+	backdated, err := st.ListGroupMembers(scoped, org)
+	if err != nil || len(backdated) != 1 {
+		t.Fatalf("list = %+v, %v", backdated, err)
+	}
+
+	// The same mode again changes nothing, its time included.
+	same, changed, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberAdded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed || same.Mode != checks.MemberAdded || !same.UpdatedAt.Equal(backdated[0].UpdatedAt) {
+		t.Fatalf("same mode = %+v, changed %v, want unchanged at %v", same, changed, backdated[0].UpdatedAt)
+	}
+
+	// A new mode replaces the old one and records when.
+	flipped, changed, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberExcluded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed || flipped.Mode != checks.MemberExcluded || !flipped.UpdatedAt.After(backdated[0].UpdatedAt) {
+		t.Fatalf("flipped = %+v, changed %v, want a later time than %v", flipped, changed, backdated[0].UpdatedAt)
 	}
 	list, err := st.ListGroupMembers(scoped, org)
 	if err != nil {
@@ -81,11 +105,11 @@ func TestSQLStoreGroupMembersCrossOrg(t *testing.T) {
 		"missing host":  {OrgID: org, GroupID: g.ID, HostID: uuid.Must(uuid.NewV7()), Mode: checks.MemberAdded},
 	}
 	for name, m := range cases {
-		if _, err := st.SetGroupMember(scoped, m); !errors.Is(err, checks.ErrNotFound) {
+		if _, _, err := st.SetGroupMember(scoped, m); !errors.Is(err, checks.ErrNotFound) {
 			t.Fatalf("%s: err = %v, want ErrNotFound", name, err)
 		}
 	}
-	if _, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberAdded}); err != nil {
+	if _, _, err := st.SetGroupMember(scoped, checks.GroupMember{OrgID: org, GroupID: g.ID, HostID: host, Mode: checks.MemberAdded}); err != nil {
 		t.Fatal(err)
 	}
 	if list, err := st.ListGroupMembers(db.WithOrgScope(ctx, other), other); err != nil || len(list) != 0 {
@@ -118,7 +142,7 @@ func TestSQLStoreGroupMembersCascade(t *testing.T) {
 		{OrgID: org, GroupID: g1.ID, HostID: h2, Mode: checks.MemberExcluded},
 		{OrgID: org, GroupID: g2.ID, HostID: h2, Mode: checks.MemberAdded},
 	} {
-		if _, err := st.SetGroupMember(scoped, m); err != nil {
+		if _, _, err := st.SetGroupMember(scoped, m); err != nil {
 			t.Fatal(err)
 		}
 	}

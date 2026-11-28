@@ -53,7 +53,7 @@ type groupMemberDTO struct {
 	GroupID   string    `json:"group_id"`
 	HostID    string    `json:"host_id"`
 	Mode      string    `json:"mode" enum:"added,excluded"`
-	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at" doc:"When the host got its current mode"`
 }
 
 type groupMemberOutput struct {
@@ -121,9 +121,17 @@ func registerMonitoringGroupMemberRoutes(hapi huma.API, deps Deps) {
 			return nil, err
 		}
 		affected := affectedByGroupHost(ctx, deps, scope.OrgID, group.ID, hostID)
-		m, err := deps.Checks.SetGroupMember(ctx, scope.OrgID, group.ID, hostID, checks.MemberMode(in.Body.Mode))
+		m, changed, err := deps.Checks.SetGroupMember(ctx, scope.OrgID, group.ID, hostID, checks.MemberMode(in.Body.Mode))
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
+		}
+		out := &groupMemberOutput{}
+		out.Body.Member = groupMemberDTO{GroupID: m.GroupID.String(), HostID: m.HostID.String(), Mode: string(m.Mode), UpdatedAt: m.UpdatedAt}
+		if !changed {
+			// The host already had this mode: nothing changed, so there is
+			// nothing to record and nothing to push.
+			skipAudit(ctx)
+			return out, nil
 		}
 		summary := fmt.Sprintf("added host %q to monitoring group %q", hostName, group.Name)
 		if m.Mode == checks.MemberExcluded {
@@ -131,8 +139,6 @@ func registerMonitoringGroupMemberRoutes(hapi huma.API, deps Deps) {
 		}
 		setAuditObject(ctx, group.ID.String(), summary)
 		pushAffected(ctx, deps, scope.OrgID, affected)
-		out := &groupMemberOutput{}
-		out.Body.Member = groupMemberDTO{GroupID: m.GroupID.String(), HostID: m.HostID.String(), Mode: string(m.Mode), CreatedAt: m.CreatedAt}
 		return out, nil
 	}, withAudit("setMonitoringGroupMember", "monitoring_group"))
 
