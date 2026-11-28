@@ -68,14 +68,26 @@ func OpenAsRoleWithMaxConns(ctx context.Context, url, postgresRole string, maxCo
 	return openAsRole(ctx, url, postgresRole, maxConns)
 }
 
-// openAsRole is OpenAsRole's body; maxConns 0 keeps the configured size.
-func openAsRole(ctx context.Context, url, postgresRole string, maxConns int32) (*DB, error) {
+// OpenAsRoleWithTracer is OpenAsRole with tracer installed on every
+// connection of the pool: the hook a test uses to count the statements a
+// path issues (backlog 3.32's per-tick measurement). Production never
+// passes one.
+func OpenAsRoleWithTracer(ctx context.Context, url, postgresRole string, tracer pgx.QueryTracer) (*DB, error) {
+	return openAsRole(ctx, url, postgresRole, 0, func(cfg *pgxpool.Config) { cfg.ConnConfig.Tracer = tracer })
+}
+
+// openAsRole is OpenAsRole's body; maxConns 0 keeps the configured size,
+// and each of configure adjusts the parsed pool configuration.
+func openAsRole(ctx context.Context, url, postgresRole string, maxConns int32, configure ...func(*pgxpool.Config)) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("parse pool config: %w", err)
 	}
 	if maxConns > 0 {
 		cfg.MaxConns = maxConns
+	}
+	for _, c := range configure {
+		c(cfg)
 	}
 	cfg.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, "SET ROLE "+(pgx.Identifier{postgresRole}).Sanitize())

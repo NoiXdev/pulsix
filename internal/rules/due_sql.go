@@ -166,7 +166,8 @@ var errNoClaimTx = errors.New("rules: apply evaluation outside a claimed host's 
 // path the whole cursor design exists to keep free. A row lock lives until
 // its transaction commits, so a transaction spanning a 200-host batch —
 // each host costing ContextForHost on a SECOND pool connection,
-// ListCheckCurrent, a full-organization ListRules, GetHostFacts,
+// ListCheckCurrent, the organization's rules (once per batch since
+// backlog 3.32), GetHostFacts,
 // ListCheckStates, the flapping count, the roll-up read, maybe the window
 // statement, then one upsert per tuple — would block every agent whose
 // host it had claimed for the length of the batch, and pin Postgres' xmin
@@ -199,6 +200,11 @@ func (s *EvalSQLStore) ProcessDue(ctx context.Context, now time.Time, limit int,
 	if err != nil {
 		return 0, err
 	}
+	// What the batch reads once per organization rather than once per
+	// host (batch_memo.go, backlog 3.32). The claim's order is kept: hosts
+	// are not regrouped by organization, so the lock order and the one
+	// transaction per host stay exactly as described above.
+	ctx = withBatchMemo(ctx)
 	done := 0
 	for i, d := range due {
 		if ctx.Err() != nil {

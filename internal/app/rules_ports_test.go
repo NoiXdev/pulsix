@@ -18,8 +18,14 @@ type fakeCheckResolver struct {
 	groupsErr error
 }
 
-func (f *fakeCheckResolver) ResolveHostWithLocal(context.Context, uuid.UUID, uuid.UUID) (checks.ResolvedSet, error) {
-	return f.set, f.resolved
+func (f *fakeCheckResolver) ResolveForEvaluation(context.Context, uuid.UUID, uuid.UUID) (checks.ResolvedSet, []checks.Group, error) {
+	if f.resolved != nil {
+		return checks.ResolvedSet{}, nil, f.resolved
+	}
+	if f.groupsErr != nil {
+		return checks.ResolvedSet{}, nil, f.groupsErr
+	}
+	return f.set, f.groups, nil
 }
 
 func (f *fakeCheckResolver) GroupsForHost(context.Context, uuid.UUID, uuid.UUID) ([]checks.Group, error) {

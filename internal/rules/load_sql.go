@@ -221,17 +221,9 @@ func (s *EvalSQLStore) Load(ctx context.Context, d Due, now time.Time) (HostLoad
 	}
 	ignored := resolveIgnored(d.HostID, reported, plugins.byKey(), decisions)
 
-	ruleRows, err := q.ListRules(ctx, gen.ListRulesParams{OrgID: d.OrgID})
+	orgRules, err := orgRulesFor(ctx, q, d.OrgID)
 	if err != nil {
-		return HostLoad{}, fmt.Errorf("list rules: %w", err)
-	}
-	orgRules := make([]Rule, len(ruleRows))
-	for i, row := range ruleRows {
-		r, err := toRule(row)
-		if err != nil {
-			return HostLoad{}, err
-		}
-		orgRules[i] = r
+		return HostLoad{}, err
 	}
 
 	facts, err := s.facts(ctx, q, d)
@@ -276,6 +268,33 @@ func (s *EvalSQLStore) Load(ctx context.Context, d Due, now time.Time) (HostLoad
 		Ignored:      ignored,
 		Presence:     presence,
 	}, nil
+}
+
+// orgRulesFor is orgID's rules, decoded: read once per batch through the
+// batch's memo (backlog 3.32), on the claim transaction of the
+// organization's first host in it, or afresh outside a batch. A failed
+// read is not remembered; the organization's next host reads again.
+// Resolve and Evaluate only read the rules, so every host of the batch
+// shares the one slice.
+func orgRulesFor(ctx context.Context, q *gen.Queries, orgID uuid.UUID) ([]Rule, error) {
+	memo := batchMemoFrom(ctx)
+	if r, ok := memo.orgRules(orgID); ok {
+		return r, nil
+	}
+	rows, err := q.ListRules(ctx, gen.ListRulesParams{OrgID: orgID})
+	if err != nil {
+		return nil, fmt.Errorf("list rules: %w", err)
+	}
+	out := make([]Rule, len(rows))
+	for i, row := range rows {
+		r, err := toRule(row)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = r
+	}
+	memo.keepOrgRules(orgID, out)
+	return out, nil
 }
 
 // presence reads the host's kind and its agent's presence (backlog 3.57).

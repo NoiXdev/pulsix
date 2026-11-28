@@ -46,10 +46,10 @@ const (
 //
 // The shape: ProcessDue lists the batch, and then — for every host in it,
 // inside that host's own short transaction — Load calls into the check
-// pipeline, which acquires ITS OWN pool connection
-// (checks.Service.ResolveHost goes through MonitoredHosts and
-// loadResolveBundle, each on a connection of its own) while the host's
-// transaction is already holding one. Under a pool saturated by HTTP
+// pipeline, which acquires ITS OWN pool connection (the organization's
+// resolve generation, its local checks and, when the cached inputs are
+// not current, MonitoredHosts and loadResolveBundle, each on a connection
+// of its own) while the host's transaction is already holding one. Under a pool saturated by HTTP
 // traffic that second acquisition can block indefinitely, and it blocks
 // while holding the first connection and that host's cursor row lock.
 // Nothing would end it: Run does not re-enter while Tick is running, so
