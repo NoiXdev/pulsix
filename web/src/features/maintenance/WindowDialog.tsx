@@ -9,21 +9,23 @@ import { useT } from '../../i18n/useT.ts';
 import { useHosts } from '../../api/hooks/useHosts.ts';
 import { useGroups } from '../../api/hooks/useInventory.ts';
 import { useClusters } from '../../api/hooks/useClusters.ts';
+import { useMonitoringGroups } from '../../api/hooks/useChecks.ts';
 import { useCreateMaintenanceWindow, useUpdateMaintenanceWindow } from '../../api/hooks/useMaintenance.ts';
 import type { MaintenanceWindow, MaintenanceWindowInput } from '../../api/types.ts';
 import { fromLocalInput, toLocalInput } from './time.ts';
 
-type TargetKind = 'org' | 'host' | 'inventory_group' | 'cluster';
+type TargetKind = 'org' | 'host' | 'inventory_group' | 'monitoring_group' | 'cluster';
 type WindowReason = 'maintenance' | 'silence';
 
 const REASONS: WindowReason[] = ['maintenance', 'silence'];
-const TARGET_KINDS: TargetKind[] = ['org', 'host', 'inventory_group', 'cluster'];
+const TARGET_KINDS: TargetKind[] = ['org', 'host', 'inventory_group', 'monitoring_group', 'cluster'];
 
 /** WindowDialog creates or edits a maintenance window: its reason, its
- * target (the organization, a host, an inventory group or — backlog
- * 3.133a — a virtualization cluster, which mutes alerts and guards no run)
- * and either a
- * one-off stretch or a recurring timetable.
+ * target (the organization, a host, an inventory group, a monitoring
+ * group — backlog 4.13: the hosts its selector matches when an alert is
+ * judged — or a virtualization cluster — backlog 3.133a; the last two mute
+ * alerts and guard no run) and either a one-off stretch or a recurring
+ * timetable.
  *
  * The reason is a field here, not merely something the API accepts (v0.4a
  * final review, Important). v0.4a decision 3 makes silencing the face of a
@@ -58,6 +60,8 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
   const groupList = groups.data?.groups ?? [];
   const clusters = useClusters(org);
   const clusterList = clusters.data?.clusters ?? [];
+  const monitoringGroups = useMonitoringGroups(org, kind === 'monitoring_group');
+  const monitoringGroupList = monitoringGroups.data?.groups ?? [];
 
   function body(): MaintenanceWindowInput {
     const base = { name, target_kind: kind, ...(kind !== 'org' && targetId ? { target_id: targetId } : {}), note, reason };
@@ -119,6 +123,19 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
             placeholder={t.maintenance.dialog.chooseGroup}
             required
           />
+        )}
+        {kind === 'monitoring_group' && (
+          <>
+            <Select
+              aria-label={t.maintenance.dialog.monitoringGroup}
+              options={monitoringGroupList.map((g) => ({ value: g.id, label: g.name }))}
+              value={targetId}
+              onChange={setTargetId}
+              placeholder={t.maintenance.dialog.chooseMonitoringGroup}
+              required
+            />
+            <p className="text-xs text-muted-foreground">{t.maintenance.dialog.monitoringGroupHint}</p>
+          </>
         )}
         {kind === 'cluster' && (
           <>

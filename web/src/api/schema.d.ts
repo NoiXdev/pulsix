@@ -4773,7 +4773,7 @@ export interface components {
             start: string;
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org" | "cluster";
+            target_kind: "host" | "inventory_group" | "monitoring_group" | "org" | "cluster";
             target_name?: string;
             window_id: string;
         };
@@ -6778,10 +6778,10 @@ export interface components {
             reason?: "maintenance" | "silence";
             /** Format: date-time */
             starts_at?: string;
-            /** @description The host, inventory group or cluster; omit for the organization */
+            /** @description The host, inventory group, monitoring group or cluster; omit for the organization */
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org" | "cluster";
+            target_kind: "host" | "inventory_group" | "monitoring_group" | "org" | "cluster";
             timezone?: string;
         };
         MaintenanceWindowDTO: {
@@ -6806,7 +6806,7 @@ export interface components {
             starts_at?: string;
             target_id?: string;
             /** @enum {string} */
-            target_kind: "host" | "inventory_group" | "org" | "cluster";
+            target_kind: "host" | "inventory_group" | "monitoring_group" | "org" | "cluster";
             target_name?: string;
             timezone?: string;
             /** Format: date-time */

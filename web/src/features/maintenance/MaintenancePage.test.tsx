@@ -118,6 +118,39 @@ describe('MaintenancePage', () => {
     );
   });
 
+  it('silences a monitoring group (backlog 4.13)', async () => {
+    const user = userEvent.setup();
+    let posted: unknown;
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/maintenance-windows': { windows: [] },
+      'GET /api/v1/orgs/acme/hosts': noHosts,
+      'GET /api/v1/orgs/acme/inventory/groups': { groups: [] },
+      'GET /api/v1/orgs/acme/clusters': { clusters: [] },
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [{ id: 'm1', name: 'databases', selector: 'role=db', priority: 0 }] },
+      'POST /api/v1/orgs/acme/maintenance-windows': (req: MockRequest) => {
+        posted = req.body;
+        return { window: nightly };
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New window' }));
+    const dialog = screen.getByRole('dialog', { name: 'New window' });
+    await user.type(within(dialog).getByLabelText('Name'), 'db silence');
+    await pickOption(within(dialog), 'Why', { value: 'silence' });
+    await pickOption(within(dialog), 'Applies to', { value: 'monitoring_group' });
+    expect(within(dialog).getByText(/hosts its selector matches at the time/)).toBeInTheDocument();
+    await within(dialog).findByLabelText('Monitoring group');
+    await pickOption(within(dialog), 'Monitoring group', { value: 'm1' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Recurring' }));
+    await user.clear(within(dialog).getByLabelText('Timezone'));
+    await user.type(within(dialog).getByLabelText('Timezone'), 'UTC');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(posted).toEqual({ name: 'db silence', target_kind: 'monitoring_group', target_id: 'm1', note: '', reason: 'silence', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
+    );
+  });
+
   it('edits a one-off window with If-Match and local times', async () => {
     const user = userEvent.setup();
     let put: { body: unknown; ifMatch: string | null } | undefined;
@@ -209,6 +242,8 @@ describe('maintenance time helpers', () => {
     expect(fromLocalInput(toLocalInput('2026-09-22T10:00:00Z'))).toBe('2026-09-22T10:00:00.000Z');
     expect(toLocalInput(null)).toBe('');
     expect(targetLabel({ ...dbUpgrade, target_kind: 'inventory_group', target_name: 'pg' }, en)).toBe('Group pg');
+    expect(targetLabel({ ...dbUpgrade, target_kind: 'monitoring_group', target_name: 'databases' }, en)).toBe('Monitoring group databases');
+    expect(targetLabel({ ...dbUpgrade, target_kind: 'cluster', target_name: 'lab' }, en)).toBe('Cluster lab');
     expect(whenLabel({ ...nightly, description: '' }, en, formatter('en'))).toBe('0 2 * * 6 · for 2h · Europe/Berlin');
     expect(whenLabel(dbUpgrade, en, formatter('en'))).toContain('–');
   });

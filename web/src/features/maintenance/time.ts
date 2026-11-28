@@ -30,6 +30,11 @@ export function whenLabel(w: MaintenanceWindow, t: Messages, fmt: Format): strin
 /** targetLabel names what a window covers. */
 export function targetLabel(w: MaintenanceWindow, t: Messages): string {
   if (w.target_kind === 'org') return t.maintenance.target.org;
-  const kind = w.target_kind === 'host' ? t.maintenance.target.host : w.target_kind === 'cluster' ? t.maintenance.target.cluster : t.maintenance.target.group;
+  const kinds: Record<string, string> = {
+    host: t.maintenance.target.host,
+    cluster: t.maintenance.target.cluster,
+    monitoring_group: t.maintenance.target.monitoringGroup,
+  };
+  const kind = kinds[w.target_kind] ?? t.maintenance.target.group;
   return `${kind} ${w.target_name ?? ''}`.trim();
 }

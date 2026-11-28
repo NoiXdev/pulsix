@@ -62,4 +62,11 @@ describe('MaintenancePage in German', () => {
     expect(screen.getByText('Host db-1')).toBeInTheDocument();
     expect(screen.getByText('Stummschaltung')).toBeInTheDocument();
   });
+
+  it('names a monitoring-group target (backlog 4.13)', async () => {
+    const dbGroup: MaintenanceWindow = { ...dbUpgrade, id: 'w3', name: 'db silence', target_kind: 'monitoring_group', target_id: 'm1', target_name: 'databases' };
+    mockApi({ 'GET /api/v1/orgs/acme': org, 'GET /api/v1/orgs/acme/maintenance-windows': { windows: [dbGroup] } });
+    renderPage();
+    expect(await screen.findByText('Überwachungsgruppe databases')).toBeInTheDocument();
+  });
 });
