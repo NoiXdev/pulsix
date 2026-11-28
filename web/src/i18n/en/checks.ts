@@ -693,7 +693,7 @@ export const enChecks = {
     perVantage: 'Judge each probing point separately',
     perVantageHint:
       'Each probing point is judged on its own results and opens its own alert, named after the location. ' +
-      'The host’s state stays what the combined result says. Time windows are not available here; use “For” instead.',
+      'The host’s state stays what the combined result says. Time windows such as avg(…, 5m) read each probing point’s own history.',
     vantage: 'Probing point',
     vantageAll: 'Every probing point',
     vantageServer: 'Pulsix server',
