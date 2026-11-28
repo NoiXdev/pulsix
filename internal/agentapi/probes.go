@@ -117,10 +117,14 @@ type probeSlot struct {
 // agent's host id, so a message is stored whole or not at all and the
 // agent's replay after a fault cannot duplicate a part. A target host
 // deleted between the assignment read and the write (probes.ErrTargetGone)
-// drops the whole message, its kept results counted as unassigned — the
-// target's slots went with it, and the agent's next refresh no longer
-// names it; the other targets miss one round. Any other store fault is
-// the manager's and fails the stream like a check-results store fault.
+// rolls the write back; the assignments are read once more and what still
+// fits is stored again, so the other targets of a message that carries
+// several rounds (the agent coalesces them, backlog 3.139) keep their
+// results (review N1). The gone target's results are counted as
+// unassigned — its slots went with it, and the agent's next refresh no
+// longer names it. A second ErrTargetGone drops what is left, counted the
+// same way, rather than retrying again. Any other store fault is the
+// manager's and fails the stream like a check-results store fault.
 func (s *Service) recordProbeResults(ctx context.Context, agent agents.AgentIdentity, results *agentpb.ProbeResults) (probeIngest, error) {
 	var res probeIngest
 	if s.deps.Probes == nil {
@@ -141,9 +145,40 @@ func (s *Service) recordProbeResults(ctx context.Context, agent agents.AgentIden
 		s.logProbeIngest(ctx, agent, res)
 		return res, nil
 	}
+	kept, err := s.assignedProbeResults(ctx, agent, valid, &res)
+	if err != nil {
+		return res, err
+	}
+	for attempt := 0; len(kept) > 0; attempt++ {
+		err := s.deps.Probes.RecordVantage(ctx, agent.OrgID, agent.HostID.String(), kept)
+		if err == nil {
+			res.Accepted = len(kept)
+			break
+		}
+		if !errors.Is(err, probes.ErrTargetGone) {
+			return res, fmt.Errorf("record probe results: %w", err)
+		}
+		if attempt > 0 {
+			res.Unassigned += len(kept)
+			break
+		}
+		// A target went between the read and the write: read again and
+		// keep what still fits (the gone target's results, unassigned now,
+		// are counted by the re-read).
+		if kept, err = s.assignedProbeResults(ctx, agent, kept, &res); err != nil {
+			return res, err
+		}
+	}
+	s.logProbeIngest(ctx, agent, res)
+	return res, nil
+}
+
+// assignedProbeResults is what of valid fits a slot of the agent's
+// current assignments (one read), the rest counted into res.
+func (s *Service) assignedProbeResults(ctx context.Context, agent agents.AgentIdentity, valid []checks.Observation, res *probeIngest) ([]checks.Observation, error) {
 	as, err := s.deps.Probes.AgentAssignments(ctx, agent.OrgID, agent.HostID)
 	if err != nil {
-		return res, fmt.Errorf("read agent probe assignments: %w", err)
+		return nil, fmt.Errorf("read agent probe assignments: %w", err)
 	}
 	slots := make(map[probeSlot]probes.Assignment, len(as))
 	for _, a := range as {
@@ -156,24 +191,12 @@ func (s *Service) recordProbeResults(ctx context.Context, agent agents.AgentIden
 			res.Unassigned++
 			continue
 		}
-		if !probeFit(a, o, &res) {
+		if !probeFit(a, o, res) {
 			continue
 		}
 		kept = append(kept, o)
 	}
-	if len(kept) > 0 {
-		err := s.deps.Probes.RecordVantage(ctx, agent.OrgID, agent.HostID.String(), kept)
-		switch {
-		case errors.Is(err, probes.ErrTargetGone):
-			res.Unassigned += len(kept)
-		case err != nil:
-			return res, fmt.Errorf("record probe results: %w", err)
-		default:
-			res.Accepted = len(kept)
-		}
-	}
-	s.logProbeIngest(ctx, agent, res)
-	return res, nil
+	return kept, nil
 }
 
 // probeFit reports whether o fits its assigned slot a, counting the reason

@@ -43,6 +43,12 @@ type fakeProbes struct {
 	assignCalls int
 	recorded    []vantageCall
 	recordErr   error
+	// attempts counts RecordVantage calls, failed ones included.
+	attempts int
+	// recordOnce, when set, answers the next RecordVantage call instead
+	// (and is cleared): a test deletes a target between the assignment
+	// read and the store write there.
+	recordOnce func() error
 }
 
 func newFakeProbes() *fakeProbes {
@@ -73,6 +79,12 @@ func (f *fakeProbes) AgentAssignments(_ context.Context, org, agentHost uuid.UUI
 
 func (f *fakeProbes) RecordVantage(_ context.Context, org uuid.UUID, vantage string, obs []checks.Observation) error {
 	f.mu.Lock()
+	f.attempts++
+	if hook := f.recordOnce; hook != nil {
+		f.recordOnce = nil
+		f.mu.Unlock()
+		return hook()
+	}
 	defer f.mu.Unlock()
 	if f.recordErr != nil {
 		return f.recordErr
@@ -548,6 +560,63 @@ func TestProbeResultsForAGoneTargetAreDroppedNotFatal(t *testing.T) {
 	}
 	if res.Accepted != 0 || res.Unassigned != 2 {
 		t.Fatalf("ingest = %+v, want both results dropped as unassigned", res)
+	}
+}
+
+// TestAGoneTargetKeepsTheOtherTargetsResults (backlog 3.139 review N1): a
+// coalesced message carries several targets' rounds. When one target is
+// deleted between the assignment read and the store write, the
+// assignments are read again and the message is stored once more without
+// it: the other target's results are kept, the gone one's counted as
+// unassigned.
+func TestAGoneTargetKeepsTheOtherTargetsResults(t *testing.T) {
+	h := newHarnessWithProbes(t)
+	agentHost := uuid.New()
+	h.probes.setAssignments(agentHost, httpSlot(agentHost, targetA), tcpSlot(agentHost, targetB))
+	agent := agents.AgentIdentity{OrgID: testOrg, HostID: agentHost, Serial: "s1"}
+	msg := &agentpb.ProbeResults{Results: []*agentpb.ProbeResult{
+		probeValue(targetA, "web", "", "http.up", h.clock(), 1),
+		probeValue(targetB, "ssh", "", "tcp.up", h.clock(), 1),
+	}}
+	h.probes.recordOnce = func() error {
+		h.probes.setAssignments(agentHost, httpSlot(agentHost, targetA)) // target B deleted
+		return fmt.Errorf("record: %w", probes.ErrTargetGone)
+	}
+	res, err := h.svc.recordProbeResults(t.Context(), agent, msg)
+	if err != nil {
+		t.Fatalf("a gone target failed the message: %v", err)
+	}
+	if res.Accepted != 1 || res.Unassigned != 1 {
+		t.Fatalf("ingest = %+v, want target A's result kept and target B's unassigned", res)
+	}
+	calls := h.probes.vantageCalls()
+	if len(calls) != 1 || len(calls[0].obs) != 1 || calls[0].obs[0].HostID != targetA {
+		t.Fatalf("stored %+v, want one call with target A's result alone", calls)
+	}
+	if n := h.probes.calls(); n != 2 {
+		t.Fatalf("assignments read %d times, want 2 (once more after the target went)", n)
+	}
+}
+
+// TestAGoneTargetIsRetriedOnlyOnce: when the store answers ErrTargetGone
+// again after the re-read, the message is dropped, never retried in a
+// loop.
+func TestAGoneTargetIsRetriedOnlyOnce(t *testing.T) {
+	h := newHarnessWithProbes(t)
+	agentHost := uuid.New()
+	h.probes.setAssignments(agentHost, httpSlot(agentHost, targetA))
+	agent := agents.AgentIdentity{OrgID: testOrg, HostID: agentHost, Serial: "s1"}
+	msg := &agentpb.ProbeResults{Results: []*agentpb.ProbeResult{probeValue(targetA, "web", "", "http.up", h.clock(), 1)}}
+	h.probes.recordErr = probes.ErrTargetGone
+	res, err := h.svc.recordProbeResults(t.Context(), agent, msg)
+	if err != nil || res.Accepted != 0 || res.Unassigned != 1 {
+		t.Fatalf("ingest = %+v, %v; want the result dropped as unassigned", res, err)
+	}
+	h.probes.mu.Lock()
+	attempts := h.probes.attempts
+	h.probes.mu.Unlock()
+	if attempts != 2 {
+		t.Fatalf("%d store attempts, want 2", attempts)
 	}
 }
 
