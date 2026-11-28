@@ -1388,8 +1388,10 @@ organization and so holds every organization's row until it commits**: resolve-a
 in any organization (tag edits, enrolments, fact-tag changes) wait for it meanwhile. A backup
 carries the column with `organizations`; a restore gives every organization a fresh token. Agent heartbeats compare
 against a resolve cached per organization under that token, read once per heartbeat, and
-reloaded when it changes or after a minute; configuration pushes, the GUI and the rule
-evaluation resolve uncached as before. **Skew:** an older manager still running during a
+reloaded when it changes or after a minute; configuration pushes and the GUI's check views
+resolve uncached as before. Later releases read the same cache for more: the rule evaluation
+(backlog 3.32), and the monitoring-group lookup of alert routing (the follower and a host's
+routes in the GUI) and of alert muting (backlog 4.13). **Skew:** an older manager still running during a
 rolling upgrade writes through the triggers too, so its writes move the token, and it never
 reads it. Workers and agents are not affected. A downgrade needs the usual restore; the column
 and triggers are harmless to an older manager if left in place.
