@@ -1415,6 +1415,29 @@ agent's clock now minus its uptime, so it follows a clock set after the agent st
 manager ignores a start or a loss dated more than two minutes ahead of its own clock (the same
 rule as for check results).
 
+Notifications for run requests that wait for approval (backlog 2.117) add migration 00146, no
+proto change and no dependency. 00146 adds two org-scoped tables, `run_request_notify_settings`
+(an optional on-call rotation, `ON DELETE SET NULL (rotation_id)`, and an optional delivery window
+in `alert_routes`' three-column shape with the same all-or-none CHECK) and
+`run_request_notify_channels` (channels cascade with their channel); two nullable columns on
+`run_requests`, `notified_waiting_at` and `notified_closed_at`, with two partial indexes for the
+notifier's scans; and it widens `notification_deliveries_event_kind_check` with
+`run_request.waiting` and `run_request.closed` (the six existing kinds stay).
+Nothing is backfilled: a request pending at the upgrade is announced once by the first scan
+after it (if the organization chose channels), and one decided before is never followed up.
+A backup carries the tables and the columns. API additions, all additive: `GET` and `PUT
+/api/v1/orgs/{org}/run-request-notifications` (channels.read, channels.write), the two event
+kinds in the delivery log's `event_kind`, and the `request` section of a webhook's default
+body and its `request.*` placeholders. Nothing is sent until an organization picks channels or
+a rotation. **Skew:** an older manager still running during a rolling upgrade ignores the
+setting and the columns. Requests it creates are announced by a new manager's scan; a
+rejection it records is followed up by a new manager's scan at once, an approval five minutes
+later. But its dispatcher does not know the two event kinds: a delivery of one it claims goes
+out as its renderer's default, a test message, by e-mail and to chat presets. Stop every
+manager instance before the new version starts. A downgrade needs the usual restore; the
+tables and columns are harmless to an older manager if left in place, but the new deliveries
+in its queue would go out as test messages, so restore rather than downgrade in place.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
