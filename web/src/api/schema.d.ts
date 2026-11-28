@@ -4285,6 +4285,10 @@ export interface components {
             snooze_until_change: boolean;
             /** Format: date-time */
             snoozed_until?: string;
+            /** @description The vantage point a per-vantage rule judged: manager (the Pulsix server) or the probing agent's host id. Absent on an alert about a check's combined result */
+            vantage?: string;
+            /** @description The probing agent's host name, read now; absent for the Pulsix server and when the host is gone */
+            vantage_name?: string;
             was_flapping: boolean;
         };
         AlertDetailDTO: {
@@ -4343,6 +4347,10 @@ export interface components {
             /** Format: date-time */
             snoozed_until?: string;
             timeline: components["schemas"]["AlertTimelineEntryDTO"][] | null;
+            /** @description The vantage point a per-vantage rule judged: manager (the Pulsix server) or the probing agent's host id. Absent on an alert about a check's combined result */
+            vantage?: string;
+            /** @description The probing agent's host name, read now; absent for the Pulsix server and when the host is gone */
+            vantage_name?: string;
             was_flapping: boolean;
         };
         AlertEventDTO: {
@@ -5397,6 +5405,8 @@ export interface components {
             /** @enum {string} */
             severity: "warn" | "crit";
             shadowed: components["schemas"]["RuleDTO"][] | null;
+            /** @description The vantage point a per-vantage item rule names (manager or an agent's host id); absent for a check's combined result. The view lists the combined values' rules and such named vantage points only */
+            vantage?: string;
             winner: components["schemas"]["RuleDTO"];
         };
         EffectiveRulesOutputBody: {
@@ -6036,6 +6046,11 @@ export interface components {
             /** @description The latest round's values */
             observations: components["schemas"]["HostCheckVantageValueDTO"][] | null;
             /**
+             * @description The worst verdict of the per-vantage rules on this vantage point's values; absent when none judges them. It never counts towards the host's own state
+             * @enum {string}
+             */
+            state?: "ok" | "warn" | "crit" | "unknown";
+            /**
              * @description The vantage's latest round: down when the check's up metric is 0, up when it is 1, none for an error, no up metric, a round older than twice the interval plus 30 seconds, or no round yet
              * @enum {string}
              */
@@ -6046,11 +6061,23 @@ export interface components {
         HostCheckVantageValueDTO: {
             /** @description Set when the probe failed; value and label are then both absent */
             error?: string;
+            /** @description This value changed state five or more times in the last 30 minutes */
+            flapping?: boolean;
             /** @description The item this value is for; empty for a whole-check metric */
             item: string;
             /** @description Set for a discrete metric */
             label?: string;
             metric: string;
+            /**
+             * Format: date-time
+             * @description When the current state began; absent when state is
+             */
+            since?: string;
+            /**
+             * @description The verdict of the per-vantage rules on this value; absent when no per-vantage rule judges this vantage point's item
+             * @enum {string}
+             */
+            state?: "ok" | "warn" | "crit" | "unknown";
             /**
              * Format: double
              * @description Set for a numeric metric
@@ -8792,10 +8819,14 @@ export interface components {
             /** @description form or expression */
             mode: string;
             name: string;
+            /** @description Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; no window functions). Update replaces the whole rule, so an update without it judges the combined result again */
+            per_vantage?: boolean;
             /** @description One of org, group, host, item */
             scope: string;
             /** @description warn or crit */
             severity: string;
+            /** @description With per_vantage: the one vantage point to judge, manager or an agent's host id in lower case; empty or absent means every vantage point */
+            vantage?: string;
         };
         RuleCheckedDTO: {
             /**
@@ -8847,6 +8878,8 @@ export interface components {
             name: string;
             /** @enum {string} */
             origin: "seed" | "user";
+            /** @description The rule judges each vantage point of a check separately and never the check's combined result; false means it judges the combined result only */
+            per_vantage: boolean;
             /** @enum {string} */
             scope: "org" | "group" | "host" | "item";
             /** @enum {string} */
@@ -8855,6 +8888,10 @@ export interface components {
             source: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description The one vantage point a per-vantage rule judges: manager (the Pulsix server) or the probing agent's host id. Absent means every vantage point */
+            vantage?: string;
+            /** @description The probing agent's host name, for a rule naming an agent's vantage; absent otherwise, and absent for a host this organization can no longer read */
+            vantage_name?: string;
         };
         RuleFormDTO: {
             /** @description Empty when the rule has no clear condition */
@@ -8886,6 +8923,8 @@ export interface components {
             /** @enum {string} */
             kind: "numeric" | "discrete";
             name: string;
+            /** @description The metric's check can be probed from several vantage points, so a rule may judge each of them separately */
+            per_vantage: boolean;
         };
         RuleMetricsOutputBody: {
             /**

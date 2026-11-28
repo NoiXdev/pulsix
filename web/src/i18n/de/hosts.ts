@@ -505,7 +505,7 @@ export const deHosts: Messages['hosts'] = {
       majority: 'Ausgefallen, wenn die meisten Prüfpunkte ihn als ausgefallen sehen.',
       all: 'Ausgefallen, wenn jeder Prüfpunkt ihn als ausgefallen sieht.',
     },
-    columns: { name: 'Prüfpunkt', status: 'Status', response: 'Antwortzeit', age: 'Letztes Ergebnis' },
+    columns: { name: 'Prüfpunkt', status: 'Status', response: 'Antwortzeit', age: 'Letztes Ergebnis', verdict: 'Regeln' },
     states: { up: 'erreichbar', down: 'ausgefallen', none: 'kein Ergebnis' },
     ms: (value: string) => `${value} ms`,
   },

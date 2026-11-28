@@ -7,6 +7,8 @@ export interface VantageTableRow {
   status: { label: string; tone: Tone };
   response: string;
   age: string;
+  /** The rules' verdict on this point (backlog 3.77), when any judges it. */
+  verdict?: { label: string; tone: Tone };
 }
 
 /**
@@ -21,11 +23,13 @@ export function VantageTable({
 }: {
   /** The table's accessible name. */
   label: string;
-  columns: { name: string; status: string; response: string; age: string };
+  columns: { name: string; status: string; response: string; age: string; verdict: string };
   rows: readonly VantageTableRow[];
 }) {
   const head = 'px-2 py-1 text-left text-[11px] font-semibold text-muted-foreground';
   const cell = 'px-2 py-1';
+  // The rules column appears only once a per-vantage rule judges a point.
+  const judged = rows.some((r) => r.verdict);
   return (
     <table aria-label={label} className="w-full border-collapse text-xs">
       <thead>
@@ -34,6 +38,7 @@ export function VantageTable({
           <th scope="col" className={head}>{columns.status}</th>
           <th scope="col" className={`${head} text-right`}>{columns.response}</th>
           <th scope="col" className={head}>{columns.age}</th>
+          {judged && <th scope="col" className={head}>{columns.verdict}</th>}
         </tr>
       </thead>
       <tbody>
@@ -45,6 +50,7 @@ export function VantageTable({
             </td>
             <td className={`${cell} text-right font-mono tabular-nums`}>{r.response}</td>
             <td className={`${cell} text-muted-foreground`}>{r.age}</td>
+            {judged && <td className={cell}>{r.verdict && <Pill tone={r.verdict.tone}>{r.verdict.label}</Pill>}</td>}
           </tr>
         ))}
       </tbody>

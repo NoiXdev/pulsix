@@ -114,3 +114,18 @@ describe('vantageOptions', () => {
     expect(vantageOptions({ ...check([]), vantages: undefined }, en)).toBeUndefined();
   });
 });
+
+describe('vantageRows verdict (backlog 3.77)', () => {
+  it('carries the per-vantage rules’ worst verdict, and nothing where no rule judges', () => {
+    const rows = vantageRows(
+      check([vantage({ state: 'crit' }), vantage({ vantage: 'a', kind: 'agent', name: 'edge-1' })]),
+      CHECK_PLUGINS,
+      de,
+      formatter('de'),
+      NOW,
+    );
+    expect(rows[0]!.verdict).toEqual({ label: de.hosts.state.crit, tone: 'crit' });
+    expect(rows[1]!.verdict).toBeUndefined();
+    expect(vantageRows(check([vantage({ state: 'ok' })]), CHECK_PLUGINS, en, formatter('en'), NOW)[0]!.verdict).toEqual({ label: 'ok', tone: 'ok' });
+  });
+});

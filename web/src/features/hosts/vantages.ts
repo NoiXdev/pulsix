@@ -26,6 +26,9 @@ export interface VantageRow {
   response: string;
   /** How long ago the latest round was, or "—" before the first. */
   age: string;
+  /** The per-vantage rules' worst verdict on this point (backlog 3.77);
+   * absent when no per-vantage rule judges it. */
+  verdict?: { label: string; tone: Tone };
 }
 
 /** responseMetricOf is the plugin's response time metric — the one metric
@@ -62,6 +65,7 @@ export function vantageRows(
       status: { label: t.hosts.vantages.states[v.status], tone: TONES[v.status] },
       response: ms === undefined ? '—' : t.hosts.vantages.ms(formatNumber(ms)),
       age: v.at ? format.relative(v.at, now) : '—',
+      ...(v.state ? { verdict: { label: t.hosts.state[v.state], tone: v.state } } : {}),
     };
   });
 }

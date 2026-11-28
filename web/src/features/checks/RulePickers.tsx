@@ -31,7 +31,22 @@ import { SELECT } from './ruleDialogText.ts';
  * (one the search does not happen to return) is still shown by its
  * shortened id rather than a name.
  */
-export function RuleHostPicker({ org, value, onChange }: { org: string; value: string; onChange: (id: string) => void }) {
+export function RuleHostPicker({
+  org,
+  value,
+  onChange,
+  id = 'rule-host',
+  label,
+}: {
+  org: string;
+  value: string;
+  onChange: (id: string) => void;
+  /** The select's id, when the dialog shows a second host picker (the
+   * probing agent of a per-vantage rule, backlog 3.77). */
+  id?: string;
+  /** The picker's label; the rule's host by default. */
+  label?: string;
+}) {
   const t = useT();
   const [q, setQ] = useState('');
   const hosts = useHosts(org, { monitored: true, q });
@@ -40,7 +55,7 @@ export function RuleHostPicker({ org, value, onChange }: { org: string; value: s
 
   return (
     <div className="flex flex-col gap-1">
-      <Label htmlFor="rule-host">{t.checks.host}</Label>
+      <Label htmlFor={id}>{label ?? t.checks.host}</Label>
       <input
         type="search"
         aria-label={t.checks.hostPicker.searchLabel}
@@ -50,7 +65,7 @@ export function RuleHostPicker({ org, value, onChange }: { org: string; value: s
         onChange={(e) => setQ(e.target.value)}
       />
       <Select
-        id="rule-host"
+        id={id}
         placeholder={t.checks.hostPicker.choose}
         required
         value={value}

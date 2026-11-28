@@ -19,6 +19,8 @@ const open: AlertRowAlert = {
   checkKey: 'disk',
   item: '/var',
   metric: 'use_pct',
+  vantage: '',
+  vantageName: '',
   openedAt: '2026-10-01T00:00:00Z',
   severity: 'warn',
   peakSeverity: 'warn',
@@ -336,6 +338,26 @@ describe('alertRow pure helpers', () => {
 
   it('subjectLabel skips an empty item (a whole-host metric)', () => {
     expect(subjectLabel({ ...open, item: '' }, en, formatter('en'))).toBe('disk · use_pct');
+  });
+
+  // Backlog 3.77: a per-vantage alert says where it was seen from.
+  it('subjectLabel names the probing point of a per-vantage alert', () => {
+    const web = { ...open, checkKey: 'web', item: '', metric: 'http.response_ms' };
+    expect(subjectLabel({ ...web, vantage: 'manager' }, en, formatter('en'))).toBe('web · http.response_ms · from the Pulsix server');
+    expect(subjectLabel({ ...web, vantage: '0198f0a2-0000-7000-8000-000000000001', vantageName: 'probe-fra' }, en, formatter('en'))).toBe(
+      'web · http.response_ms · from probe-fra',
+    );
+    expect(subjectLabel({ ...web, vantage: '0198f0a2-0000-7000-8000-000000000001' }, de, formatter('de'))).toBe('web · http.response_ms · von 0198f0a2');
+  });
+
+  it('alertToRowAlert carries the vantage and its name', () => {
+    const wire: Alert = {
+      id: 'a1', host_id: 'h1', host_name: 'web-1', scope: 'tuple', opened_at: '2026-10-01T00:00:00Z',
+      severity: 'warn', peak_severity: 'warn', snooze_until_change: false, was_flapping: false, muted: false,
+    };
+    const row = alertToRowAlert({ ...wire, vantage: 'h2', vantage_name: 'probe-fra' });
+    expect([row.vantage, row.vantageName]).toEqual(['h2', 'probe-fra']);
+    expect([alertToRowAlert(wire).vantage, alertToRowAlert(wire).vantageName]).toEqual(['', '']);
   });
 
   // Backlog 3.57: a host-scope alert with severity warn is the absent

@@ -11,8 +11,8 @@ import type { Rule, RuleMetric } from '../../api/types.ts';
 import { acceptConfirm, declineConfirm } from '../../test/confirmDialog.ts';
 
 const METRICS: RuleMetric[] = [
-  { name: 'cpu.used_pct', check_key: 'cpu', kind: 'numeric' },
-  { name: 'mem.used_pct', check_key: 'memory', kind: 'numeric' },
+  { name: 'cpu.used_pct', check_key: 'cpu', kind: 'numeric', per_vantage: false },
+  { name: 'mem.used_pct', check_key: 'memory', kind: 'numeric', per_vantage: false },
 ];
 
 const expressionRule = (over: Partial<Rule> = {}): Rule => ({
@@ -21,6 +21,7 @@ const expressionRule = (over: Partial<Rule> = {}): Rule => ({
   enabled: true,
   origin: 'user',
   scope: 'org',
+  per_vantage: false,
   check_key: 'cpu',
   metric: 'cpu.used_pct',
   severity: 'warn',
@@ -39,6 +40,7 @@ const seededRule = (over: Partial<Rule> = {}): Rule => ({
   enabled: true,
   origin: 'seed',
   scope: 'org',
+  per_vantage: false,
   check_key: 'cpu',
   metric: 'cpu.used_pct',
   severity: 'warn',
@@ -314,7 +316,7 @@ describe('RuleDialog, item scope check', () => {
       { key: 'disk-data', plugin: 'disk', definition_id: 'c3', enabled: true, interval_seconds: 30, origin: 'custom', params: {}, source: 'host', values: [] },
     ],
   };
-  const DISK_METRICS: RuleMetric[] = [{ name: 'disk.used_pct', check_key: 'disk', kind: 'numeric' }];
+  const DISK_METRICS: RuleMetric[] = [{ name: 'disk.used_pct', check_key: 'disk', kind: 'numeric', per_vantage: false }];
   const ITEMS = {
     items: [
       { check_key: 'disk', item: '/', first_seen: '', reported: true, decision: 'watch' },

@@ -41,6 +41,11 @@ export interface AlertRowAlert {
   checkKey: string;
   item: string;
   metric: string;
+  /** Backlog 3.77: the probing point a per-vantage alert is about —
+   * 'manager' or the agent's host id — and that host's name; '' on every
+   * other alert. */
+  vantage: string;
+  vantageName: string;
 
   openedAt: string;
   severity: AlertSeverity;
@@ -87,6 +92,8 @@ export function alertToRowAlert(a: Alert): AlertRowAlert {
     checkKey: a.check_key ?? '',
     item: a.item ?? '',
     metric: a.metric ?? '',
+    vantage: a.vantage ?? '',
+    vantageName: a.vantage_name ?? '',
     openedAt: a.opened_at,
     severity: a.severity,
     peakSeverity: a.peak_severity,
@@ -158,7 +165,16 @@ export function subjectLabel(a: AlertRowAlert, t: Messages, fmt: Format): string
     if (a.notSeenSince) return t.alerts.row.subjectNotSeenSince(fmt.dateTime(a.notSeenSince, { dateStyle: 'medium', timeStyle: 'short' }));
     return t.alerts.row.subjectNotSeen;
   }
-  return [a.checkKey, a.item, a.metric].filter((p) => p !== '').join(' · ');
+  return [a.checkKey, a.item, a.metric, vantageLabel(a, t)].filter((p) => p !== '').join(' · ');
+}
+
+/** vantageLabel says where a per-vantage alert was seen from (backlog
+ * 3.77): the Pulsix server, or the agent's host — by its id while the host
+ * has no name; '' on every other alert. */
+export function vantageLabel(a: Pick<AlertRowAlert, 'vantage' | 'vantageName'>, t: Messages): string {
+  if (a.vantage === '') return '';
+  if (a.vantage === 'manager') return t.alerts.row.fromServer;
+  return t.alerts.row.fromVantage(a.vantageName || a.vantage.slice(0, 8));
 }
 
 /** closeReasonLabel is the label of a closed alert's reason, '' when it

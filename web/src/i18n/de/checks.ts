@@ -66,6 +66,11 @@ export const deChecks: Messages['checks'] = {
   monitoringGroup: 'Überwachungsgruppe',
   chooseGroup: 'Überwachungsgruppe auswählen…',
   groupFallback: (id: string) => `Gruppe ${id}`,
+  ruleVantage: {
+    every: 'je Prüfpunkt',
+    server: 'vom Pulsix-Server',
+    agent: (name: string) => `von ${name}`,
+  },
   groupCurrent: (id: string) => `Gruppe ${id} (aktuelle Bindung)`,
   currentBinding: (name: string) => `${name} (aktuelle Bindung)`,
   hostPicker: {
@@ -658,6 +663,15 @@ export const deChecks: Messages['checks'] = {
     item: 'Element',
     itemCheck: 'Check',
     itemPlaceholder: '/var, sshd, …',
+    perVantage: 'Jeden Prüfpunkt einzeln beurteilen',
+    perVantageHint:
+      'Jeder Prüfpunkt wird nach seinen eigenen Ergebnissen beurteilt und öffnet einen eigenen Alarm, der den Standort nennt. ' +
+      'Der Zustand des Hosts bleibt der des zusammengefassten Ergebnisses. Zeitfenster sind hier nicht möglich; nutzen Sie stattdessen „Für“.',
+    vantage: 'Prüfpunkt',
+    vantageAll: 'Jeder Prüfpunkt',
+    vantageServer: 'Pulsix-Server',
+    vantageAgent: 'Ein Agent',
+    vantageAgentHost: 'Prüfender Agent',
     form: {
       operator: 'Operator',
       value: 'Wert',

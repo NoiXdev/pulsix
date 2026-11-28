@@ -61,6 +61,9 @@ export const enAlerts = {
     // client not seen for days.
     subjectNotSeenSince: (when: string) => `Not seen since ${when}`,
     subjectNotSeen: 'Not seen',
+    /** Backlog 3.77: where a per-vantage alert was seen from. */
+    fromServer: 'from the Pulsix server',
+    fromVantage: (name: string) => `from ${name}`,
     flapping: 'flapping',
     flapped: 'flapped',
     flappingTitle:

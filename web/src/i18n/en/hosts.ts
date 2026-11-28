@@ -517,7 +517,7 @@ export const enHosts = {
       majority: 'Down when most probing points see it down.',
       all: 'Down when every probing point sees it down.',
     },
-    columns: { name: 'Probing point', status: 'Status', response: 'Response time', age: 'Last result' },
+    columns: { name: 'Probing point', status: 'Status', response: 'Response time', age: 'Last result', verdict: 'Rules' },
     states: { up: 'up', down: 'down', none: 'no result' },
     ms: (value: string) => `${value} ms`,
   },

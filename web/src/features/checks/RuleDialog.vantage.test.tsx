@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { mockApi, type MockRequest } from '../../test/mockApi.ts';
+import { pickOption } from '../../test/pickOption.ts';
+import { RuleDialog } from './RuleDialog.tsx';
+import { ConfirmProvider } from '../../ui/confirm.tsx';
+import type { Rule, RuleMetric } from '../../api/types.ts';
+
+// Backlog 3.77: a rule on single probing points.
+const METRICS: RuleMetric[] = [
+  { name: 'http.response_ms', check_key: 'http', kind: 'numeric', per_vantage: true },
+  { name: 'cpu.used_pct', check_key: 'cpu', kind: 'numeric', per_vantage: false },
+];
+
+function renderDialog(rule?: Rule) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <ConfirmProvider>
+        <RuleDialog org="acme" metrics={METRICS} groups={[]} onClose={() => {}} rule={rule} />
+      </ConfirmProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const SWITCH = 'Judge each probing point separately';
+
+describe('RuleDialog per probing point', () => {
+  it('sends per_vantage with the chosen agent, and nothing for a combined rule', async () => {
+    const user = userEvent.setup();
+    let posted: Record<string, unknown> = {};
+    mockApi({
+      'GET /api/v1/orgs/acme/hosts': { hosts: [{ id: 'h9', name: 'probe-fra' }], next_cursor: '' },
+      'POST /api/v1/orgs/acme/rules': (req: MockRequest) => ((posted = req.body as Record<string, unknown>), { rule: { id: 'n' } }),
+    });
+    renderDialog();
+
+    await user.type(screen.getByLabelText('Name'), 'Slow from Frankfurt');
+    await user.type(screen.getByLabelText('Value'), '500');
+    await user.click(screen.getByLabelText(SWITCH));
+    expect(screen.getByText(/opens its own alert/)).toBeInTheDocument();
+    await pickOption(screen, 'Probing point', { value: 'agent' });
+    await pickOption(screen, 'Probing agent', { value: 'h9' });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(posted.per_vantage).toBe(true));
+    expect(posted.vantage).toBe('h9');
+  });
+
+  it('offers the switch only for a metric probed from several places, and drops it on a switch to another', async () => {
+    const user = userEvent.setup();
+    let posted: Record<string, unknown> = {};
+    mockApi({ 'POST /api/v1/orgs/acme/rules': (req: MockRequest) => ((posted = req.body as Record<string, unknown>), { rule: { id: 'n' } }) });
+    renderDialog();
+
+    await user.click(screen.getByLabelText(SWITCH));
+    await pickOption(screen, 'Metric', { value: 'cpu.used_pct' });
+    expect(screen.queryByLabelText(SWITCH)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Name'), 'High CPU');
+    await user.type(screen.getByLabelText('Value'), '90');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(posted.metric).toBe('cpu.used_pct'));
+    expect(posted).not.toHaveProperty('per_vantage');
+    expect(posted).not.toHaveProperty('vantage');
+  });
+
+  it('reads an edited rule for the Pulsix server back and keeps it', async () => {
+    const user = userEvent.setup();
+    let put: Record<string, unknown> = {};
+    mockApi({ 'PUT /api/v1/orgs/acme/rules/r1': (req: MockRequest) => ((put = req.body as Record<string, unknown>), { rule: { id: 'r1' } }) });
+    renderDialog({
+      id: 'r1', name: 'Slow from the server', enabled: true, origin: 'user', scope: 'org', per_vantage: true, vantage: 'manager',
+      check_key: 'http', metric: 'http.response_ms', severity: 'warn', mode: 'form',
+      form: { metric: 'http.response_ms', op: '>', value: 500 }, source: 'http.response_ms > 500',
+      for_seconds: 0, created_at: '', updated_at: '',
+    });
+
+    expect(screen.getByLabelText(SWITCH)).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put.per_vantage).toBe(true));
+    expect(put.vantage).toBe('manager');
+  });
+});

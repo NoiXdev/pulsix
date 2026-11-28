@@ -12,6 +12,8 @@ import { RuleForm } from './RuleForm.tsx';
 import { RuleCheckPicker, RuleHostPicker, RuleItemPicker } from './RulePickers.tsx';
 import { defaultOpFor, lines } from './ruleDialogText.ts';
 import { RuleExpression } from './RuleExpression.tsx';
+import { RuleVantageFields } from './RuleVantageFields.tsx';
+import { vantageBody, vantageModeOf, type VantageMode } from './ruleVantage.ts';
 import type { MonitoringGroup, Rule, RuleFormValue, RuleInput, RuleMetric, RuleScope } from '../../api/types.ts';
 import { useConfirm } from '../../ui/confirmContext.ts';
 
@@ -82,6 +84,10 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
   const [itemCheckKey, setItemCheckKey] = useState(
     rule ? (rule.item_check_key ?? (rule.scope === 'item' ? rule.check_key : '')) : '',
   );
+  // Backlog 3.77: a rule on single probing points.
+  const [perVantage, setPerVantage] = useState(rule?.per_vantage ?? false);
+  const [vantageMode, setVantageMode] = useState<VantageMode>(vantageModeOf(rule?.vantage));
+  const [vantageHost, setVantageHost] = useState(vantageModeOf(rule?.vantage) === 'agent' ? (rule?.vantage ?? '') : '');
   const [severity, setSeverity] = useState<Rule['severity']>(rule?.severity ?? 'warn');
   const [forSeconds, setForSeconds] = useState(String(rule?.for_seconds ?? 0));
   const [mode, setMode] = useState<Rule['mode']>(rule?.mode ?? 'form');
@@ -96,6 +102,7 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
   const defaultCheckKey = pluginKey === undefined || pluginCheckKeys.length === 0 || pluginCheckKeys.includes(pluginKey) ? pluginKey ?? '' : pluginCheckKeys[0]!;
   const effectiveCheckKey = itemCheckKey || defaultCheckKey;
   const kind = metrics.find((m) => m.name === metric)?.kind ?? 'numeric';
+  const vantageCapable = metrics.find((m) => m.name === metric)?.per_vantage ?? false;
 
   const initialForm = rule?.form;
   const [op, setOp] = useState(initialForm?.op ?? defaultOpFor(kind));
@@ -115,6 +122,7 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
   function onMetricChange(next: string) {
     setMetric(next);
     setItemCheckKey('');
+    if (!(metrics.find((m) => m.name === next)?.per_vantage ?? false)) setPerVantage(false);
     const nextKind = metrics.find((m) => m.name === next)?.kind ?? 'numeric';
     setOp(defaultOpFor(nextKind));
     setValue('');
@@ -163,6 +171,7 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
       metric,
       severity,
       for_seconds: Number(forSeconds),
+      ...vantageBody(perVantage && vantageCapable, vantageMode, vantageHost),
     };
   }
 
@@ -295,6 +304,18 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
           <RuleCheckPicker keys={pluginCheckKeys} value={effectiveCheckKey} onChange={setItemCheckKey} />
         )}
         {scope === 'item' && <RuleItemPicker org={org} hostId={hostId} checkKey={effectiveCheckKey} value={item} onChange={setItem} />}
+        {vantageCapable && (
+          <RuleVantageFields
+            org={org}
+            perVantage={perVantage}
+            onPerVantageChange={setPerVantage}
+            mode={vantageMode}
+            onModeChange={setVantageMode}
+            agentHostId={vantageHost}
+            onAgentHostChange={setVantageHost}
+            disabled={seeded}
+          />
+        )}
         {mode === 'form' ? (
           <RuleForm
             kind={kind}

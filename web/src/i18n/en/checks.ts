@@ -82,6 +82,12 @@ export const enChecks = {
   monitoringGroup: 'Monitoring group',
   chooseGroup: 'Choose a monitoring group…',
   groupFallback: (id: string) => `group ${id}`,
+  /** Backlog 3.77: a per-vantage rule's probing point in the rules list. */
+  ruleVantage: {
+    every: 'each probing point',
+    server: 'from the Pulsix server',
+    agent: (name: string) => `from ${name}`,
+  },
   groupCurrent: (id: string) => `group ${id} (current binding)`,
   currentBinding: (name: string) => `${name} (current binding)`,
   hostPicker: {
@@ -683,6 +689,16 @@ export const enChecks = {
     item: 'Item',
     itemCheck: 'Check',
     itemPlaceholder: '/var, sshd, …',
+    // Backlog 3.77: a rule on single probing points.
+    perVantage: 'Judge each probing point separately',
+    perVantageHint:
+      'Each probing point is judged on its own results and opens its own alert, named after the location. ' +
+      'The host’s state stays what the combined result says. Time windows are not available here; use “For” instead.',
+    vantage: 'Probing point',
+    vantageAll: 'Every probing point',
+    vantageServer: 'Pulsix server',
+    vantageAgent: 'One agent',
+    vantageAgentHost: 'Probing agent',
     form: {
       operator: 'Operator',
       value: 'Value',

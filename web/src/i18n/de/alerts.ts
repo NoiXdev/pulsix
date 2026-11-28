@@ -50,6 +50,8 @@ export const deAlerts: Messages['alerts'] = {
     cluster: (name: string) => `Cluster ${name}`,
     subjectNotSeenSince: (when: string) => `Seit ${when} nicht gesehen`,
     subjectNotSeen: 'Nicht gesehen',
+    fromServer: 'vom Pulsix-Server',
+    fromVantage: (name: string) => `von ${name}`,
     flapping: 'instabil',
     flapped: 'war instabil',
     flappingTitle:
