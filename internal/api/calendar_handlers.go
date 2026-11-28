@@ -27,12 +27,10 @@ type calendarEntryDTO struct {
 type calendarWindowDTO struct {
 	WindowID   string `json:"window_id"`
 	Name       string `json:"name"`
-	TargetKind string `json:"target_kind" enum:"host,inventory_group,org,cluster"`
+	TargetKind string `json:"target_kind" enum:"host,inventory_group,monitoring_group,org,cluster"`
 	TargetID   string `json:"target_id,omitempty"`
 	TargetName string `json:"target_name,omitempty"`
-	// Reason is why the window exists (v0.4a Task 8, maintenance_handlers.go's
-	// own doc comment on the same field explains why target_kind's enum does
-	// not grow a matching monitoring_group value here).
+	// Reason is why the window exists (v0.4a Task 8).
 	Reason string    `json:"reason" enum:"maintenance,silence"`
 	Start  time.Time `json:"start"`
 	End    time.Time `json:"end"`

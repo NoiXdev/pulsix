@@ -18,7 +18,7 @@ import (
 type maintenanceWindowDTO struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
-	TargetKind  string     `json:"target_kind" enum:"host,inventory_group,org,cluster"`
+	TargetKind  string     `json:"target_kind" enum:"host,inventory_group,monitoring_group,org,cluster"`
 	TargetID    string     `json:"target_id,omitempty"`
 	TargetName  string     `json:"target_name,omitempty"`
 	StartsAt    *time.Time `json:"starts_at,omitempty"`
@@ -32,11 +32,9 @@ type maintenanceWindowDTO struct {
 	// face v0.4a gives alert silencing (design doc "Suppression") — a
 	// silence window mutes any alert it covers, surfaced on the alert as
 	// mute_reason = silence (alert_handlers.go). Added by v0.4a Task 8.
-	// target_kind deliberately does NOT grow a matching monitoring_group
-	// value here, even though maintenance.TargetMonitoringGroup already
-	// exists in Go: nothing resolves monitoring-group membership for
-	// suppression yet, so offering that target would store a window that
-	// silently mutes nothing (design doc review note, v0.4a Task 8).
+	// A monitoring_group target (backlog 4.13) mutes the hosts the group's
+	// selector matches when an alert is judged; like a cluster it guards
+	// no scheduled run.
 	Reason    string    `json:"reason" enum:"maintenance,silence"`
 	ActiveNow bool      `json:"active_now"`
 	Revision  int64     `json:"revision"`
@@ -48,8 +46,8 @@ type maintenanceWindowDTO struct {
 // for a one-off window, or cron, duration and timezone for a recurring one.
 type MaintenanceWindowBody struct {
 	Name       string     `json:"name" minLength:"1" maxLength:"100"`
-	TargetKind string     `json:"target_kind" enum:"host,inventory_group,org,cluster"`
-	TargetID   string     `json:"target_id,omitempty" doc:"The host, inventory group or cluster; omit for the organization"`
+	TargetKind string     `json:"target_kind" enum:"host,inventory_group,monitoring_group,org,cluster"`
+	TargetID   string     `json:"target_id,omitempty" doc:"The host, inventory group, monitoring group or cluster; omit for the organization"`
 	StartsAt   *time.Time `json:"starts_at,omitempty"`
 	EndsAt     *time.Time `json:"ends_at,omitempty"`
 	Cron       string     `json:"cron,omitempty" maxLength:"200"`
