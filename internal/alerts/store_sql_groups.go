@@ -45,6 +45,9 @@ func (s *SQLStore) SetMonitoringGroups(g GroupMembership) { s.groups = g }
 // stretches costs no lookup (fix round 1, finding 4). It answers yes for
 // a row it cannot evaluate, which the caller then logs.
 func (s *SQLStore) targetWindows(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time, inRange func(gen.MaintenanceWindow) bool) ([]gen.MaintenanceWindow, error) {
+	if t.VantageHostID != uuid.Nil {
+		return s.vantageWindows(ctx, orgID, t, from, to, inRange)
+	}
 	rows, err := gen.New(s.d).ListMaintenanceWindowsForTarget(ctx, windowParams(orgID, t, from, to))
 	if err != nil {
 		return nil, fmt.Errorf("list maintenance windows for host: %w", err)
@@ -75,6 +78,44 @@ func (s *SQLStore) targetWindows(ctx context.Context, orgID uuid.UUID, t MuteTar
 		if w.MonitoringGroupID.Valid && slices.Contains(groups, uuid.UUID(w.MonitoringGroupID.Bytes)) {
 			out = append(out, w)
 		}
+	}
+	return out, nil
+}
+
+// vantageWindows is targetWindows for a per-vantage alert of an agent
+// (backlog 3.77 R14): the windows covering its target, and those covering
+// the probing agent's own host, each window once (an organization-wide one
+// covers both).
+func (s *SQLStore) vantageWindows(ctx context.Context, orgID uuid.UUID, t MuteTarget, from, to time.Time, inRange func(gen.MaintenanceWindow) bool) ([]gen.MaintenanceWindow, error) {
+	agent := HostTarget(t.VantageHostID)
+	t.VantageHostID = uuid.Nil
+	out, err := s.targetWindows(ctx, orgID, t, from, to, inRange)
+	if err != nil {
+		return nil, err
+	}
+	more, err := s.targetWindows(ctx, orgID, agent, from, to, inRange)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range more {
+		if !slices.ContainsFunc(out, func(o gen.MaintenanceWindow) bool { return o.ID == w.ID }) {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
+// OpenAgentVantageAlerts implements VantageStore.
+func (s *SQLStore) OpenAgentVantageAlerts(ctx context.Context, orgID uuid.UUID) ([]Alert, error) {
+	rows, err := gen.New(s.d).ListOpenAgentVantageAlerts(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("open agent vantage alerts: %w", err)
+	}
+	out := make([]Alert, len(rows))
+	for i, r := range rows {
+		out[i] = Alert{ID: r.ID, OrgID: orgID, Subject: Subject{
+			HostID: r.HostID, Scope: ScopeTuple, CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage,
+		}}
 	}
 	return out, nil
 }

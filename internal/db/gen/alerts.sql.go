@@ -1214,6 +1214,53 @@ func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListM
 	return items, nil
 }
 
+const listOpenAgentVantageAlerts = `-- name: ListOpenAgentVantageAlerts :many
+SELECT id, host_id::uuid AS host_id, check_key, item, metric, vantage FROM alerts
+WHERE org_id = $1 AND closed_at IS NULL AND host_id IS NOT NULL
+  AND vantage <> '' AND vantage <> 'manager'
+ORDER BY opened_at, id
+`
+
+type ListOpenAgentVantageAlertsRow struct {
+	ID       uuid.UUID `json:"id"`
+	HostID   uuid.UUID `json:"host_id"`
+	CheckKey string    `json:"check_key"`
+	Item     string    `json:"item"`
+	Metric   string    `json:"metric"`
+	Vantage  string    `json:"vantage"`
+}
+
+// The organization's open alerts about an agent's vantage point (backlog
+// 3.77 R14): a window on that agent's own host mutes them too, so the
+// list's muted filter decides each by its target and its agent
+// (alerts_open_idx bounds the read to open alerts).
+func (q *Queries) ListOpenAgentVantageAlerts(ctx context.Context, orgID uuid.UUID) ([]ListOpenAgentVantageAlertsRow, error) {
+	rows, err := q.db.Query(ctx, listOpenAgentVantageAlerts, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOpenAgentVantageAlertsRow
+	for rows.Next() {
+		var i ListOpenAgentVantageAlertsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HostID,
+			&i.CheckKey,
+			&i.Item,
+			&i.Metric,
+			&i.Vantage,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenAlertsForHost = `-- name: ListOpenAlertsForHost :many
 
 SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since, vantage FROM alerts

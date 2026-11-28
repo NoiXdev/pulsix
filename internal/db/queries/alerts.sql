@@ -712,3 +712,13 @@ WHERE org_id = @org_id AND id = @id;
 -- writes no event at all, so this is never called for it.
 INSERT INTO alert_events (org_id, alert_id, at, kind, actor_id)
 VALUES (@org_id, @alert_id, @at, @kind, @actor_id);
+
+-- name: ListOpenAgentVantageAlerts :many
+-- The organization's open alerts about an agent's vantage point (backlog
+-- 3.77 R14): a window on that agent's own host mutes them too, so the
+-- list's muted filter decides each by its target and its agent
+-- (alerts_open_idx bounds the read to open alerts).
+SELECT id, host_id::uuid AS host_id, check_key, item, metric, vantage FROM alerts
+WHERE org_id = @org_id AND closed_at IS NULL AND host_id IS NOT NULL
+  AND vantage <> '' AND vantage <> 'manager'
+ORDER BY opened_at, id;

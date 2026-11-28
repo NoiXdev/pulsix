@@ -118,6 +118,11 @@ func (s *Service) ListPage(ctx context.Context, orgID uuid.UUID, f Filter, p pag
 		if m.AlertIDs, err = s.mutedHostlessAlertIDs(ctx, orgID, f, now, cache); err != nil {
 			return nil, 0, err
 		}
+		vantages, err := s.mutedVantageAlertIDs(ctx, orgID, f, now, cache)
+		if err != nil {
+			return nil, 0, err
+		}
+		m.AlertIDs = append(m.AlertIDs, vantages...)
 	}
 	rows, total, err := s.store.ListAlertsPage(ctx, orgID, f, m, p)
 	if err != nil {
@@ -221,4 +226,45 @@ func (s *Service) Get(ctx context.Context, orgID, id uuid.UUID) (Detail, error) 
 		View:     View{Alert: a.Alert, HostName: a.HostName, ClusterName: a.ClusterName, VantageName: a.VantageName, Suppression: sup, NotSeenSince: NotSeenSince(a)},
 		Timeline: mergeTimeline(events, changes), NotificationHold: hold, Reporters: reporters,
 	}, nil
+}
+
+// VantageStore is the store's read of the open per-vantage alerts of
+// agents (backlog 3.77 R14), asserted like ClusterStore: a store without
+// it answers the muted filter by target hosts alone.
+type VantageStore interface {
+	OpenAgentVantageAlerts(ctx context.Context, orgID uuid.UUID) ([]Alert, error)
+}
+
+// mutedVantageAlertIDs is mutedHostIDs for the open alerts of an agent's
+// vantage point (backlog 3.77 R14): a window on the probing agent's host
+// mutes them too, so each is decided by its whole target, one lookup per
+// distinct (target, agent), cached for the rows' labels. None for closed
+// alerts only.
+func (s *Service) mutedVantageAlertIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) ([]uuid.UUID, error) {
+	muted := []uuid.UUID{}
+	vs, ok := s.store.(VantageStore)
+	if !ok || (f.Open != nil && !*f.Open) {
+		return muted, nil
+	}
+	open, err := vs.OpenAgentVantageAlerts(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range open {
+		if f.HostID != nil && a.Subject.HostID != *f.HostID {
+			continue
+		}
+		target := a.Subject.MuteTarget()
+		windows, ok := cache[target]
+		if !ok {
+			if windows, err = s.store.WindowsFor(ctx, orgID, target, now); err != nil {
+				return nil, fmt.Errorf("windows for %+v: %w", target, err)
+			}
+			cache[target] = windows
+		}
+		if Mute(Alert{}, windows, now).Muted {
+			muted = append(muted, a.ID)
+		}
+	}
+	return muted, nil
 }
