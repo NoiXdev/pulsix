@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/checkplugins"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -52,6 +53,9 @@ type ruleDTO struct {
 	HostName     string       `json:"host_name,omitempty" doc:"The bound host's name, for a host- or item-scoped rule; absent otherwise, and absent for a host this organization can no longer read"`
 	Item         string       `json:"item,omitempty"`
 	ItemCheckKey string       `json:"item_check_key,omitempty" doc:"The key of the check an item-scoped rule judges; absent means the plugin's key (check_key). Always absent on other scopes"`
+	PerVantage   bool         `json:"per_vantage" doc:"The rule judges each vantage point of a check separately and never the check's combined result; false means it judges the combined result only"`
+	Vantage      string       `json:"vantage,omitempty" doc:"The one vantage point a per-vantage rule judges: manager (the Pulsix server) or the probing agent's host id. Absent means every vantage point"`
+	VantageName  string       `json:"vantage_name,omitempty" doc:"The probing agent's host name, for a rule naming an agent's vantage; absent otherwise, and absent for a host this organization can no longer read"`
 	CheckKey     string       `json:"check_key" doc:"Derived from metric; the plugin this rule's metric belongs to. Org, group and host rules judge every check of this plugin, whatever its key"`
 	Metric       string       `json:"metric"`
 	Severity     string       `json:"severity" enum:"warn,crit"`
@@ -85,6 +89,8 @@ type ruleBody struct {
 	HostID       string       `json:"host_id,omitempty" format:"uuid" doc:"Required for scope=host or scope=item, forbidden otherwise"`
 	Item         string       `json:"item,omitempty" doc:"Required for scope=item, forbidden otherwise"`
 	ItemCheckKey string       `json:"item_check_key,omitempty" doc:"For scope=item: the key of the check whose item this rule judges, e.g. nginx-internal; empty or absent means the plugin's key. Forbidden on other scopes. Update replaces the whole rule, so an update without it falls back to the plugin's key"`
+	PerVantage   bool         `json:"per_vantage,omitempty" doc:"Judge each vantage point of a check separately (only for a metric GET /rules/metrics marks per_vantage; no window functions). Update replaces the whole rule, so an update without it judges the combined result again"`
+	Vantage      string       `json:"vantage,omitempty" doc:"With per_vantage: the one vantage point to judge, manager or an agent's host id in lower case; empty or absent means every vantage point"`
 	Metric       string       `json:"metric" doc:"One of the metrics GET /rules/metrics lists"`
 	Severity     string       `json:"severity" doc:"warn or crit"`
 	Mode         string       `json:"mode" doc:"form or expression"`
@@ -150,6 +156,8 @@ type ruleMetricDTO struct {
 	Name     string `json:"name"`
 	CheckKey string `json:"check_key"`
 	Kind     string `json:"kind" enum:"numeric,discrete"`
+	// PerVantage is checkplugins.SupportsVantages (backlog 3.77).
+	PerVantage bool `json:"per_vantage" doc:"The metric's check can be probed from several vantage points, so a rule may judge each of them separately"`
 }
 
 type ruleMetricsOutput struct {
@@ -165,6 +173,7 @@ type effectiveRuleDTO struct {
 	CheckKey string    `json:"check_key" doc:"The key of the check that reports this tuple, which may differ from the winner's check_key (the plugin's)"`
 	Item     string    `json:"item,omitempty"`
 	Metric   string    `json:"metric"`
+	Vantage  string    `json:"vantage,omitempty" doc:"The vantage point a per-vantage item rule names (manager or an agent's host id); absent for a check's combined result. The view lists the combined values' rules and such named vantage points only"`
 	Severity string    `json:"severity" enum:"warn,crit"`
 	Winner   ruleDTO   `json:"winner"`
 	Shadowed []ruleDTO `json:"shadowed"`
@@ -190,7 +199,8 @@ func toRuleFormDTO(f rules.Form) ruleFormDTO {
 func toRuleDTO(r rules.Rule) ruleDTO {
 	dto := ruleDTO{
 		ID: r.ID.String(), Name: r.Name, Enabled: r.Enabled, Origin: r.Origin,
-		Scope: string(r.Scope), Item: r.Item, ItemCheckKey: r.ItemCheckKey, CheckKey: r.CheckKey, Metric: r.Metric,
+		Scope: string(r.Scope), Item: r.Item, ItemCheckKey: r.ItemCheckKey, PerVantage: r.PerVantage, Vantage: r.Vantage,
+		CheckKey: r.CheckKey, Metric: r.Metric,
 		Severity: string(r.Severity), Mode: r.Mode, Source: r.Source,
 		ForSeconds: int(r.For / time.Second), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -225,6 +235,9 @@ func ruleHostNames(ctx context.Context, deps Deps, orgID uuid.UUID, list []rules
 	for _, r := range list {
 		if r.HostID != nil {
 			ids = append(ids, *r.HostID)
+		}
+		if id, ok := agentVantage(r.Vantage); ok {
+			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
@@ -280,6 +293,32 @@ func ruleHostName(ctx context.Context, deps Deps, orgID uuid.UUID, r rules.Rule)
 	return h.Name
 }
 
+// ruleVantageName is the host name of the agent vantage a rule names
+// (backlog 3.77), for a route that answers with a single rule; "" for the
+// manager, a rule naming none, and a host this organization cannot read.
+func ruleVantageName(ctx context.Context, deps Deps, orgID uuid.UUID, r rules.Rule) string {
+	id, ok := agentVantage(r.Vantage)
+	if !ok {
+		return ""
+	}
+	h, err := deps.Hosts.GetHost(ctx, orgID, id)
+	if err != nil {
+		slog.DebugContext(ctx, "resolve vantage name for a rule", "org_id", orgID, "host_id", id, "err", err)
+		return ""
+	}
+	return h.Name
+}
+
+// agentVantage is the host id an agent vantage names; false for "", the
+// manager and anything that is not an id.
+func agentVantage(v string) (uuid.UUID, bool) {
+	if v == "" || v == rules.VantageManager {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(v)
+	return id, err == nil
+}
+
 // ruleGroupName is ruleGroupNames for a route that answers with a single
 // rule.
 func ruleGroupName(ctx context.Context, deps Deps, orgID uuid.UUID, r rules.Rule) string {
@@ -326,6 +365,7 @@ func toRuleInput(b ruleBody) (rules.RuleInput, error) {
 	return rules.RuleInput{
 		Name: b.Name, Enabled: enabled, Scope: rules.Scope(b.Scope),
 		GroupID: groupID, HostID: hostID, Item: b.Item, ItemCheckKey: b.ItemCheckKey,
+		PerVantage: b.PerVantage, Vantage: b.Vantage,
 		Metric: b.Metric, Severity: rules.Severity(b.Severity), Mode: b.Mode,
 		Form: form, Expression: b.Expression,
 		For: time.Duration(b.ForSeconds) * time.Second,
@@ -408,7 +448,7 @@ func toEffectiveDTO(e rules.Effective) effectiveRuleDTO {
 		shadowed[i] = toRuleDTO(r)
 	}
 	return effectiveRuleDTO{
-		CheckKey: e.Tuple.CheckKey, Item: e.Tuple.Item, Metric: e.Tuple.Metric,
+		CheckKey: e.Tuple.CheckKey, Item: e.Tuple.Item, Metric: e.Tuple.Metric, Vantage: e.Tuple.Vantage,
 		Severity: string(e.Severity), Winner: toRuleDTO(e.Winner), Shadowed: shadowed, Observed: e.Observed,
 	}
 }
@@ -446,7 +486,10 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		out.Body.Metrics = make([]ruleMetricDTO, len(names))
 		for i, name := range names {
 			entry := cat[name]
-			out.Body.Metrics[i] = ruleMetricDTO{Name: name, CheckKey: entry.CheckKey, Kind: metricKindString(entry.Kind)}
+			out.Body.Metrics[i] = ruleMetricDTO{
+				Name: name, CheckKey: entry.CheckKey, Kind: metricKindString(entry.Kind),
+				PerVantage: checkplugins.SupportsVantages(entry.CheckKey),
+			}
 		}
 		return out, nil
 	})
@@ -479,6 +522,9 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 			if r.HostID != nil {
 				out.Body.Rules[i].HostName = hostNames[*r.HostID]
 			}
+			if id, ok := agentVantage(r.Vantage); ok {
+				out.Body.Rules[i].VantageName = hostNames[id]
+			}
 			if r.GroupID != nil {
 				out.Body.Rules[i].GroupName = groupNames[*r.GroupID]
 			}
@@ -502,6 +548,7 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		out := &ruleOutput{}
 		out.Body.Rule = toRuleDTO(r)
 		out.Body.Rule.HostName = ruleHostName(ctx, deps, scope.OrgID, r)
+		out.Body.Rule.VantageName = ruleVantageName(ctx, deps, scope.OrgID, r)
 		out.Body.Rule.GroupName = ruleGroupName(ctx, deps, scope.OrgID, r)
 		return out, nil
 	})
@@ -532,6 +579,7 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		out := &ruleOutput{}
 		out.Body.Rule = toRuleDTO(r)
 		out.Body.Rule.HostName = ruleHostName(ctx, deps, scope.OrgID, r)
+		out.Body.Rule.VantageName = ruleVantageName(ctx, deps, scope.OrgID, r)
 		out.Body.Rule.GroupName = ruleGroupName(ctx, deps, scope.OrgID, r)
 		return out, nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusCreated }, withAudit("createRule", "rule"))
@@ -568,6 +616,7 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		out := &ruleOutput{}
 		out.Body.Rule = toRuleDTO(r)
 		out.Body.Rule.HostName = ruleHostName(ctx, deps, scope.OrgID, r)
+		out.Body.Rule.VantageName = ruleVantageName(ctx, deps, scope.OrgID, r)
 		out.Body.Rule.GroupName = ruleGroupName(ctx, deps, scope.OrgID, r)
 		return out, nil
 	}, withAudit("updateRule", "rule"))

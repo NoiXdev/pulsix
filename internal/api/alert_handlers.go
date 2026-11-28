@@ -48,6 +48,10 @@ type AlertDTO struct {
 	CheckKey    string `json:"check_key,omitempty"`
 	Item        string `json:"item,omitempty"`
 	Metric      string `json:"metric,omitempty"`
+	// Vantage and VantageName are alerts.Subject.Vantage and View.VantageName
+	// (backlog 3.77): set on an alert a per-vantage rule raised.
+	Vantage     string `json:"vantage,omitempty" doc:"The vantage point a per-vantage rule judged: manager (the Pulsix server) or the probing agent's host id. Absent on an alert about a check's combined result"`
+	VantageName string `json:"vantage_name,omitempty" doc:"The probing agent's host name, read now; absent for the Pulsix server and when the host is gone"`
 
 	OpenedAt time.Time `json:"opened_at"`
 	Severity string    `json:"severity" enum:"warn,crit,unknown"`
@@ -103,6 +107,7 @@ func toAlertDTO(v alerts.View) AlertDTO {
 	dto := AlertDTO{
 		ID: a.ID.String(), HostName: hostName, ClusterName: v.ClusterName, Scope: string(a.Subject.Scope),
 		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric,
+		Vantage: a.Subject.Vantage, VantageName: v.VantageName,
 		OpenedAt: a.OpenedAt, Severity: string(a.Severity), Peak: string(a.Peak),
 		ClosedAt: a.ClosedAt, ClosedReason: string(a.ClosedReason),
 		AckAt: a.AckAt, AckSeverity: string(a.AckSeverity), AckNote: a.AckNote,

@@ -341,7 +341,7 @@ func registerHostCheckRoutes(hapi huma.API, deps Deps) {
 			dto := toHostCheckDTO(d, stillAsked(d.AsksForItem, d.AsksForMetric, d.HeldOn, byKey[d.Key]), groupNames, host.Name, now, statesByTuple, ignored)
 			dto.MissingSecret = checks.MissingSecret(d.Plugin, d.Params, d.Enabled, known)
 			if d.Enabled {
-				hostCheckVantages(&dto, vantages)
+				hostCheckVantages(&dto, vantages, statesByTuple)
 			}
 			out.Body.Checks = append(out.Body.Checks, dto)
 		}
