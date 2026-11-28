@@ -7,7 +7,10 @@
 **Spec:** the backlog row. Context: `internal/rules/{ticker,due_sql,load_sql}.go`, `internal/app/rules_ports.go`, `internal/checks/{resolver,resolve_cache,groups}.go`, 3.19's plan (`2026-11-27-heartbeat-resolve-cache-3.19.md`), 3.133a's cluster pass (`internal/alerts/service_cluster.go`).
 
 ## Measurement (before)
-`TestEvaluationTickReadsOrganizationInputsOnce` (`internal/app`): one organization, 200 monitored hosts (197 ordinary + a 3-node Proxmox cluster), 5 monitoring groups each binding a disk check and a group rule, seeded checks and rules, one tick of the default batch. **19 026 statements, 95.1 per host.** Of each host's 95, 72 are its resolve inputs: `ListAllHosts` 1, `ListCheckDefinitions` 2, `ListMonitoringGroups` 2, selector expansions (`QueryHosts`) 12, `ListAgentLocalChecks` 1 — every one wrapped by the org scope in begin / `set_config` / commit — and `ListAllHosts` plus each expansion return rows for the whole organization, so the tick reads O(hosts²) rows. `ListRules` runs 200 times. A second tick with nothing written costs the same.
+`TestEvaluationTickReadsOrganizationInputsOnce` (`internal/app`): one organization, 200 monitored hosts (197 ordinary + a 3-node Proxmox cluster), 5 monitoring groups each binding a disk check and a group rule, seeded checks and rules, one tick of the default batch. **19 026 statements in as many round trips, 95.1 per host, 4.9–7.5 s per tick** (no `-race`). Of each host's 95, 72 are its resolve inputs: `ListAllHosts` 1, `ListCheckDefinitions` 2, `ListMonitoringGroups` 2, selector expansions (`QueryHosts`) 12, `ListAgentLocalChecks` 1 — every one wrapped by the org scope in begin / `set_config` / commit — and `ListAllHosts` plus each expansion return rows for the whole organization, so the tick reads O(hosts²) rows. `ListRules` runs 200 times. A second tick with nothing written costs the same.
+
+## Measurement (after)
+Cold tick 6 063 statements in 5 463 round trips (30.3 / 27.3 per host, 1.2–1.4 s); warm tick 5 616 in 5 016 (28.1 / 25.1 per host). The organization's inputs load once (cold) or not at all (warm); `ListRules` once. The tracer counts batched statements too (the org scope sends begin, `set_config`, a single-row statement and commit as one batch), which the first "before" run missed; re-measured with it, the before figure is unchanged (the resolve reads were all multi-row).
 
 ## Global Constraints
 - Layers per `CLAUDE.md`. Tests: `go test -race -timeout 900s ./internal/rules/... ./internal/checks/... ./internal/db/...`, `./internal/app/...` and `./internal/alerts/...` likewise; never `go test ./...`, `make test`, `internal/e2e`.
@@ -31,11 +34,11 @@
 
 ## Task 1: `checks.Service.ResolveForEvaluation`
 **Files:** `internal/checks/resolve_cache.go` (method), `internal/checks/resolve_cache_test.go`.
-- [ ] Failing tests; method. Commit `perf(checks): resolve a host and its groups for evaluation from one cached input set`.
+- [x] Failing tests; method. Commit `perf(checks): resolve a host and its groups for evaluation from one cached input set`.
 
 ## Task 2: Wire it and memoise rules per batch
 **Files:** `internal/app/rules_ports.go` (+ test fake), `internal/rules/due_sql.go`, `internal/rules/load_sql.go`, `internal/rules/batch_memo.go` (+ test), `internal/db/db.go`, `internal/db/testdb/testdb.go`, `internal/app/rules_eval_fleet_test.go`.
-- [ ] Failing measurement and equivalence tests; wiring; memo. Commit `perf(rules): read an organization's evaluation inputs once per tick`.
+- [x] Failing measurement and equivalence tests; wiring; memo. Commit `perf(rules): read an organization's evaluation inputs once per tick`.
 
 ## Task 3: Docs
-- [ ] Backlog 3.32 → done with the numbers; 3.38's note. Commit `docs: backlog 3.32 done`.
+- [x] Backlog 3.32 → done with the numbers; 3.38's note. Commit `docs: backlog 3.32 done`.
