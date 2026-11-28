@@ -54,7 +54,7 @@ func TestHeartbeatStoresResultDrops(t *testing.T) {
 		t.Fatal("no agent row")
 		return agents.Agent{}
 	}
-	since := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	since := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
 	sendAndAck(t, stream, &agentpb.AgentMessage{Body: &agentpb.AgentMessage_Heartbeat{Heartbeat: &agentpb.Heartbeat{
 		Version: "v1", ResultDrops: &agentpb.ResultDrops{Since: timestamppb.New(since), CheckResults: 4,
 			LastCheckLoss: &agentpb.ResultLoss{Count: 4, Oldest: timestamppb.New(since), Newest: timestamppb.New(since)}},

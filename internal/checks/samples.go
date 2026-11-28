@@ -94,6 +94,11 @@ const (
 	maxPast   = 1 * time.Hour
 )
 
+// MaxFuture is how far ahead of the manager's clock an agent's timestamp
+// may lie and still be believed: the samples' rule, which the agents
+// service also holds the heartbeat's result drops to (backlog 3.27).
+const MaxFuture = maxFuture
+
 // plausible reports whether at, compared against now, falls inside the
 // plausibility window. Both boundaries are inclusive: exactly maxFuture
 // ahead or exactly maxPast behind is accepted, one second further either

@@ -43,7 +43,7 @@ func TestHeartbeatStoresResultDrops(t *testing.T) {
 	}
 
 	// Nanoseconds in, microseconds stored.
-	since := time.Date(2026, 11, 28, 8, 0, 0, 123456789, time.UTC)
+	since := time.Now().Add(-24 * time.Hour).Truncate(time.Second).Add(123456789) // a nanosecond part Postgres cannot keep
 	oldest, newest := since.Add(time.Hour), since.Add(time.Hour+20*time.Minute)
 	beat(&agents.DropsInput{Since: since, CheckResults: 0, ProbeResults: 0})
 	a := read()
@@ -98,9 +98,10 @@ func TestHeartbeatStoresResultDrops(t *testing.T) {
 }
 
 // TestHeartbeatBoundsResultDrops: what the agent sends is held to what
-// can be stored and shown. A report without a start is no report; a loss
-// without a count, without both times, or with its times reversed is no
-// loss; totals beyond int64 are clamped.
+// can be stored and shown. A report without a start, or with one in the
+// future, is no report; a loss without a count, without both times, with
+// its times reversed or ending in the future is no loss; totals beyond
+// int64 are clamped.
 func TestHeartbeatBoundsResultDrops(t *testing.T) {
 	svc, _, d, org, zone := newAgentWorld(t, "agent-result-drops-bounds")
 	h := createHost(t, d, org, zone, "web-drops-bounds")
@@ -108,7 +109,7 @@ func TestHeartbeatBoundsResultDrops(t *testing.T) {
 		t.Fatal(err)
 	}
 	scoped := db.WithOrgScope(ctx, org)
-	since := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	since := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
 	for i, tc := range []struct {
 		name       string
 		in         agents.DropsInput
@@ -119,6 +120,12 @@ func TestHeartbeatBoundsResultDrops(t *testing.T) {
 		{"loss without a count", agents.DropsInput{Since: since, LastCheckLoss: &agents.LossInput{Oldest: since, Newest: since}}, true, false},
 		{"loss without times", agents.DropsInput{Since: since, LastCheckLoss: &agents.LossInput{Count: 2}}, true, false},
 		{"loss reversed", agents.DropsInput{Since: since, LastCheckLoss: &agents.LossInput{Count: 2, Oldest: since.Add(time.Minute), Newest: since}}, true, false},
+		// The manager's clock bounds the agent's (the check results'
+		// plausibility rule): a start or a loss further ahead than
+		// checks.MaxFuture is the agent's clock, not a report.
+		{"since in the future", agents.DropsInput{Since: time.Now().Add(time.Hour), CheckResults: 4}, false, false},
+		{"loss in the future", agents.DropsInput{Since: since, LastCheckLoss: &agents.LossInput{Count: 2, Oldest: since, Newest: time.Now().Add(time.Hour)}}, true, false},
+		{"loss just ahead", agents.DropsInput{Since: since, LastCheckLoss: &agents.LossInput{Count: 2, Oldest: since, Newest: time.Now().Add(time.Minute)}}, true, true},
 		{"huge totals", agents.DropsInput{Since: since, CheckResults: math.MaxUint64, ProbeResults: math.MaxUint64,
 			LastCheckLoss: &agents.LossInput{Count: math.MaxUint64, Oldest: since, Newest: since}}, true, true},
 	} {

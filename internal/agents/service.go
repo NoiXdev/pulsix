@@ -677,7 +677,7 @@ func (s *Service) RecordHeartbeat(ctx context.Context, serial string, r Heartbea
 		logDroppedLocalChecks(ctx, s.log, serial, dropped)
 	}
 	return s.store.Heartbeat(ctx, serial, boundVersion(r.Version), secretsReportOf(r.SecretNames, r.SecretsState), local,
-		r.ProbesSupported, r.StatusPage.stored(), resultDropsOf(r.Drops))
+		r.ProbesSupported, r.StatusPage.stored(), resultDropsOf(r.Drops, s.now()))
 }
 
 // List returns orgID's agents ordered by agent name.

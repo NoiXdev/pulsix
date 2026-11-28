@@ -218,7 +218,7 @@ func TestAgentDTOReportsResultDrops(t *testing.T) {
 	if a := read(); a["result_drops"] != nil || a["last_check_loss"] != nil {
 		t.Fatalf("never reported = %s, %s; want both absent", a["result_drops"], a["last_check_loss"])
 	}
-	since := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	since := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
 	heartbeat(&agents.DropsInput{Since: since, CheckResults: 1200, ProbeResults: 7,
 		LastCheckLoss: &agents.LossInput{Count: 1200, Oldest: since.Add(time.Hour), Newest: since.Add(time.Hour + 20*time.Minute)}})
 	a := read()
