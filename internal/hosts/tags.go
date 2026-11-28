@@ -75,10 +75,11 @@ type ValueCount struct {
 
 // validateTags reports ErrInvalidInput if tags cannot be accepted as a
 // host's full manual tag set: too many tags, a key that does not match
-// tagKeyPattern or starts with selector.HostFieldPrefix, a value longer than maxTagValueLen, or the same key named
-// more than once (which would otherwise reach the store as two rows for
-// the same (host_id, key, 'manual') primary key and fail as a generic
-// unique-constraint error instead of a clear 400).
+// tagKeyPattern or starts with selector.HostFieldPrefix, a value longer than
+// maxTagValueLen, or the same key named more than once (which would
+// otherwise reach the store as two rows for the same (host_id, key,
+// 'manual') primary key and fail as a generic unique-constraint error
+// instead of a clear 400).
 func validateTags(tags []Tag) error {
 	if len(tags) > MaxManualTags {
 		return fmt.Errorf("%w: at most %d manual tags per host, got %d", ErrInvalidInput, MaxManualTags, len(tags))

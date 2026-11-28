@@ -1,6 +1,6 @@
-// Package selector implements Pulsix's tag-selector grammar: a small
-// boolean expression over key/value tags and the host's kind, used both in memory (Matches,
-// against a host's own tags) and translated to SQL (SQL, an EXISTS
+// Package selector implements Pulsix's tag-selector grammar: a small boolean
+// expression over key/value tags and the host's kind, used both in memory
+// (Matches, against a host's own tags) and translated to SQL (SQL, an EXISTS
 // fragment over host_tags) so the same expression can filter hosts inside
 // the database once monitoring groups need to (v0.4).
 //
