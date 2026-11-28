@@ -56,3 +56,9 @@
 ## Task 5: Docs
 - Backlog 3.27 → done (cheap half; what was left out); `docs/upgrades.md` (00144, field 10, skew).
 - [x] Commit `docs: backlog 3.27 done`.
+
+## Fix round 1 (review `3.27-review.md`, 2026-11-28)
+- **R11 `since` is the clock now minus the process's monotonic uptime, taken at each report, on the agent (finding 1).** The proto carries only `since`, so the manager cannot tell "started days ago" from "started before the clock was set"; deriving it on the agent needs no protocol change and corrects itself once the host's clock is set. `since` may now move by seconds as the clock is adjusted (NTP slew; a suspended host's monotonic clock pauses), so "a markedly later since" means a restart (API doc). — Cost if wrong: a protocol field for the uptime later. Test: `TestDropCounterSinceFollowsTheCorrectedClock`.
+- **R12 The manager holds the agent's times to the samples' rule (finding 2):** a `since` or a loss's `newest` more than `checks.MaxFuture` (2 min, now exported from `internal/checks`) ahead of the manager's clock is refused — no totals, or no loss (the stored one is kept); `maxPast` is not applied (a start or a loss may be old). The SPA also stops naming a stored loss dated more than an hour ahead of the browser. Tests: `TestHeartbeatBoundsResultDrops` (since/loss in the future, a loss 1 min ahead kept), `agentDrops.test.ts`. The drop tests now use times relative to the clock.
+- **Finding 3:** `TestDropCounterIsSafeAcrossGoroutines` (checked to fail under `-race` with the probe path's lock removed).
+- Finding 4 (user docs) is the controller's.

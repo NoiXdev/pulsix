@@ -1408,7 +1408,10 @@ omitted when unknown, additive). **Skew:** an older agent sends no report — it
 stored as unknown and the card reads "Not reported", never zero; a new agent under an older
 manager has the field ignored. An older manager leaves the columns alone. The counts are kept in
 the agent's memory: an agent restart starts them again from zero with a later start time, which
-the card shows; the latest loss is kept by the manager across the restart.
+the card shows; the latest loss is kept by the manager across the restart. The start is the
+agent's clock now minus its uptime, so it follows a clock set after the agent started; the
+manager ignores a start or a loss dated more than two minutes ahead of its own clock (the same
+rule as for check results).
 
 ## Behaviour changes to check after an upgrade
 
