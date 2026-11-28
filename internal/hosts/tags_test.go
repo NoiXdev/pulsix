@@ -124,7 +124,11 @@ func (f *fakeHostStore) QueryHosts(_ context.Context, orgID uuid.UUID, sel selec
 		if h.OrgID != orgID {
 			continue
 		}
-		if sel.Matches(mergedTags(f.tags[h.ID])) {
+		kind := h.Kind
+		if kind == "" {
+			kind = hosts.KindServer // the column's default
+		}
+		if sel.Matches(string(kind), mergedTags(f.tags[h.ID])) {
 			out = append(out, h)
 		}
 	}

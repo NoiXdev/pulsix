@@ -338,30 +338,33 @@ func TestSQLStoreQueryHostsAgreesWithMatches(t *testing.T) {
 	}
 	hostSpecs := []struct {
 		name string
+		kind hosts.Kind
 		tags []seedTag
 	}{
-		{"h-db-prod-fra", []seedTag{
+		{"h-db-prod-fra", hosts.KindServer, []seedTag{
 			{"role", "db", hosts.TagSourceManual}, {"env", "prod", hosts.TagSourceManual}, {"zone", "fra", hosts.TagSourceFact},
 		}},
-		{"h-web-prod-hel", []seedTag{
+		{"h-web-prod-hel", hosts.KindClient, []seedTag{
 			{"role", "web", hosts.TagSourceManual}, {"env", "prod", hosts.TagSourceFact}, {"zone", "hel", hosts.TagSourceFact},
 		}},
-		{"h-conflict-role", []seedTag{
+		{"h-conflict-role", hosts.KindClient, []seedTag{
 			// role is set by both sources with DIFFERENT values — the case
 			// that only a correct merge (manual wins) gets right.
 			{"role", "cache", hosts.TagSourceManual}, {"role", "db", hosts.TagSourceFact},
 			{"env", "staging", hosts.TagSourceManual},
 		}},
-		{"h-fact-only", []seedTag{
+		{"h-fact-only", hosts.KindServer, []seedTag{
 			{"role", "lb", hosts.TagSourceFact}, {"arch", "arm64", hosts.TagSourceFact},
 		}},
-		{"h-no-tags", nil},
+		{"h-no-tags", hosts.KindClient, nil},
+		// A tag named kind is a tag, never the host's kind (backlog 3.59).
+		{"h-kind-tag", hosts.KindServer, []seedTag{{"kind", "client", hosts.TagSourceManual}}},
 	}
 
 	hostIDs := make(map[string]uuid.UUID, len(hostSpecs))
 	mergedByHost := make(map[string]map[string]string, len(hostSpecs))
 	for _, spec := range hostSpecs {
-		h := hosts.Host{ID: uuid.Must(uuid.NewV7()), OrgID: org, ZoneID: zone.ID, Name: spec.name}
+		h := hosts.Host{ID: uuid.Must(uuid.NewV7()), OrgID: org, ZoneID: zone.ID, Name: spec.name, Kind: spec.kind}
 		if err := store.CreateHost(ctx, h); err != nil {
 			t.Fatal(err)
 		}
@@ -401,6 +404,14 @@ func TestSQLStoreQueryHostsAgreesWithMatches(t *testing.T) {
 		`zone in (fra, hel)`,
 		`role = cache and env = staging`,
 		`arch exists and role != lb`,
+		`host.kind = client`,
+		`host.kind != client`,
+		`host.kind in (server, client)`,
+		`host.kind in (server)`,
+		`role = db and host.kind = server`,
+		`env exists and host.kind != server`,
+		`kind = client`,
+		`kind = client and host.kind = server`,
 	}
 
 	for _, expr := range selectors {
@@ -418,7 +429,7 @@ func TestSQLStoreQueryHostsAgreesWithMatches(t *testing.T) {
 		}
 
 		for _, spec := range hostSpecs {
-			want := sel.Matches(mergedByHost[spec.name])
+			want := sel.Matches(string(spec.kind), mergedByHost[spec.name])
 			got := sqlMatchedNames[spec.name]
 			if got != want {
 				t.Errorf("selector %q, host %s: SQL matched=%v, Go Matches=%v (merged tags %+v)",
