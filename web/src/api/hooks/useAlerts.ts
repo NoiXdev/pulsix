@@ -131,6 +131,36 @@ export function useAlertsPage(org: string, filter: AlertFilter, page: ServerPage
   });
 }
 
+/** How often the browser tab's open alert count is refreshed: the pending
+ * run request count's cadence (backlog 2.148). */
+export const OPEN_ALERT_POLL_MS = 30_000;
+
+/**
+ * useOpenAlertCount is the number of alerts that still need someone (backlog
+ * 2.148, R2): open, not acknowledged and not muted, any severity — the
+ * Alerts page with those three filters. It reads the list in page mode,
+ * where the muted filter runs in the query and `total` is exact, at the
+ * smallest page size; no count route of its own (R3). A response without a
+ * total (a manager without page mode) counts as nothing open. Under the
+ * ['alerts', org] key, so an acknowledgement or snooze refreshes it at once.
+ */
+export function useOpenAlertCount(org: string, opts: { enabled?: boolean } = {}) {
+  const query = useQuery({
+    queryKey: ['alerts', org, 'open-count'],
+    queryFn: async () => {
+      const res = await unwrap(
+        api.GET('/api/v1/orgs/{org}/alerts', {
+          params: { path: { org }, query: { state: 'open', acknowledged: 'false', muted: 'false', page: 1, per_page: 10 } },
+        }),
+      );
+      return res.total ?? 0;
+    },
+    enabled: !!org && (opts.enabled ?? true),
+    refetchInterval: OPEN_ALERT_POLL_MS,
+  });
+  return query.data;
+}
+
 /**
  * useAlert reads one alert with its timeline (v0.4a design, "GUI" — "the
  * full story of one alert"): GET /alerts/{id}, not a second list request

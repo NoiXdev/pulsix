@@ -26,6 +26,7 @@ import { roleLabel } from '../i18n/roleLabel.ts';
 import { sessionState } from '../lib/sessionState.ts';
 import { PendingSessionRedirect } from './PendingSessionRedirect.tsx';
 import { CreateOrgDialog } from '../features/orgs/CreateOrgDialog.tsx';
+import { useOrgTabAttention } from '../features/browsertab/useOrgTabAttention.ts';
 
 /** OrgLayout is the route-connected wrapper around the pure AppShell
  * component (src/ui/shell.tsx): it resolves the current org, the user's
@@ -65,6 +66,9 @@ export function OrgLayout() {
   // The pending run requests beside Runs, polled; a failed read just shows
   // no badge rather than standing in the way of the page.
   const pendingRunRequests = usePendingRunRequestCount(orgSlug, { enabled: complete });
+  // The same count in the browser tab's title and icon, for approvers, and
+  // a dot for open alerts (backlog 2.148); put back when this layout goes.
+  useOrgTabAttention(orgSlug, org.data?.org.role, complete, pendingRunRequests);
   // A host page's crumb is the host's name: the same query the page reads,
   // so it costs no extra request. Until it answers the crumb is the id.
   const hostId = hostIdInPath(pathname, orgSlug);
