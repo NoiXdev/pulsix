@@ -1,6 +1,6 @@
-// Package selector implements Pulsix's tag-selector grammar: a small
-// boolean expression over key/value tags, used both in memory (Matches,
-// against a host's own tags) and translated to SQL (SQL, an EXISTS
+// Package selector implements Pulsix's tag-selector grammar: a small boolean
+// expression over key/value tags and the host's kind, used both in memory
+// (Matches, against a host's own tags) and translated to SQL (SQL, an EXISTS
 // fragment over host_tags) so the same expression can filter hosts inside
 // the database once monitoring groups need to (v0.4).
 //
@@ -12,6 +12,10 @@
 //	       | key "in" "(" value ("," value)* ")" | key "exists"
 //	key   := [a-z0-9_.-]+
 //	value := bare-word | '"' ... '"'
+//
+// The key host.kind is not a tag: it compares the host's kind (server or
+// client, backlog 3.59), and every other key under host. is reserved for
+// host fields (host_fields.go). A tag named kind is still `kind = …`.
 //
 // Keywords ("and", "in", "exists") are matched case-insensitively; a key
 // and every value are matched exactly, byte for byte, against tag data — a
@@ -49,11 +53,13 @@ const (
 
 // condition is one `key <op> value...` term. values holds exactly one
 // element for opEq/opNeq, one or more for opIn (in the order written), and
-// none for opExists.
+// none for opExists. field is set for host.kind, which compares the host's
+// kind instead of a tag (host_fields.go).
 type condition struct {
 	key    string
 	op     op
 	values []string
+	field  bool
 }
 
 // Selector is a parsed selector expression: every condition must match
@@ -62,20 +68,26 @@ type Selector struct {
 	conds []condition
 }
 
-// Matches reports whether every condition in s holds against tags. An empty
-// or nil tags map simply has no keys, matching the same way a host with no
+// Matches reports whether every condition in s holds against a host of the
+// given kind (hosts.Kind, "server" or "client") carrying tags. An empty or
+// nil tags map simply has no keys, matching the same way a host with no
 // tags of its own would.
-func (s Selector) Matches(tags map[string]string) bool {
+func (s Selector) Matches(kind string, tags map[string]string) bool {
 	for _, c := range s.conds {
-		if !c.matches(tags) {
+		if !c.matches(kind, tags) {
 			return false
 		}
 	}
 	return true
 }
 
-func (c condition) matches(tags map[string]string) bool {
+func (c condition) matches(kind string, tags map[string]string) bool {
 	v, ok := tags[c.key]
+	if c.field {
+		// Every host has a kind (the column is NOT NULL), so the field is
+		// always "set": exists holds and != compares the value.
+		v, ok = kind, true
+	}
 	switch c.op {
 	case opEq:
 		return ok && v == c.values[0]
@@ -193,6 +205,9 @@ func (s Selector) SQL(offset int) (string, []any) {
 }
 
 func (c condition) sql(offset int) (string, []any) {
+	if c.field {
+		return c.fieldSQL(offset)
+	}
 	switch c.op {
 	case opEq:
 		return fmt.Sprintf("EXISTS (SELECT 1 FROM host_tags t WHERE t.host_id = h.id AND t.key = $%d AND t.value = $%d)",

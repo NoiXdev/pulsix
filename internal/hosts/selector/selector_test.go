@@ -26,7 +26,7 @@ func TestSelectorParseAndMatch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.expr, err)
 		}
-		if got := sel.Matches(tags); got != c.want {
+		if got := sel.Matches("server", tags); got != c.want {
 			t.Errorf("%s: matches = %v, want %v", c.expr, got, c.want)
 		}
 	}
@@ -128,7 +128,7 @@ func TestSelectorStringQuotesValuesThatNeedIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-parsing %q: %v", got, err)
 	}
-	if !reparsed.Matches(map[string]string{"name": "web 01"}) {
+	if !reparsed.Matches("server", map[string]string{"name": "web 01"}) {
 		t.Fatalf("round-tripped selector does not match the original value")
 	}
 }
@@ -242,7 +242,7 @@ func TestSelectorMatchesEquivalentToSQLShape(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.expr, err)
 		}
-		if got := sel.Matches(c.tags); got != c.want {
+		if got := sel.Matches("server", c.tags); got != c.want {
 			t.Errorf("%s against %v: matches = %v, want %v", c.expr, c.tags, got, c.want)
 		}
 	}

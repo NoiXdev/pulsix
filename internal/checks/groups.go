@@ -465,3 +465,18 @@ func (s *Service) Preview(ctx context.Context, orgID uuid.UUID, sel string) ([]u
 	}
 	return s.matcher.MatchingHosts(ctx, orgID, sel)
 }
+
+// ExpandStored resolves a stored group's selector against orgID's current
+// hosts: Preview without its write-time checks. The matcher parses with
+// selector.ParseStored, so a group saved before the host. prefix was
+// reserved (backlog 3.59) expands exactly as the resolver expands it,
+// instead of failing whoever reads it. Every reader of a stored selector
+// (affected hosts, probe vantage groups) uses this; Preview is for text a
+// person is typing. A selector that does not parse at all is still
+// ErrInvalidInput.
+func (s *Service) ExpandStored(ctx context.Context, orgID uuid.UUID, sel string) ([]uuid.UUID, error) {
+	if s.matcher == nil {
+		return nil, errors.New("checks: expand group: service was built without WithMatcher")
+	}
+	return s.matcher.MatchingHosts(ctx, orgID, sel)
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,11 @@ func (f *fakeHostStore) QueryHosts(_ context.Context, orgID uuid.UUID, sel selec
 		if h.OrgID != orgID {
 			continue
 		}
-		if sel.Matches(mergedTags(f.tags[h.ID])) {
+		kind := h.Kind
+		if kind == "" {
+			kind = hosts.KindServer // the column's default
+		}
+		if sel.Matches(string(kind), mergedTags(f.tags[h.ID])) {
 			out = append(out, h)
 		}
 	}
@@ -158,6 +163,36 @@ func TestSetTagsRejectsBadKey(t *testing.T) {
 	} {
 		if _, err := svc.SetTags(ctx, org, h.ID, []hosts.Tag{bad}, nil); !errors.Is(err, hosts.ErrInvalidInput) {
 			t.Errorf("tag %+v: err = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+}
+
+// TestValidateTagsReservesHostPrefix (backlog 3.59): a selector reads
+// host.kind as the host's kind, so a tag key under host. is refused — on
+// the tags route and on a host write — and the message says why. A key
+// that merely starts with "host" is still a tag.
+func TestValidateTagsReservesHostPrefix(t *testing.T) {
+	st := newFakeHostStore()
+	svc := hosts.NewService(st, time.Now)
+	org := uuid.Must(uuid.NewV7())
+	zone, _ := svc.CreateZone(ctx, org, "fra", "F")
+	h, err := svc.CreateHost(ctx, org, hosts.HostInput{Name: "web-01", ZoneID: zone.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range []string{"host.kind", "host.name", "host."} {
+		_, err := svc.SetTags(ctx, org, h.ID, []hosts.Tag{{Key: key, Value: "x"}}, nil)
+		if !errors.Is(err, hosts.ErrInvalidInput) || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("SetTags %q = %v, want ErrInvalidInput naming the reserved prefix", key, err)
+		}
+		tags := []hosts.Tag{{Key: key, Value: "x"}}
+		if _, err := svc.CreateHost(ctx, org, hosts.HostInput{Name: "new-" + strconv.Itoa(i), ZoneID: zone.ID, Tags: &tags}); !errors.Is(err, hosts.ErrInvalidInput) {
+			t.Errorf("CreateHost with tag %q = %v, want ErrInvalidInput", key, err)
+		}
+	}
+	for _, key := range []string{"hostname", "host", "host-kind", "kind"} {
+		if _, err := svc.SetTags(ctx, org, h.ID, []hosts.Tag{{Key: key, Value: "x"}}, nil); err != nil {
+			t.Errorf("SetTags %q = %v, want accepted", key, err)
 		}
 	}
 }

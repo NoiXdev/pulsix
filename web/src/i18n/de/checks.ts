@@ -570,6 +570,8 @@ export const deChecks: Messages['checks'] = {
     newTitle: 'Neue Überwachungsgruppe',
     selector: 'Selektor',
     priority: 'Priorität',
+    selectorHint:
+      'Bedingungen, mit and verknüpft: key = value, key != value, key in (a, b) oder key exists, auf die Tags der Hosts. host.kind = server oder host.kind = client wählt nach Host-Art; ein Tag namens kind bleibt kind = ….',
     typeSelector: 'Einen Selektor eingeben, um zu sehen, welche Hosts er trifft.',
     resolveFailed: 'Dieser Selektor konnte nicht aufgelöst werden',
     noMatch: 'Kein Host trifft auf diesen Selektor zu',

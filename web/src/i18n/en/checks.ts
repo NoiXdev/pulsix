@@ -596,6 +596,8 @@ export const enChecks = {
     newTitle: 'New monitoring group',
     selector: 'Selector',
     priority: 'Priority',
+    selectorHint:
+      'Conditions joined with and: key = value, key != value, key in (a, b) or key exists, on the hosts’ tags. host.kind = server or host.kind = client selects by host kind; a tag named kind is still kind = ….',
     typeSelector: 'Type a selector to see which hosts it matches.',
     resolveFailed: 'Could not resolve this selector',
     noMatch: 'No host matches this selector',

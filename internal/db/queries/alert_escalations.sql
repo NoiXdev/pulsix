@@ -80,9 +80,34 @@ ON CONFLICT (alert_id, route_id, position) DO NOTHING;
 -- has since left the route's set (backlog 2.144, 2.145), and its fired
 -- steps' channels hear them too (2.146). Store.Told folds the rows. The
 -- index alert_escalations_alert_idx leads with (org_id, alert_id).
-SELECT route_id, position FROM alert_escalations
-WHERE org_id = @org_id AND alert_id = @alert_id
-ORDER BY route_id, position;
+--
+-- woke says whether a step reached a channel when it fired (backlog
+-- 2.147): its own 'escalated' event, which fireStep writes in the same
+-- transaction and with the same instant as the ledger row, names the
+-- channels the step reached, and an empty list means a step that fired
+-- and woke nobody. Matched on the alert, the instant (compared here, in
+-- the database, where both sides carry the same stored precision;
+-- alert_events_alert_idx covers (alert_id, at)), the position and the
+-- route. The route matters: every chain of a tick fires at the tick's one
+-- instant, so two routes that paged in the same tick with the same ladder
+-- shape fire the same position at the same instant (fix round 1). An event
+-- written before the payload carried route_id (an older manager) matches
+-- any route, the COALESCE, which is the alert + instant + position match
+-- it always had. `->0 IS NOT NULL` reads "has a first element" without
+-- failing on a payload whose channels is not an array. Position 0, the
+-- base, never woke anybody by escalating.
+SELECT e.route_id, e.position,
+  (e.position > 0 AND EXISTS (
+    SELECT 1 FROM alert_events ae
+    WHERE ae.org_id = e.org_id AND ae.alert_id = e.alert_id AND ae.kind = 'escalated'
+      AND ae.at = e.fired_at
+      AND ae.payload->>'position' = e.position::text
+      AND COALESCE(ae.payload->>'route_id', e.route_id::text) = e.route_id::text
+      AND ae.payload->'channels'->0 IS NOT NULL
+  ))::bool AS woke
+FROM alert_escalations e
+WHERE e.org_id = @org_id AND e.alert_id = @alert_id
+ORDER BY e.route_id, e.position;
 
 -- name: InsertEscalatedEvent :exec
 -- Spec decision 7: an escalation is visible on the alert itself, not only

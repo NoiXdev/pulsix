@@ -142,7 +142,9 @@ func (f alertFixture) seedClosedAlert(t *testing.T, host uuid.UUID, sub alerts.S
 // through alertroutes.Store.RecordEscalation — the only writer that
 // exists (escalatePass, the follower's second pass, v0.4d Task 6) — so
 // this fixture needs neither a real route nor a real follower tick to
-// prove the API round-trips the payload RecordEscalation writes.
+// prove the API round-trips the payload RecordEscalation writes. The
+// payload's route id (backlog 2.147) names a route that does not exist
+// here; the timeline never reads it.
 func (f alertFixture) seedEscalatedEvent(t *testing.T, alertID uuid.UUID, position int, channels []uuid.UUID, at time.Time) {
 	t.Helper()
 	st := alertroutes.NewSQLStore(f.s.DB)
@@ -152,7 +154,7 @@ func (f alertFixture) seedEscalatedEvent(t *testing.T, alertID uuid.UUID, positi
 		t.Fatalf("begin tx: %v", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := st.RecordEscalation(ctx, tx, f.orgID, alertID, position, channels, at); err != nil {
+	if err := st.RecordEscalation(ctx, tx, f.orgID, alertID, uuid.Must(uuid.NewV7()), position, channels, at); err != nil {
 		t.Fatalf("seed escalated event: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -256,6 +256,15 @@ func TestResolveGenerationMovesOnEveryInputWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		// A selector reads host.kind (backlog 3.59, migration 00145).
+		{"host kind changed", func(t *testing.T, w *resolveWorld) {
+			client := "client"
+			if _, err := w.q.UpdateHost(ctx, gen.UpdateHostParams{
+				ID: w.host, OrgID: w.org, ZoneID: w.zone, Name: "gen-kind", Monitored: true, Kind: &client, Revision: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"host deleted with its tags", func(t *testing.T, w *resolveWorld) {
 			if _, err := w.q.DeleteHost(ctx, gen.DeleteHostParams{ID: w.host, OrgID: w.org}); err != nil {
 				t.Fatal(err)

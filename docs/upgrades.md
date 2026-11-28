@@ -1415,6 +1415,16 @@ agent's clock now minus its uptime, so it follows a clock set after the agent st
 manager ignores a start or a loss dated more than two minutes ahead of its own clock (the same
 rule as for check results).
 
+Selecting hosts by kind (backlog 3.59) adds migration 00145 and no proto change: one trigger
+on `hosts` (`hosts_resolve_generation_kind_upd`) that replaces the organization's resolve
+generation (00143) when a host's `kind` changes, beside 00143's trigger on the monitored flag;
+no table is rewritten and nothing is backfilled. A monitoring-group selector may now name
+`host.kind` (`host.kind = client`). **Skew:** an older manager still running during a rolling
+upgrade reads `host.kind` as a tag key, so it resolves such a group to no host until it is
+replaced: create those selectors after every manager runs this release. An older manager
+ignores the trigger. A downgrade needs the usual restore; the trigger is harmless if left in
+place.
+
 Notifications for run requests that wait for approval (backlog 2.117) add migration 00146, no
 proto change and no dependency. 00146 adds two org-scoped tables, `run_request_notify_settings`
 (an optional on-call rotation, `ON DELETE SET NULL (rotation_id)`, and an optional delivery window
@@ -1618,6 +1628,22 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
+  2.147, owner decision, no migration):** once an escalation step of a route has reached a
+  channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
+  messages for the alert cross its shut delivery window and go out immediately, to the
+  step's channels and the route's own, instead of being held (and, for an alert that
+  closed, dropped). Expect such messages outside a route's hours from now on; a maintenance
+  window or silence still holds them. Routes whose ladder never reached anybody behave as
+  before. Steps that fired before the upgrade count, so on the first tick after it, held
+  acknowledgements (and voided acknowledgements) of open alerts whose route already
+  escalated go out at once, possibly hours after the acknowledgement and outside the
+  route's hours; a held resolve of an alert that already closed was retired before the
+  upgrade and stays unsent. Since
+  fix round 1 the escalation record names its route; one written by an older manager
+  matches any route with a step at the same position fired at the same instant. While managers of both versions run, a tick an older manager takes holds the event
+  as before, and a held event of an alert that closed is still retired unsent; downgrading
+  restores the old behaviour.
 - **The agent replaces secret values before it sends anything (backlog 3.132, owner
   decision, no migration):** every value of a secret field in the agent's own `agent.yaml`
   that is 4 characters or longer is replaced by `[secret]` in check results (item, label and
@@ -2625,6 +2651,16 @@ file turned the page on.
   reading. An agent whose correct clock steps back by some amount keeps its last reading
   current until its clock passes that reading again: up to that amount, at most an hour
   (older readings are refused as implausible).
+- **Tag keys starting with `host.` are reserved (backlog 3.59, migration 00145):** a
+  selector reads `host.kind` as the host's kind, so a manual tag key under `host.` is refused
+  from now on (tags route, host create and edit), and so is the fleet's `?tag=host.…`
+  filter. A tag set under the prefix before the upgrade stays stored, but that host's tags
+  cannot be saved again until it is renamed (the error names the key). A monitoring group
+  saved before the upgrade keeps resolving: a selector naming such a tag still reads the tag,
+  except `host.kind`, which now reads the host's kind; the group is held to the new rules
+  the next time it is saved. The fleet's `?tag=` filter also refuses a key that is not a tag
+  key's shape (a space, an uppercase letter): such a filter listed hosts in its roster but
+  matched no tag in its roll-ups before.
 - **Maintenance and silence windows can target a monitoring group (backlog 4.13, no
   migration):** migration 00050 already admits the target kind; the API and the window
   dialog now offer it. Such a window mutes the alerts of the hosts the group's tag selector

@@ -183,8 +183,12 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
           value={selector}
           onChange={(e) => setSelector(e.target.value)}
           required
-          placeholder="role=web,env!=dev"
+          placeholder="role = web and host.kind = server"
+          aria-describedby="mg-selector-hint"
         />
+        <p id="mg-selector-hint" className="text-[11px] text-muted-foreground">
+          {t.checks.groups.selectorHint}
+        </p>
         <SelectorPreview org={org} selector={selector} />
         {error && (
           <p role="alert" className="text-xs text-[var(--px-crit)]">

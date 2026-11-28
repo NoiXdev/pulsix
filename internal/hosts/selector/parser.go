@@ -22,11 +22,27 @@ const (
 // never a panic, and never a partially-parsed result. A selector longer
 // than MaxLen bytes or with more than MaxConditions conditions is
 // rejected too.
-func Parse(s string) (Selector, error) {
+//
+// Parse is for a selector a person writes now (a monitoring group's save
+// and preview, a host query): it also refuses a key under the reserved
+// host. prefix other than host.kind, a kind the hosts table does not admit,
+// and host.kind exists (host_fields.go). A selector already stored is
+// evaluated through ParseStored instead.
+func Parse(s string) (Selector, error) { return parse(s, true) }
+
+// ParseStored parses a selector stored before now for evaluation: the
+// grammar and bounds of Parse, without the host-field checks, so a
+// monitoring group saved before host fields existed — whose selector may
+// name a tag under host. — still resolves (a stored selector that stopped
+// parsing would fail its organization's whole resolve). Such a group is
+// held to Parse again when it is next saved.
+func ParseStored(s string) (Selector, error) { return parse(s, false) }
+
+func parse(s string, strict bool) (Selector, error) {
 	if len(s) > MaxLen {
 		return Selector{}, fmt.Errorf("selector: longer than %d bytes", MaxLen)
 	}
-	p := &parser{lex: newLexer(s)}
+	p := &parser{lex: newLexer(s), strict: strict}
 	if err := p.advance(); err != nil {
 		return Selector{}, err
 	}
@@ -45,6 +61,8 @@ func Parse(s string) (Selector, error) {
 type parser struct {
 	lex *lexer
 	tok token
+	// strict applies the host-field checks (Parse, not ParseStored).
+	strict bool
 }
 
 func (p *parser) advance() error {
@@ -91,8 +109,19 @@ func (p *parser) parseExpr() (Selector, error) {
 	return Selector{conds: conds}, nil
 }
 
-// parseCond parses one `key <op> ...` term.
+// parseCond parses one `key <op> ...` term and resolves a host field
+// (host_fields.go).
 func (p *parser) parseCond() (condition, error) {
+	pos := p.tok.pos
+	c, err := p.parseTerm()
+	if err != nil {
+		return condition{}, err
+	}
+	return hostField(c, pos, p.strict)
+}
+
+// parseTerm parses one `key <op> ...` term.
+func (p *parser) parseTerm() (condition, error) {
 	if p.tok.kind != tokWord {
 		return condition{}, p.errorf("expected a tag key")
 	}

@@ -91,7 +91,7 @@ func (s *Service) AffectedHosts(ctx context.Context, orgID uuid.UUID, bindings .
 			if err != nil {
 				return Affected{}, fmt.Errorf("affected hosts: group %s: %w", *b.GroupID, err)
 			}
-			ids, err := s.Preview(ctx, orgID, g.Selector)
+			ids, err := s.ExpandStored(ctx, orgID, g.Selector)
 			if err != nil {
 				return Affected{}, fmt.Errorf("affected hosts: expand group %s: %w", g.ID, err)
 			}
@@ -141,6 +141,11 @@ func (s *Service) AffectedHosts(ctx context.Context, orgID uuid.UUID, bindings .
 // No selector is expanded at all when nothing binds, which is what keeps
 // renaming a group that matches a large fleet from costing a selector
 // query per edit.
+//
+// Every text is expanded with ExpandStored, the stored text and the
+// replacing one alike: the stored one may predate the host. reservation
+// (backlog 3.59), and the replacing one is held to selector.Parse by the
+// write itself, whose refusal discards this answer.
 func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid.UUID, selectors ...string) (Affected, error) {
 	defs, err := s.store.ListDefinitions(ctx, orgID)
 	if err != nil {
@@ -159,7 +164,7 @@ func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid
 
 	seen := map[uuid.UUID]struct{}{}
 	for _, sel := range selectors {
-		ids, err := s.Preview(ctx, orgID, sel)
+		ids, err := s.ExpandStored(ctx, orgID, sel)
 		if err != nil {
 			return Affected{}, fmt.Errorf("affected hosts: expand group %s: %w", groupID, err)
 		}
