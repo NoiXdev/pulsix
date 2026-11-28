@@ -74,3 +74,55 @@ func TestAWindowOnTheProbingAgentMutesItsVantageAlerts(t *testing.T) {
 		t.Fatalf("unmuted page = %d (%v), want the combined and the manager's", total, err)
 	}
 }
+
+// TestTheProbingAgentsWindowsReachTheEscalationAndItsGroups (R14, fix
+// round 2, B): the escalation anchor of a per-vantage alert counts the
+// end of a window on the probing agent's host (LatestCoverageEnd), and a
+// window on an inventory group the agent is in mutes it like one on the
+// agent itself; neither reaches the target's combined alert.
+func TestTheProbingAgentsWindowsReachTheEscalationAndItsGroups(t *testing.T) {
+	d := testdb.Open(t)
+	org, host := seedHost(t, d)
+	agent := seedProbeAgent(t, d, org, host, "probe-fra")
+	st := alerts.NewSQLStore(d)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	vantage := alerts.Subject{HostID: host, Scope: alerts.ScopeTuple, CheckKey: "web", Metric: "http.response_ms", Vantage: agent.String()}
+	combined := vantage
+	combined.Vantage = ""
+
+	ended := now.Add(-30 * time.Minute)
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, starts_at, ends_at, created_at)
+		VALUES ($1, $2, 'site work', 'host', $3, $4, $5, $6)`,
+		uuid.Must(uuid.NewV7()), org, agent, now.Add(-2*time.Hour), ended, now.Add(-3*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	end, ok, err := st.LatestCoverageEnd(ctx, org, vantage.MuteTarget(), now.Add(-time.Hour), now)
+	if err != nil || !ok || !end.Equal(ended) {
+		t.Fatalf("LatestCoverageEnd of the vantage alert = %s, %v, %v; want the agent window's end %s", end, ok, err, ended)
+	}
+	if _, ok, err := st.LatestCoverageEnd(ctx, org, combined.MuteTarget(), now.Add(-time.Hour), now); err != nil || ok {
+		t.Fatalf("LatestCoverageEnd of the combined alert = %v, %v; want none", ok, err)
+	}
+
+	group := uuid.Must(uuid.NewV7())
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO inventory_groups (id, org_id, name) VALUES ($1, $2, 'site-fra')`, group, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO inventory_memberships (group_id, host_id, org_id) VALUES ($1, $2, $3)`, group, agent, org); err != nil {
+		t.Fatal(err)
+	}
+	groupWindow := uuid.Must(uuid.NewV7())
+	if _, err := d.Pool().Exec(ctx, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, group_id, starts_at, ends_at)
+		VALUES ($1, $2, 'site network', 'inventory_group', $3, now() - interval '1 hour', now() + interval '1 hour')`,
+		groupWindow, org, group); err != nil {
+		t.Fatal(err)
+	}
+	windows, err := st.WindowsFor(ctx, org, vantage.MuteTarget(), time.Now())
+	if err != nil || len(windows) != 1 || windows[0].WindowID != groupWindow {
+		t.Fatalf("windows of the vantage alert = %+v, %v; want the agent's group window", windows, err)
+	}
+	if windows, err = st.WindowsFor(ctx, org, combined.MuteTarget(), time.Now()); err != nil || len(windows) != 0 {
+		t.Fatalf("windows of the combined alert = %+v, %v; want none", windows, err)
+	}
+}
