@@ -235,6 +235,14 @@ func validateFleetTag(raw string) error {
 		return huma.Error422UnprocessableEntity(fmt.Sprintf(
 			"tag %q must be a single \"key\" or \"key=value\" token", raw))
 	}
+	// The filter is a tag, and no tag key may start with the host-field
+	// prefix (backlog 3.59): the roster would read host.kind as the host's
+	// kind through the selector grammar while the roll-ups read it as a tag.
+	if strings.HasPrefix(raw, selector.HostFieldPrefix) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"tag %q: keys starting with %q are reserved for host fields; filter by a monitoring group with a host.kind selector instead",
+			raw, selector.HostFieldPrefix))
+	}
 	lower := strings.ToLower(raw)
 	for _, bad := range []string{"!=", "(", ")", ",", " and ", " or "} {
 		if strings.Contains(lower, bad) {
@@ -359,11 +367,13 @@ func fleetRoster(ctx context.Context, deps Deps, orgID uuid.UUID, f rules.FleetF
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		sel, err := selector.Parse(group.Selector)
+		sel, err := selector.ParseStored(group.Selector)
 		if err != nil {
 			// The group's own selector was already validated when it was
 			// saved (checks.Service's normalize); a parse failure here means
 			// that guarantee broke, not that this caller did anything wrong.
+			// ParseStored, as for every stored selector: a group saved
+			// before host fields existed keeps its meaning (backlog 3.59).
 			slog.ErrorContext(ctx, "fleet: stored monitoring group selector failed to parse", "group", *f.GroupID, "err", err)
 			return nil, huma.Error500InternalServerError("internal error")
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -74,7 +75,7 @@ type ValueCount struct {
 
 // validateTags reports ErrInvalidInput if tags cannot be accepted as a
 // host's full manual tag set: too many tags, a key that does not match
-// tagKeyPattern, a value longer than maxTagValueLen, or the same key named
+// tagKeyPattern or starts with selector.HostFieldPrefix, a value longer than maxTagValueLen, or the same key named
 // more than once (which would otherwise reach the store as two rows for
 // the same (host_id, key, 'manual') primary key and fail as a generic
 // unique-constraint error instead of a clear 400).
@@ -87,6 +88,15 @@ func validateTags(tags []Tag) error {
 	for _, t := range tags {
 		if !tagKeyPattern.MatchString(t.Key) {
 			problems = append(problems, fmt.Sprintf("key %q must match %s", t.Key, tagKeyPattern.String()))
+			continue
+		}
+		// A selector reads a key under selector.HostFieldPrefix as a field
+		// of the host (host.kind, backlog 3.59), so no tag may take one. A
+		// tag set under it before the reservation stays stored and a
+		// selector stored back then still reads it (selector.ParseStored),
+		// but the host's tags cannot be saved again until it is renamed.
+		if strings.HasPrefix(t.Key, selector.HostFieldPrefix) {
+			problems = append(problems, fmt.Sprintf("key %q: keys starting with %q are reserved for host fields in selectors (host.kind)", t.Key, selector.HostFieldPrefix))
 			continue
 		}
 		if len(t.Value) > maxTagValueLen {

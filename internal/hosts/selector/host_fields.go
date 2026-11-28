@@ -11,7 +11,10 @@ import (
 // or client) is the only one. A tag's key is never read for it, so
 // `kind = client` keeps meaning a tag named kind.
 const (
-	hostFieldPrefix = "host."
+	// HostFieldPrefix starts every host-field key. It is reserved: no tag
+	// key may start with it (hosts.validateTags), so such a key in a
+	// selector never means two things.
+	HostFieldPrefix = "host."
 	hostKindField   = "host.kind"
 )
 
@@ -49,9 +52,9 @@ func hostField(c condition, pos int, strict bool) (condition, error) {
 		}
 		return c, nil
 	}
-	if strict && strings.HasPrefix(c.key, hostFieldPrefix) {
+	if strict && strings.HasPrefix(c.key, HostFieldPrefix) {
 		return fail("unknown host field %q: only host.kind is supported (keys starting with %q are reserved for host fields)",
-			c.key, hostFieldPrefix)
+			c.key, HostFieldPrefix)
 	}
 	return c, nil
 }
