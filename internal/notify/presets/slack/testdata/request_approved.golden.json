@@ -1,0 +1,39 @@
+{
+  "text": "Run request approved by Alice Admin: patch-all",
+  "attachments": [
+    {
+      "color": "#34D399",
+      "blocks": [
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "*Template:* patch-all\n*Requested by:* claude-laptop (assistant token)\n*Hosts:* 3"
+          }
+        },
+        {
+          "type": "context",
+          "elements": [
+            {
+              "type": "mrkdwn",
+              "text": "Pulsix · Acme"
+            }
+          ]
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "text": {
+                "type": "plain_text",
+                "text": "Open in Pulsix"
+              },
+              "url": "https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

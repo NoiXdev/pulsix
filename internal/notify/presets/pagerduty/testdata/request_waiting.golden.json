@@ -1,0 +1,32 @@
+[
+  {
+    "json": {
+      "routing_key": "R0123456789abcdef0123456789abcde",
+      "event_action": "trigger",
+      "dedup_key": "pulsix:run-request:00000000-0000-7000-8000-000000000030",
+      "payload": {
+        "summary": "Run request waits for approval: patch-all",
+        "source": "Acme",
+        "severity": "warning",
+        "timestamp": "2026-11-27T08:30:00Z",
+        "group": "Acme",
+        "custom_details": {
+          "lines": [
+            "Template: patch-all",
+            "Requested by: claude-laptop (assistant token)",
+            "Hosts: 3",
+            "Expires: 2026-11-27T09:30:00Z"
+          ]
+        }
+      },
+      "client": "Pulsix",
+      "client_url": "https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030",
+      "links": [
+        {
+          "href": "https://pulsix.example/o/acme/runs/requests/00000000-0000-7000-8000-000000000030",
+          "text": "Open in Pulsix"
+        }
+      ]
+    }
+  }
+]

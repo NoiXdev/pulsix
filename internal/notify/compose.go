@@ -110,6 +110,11 @@ func Compose(ev Event) Message {
 		}
 	case EventAlertBatch:
 		composeAlerts(&m, ev, add)
+	case EventRunRequestWaiting, EventRunRequestClosed:
+		m.Title, m.Level = requestTitle(ev), requestLevel(ev)
+		for _, f := range requestFields(ev) {
+			add(f[0], f[1], "")
+		}
 	case EventTest:
 		m.Title = "Test notification from " + ev.Org.Name
 		add("", "This is a test message from a Pulsix notification channel. It worked.", "")
