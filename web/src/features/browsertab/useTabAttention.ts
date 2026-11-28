@@ -42,7 +42,8 @@ export function useTabAttention({ pendingRequests, openAlerts }: TabAttention, l
     if (pending <= 0) return;
     document.title = withCount(document.title, pending);
     return () => {
-      document.title = withoutCount(document.title);
+      // Only the prefix written above comes off (review finding 2).
+      document.title = withoutCount(document.title, pending);
     };
   }, [pending]);
 
@@ -50,6 +51,8 @@ export function useTabAttention({ pendingRequests, openAlerts }: TabAttention, l
   const alerts = (openAlerts ?? 0) > 0;
   // The original icon, read once per mount; the cleanup below always puts
   // the original href back before the next run, so the link names it here.
+  // A read that failed is forgotten, so the next run asks again (review
+  // finding 1) instead of leaving the dot off until the layout remounts.
   const original = useRef<{ href: string; svg: Promise<string> } | null>(null);
   useEffect(() => {
     if (!requests && !alerts) return;
@@ -57,13 +60,16 @@ export function useTabAttention({ pendingRequests, openAlerts }: TabAttention, l
     const href = link?.getAttribute('href');
     if (!link || !href) return;
     if (original.current?.href !== href) original.current = { href, svg: loadIcon(link.href) };
+    const loading = original.current;
     let live = true;
-    original.current.svg.then(
+    loading.svg.then(
       (svg) => {
         if (live) link.setAttribute('href', svgDataUrl(markedIconSvg(svg, { requests, alerts })));
       },
-      // An icon that cannot be read stays as it is (R9).
-      () => {},
+      // An icon that cannot be read stays as it is for now (R9).
+      () => {
+        if (original.current === loading) original.current = null;
+      },
     );
     return () => {
       live = false;

@@ -100,6 +100,35 @@ describe('useTabAttention', () => {
     expect(document.title).toBe('(1) Pulsix');
   });
 
+  it('retries the icon load on the next change after a failed one', async () => {
+    const load = vi
+      .fn<(url: string) => Promise<string>>()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(ORIGINAL);
+    const { rerender } = renderHook((p: TabAttention) => useTabAttention(p, load), { initialProps: { pendingRequests: 1 } as TabAttention });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(marked()).toBe(false);
+    rerender({ pendingRequests: 1, openAlerts: 1 });
+    await waitFor(() => expect(marked()).toBe(true));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("puts back a page title that itself starts with a count, stripping only the hook's own prefix", () => {
+    document.title = '(3) Inbox';
+    const { rerender, unmount } = renderHook((p: TabAttention) => useTabAttention(p, loadOk()), {
+      initialProps: { pendingRequests: 2 } as TabAttention,
+    });
+    expect(document.title).toBe('(2) (3) Inbox');
+    rerender({ pendingRequests: 5 });
+    expect(document.title).toBe('(5) (3) Inbox');
+    rerender({ pendingRequests: 0 });
+    expect(document.title).toBe('(3) Inbox');
+    rerender({ pendingRequests: 1 });
+    unmount();
+    expect(document.title).toBe('(3) Inbox');
+  });
+
   it('ignores an icon load that finishes after the marks cleared', async () => {
     let resolve: (svg: string) => void = () => {};
     const load = vi.fn(() => new Promise<string>((r) => (resolve = r)));
