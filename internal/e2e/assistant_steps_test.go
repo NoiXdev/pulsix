@@ -47,7 +47,7 @@ var (
 	jobsReadTools       = []string{"list_jobs", "get_job", "get_job_log", "list_run_requests", "get_run_request"}
 	jobsRequestTools    = append(slices.Clone(jobsReadTools), "request_run", "request_retry", "cancel_job")
 	monitoringReadTools = []string{"list_agents", "get_host_agent", "list_checks", "get_check", "list_host_checks",
-		"get_host_metrics", "list_monitoring_groups", "get_monitoring_group", "list_alert_rules", "get_alert_rule",
+		"get_host_metrics", "list_monitoring_groups", "get_monitoring_group", "list_monitoring_group_members", "list_alert_rules", "get_alert_rule",
 		"get_host_effective_rules", "list_alerts", "get_alert", "list_maintenance_windows", "get_maintenance_window"}
 	alertsHandleTools = append(slices.Clone(monitoringReadTools), "acknowledge_alert", "unacknowledge_alert", "snooze_alert", "unsnooze_alert")
 )

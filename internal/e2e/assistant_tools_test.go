@@ -358,7 +358,7 @@ func (a *assistantSuite) reads(cs *sdk.ClientSession, ids map[string]any) {
 		"list_jobs": {ids["job_id"].(string)}, "get_job": {ids["job_id"].(string)}, "list_run_requests": {ids["request_id"].(string)},
 		"get_run_request": {ids["request_id"].(string)}, "list_agents": {"asst-agent"}, "get_host_agent": {"asst-agent"},
 		"list_checks": {"asst-http"}, "get_check": {"asst-http", "asst-api"}, "list_host_checks": {"asst-http"},
-		"list_monitoring_groups": {"asst-tier"}, "get_monitoring_group": {"asst-tier"}, "get_alert_rule": {ids["rule_id"].(string)},
+		"list_monitoring_groups": {"asst-tier"}, "get_monitoring_group": {"asst-tier"}, "list_monitoring_group_members": {`"count"`}, "get_alert_rule": {ids["rule_id"].(string)},
 		"list_alerts": {a.seeded.alertID}, "get_alert": {a.seeded.alertID, "acknowledged", "snoozed"},
 		"list_maintenance_windows": {"asst window"}, "get_maintenance_window": {"asst window"}, "list_activity": {"turned assistant access on"},
 		"get_host_metrics": {cpuMetric}, "get_host_effective_rules": {"asst-host-cpu"}, "list_schedule_runs": {a.seeded.scheduledGroup},
