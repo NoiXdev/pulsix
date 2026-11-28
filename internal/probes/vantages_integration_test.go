@@ -100,9 +100,24 @@ func TestRunnerVantageCheckEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A second vantage group stored before backlog 3.59 reserved host.,
+	// naming a tag under it: the probe plan must still expand it (as the
+	// resolver does) rather than fail the organization's targets.
+	if err := q.InsertHostTag(ctx, gen.InsertHostTagParams{
+		HostID: agent, OrgID: org.ID, Key: "host.role", Value: "probe", Source: "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := checks.NewSQLStore(d).Create(scoped, checks.Group{
+		ID: uuid.Must(uuid.NewV7()), OrgID: org.ID, Name: "legacy probes", Selector: "host.role = probe",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := checksSvc.CreateDefinition(scoped, org.ID, checks.DefinitionInput{
 		Key: "site", Plugin: checks.PluginHTTP,
-		Params:   map[string]any{"url": "http://{address}:" + port + "/", "vantage_groups": []any{group.ID.String()}},
+		Params: map[string]any{"url": "http://{address}:" + port + "/",
+			"vantage_groups": []any{group.ID.String(), legacy.ID.String()}},
 		Interval: time.Minute, Enabled: true, BindingKind: checks.BindingHost, HostID: &target,
 	}); err != nil {
 		t.Fatal(err)

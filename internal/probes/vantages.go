@@ -109,7 +109,7 @@ func (r *Runner) vantageCandidates(ctx context.Context, org uuid.UUID, sets map[
 		if err != nil {
 			return nil, nil, fmt.Errorf("read vantage group %s: %w", g, err)
 		}
-		hostIDs, err := r.groups.Preview(ctx, org, grp.Selector)
+		hostIDs, err := r.groups.ExpandStored(ctx, org, grp.Selector)
 		if err != nil {
 			return nil, nil, fmt.Errorf("expand vantage group %s: %w", g, err)
 		}

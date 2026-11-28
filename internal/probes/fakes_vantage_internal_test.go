@@ -82,7 +82,7 @@ func (f *fakeGroups) GetGroup(_ context.Context, org, id uuid.UUID) (checks.Grou
 	return checks.Group{ID: id, OrgID: org, Selector: "group:" + id.String()}, nil
 }
 
-func (f *fakeGroups) Preview(_ context.Context, _ uuid.UUID, sel string) ([]uuid.UUID, error) {
+func (f *fakeGroups) ExpandStored(_ context.Context, _ uuid.UUID, sel string) ([]uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.previews++
