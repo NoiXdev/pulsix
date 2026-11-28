@@ -23,10 +23,11 @@
 - **R7 Not reported is not zero.** No `result_drops` on the heartbeat (an agent older than 3.27) stores NULL totals and the GUI reads "Not reported"; an agent that dropped nothing reports 0. An invalid `since` is treated as not reported; a loss with count 0, invalid timestamps or oldest after newest is ignored; totals above `math.MaxInt64` are clamped. Timestamps are truncated to microseconds.
 - **R8 Where it shows.** Agent card (Connection tab): "Dropped results" — "Not reported", "None since <start>", or "<n> check results, <m> probe results since <start>" (warning colour when not zero). Checks tab, inside the checks card beside the readings and graphs: the latest loss while its newest sample is under 30 days old ("The agent dropped <n> check results it could not deliver: samples from <oldest> to <newest>; the graphs have a gap there."). — Cost if wrong: copy and a threshold.
 - **R9 Manager-side counts left out.** Ingest rejections (`recordCheckResults`) and pacing (`ingest_budget.go`) are counted per manager process and per stream, not per agent run; storing them per host means a write on the ingest path and a lifetime of their own. They stay log lines for v0.6's metrics endpoint.
+- **R7a (during Task 4) The API omits unknown reports instead of sending null.** huma cannot mark an object field nullable, so `result_drops` and `last_check_loss` are `omitempty`: absent is "not reported". — Cost if wrong: none for the SPA (it tests presence); an API client must not read absence as zero, which the field docs say.
 - **R10 Version skew.** Older agent → newer manager: totals NULL ("Not reported"). Newer agent → older manager: field 10 is an unknown field and ignored. Older manager reading the new columns: they are nullable and unread. No `agent.yaml` change.
 
 ## Review Focus
-- A counter never reads zero for an agent that does not report: `TestHeartbeatStoresResultDrops` (nil report → NULL), `TestResultDropsOf` (agentapi, absent message → nil), SPA "not reported".
+- A counter never reads zero for an agent that does not report: `TestHeartbeatStoresResultDrops` (nil report → NULL), `TestDropsInputOf` (agentapi, absent message → nil), SPA "not reported".
 - Each drop path counts exactly what was evicted: `TestRingPutReportsEvictedSpan`, `TestBufferOverflowIsCounted`, `TestFailedReplayPutBackIsCounted`, `TestProbeDropsAreCounted`.
 - Losses: a reconnect closes a loss, the next outage starts a new one: `TestDropCounterLossEndsOnReconnect`.
 - The latest loss survives a heartbeat without one and a renewal, not a re-enrollment; µs truncation: `TestHeartbeatStoresResultDrops`.
@@ -34,24 +35,24 @@
 
 ## Task 1: Protocol
 - `Heartbeat.result_drops = 10`, `ResultDrops`, `ResultLoss` in `proto/pulsix/agent/v1/agent.proto`; `make buf-generate`.
-- Test: `TestHeartbeatResultDropsIsAdditive` (`internal/pb`): an older encoding without field 10 decodes to nil; a new one round-trips.
-- [ ] Commit `feat(proto): heartbeat carries the agent's result drops`.
+- Test: `TestResultDropsFieldNumbers` (`internal/pb`): an older encoding without field 10 decodes to nil; a new one round-trips.
+- [x] Commit `feat(proto): heartbeat carries the agent's result drops`.
 
 ## Task 2: Agent counter
 - `checks.Evicted` gains `Oldest`, `Newest`; `drops.go`: `dropCounter{noteChecks(Evicted), noteProbes(Evicted), reconnected(), report() *agentpb.ResultDrops}`; wiring in `handleResults`, `activateChecks`, `bufferProbeResults`, `replayProbeResults`, `sendHeartbeat`.
 - Tests: `TestRingPutReportsEvictedSpan`, `TestDropCounterLossEndsOnReconnect`, `TestBufferOverflowIsCounted`, `TestFailedReplayPutBackIsCounted`, `TestProbeDropsAreCounted`, `TestHeartbeatCarriesResultDrops`.
-- [ ] Commit `feat(agent): count dropped results and report them on the heartbeat`.
+- [x] Commit `feat(agent): count dropped results and report them on the heartbeat`.
 
 ## Task 3: Manager store
 - Migration `00144_host_agents_result_drops.sql`; `RecordAgentHeartbeat`, `UpsertHostAgent` (reset); `agents.ResultDrops`, `CheckLoss`, `HeartbeatReport.Drops`, `Agent.Drops`, `Agent.LastCheckLoss`; `Store.Heartbeat` takes the drops; `agentapi.heartbeatReportOf` maps them.
-- Tests: `TestHeartbeatStoresResultDrops` (agents, testdb), `TestResultDropsOfBounds` (agents unit), `TestResultDropsOf` (agentapi); backup and db suites.
-- [ ] Commit `feat(agents): store the agent's result drops from the heartbeat`.
+- Tests: `TestHeartbeatStoresResultDrops` (agents, testdb), `TestHeartbeatBoundsResultDrops` (agents, testdb), `TestDropsInputOf` and `TestHeartbeatStoresResultDrops` (agentapi); backup and db suites.
+- [x] Commit `feat(agents): store the agent's result drops from the heartbeat`.
 
 ## Task 4: API and SPA
 - `agentDTO.result_drops` (nullable `{since, check_results, probe_results}`), `agentDTO.last_check_loss` (nullable `{count, oldest, newest}`); `npm run api:gen`; `HostAgentCard` row, `HostChecksCard` notice; i18n en/de.
-- Tests: `TestAgentDTOReportsResultDrops` (api), `HostAgentCard.test.tsx` ("dropped results"), `HostChecksCard.test.tsx` ("latest loss").
-- [ ] Commit `feat(web): show the agent's dropped results beside the host's checks`.
+- Tests: `TestAgentDTOReportsResultDrops` (api), `HostAgentCard.test.tsx` ("dropped results"), `HostChecksCard.test.tsx` ("the agent's latest loss"), `agentDrops.test.ts`.
+- [x] Commit `feat(web): show the agent's dropped results beside the host's checks`.
 
 ## Task 5: Docs
 - Backlog 3.27 → done (cheap half; what was left out); `docs/upgrades.md` (00144, field 10, skew).
-- [ ] Commit `docs: backlog 3.27 done`.
+- [x] Commit `docs: backlog 3.27 done`.
