@@ -30,7 +30,7 @@
 
 ## Task 1: Probe outbox
 **Files:** `internal/agent/probe_outbox.go` (new), `internal/agent/probe_outbox_test.go` (new), `probe_coalesce_test.go` (new, loop level), `route.go` (`routeResultsAfter`), `probes_wiring.go` (sink, reroute), `session.go` (wire, teardown), `probe_debt_test.go` (counts).
-- [ ] Failing tests (loop-level rate test watched failing on the old code); outbox; wiring. Commit `perf(agent): coalesce waiting probe rounds into fuller messages`.
+- [x] Failing tests (loop-level rate test watched failing on the old code); outbox; wiring. Commit `perf(agent): coalesce waiting probe rounds into fuller messages`.
 
 ## Task 2: Docs
-- [ ] Backlog 3.139 → done. Commit `docs: backlog 3.139 done`.
+- [x] Backlog 3.139 → done. Commit `docs: backlog 3.139 done`.
