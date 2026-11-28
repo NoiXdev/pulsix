@@ -1493,11 +1493,18 @@ states on the widened key.
 
 Window functions in per-vantage rules (backlog 3.140) add no migration and no proto change: a
 per-vantage rule may now use `avg`/`min`/`max`/`rate` over a time window, read from the probing
-point's own history (`probe_samples`, through its existing lookup index). The rule evaluator's
-one window statement per host reads both tables. **Skew:** the schema is the one 3.77 left, so a
-3.77 manager may run beside this one or after a rollback. It evaluates a per-vantage rule with a
-window without the window's value: the rule never matches for a vantage (the state reads ok)
-and nothing fails. Saving such a rule through a 3.77 manager is refused (422). An older SPA
+point's own history (`probe_samples`, through its existing lookup index). The rule evaluator
+reads a host's per-vantage windows in a statement of its own, next to the combined one; if it
+fails (statement timeout), the vantage states that need it keep their stored state until a later
+evaluation reads it, and the host's other rules are judged as usual. **Skew:** the schema is the
+one 3.77 left, so a 3.77 manager may run beside this one or after a rollback. It evaluates a
+per-vantage rule with a window without the window's value: the rule never matches for a vantage
+(the state reads ok) and nothing fails. Saving such a rule through a 3.77 manager is refused
+(422). While both versions evaluate (a rolling upgrade: managers share the evaluation queue), a
+vantage this version judges crit on a window is judged ok by the 3.77 manager at its next turn,
+so such vantage states and their alerts can alternate between crit and ok, with a notification
+on each change, until the flapping flag catches them or every manager runs this version. Upgrade
+every manager before creating windowed per-vantage rules. An older SPA
 still shows the hint that time windows are unavailable per probing point; the server accepts
 them anyway.
 
