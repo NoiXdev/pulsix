@@ -7,11 +7,14 @@
  * A host tag's key must be lowercase (internal/hosts.tagKeyPattern, which
  * this mirrors on the client so a bad key is rejected inline before a
  * round trip to PUT …/hosts/{id}/tags ever happens): letters, digits,
- * underscore, dot and hyphen, starting with a letter or digit.
+ * underscore, dot and hyphen, starting with a letter or digit. A key under
+ * "host." is reserved: a selector reads host.kind as the host's kind, so no
+ * tag may take that prefix (internal/hosts/selector.HostFieldPrefix).
  */
 import type { Messages } from '../../i18n/types.ts';
 
 const TAG_KEY_PATTERN = /^[a-z0-9][a-z0-9_.-]*$/;
+const RESERVED_KEY_PREFIX = 'host.';
 
 export interface ParsedTag {
   key: string;
@@ -45,6 +48,9 @@ export function parseTagChip(input: string, t: Messages): ParseTagResult {
       ok: false,
       error: t.hosts.tag.invalidKey(key),
     };
+  }
+  if (key.startsWith(RESERVED_KEY_PREFIX)) {
+    return { ok: false, error: t.hosts.tag.reservedKey(key) };
   }
 
   return { ok: true, tag: { key, value } };

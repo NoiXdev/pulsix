@@ -36,6 +36,8 @@ export const deHosts: Messages['hosts'] = {
     format: 'Schlüssel=Wert erwartet',
     invalidKey: (key: string) =>
       `„${key}“ ist kein gültiger Tag-Schlüssel – nur Kleinbuchstaben, Ziffern, „_“, „.“ und „-“ sind erlaubt`,
+    reservedKey: (key: string) =>
+      `„${key}“ ist kein gültiger Tag-Schlüssel – Schlüssel, die mit „host.“ beginnen, sind für Host-Felder wie host.kind reserviert`,
   },
   clock: {
     seconds: (n: number) => `${n} s`,

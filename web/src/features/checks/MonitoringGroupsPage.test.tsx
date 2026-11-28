@@ -132,6 +132,21 @@ describe('MonitoringGroupsPage', () => {
     expect(previews).toBe(1);
   });
 
+  it('explains the selector grammar, host.kind included, as the field\'s description', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New group' }));
+    const field = screen.getByLabelText('Selector');
+    expect(field).toHaveAccessibleDescription(/key in \(a, b\)/);
+    expect(field).toHaveAccessibleDescription(/host\.kind = client/);
+    // The example is a selector the server accepts, not a comma list.
+    expect(field).toHaveAttribute('placeholder', 'role = web and host.kind = server');
+  });
+
   it('says so visibly when a selector matches no host', async () => {
     const user = userEvent.setup();
     mockApi({
