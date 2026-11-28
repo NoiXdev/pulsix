@@ -19,7 +19,7 @@
 - **O3 Both directions are audited.** — Owner decision.
 - **O4 Templates on the repository stay the organization's own; sharing them is not offered.** — Owner decision.
 - **R1 Another organization's own repository with the same name: the conversion is refused**, naming the organizations (409, `*NameCollisionError`). — Why: controller ruling says apply 2.90's existing name rule, and 2.90 decision 7 refuses rather than renames ("a silently renamed resource is one the provider cannot refer to in writing"). Nothing in the other organization is touched. — Cost if wrong: the admin renames one repository first; a later item can add a rename-on-convert option.
-- **R2 Another organization's own repository with the same URL is not touched**; it keeps its repository and also gets the projection. The preview lists those organizations as information only. "Same URL" compares scheme and host case-insensitively, ignores user info, a trailing `/` and a trailing `.git`; an scp-style `git@host:path` URL compares the same way on its host and path. (Controller ruling, owner to confirm.) — Cost if wrong: an information line shows too many or too few organizations; nothing is changed by it.
+- **R2 Another organization's own repository with the same URL is not touched**; it keeps its repository and also gets the projection. The preview lists those organizations as information only. "Same URL" compares the host (case-insensitive, port included) and the path, ignoring the scheme, user info, a trailing `/` and a trailing `.git`, so the https and the scp-style (`git@host:path`) address of one repository match. (Controller ruling, owner to confirm.) — Cost if wrong: an information line shows too many or too few organizations; nothing is changed by it.
 - **R3 Origin is recorded** in `shared_repos.origin_org_id` (nullable, `ON DELETE SET NULL`), set only by "Make shared". Definitions created as shared, and definitions whose origin organization was deleted, have no origin.
 - **R4 The reverse takes a target organization**, defaulting to the origin. The rule is one rule: the repository goes to the chosen organization, allowed only while no *other* organization uses it. For a definition without origin the admin picks the organization in the dialog (no default). An admin may also pick an organization other than the origin (for example the only organization that still uses it). — Why: the owner allowed "let the admin pick an org that has no usage elsewhere"; one rule covers both cases and needs no second code path. — Cost if wrong: refusing a non-origin target is one check in `Converter.Unshare`.
 - **R5 "Uses" means**: a playbook registered on the projection, a job template on such a playbook, a schedule or run of such a template, or a webhook trigger on the projection or on such a template. A registered playbook counts (the owner's list reaches through it, and its foreign key has no cascade). A credential, vault identities, sync history and the synced files do **not** count; they go with the removed projection (the credential itself stays in that organization's credential store). The preview lists organizations whose projection has a credential or vault identity configured, as information. — Cost if wrong: one more EXISTS in `LockProjectionUsage`.
@@ -49,21 +49,21 @@
 ## Task 1: Migration and store primitives
 **Files:** `internal/db/migrations/00149_shared_repo_origin.sql`, `internal/db/queries/shared_convert.sql`, regenerated `internal/db/gen`, `internal/shared/convert_store_sql.go`, `internal/shared/convert_store_sql_test.go`, `internal/shared/definition.go` (`RepoDefinition.OriginOrgID`), `internal/shared/store_sql.go` (`toDefinition`), `internal/backup/fixture_test.go`.
 - `ConversionStore`: `InInstanceTx`, `LockOrgRepo`, `ListOtherRepos`, `ListOrganizationIDs`, `CreateDefinitionFrom`, `LinkProjection`, `ProjectIntoOrgs`, `LockDefinition`, `DefinitionTemplateNames`, `LockProjectionUsage`, `DeleteProjection`, `UnlinkProjection`, `DeleteDefinition`.
-- Commit `feat(shared): store primitives to convert a repository between organization and installation`.
+- [x] Landed together with Task 2 in `feat(shared): make an organization's repository shared and back` (the store implements the Converter's interface).
 
 ## Task 2: Converter
-**Files:** `internal/shared/convert.go`, `internal/shared/convert_test.go` (fake store), `internal/shared/convert_rules_test.go` (pure helpers), integration tests in `convert_store_sql_test.go` through the real store.
-- `PreviewShare(ctx, orgID, repoID) (SharePreview, error)`, `Share(ctx, orgID, repoID) (RepoDefinition, error)`, `PreviewUnshare(ctx, defID) (UnsharePreview, error)`, `Unshare(ctx, defID, targetOrg) (uuid.UUID, error)`; `SameRepoURL`, `UsageBlockers`, `ProjectionUsage.Reasons`; `ErrAlreadyShared`, `*UsedElsewhereError`.
-- Commit `feat(shared): make an organization's repository shared and back`.
+**Files:** `internal/shared/convert.go`, `internal/shared/convert_test.go` (pure helpers and a fake store), integration tests in `convert_store_sql_test.go` through the real store.
+- `PreviewShare(ctx, orgID, repoID) (SharePreview, error)`, `Share(ctx, orgID, repoID) (RepoDefinition, error)`, `PreviewUnshare(ctx, defID) (UnsharePreview, error)`, `Unshare(ctx, defID, targetOrg) (UnshareResult, error)`; `SameRepoURL`, `UsageBlockers`, `ProjectionUsage.Reasons`; `ErrAlreadyShared`, `*UsedElsewhereError`.
+- [x] Commit `feat(shared): make an organization's repository shared and back`.
 
 ## Task 3: API
 **Files:** `internal/api/shared_convert_handlers.go`, `internal/api/shared_handlers.go` (`origin_org_id` on the DTO, `mapSharedErr` cases), `internal/api/api.go` + `internal/app/app.go` + `internal/api/apitest/apitest.go` (wiring), `internal/api/shared_convert_handlers_test.go`.
 - `GET /api/v1/admin/repos/definitions/share-preview?org_id&repo_id`, `POST /api/v1/admin/repos/definitions/share` `{org_id, repo_id}` (201), `GET /api/v1/admin/repos/definitions/{id}/unshare-preview`, `POST /api/v1/admin/repos/definitions/{id}/unshare` `{org_id}`.
-- Commit `feat(api): instance-admin routes to make a repository shared and organization-only`.
+- [x] Commit `feat(api): instance-admin routes to make a repository shared and organization-only`.
 
 ## Task 4: SPA
 **Files:** `web/src/api/schema.d.ts` (generated), `web/src/api/types.ts`, `web/src/api/hooks/useSharedRepoDefinitions.ts`, `web/src/features/repos/{MakeSharedDialog.tsx,useRepoListActions.tsx,ReposPage.tsx}`, `web/src/features/instance/shared/{MakeOrgOnlyDialog.tsx,SharedReposPage.tsx,useSharedRowActions.ts}`, `web/src/i18n/{en,de}/{repos.ts,instance.ts}` and tests.
-- Commit `feat(web): make a repository shared or organization-only`.
+- [x] Commit `feat(web): make a repository shared or organization-only`.
 
 ## Task 5: Docs
-- Backlog 2.149 → done; `docs/upgrades.md` entry for 00149. Commit `docs: backlog 2.149 done`.
+- [x] Backlog 2.149 → done; `docs/upgrades.md` entry for 00149. Commit `docs: backlog 2.149 done`.

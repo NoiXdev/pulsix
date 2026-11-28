@@ -1491,6 +1491,18 @@ per-vantage rule through it turns it back into a rule on the combined result (an
 replaces the whole rule). A downgrade needs the usual restore: an older manager cannot write
 states on the widened key.
 
+Turning an organization's repository into a shared one and back (backlog 2.149) adds migration
+00149 and no proto change: a nullable `shared_repos.origin_org_id` (the organization a shared
+repository was made from, `ON DELETE SET NULL`). Nothing is backfilled: every existing
+definition reads as created shared, with no origin. A backup carries the column. API additions,
+all additive: `origin_org_id` on a repository definition and four instance-admin routes under
+`/api/v1/admin/repos/definitions` (`share-preview`, `share`, `{id}/unshare-preview`,
+`{id}/unshare`). **Skew:** an older manager still running during a rolling upgrade reads and
+writes `shared_repos` as before (its queries name their columns) and leaves the origin empty on
+a definition it creates; it has no conversion routes. A conversion made by a new manager is a
+row that is a projection, which an older manager already handles. A downgrade in place keeps
+working: the column is harmless to an older manager.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2717,6 +2729,11 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **A repository can be made shared, and a shared one organization-only (backlog 2.149,
+  migration 00149):** an instance admin turns an organization's own repository into a shared
+  repository without repointing its templates, schedules, triggers or run history, and gives a
+  shared repository to one organization while no other organization uses it. Nothing changes
+  until an admin does either.
 - **Monitoring groups take manual members and exclusions (backlog 4.1, migration 00147):** a
   group's Hosts dialog adds a host whatever the selector says, or excludes one the selector
   matches; checks, rules, alert routes, maintenance and silence windows, probe vantage groups and
