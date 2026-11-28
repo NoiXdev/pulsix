@@ -40,12 +40,29 @@ type VantageRow struct {
 // 00098). Every statement runs inside the organization the caller names
 // (db.DB.WithOrg), so the row-level security of the tables applies.
 type SQLStore struct {
-	d *db.DB
-	q *gen.Queries
+	d   *db.DB
+	q   *gen.Queries
+	now func() time.Time
+}
+
+// StoreOption configures a SQLStore.
+type StoreOption func(*SQLStore)
+
+// WithStoreClock sets the clock RecordVantage judges a stored reading's
+// time against (time.Now by default, the clock the stream's and the
+// runner's timestamp checks use in production); tests step it.
+func WithStoreClock(now func() time.Time) StoreOption {
+	return func(s *SQLStore) { s.now = now }
 }
 
 // NewSQLStore builds the store on d.
-func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{d: d, q: gen.New(d)} }
+func NewSQLStore(d *db.DB, opts ...StoreOption) *SQLStore {
+	s := &SQLStore{d: d, q: gen.New(d), now: time.Now}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
 
 type slotKey struct {
 	agent, target uuid.UUID
@@ -201,7 +218,9 @@ func (s *SQLStore) HostSlotAgents(ctx context.Context, org, host uuid.UUID, keys
 }
 
 // RecordVantage stores obs as the results of one vantage in one
-// transaction: every observation upserts its probe_current row, and a
+// transaction: every observation upserts its probe_current row — unless
+// the stored reading is newer and not in the future of the store's clock
+// (UpsertProbeCurrent) — and a
 // non-error one also adds a probe_samples row — an error is a current
 // value only, like check_current. obs are validated by the caller; the
 // target host of each is obs.HostID. A vantage other than "manager" or a
@@ -212,6 +231,7 @@ func (s *SQLStore) RecordVantage(ctx context.Context, org uuid.UUID, vantage str
 	if len(obs) == 0 {
 		return nil
 	}
+	now := s.now()
 	err := s.d.WithOrg(ctx, org, func(tx pgx.Tx) error {
 		q := gen.New(tx)
 		for _, o := range obs {
@@ -222,7 +242,7 @@ func (s *SQLStore) RecordVantage(ctx context.Context, org uuid.UUID, vantage str
 			}
 			if err := q.UpsertProbeCurrent(ctx, gen.UpsertProbeCurrentParams{
 				OrgID: org, HostID: o.HostID, CheckKey: o.CheckKey, Vantage: vantage, Item: o.Item, Metric: o.Metric,
-				Value: o.Value, Label: o.Label, At: o.At, Error: errText,
+				Value: o.Value, Label: o.Label, At: o.At, Error: errText, Now: now,
 			}); err != nil {
 				return fmt.Errorf("upsert probe current: %w", err)
 			}

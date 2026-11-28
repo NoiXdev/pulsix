@@ -52,10 +52,11 @@ VALUES (
 -- older reading (backlog 3.136 review I1): rounds of one slot can reach the
 -- manager out of order (an agent of any version sending several waiting
 -- rounds at once), and the current reading must stay the newest by the
--- round's own time. A reading of the same time still replaces it. An
--- agent whose clock stepped back keeps its last reading current until its
--- clock passes it again, at most the plausibility window's two minutes
--- into the future.
+-- round's own time. A reading of the same time still replaces it, and so
+-- does any reading while the stored one lies in the future of now, the
+-- clock the timestamp checks judge by (re-review R1-M1): a clock that
+-- stepped back — the manager's own, or an agent's that ran ahead — must not
+-- freeze the vantage at its last reading until the clock passes it.
 INSERT INTO probe_current (org_id, host_id, check_key, vantage, item, metric, value, label, at, error)
 VALUES (
   sqlc.arg(org_id), sqlc.arg(host_id), sqlc.arg(check_key), sqlc.arg(vantage), sqlc.arg(item), sqlc.arg(metric),
@@ -63,7 +64,7 @@ VALUES (
 )
 ON CONFLICT (host_id, check_key, vantage, item, metric) DO UPDATE SET
   value = EXCLUDED.value, label = EXCLUDED.label, at = EXCLUDED.at, error = EXCLUDED.error
-WHERE probe_current.at <= EXCLUDED.at;
+WHERE probe_current.at <= EXCLUDED.at OR probe_current.at > sqlc.arg(now);
 
 -- name: ListProbeCurrent :many
 -- Every per-vantage current row of one check on one host.

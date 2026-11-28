@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -552,5 +553,55 @@ func TestRecordVantageNeverReplacesANewerReadingWithAnOlderOne(t *testing.T) {
 	var samples int
 	if err := d.Pool().QueryRow(ctx, `SELECT count(*) FROM probe_samples WHERE host_id = $1`, target).Scan(&samples); err != nil || samples != 3 {
 		t.Fatalf("samples = %d (%v), want all 3 rounds kept as history", samples, err)
+	}
+}
+
+// TestRecordVantageRecoversFromAClockThatSteppedBack (backlog 3.136 re-review
+// R1-M1): a stored reading that lies in the future of the clock judging the
+// write — the manager's own after its clock stepped back, or an agent's
+// whose clock ran ahead and was corrected — is replaced by the next reading,
+// instead of freezing the vantage's current state until the clock passes it.
+func TestRecordVantageRecoversFromAClockThatSteppedBack(t *testing.T) {
+	ctx := context.Background()
+	d := testdb.Open(t)
+	f := func(v float64) *float64 { return &v }
+	for _, tc := range []struct {
+		name    string
+		vantage func(agent uuid.UUID) string
+		// stored is the first reading's time, relative to the manager's
+		// clock at the second write.
+		stored time.Duration
+	}{
+		{"manager clock stepped back an hour", func(uuid.UUID) string { return "manager" }, time.Hour},
+		{"agent clock corrected after running ahead", func(a uuid.UUID) string { return a.String() }, 90 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			clock := now
+			store := probes.NewSQLStore(d, probes.WithStoreClock(func() time.Time { return clock }))
+			org, host := seedStoreOrg(t, d, "pv-step-"+strconv.Itoa(int(tc.stored/time.Second)))
+			target, agent := host("target"), host("agent")
+			scoped := db.WithOrgScope(ctx, org)
+			vantage := tc.vantage(agent)
+			record := func(at time.Time, v float64) {
+				t.Helper()
+				if err := store.RecordVantage(scoped, org, vantage, []checks.Observation{
+					{HostID: target, CheckKey: "site", Metric: "tcp.up", At: at, Value: f(v)},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			clock = now.Add(tc.stored)
+			record(now.Add(tc.stored), 1) // stored while the clock was ahead
+			clock = now                   // the clock steps back
+			record(now, 0)
+			rows, err := store.VantageCurrent(scoped, org, target, "site")
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("VantageCurrent = %+v, %v", rows, err)
+			}
+			if !rows[0].At.Equal(now) || rows[0].Value == nil || *rows[0].Value != 0 {
+				t.Fatalf("current = %+v, want the reading at the stepped-back clock (down at %s)", rows[0], now)
+			}
+		})
 	}
 }

@@ -2538,8 +2538,11 @@ file turned the page on.
   holds. No agent version reads anything into the order of acknowledgements. A probe's
   current reading is now replaced only by a reading at least as new (by the round's own
   time), so rounds that arrive out of order, from any agent version, no longer set a target
-  back to an older state; an agent whose clock stepped back keeps its last reading current
-  until its clock catches up, at most two minutes.
+  back to an older state. A stored reading that lies in the manager's future (its own clock
+  stepped back, or an agent's clock ran ahead and was corrected) is replaced by the next
+  reading. An agent whose correct clock steps back by some amount keeps its last reading
+  current until its clock passes that reading again: up to that amount, at most an hour
+  (older readings are refused as implausible).
 
 ## Roll order
 

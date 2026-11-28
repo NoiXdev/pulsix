@@ -497,7 +497,7 @@ VALUES (
 )
 ON CONFLICT (host_id, check_key, vantage, item, metric) DO UPDATE SET
   value = EXCLUDED.value, label = EXCLUDED.label, at = EXCLUDED.at, error = EXCLUDED.error
-WHERE probe_current.at <= EXCLUDED.at
+WHERE probe_current.at <= EXCLUDED.at OR probe_current.at > $11
 `
 
 type UpsertProbeCurrentParams struct {
@@ -511,16 +511,18 @@ type UpsertProbeCurrentParams struct {
 	Label    *string   `json:"label"`
 	At       time.Time `json:"at"`
 	Error    *string   `json:"error"`
+	Now      time.Time `json:"now"`
 }
 
 // Replaces the row wholesale, like UpsertCheckCurrent, but never with an
 // older reading (backlog 3.136 review I1): rounds of one slot can reach the
 // manager out of order (an agent of any version sending several waiting
 // rounds at once), and the current reading must stay the newest by the
-// round's own time. A reading of the same time still replaces it. An
-// agent whose clock stepped back keeps its last reading current until its
-// clock passes it again, at most the plausibility window's two minutes
-// into the future.
+// round's own time. A reading of the same time still replaces it, and so
+// does any reading while the stored one lies in the future of now, the
+// clock the timestamp checks judge by (re-review R1-M1): a clock that
+// stepped back — the manager's own, or an agent's that ran ahead — must not
+// freeze the vantage at its last reading until the clock passes it.
 func (q *Queries) UpsertProbeCurrent(ctx context.Context, arg UpsertProbeCurrentParams) error {
 	_, err := q.db.Exec(ctx, upsertProbeCurrent,
 		arg.OrgID,
@@ -533,6 +535,7 @@ func (q *Queries) UpsertProbeCurrent(ctx context.Context, arg UpsertProbeCurrent
 		arg.Label,
 		arg.At,
 		arg.Error,
+		arg.Now,
 	)
 	return err
 }
