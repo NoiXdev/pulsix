@@ -599,6 +599,38 @@ func (q *Queries) ListNotificationDeliveries(ctx context.Context, arg ListNotifi
 	return items, nil
 }
 
+const listNotificationDeliveryChannels = `-- name: ListNotificationDeliveryChannels :many
+SELECT channel_id FROM notification_deliveries
+WHERE org_id = $1 AND event_key = $2
+ORDER BY channel_id
+`
+
+type ListNotificationDeliveryChannelsParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	EventKey string    `json:"event_key"`
+}
+
+// The channels an event was queued for, whatever became of each.
+func (q *Queries) ListNotificationDeliveryChannels(ctx context.Context, arg ListNotificationDeliveryChannelsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationDeliveryChannels, arg.OrgID, arg.EventKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationDigestChannels = `-- name: ListNotificationDigestChannels :many
 SELECT d.channel_id, c.name AS channel_name, c.kind AS channel_kind
 FROM notification_digest_channels AS d
@@ -1094,4 +1126,48 @@ func (q *Queries) UpsertNotificationDigest(ctx context.Context, arg UpsertNotifi
 		&i.RetryAfter,
 	)
 	return i, err
+}
+
+const withdrawHeldNotificationDeliveries = `-- name: WithdrawHeldNotificationDeliveries :many
+DELETE FROM notification_deliveries
+WHERE org_id = $1 AND event_key = $2 AND status = 'pending'
+  AND (locked_until IS NULL OR locked_until <= now())
+RETURNING channel_id, attempts
+`
+
+type WithdrawHeldNotificationDeliveriesParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	EventKey string    `json:"event_key"`
+}
+
+type WithdrawHeldNotificationDeliveriesRow struct {
+	ChannelID uuid.UUID `json:"channel_id"`
+	Attempts  int32     `json:"attempts"`
+}
+
+// Takes an event's deliveries that are still waiting back off the queue
+// (backlog 2.117: a run request's announcement held by a delivery window
+// when the request is decided). A row a manager holds a lease on is being
+// sent and stays; the DELETE re-checks the lease after waiting for the
+// claim's row lock, so a row claimed meanwhile is never withdrawn under it.
+// attempts tells a row never tried from one that failed and waits for its
+// retry, which may already have reached somebody.
+func (q *Queries) WithdrawHeldNotificationDeliveries(ctx context.Context, arg WithdrawHeldNotificationDeliveriesParams) ([]WithdrawHeldNotificationDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, withdrawHeldNotificationDeliveries, arg.OrgID, arg.EventKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WithdrawHeldNotificationDeliveriesRow
+	for rows.Next() {
+		var i WithdrawHeldNotificationDeliveriesRow
+		if err := rows.Scan(&i.ChannelID, &i.Attempts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

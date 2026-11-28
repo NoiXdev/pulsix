@@ -204,7 +204,7 @@ func (q *Queries) GetFollowUpRunOrigin(ctx context.Context, arg GetFollowUpRunOr
 }
 
 const getLatestReviewRequest = `-- name: GetLatestReviewRequest :one
-SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups FROM run_requests
+SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups, notified_waiting_at, notified_closed_at FROM run_requests
 WHERE org_id = $1 AND kind = $2 AND target_id = $3::uuid
 ORDER BY created_at DESC, id DESC LIMIT 1
 `
@@ -248,12 +248,14 @@ func (q *Queries) GetLatestReviewRequest(ctx context.Context, arg GetLatestRevie
 		&i.Payload,
 		&i.TargetID,
 		&i.ApprovedFollowUps,
+		&i.NotifiedWaitingAt,
+		&i.NotifiedClosedAt,
 	)
 	return i, err
 }
 
 const getOpenReviewRequest = `-- name: GetOpenReviewRequest :one
-SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups FROM run_requests
+SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups, notified_waiting_at, notified_closed_at FROM run_requests
 WHERE org_id = $1 AND kind = $2 AND target_id = $3::uuid
   AND status = 'pending' AND expires_at > $4::timestamptz
 ORDER BY created_at DESC, id DESC LIMIT 1
@@ -304,12 +306,14 @@ func (q *Queries) GetOpenReviewRequest(ctx context.Context, arg GetOpenReviewReq
 		&i.Payload,
 		&i.TargetID,
 		&i.ApprovedFollowUps,
+		&i.NotifiedWaitingAt,
+		&i.NotifiedClosedAt,
 	)
 	return i, err
 }
 
 const getRunRequest = `-- name: GetRunRequest :one
-SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups FROM run_requests WHERE org_id = $1 AND id = $2
+SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups, notified_waiting_at, notified_closed_at FROM run_requests WHERE org_id = $1 AND id = $2
 `
 
 type GetRunRequestParams struct {
@@ -347,12 +351,14 @@ func (q *Queries) GetRunRequest(ctx context.Context, arg GetRunRequestParams) (R
 		&i.Payload,
 		&i.TargetID,
 		&i.ApprovedFollowUps,
+		&i.NotifiedWaitingAt,
+		&i.NotifiedClosedAt,
 	)
 	return i, err
 }
 
 const getRunRequestByRunGroup = `-- name: GetRunRequestByRunGroup :one
-SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups FROM run_requests WHERE org_id = $1 AND run_group_id = $2
+SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups, notified_waiting_at, notified_closed_at FROM run_requests WHERE org_id = $1 AND run_group_id = $2
 `
 
 type GetRunRequestByRunGroupParams struct {
@@ -390,6 +396,8 @@ func (q *Queries) GetRunRequestByRunGroup(ctx context.Context, arg GetRunRequest
 		&i.Payload,
 		&i.TargetID,
 		&i.ApprovedFollowUps,
+		&i.NotifiedWaitingAt,
+		&i.NotifiedClosedAt,
 	)
 	return i, err
 }
@@ -695,7 +703,7 @@ func (q *Queries) ListRunRequestTokens(ctx context.Context, arg ListRunRequestTo
 }
 
 const listRunRequests = `-- name: ListRunRequests :many
-SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups FROM run_requests
+SELECT id, org_id, kind, template_id, template_revision, host_id, job_id, reason, requested_by_user, requested_by_token, status, decided_by, decided_at, run_group_id, expires_at, created_at, approved_fingerprint, overrides, pinned_commit, sync_job_id, expires_in_minutes, sync_error, enroll_host_ids, payload, target_id, approved_follow_ups, notified_waiting_at, notified_closed_at FROM run_requests
 WHERE org_id = $1
   AND ($2::text IS NULL OR $2::text = CASE
     WHEN status = 'pending' AND expires_at <= $3::timestamptz THEN 'expired' ELSE status END)
@@ -749,6 +757,8 @@ func (q *Queries) ListRunRequests(ctx context.Context, arg ListRunRequestsParams
 			&i.Payload,
 			&i.TargetID,
 			&i.ApprovedFollowUps,
+			&i.NotifiedWaitingAt,
+			&i.NotifiedClosedAt,
 		); err != nil {
 			return nil, err
 		}

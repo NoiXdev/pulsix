@@ -267,3 +267,22 @@ WHERE org_id = @org_id;
 -- is about, not when to try again.
 UPDATE notification_digests SET retry_after = @retry_after
 WHERE org_id = @org_id;
+
+-- name: WithdrawHeldNotificationDeliveries :many
+-- Takes an event's deliveries that are still waiting back off the queue
+-- (backlog 2.117: a run request's announcement held by a delivery window
+-- when the request is decided). A row a manager holds a lease on is being
+-- sent and stays; the DELETE re-checks the lease after waiting for the
+-- claim's row lock, so a row claimed meanwhile is never withdrawn under it.
+-- attempts tells a row never tried from one that failed and waits for its
+-- retry, which may already have reached somebody.
+DELETE FROM notification_deliveries
+WHERE org_id = @org_id AND event_key = @event_key AND status = 'pending'
+  AND (locked_until IS NULL OR locked_until <= now())
+RETURNING channel_id, attempts;
+
+-- name: ListNotificationDeliveryChannels :many
+-- The channels an event was queued for, whatever became of each.
+SELECT channel_id FROM notification_deliveries
+WHERE org_id = @org_id AND event_key = @event_key
+ORDER BY channel_id;
