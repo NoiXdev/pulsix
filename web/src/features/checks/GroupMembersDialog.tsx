@@ -48,6 +48,7 @@ export function GroupMembersDialog({ org, group, canWrite, onClose }: { org: str
             {error}
           </p>
         )}
+        {members.isPending && <span className="text-[11px] text-muted-foreground">{m.loading}</span>}
         {members.isError && (
           <p role="alert" className="text-xs text-[var(--px-crit)]">
             {m.loadFailed}

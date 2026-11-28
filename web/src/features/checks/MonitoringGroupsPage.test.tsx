@@ -398,4 +398,39 @@ describe('MonitoringGroupsPage', () => {
     const none = await screen.findByText('No members (0 by selector, 0 added, 1 excluded)');
     expect(none).toHaveAttribute('data-no-match', 'true');
   });
+
+  it('says the hosts dialog is loading, and reports a failed load and a failed write', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const loaded = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: [group(), group({ id: 'g2', name: 'Broken' })] },
+      'GET /api/v1/orgs/acme/monitoring-groups/g1/members': async () => {
+        await loaded;
+        return members();
+      },
+      'GET /api/v1/orgs/acme/monitoring-groups/g2/members': () =>
+        new Response('{"detail":"boom"}', { status: 500, headers: { 'Content-Type': 'application/problem+json' } }),
+      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': () =>
+        new Response('{"detail":"not found"}', { status: 404, headers: { 'Content-Type': 'application/problem+json' } }),
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web tier' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hosts of Web tier' });
+    expect(within(dialog).getByText('Loading the hosts…')).toBeInTheDocument();
+    release();
+    await user.click(await within(dialog).findByRole('button', { name: 'Exclude web-1' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('not found');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Broken' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
+    const broken = await screen.findByRole('dialog', { name: 'Hosts of Broken' });
+    expect(await within(broken).findByRole('alert')).toHaveTextContent('Could not load the hosts of this group');
+  });
 });
