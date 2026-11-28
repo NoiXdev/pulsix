@@ -5,7 +5,8 @@
 // each slot on its own interval with the first run spread over the
 // interval by a hash of the slot, runs at most MaxConcurrent probes at
 // once with internal/probe's probes and the manager's default dial guard,
-// and hands each round's results to a sink (Run). The host's own
+// and hands each round's results to a sink (Run), holding at most
+// MaxRounds rounds until the sink took them (backlog 3.138). The host's own
 // agent.yaml can turn it off or narrow its guard (SetPolicy, backlog
 // 3.82).
 //
@@ -39,6 +40,15 @@ const (
 	// agent is a monitored host first, and up to 200 assignments must not
 	// turn it into a load generator.
 	MaxConcurrent = 4
+	// MaxRounds is how many rounds the runner holds at once (backlog
+	// 3.138): a round keeps its place from its start until the sink has
+	// taken its results, so while the sink waits — on a reconnect's replay,
+	// or for the manager's acknowledgements under steady probe debt — no
+	// further round starts once MaxRounds wait, and the goroutines and the
+	// results they hold stay bounded. Twice MaxConcurrent, so probing goes
+	// on while up to MaxConcurrent rounds wait for a sink that is merely
+	// slow.
+	MaxRounds = 2 * MaxConcurrent
 	// maxDeadline is the safety net on one probe: its context ends after
 	// min(interval, maxDeadline). The probe's own timeout_s param (or the
 	// plugin's default) is applied inside the probe and is normally far
@@ -109,7 +119,9 @@ type slotKey struct {
 
 // slot is one assigned probe and its schedule. spec, params, paramsErr
 // and interval never change after newSlot; next and running are guarded
-// by the runner's mu.
+// by the runner's mu. running is set from a round's start until the sink
+// took its results, so a slot never has two rounds at once and its rounds
+// reach the sink in order.
 type slot struct {
 	spec      probeconfig.Spec
 	params    map[string]any
@@ -128,10 +140,15 @@ type Runner struct {
 	ticker       func(time.Duration) Ticker
 	log          *slog.Logger
 
-	mu       sync.Mutex
-	slots    map[slotKey]*slot
-	version  string
+	mu      sync.Mutex
+	slots   map[slotKey]*slot
+	version string
+	// probing counts the rounds whose probe runs (at most MaxConcurrent),
+	// inFlight those started and not yet through the sink (at most
+	// MaxRounds).
+	probing  int
 	inFlight int
+	throttle throttle
 	// disabled and deny are the host's probe policy (SetPolicy); guard is
 	// defaultGuard plus deny, and a round dials through the guard current
 	// when it was dispatched.
@@ -353,20 +370,23 @@ func (r *Runner) hasSlots() bool {
 }
 
 // dispatch starts the due slots, longest overdue first, into the free
-// places of MaxConcurrent. A slot whose previous round is still running
-// waits for it; one that was due while every place was taken runs as soon
-// as one frees, and then keeps its phase (next = due + interval, or one
-// interval from now when it fell further behind than that).
+// places: at most MaxConcurrent probing and MaxRounds held. A slot whose
+// previous round is still running or waiting in the sink waits for it;
+// one that was due while every place was taken runs as soon as one frees,
+// once, and then keeps its phase (next = due + interval, or one interval
+// from now when it fell further behind than that) — the rounds it missed
+// are skipped, so under delivery debt the interval is a ceiling, and the
+// skips are logged (throttle).
 func (r *Runner) dispatch(ctx context.Context, sink func([]Result)) {
 	if ctx.Err() != nil {
 		return
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	free := MaxConcurrent - r.inFlight
+	free := min(MaxConcurrent-r.probing, MaxRounds-r.inFlight)
 	if free <= 0 || len(r.slots) == 0 {
 		// The clock is not even read: an agent without assignments does
 		// nothing here at all.
+		r.mu.Unlock()
 		return
 	}
 	now := r.now()
@@ -390,7 +410,9 @@ func (r *Runner) dispatch(ctx context.Context, sink func([]Result)) {
 		return cmp.Compare(a.k.check, b.k.check)
 	})
 	for _, d := range ready[:min(free, len(ready))] {
+		r.throttle.late(d.k, now.Sub(d.s.next), d.s.interval)
 		d.s.running = true
+		r.probing++
 		r.inFlight++
 		d.s.next = d.s.next.Add(d.s.interval)
 		if !d.s.next.After(now) {
@@ -399,24 +421,39 @@ func (r *Runner) dispatch(ctx context.Context, sink func([]Result)) {
 		r.wg.Add(1)
 		go r.round(ctx, d.k, d.s, r.guard, now, sink)
 	}
+	line, logNow := r.throttle.due(now)
+	r.mu.Unlock()
+	if logNow {
+		r.logThrottle(line)
+	}
 }
 
 // round runs one probe of s, stamped at, and hands its results to sink
 // unless s is no longer the assigned slot k (removed or replaced while it
-// ran) or ctx ended (shutdown: the probe did not measure the target).
+// ran) or ctx ended (shutdown: the probe did not measure the target). Its
+// probing place frees when the probe returns; its slot and its held place
+// only once the sink returned (backlog 3.138), and how long the sink took
+// is noted for the throttle line.
 func (r *Runner) round(ctx context.Context, k slotKey, s *slot, g *probe.Guard, at time.Time, sink func([]Result)) {
 	defer r.wg.Done()
 	obs := r.safeExecute(ctx, s, g)
 	r.mu.Lock()
-	s.running = false
-	r.inFlight--
+	r.probing--
 	current := r.slots[k] == s
 	r.mu.Unlock()
-	r.poke()
-	if !current || ctx.Err() != nil || len(obs) == 0 {
-		return
+	var waited time.Duration
+	if current && ctx.Err() == nil && len(obs) > 0 {
+		r.poke() // a probing place is free while this round's results wait
+		start := r.now()
+		sink(toResults(s.spec, obs, at))
+		waited = r.now().Sub(start)
 	}
-	sink(toResults(s.spec, obs, at))
+	r.mu.Lock()
+	s.running = false
+	r.inFlight--
+	r.throttle.waited(waited)
+	r.mu.Unlock()
+	r.poke()
 }
 
 // toResults stamps a round's observations with its slot and start.
