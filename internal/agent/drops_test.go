@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -194,5 +195,67 @@ func TestHeartbeatCarriesResultDrops(t *testing.T) {
 	l.handleResults(manyResults(1, now))
 	if d := heartbeat().GetResultDrops(); d.GetCheckResults() != 3 || d.GetLastCheckLoss().GetCount() != 3 {
 		t.Fatalf("heartbeat's drops after an overflow = %v, want 3", d)
+	}
+}
+
+// TestDropCounterIsSafeAcrossGoroutines: in production check drops come
+// from the scheduler's goroutines, probe drops from the runner's, the
+// reconnect from the session and the report from the heartbeat, all at
+// once. Under -race this pins that every piece of the counter's state
+// stays behind its lock, and that no drop is lost on the way.
+func TestDropCounterIsSafeAcrossGoroutines(t *testing.T) {
+	start := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	c := newDropCounter(func() time.Time { return start }, func() time.Duration { return 0 })
+	const workers, rounds = 8, 200
+	e := checks.Evicted{Aged: 2, OverCap: 1, Oldest: start, Newest: start.Add(time.Minute)}
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for range rounds {
+				c.checksDropped(e)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range rounds {
+				c.probesDropped(e)
+			}
+		}()
+	}
+	done := make(chan struct{})
+	var readers sync.WaitGroup
+	readers.Add(2)
+	go func() {
+		defer readers.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				c.reconnected()
+			}
+		}
+	}()
+	go func() {
+		defer readers.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				if r := c.report(); r.GetLastCheckLoss() != nil && r.GetLastCheckLoss().GetCount() > r.GetCheckResults() {
+					t.Errorf("a loss of %d exceeds the total %d", r.GetLastCheckLoss().GetCount(), r.GetCheckResults())
+				}
+			}
+		}
+	}()
+	wg.Wait()
+	close(done)
+	readers.Wait()
+	want := uint64(workers * rounds * 3)
+	if r := c.report(); r.GetCheckResults() != want || r.GetProbeResults() != want {
+		t.Fatalf("totals = %d check, %d probe; want %d each", r.GetCheckResults(), r.GetProbeResults(), want)
 	}
 }
