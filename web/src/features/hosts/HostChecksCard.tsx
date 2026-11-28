@@ -3,9 +3,12 @@ import { Link } from '@tanstack/react-router';
 import { Card } from '../../ui/table.tsx';
 import { useHostChecks, useHostEffectiveRules, useMonitoringGroups } from '../../api/hooks/useChecks.ts';
 import { useCheckPlugins } from '../../api/hooks/useCheckPlugins.ts';
+import { useHostAgent } from '../../api/hooks/useAgents.ts';
 import { clockSkewLabel, metricKinds } from './hostChecks.ts';
 import { HostChecksTable } from './HostChecksTable.tsx';
 import { useT } from '../../i18n/useT.ts';
+import { useFormat } from '../../i18n/format.ts';
+import { recentCheckLoss } from './agentDrops.ts';
 
 export interface HostChecksCardProps {
   org: string;
@@ -83,6 +86,12 @@ export function HostChecksCard({ org, hostId, canRead, canWrite, frozen = false 
   // Only while the host is monitored: with nothing being measured there
   // are no readings on the card for a clock to have skewed.
   const skew = monitored ? clockSkewLabel(query.data?.clock_offset_seconds, t) : null;
+  // The agent's latest loss of check results (backlog 3.27), beside the
+  // readings and graphs it left a gap in: the same read the agent card and
+  // the header make (cached), and nothing for a host without an agent.
+  const fmt = useFormat();
+  const agent = useHostAgent(org, hostId, canRead);
+  const loss = monitored ? recentCheckLoss(agent.data?.agent.last_check_loss, new Date()) : null;
 
   return (
     <Card className="p-4">
@@ -111,6 +120,11 @@ export function HostChecksCard({ org, hostId, canRead, canWrite, frozen = false 
           {skew && (
             <p className="mb-3 text-xs text-[var(--px-warn)]">
               {t.hosts.checks.clockSkew(skew)}
+            </p>
+          )}
+          {loss && (
+            <p className="mb-3 text-xs text-[var(--px-warn)]">
+              {t.hosts.checks.agentLoss(fmt.number(loss.count), fmt.dateTime(loss.oldest), fmt.dateTime(loss.newest))}
             </p>
           )}
           {checks.length === 0 && <p className="text-xs text-muted-foreground">{t.hosts.checks.none}</p>}

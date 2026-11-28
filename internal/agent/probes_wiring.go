@@ -176,7 +176,9 @@ func (l *Loop) handleProbeResults(results []probes.Result) {
 // limited) about what the ring dropped to make room. Called under the
 // probe route's lock.
 func (l *Loop) bufferProbeResults(rest []probes.Result) {
-	if covers, due := l.probeEvictWarn.note(l.now(), l.probeBuffer.Put(rest)); due {
+	e := l.probeBuffer.Put(rest)
+	l.drops.probesDropped(e)
+	if covers, due := l.probeEvictWarn.note(l.now(), e); due {
 		l.logProbeEvictions("probe result buffer overflowed while disconnected; oldest samples dropped",
 			covers, "every", probeEvictWarnEvery)
 	}
@@ -214,8 +216,10 @@ func (l *Loop) replayProbeResults(sender *streamSender) error {
 	if err == nil {
 		return nil
 	}
+	e := l.probeBuffer.Put(unsentAfter(l.log, "probe results", pending, sent, err))
+	l.drops.probesDropped(e)
 	l.logProbeEvictions("probe results dropped from the buffer while a reconnect replay failed; samples dropped",
-		l.probeBuffer.Put(unsentAfter(l.log, "probe results", pending, sent, err)), "replayed", sent, "err", err)
+		e, "replayed", sent, "err", err)
 	return err
 }
 

@@ -393,7 +393,7 @@ func (f *fakeAgentStore) Renew(ctx context.Context, a agents.Agent, fromSerial s
 }
 
 func (f *fakeAgentStore) Touch(context.Context, string, string) error { return nil }
-func (f *fakeAgentStore) Heartbeat(context.Context, string, string, agents.SecretsReport, agents.LocalChecksReport, bool, *string) (agents.Names, error) {
+func (f *fakeAgentStore) Heartbeat(context.Context, string, string, agents.SecretsReport, agents.LocalChecksReport, bool, *string, agents.ResultDrops) (agents.Names, error) {
 	return agents.Names{}, nil
 }
 

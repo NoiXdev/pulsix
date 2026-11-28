@@ -337,6 +337,7 @@ func heartbeatReportOf(hb *agentpb.Heartbeat) agents.HeartbeatReport {
 		Version: hb.GetVersion(), SecretNames: hb.GetSecretNames(), SecretsState: hb.GetSecretsState(),
 		LocalChecks: local, LocalCheckProblems: hb.GetLocalCheckProblems(),
 		ProbesSupported: hb.GetProbesSupported(), StatusPage: statusPageModeOf(hb.GetStatusPage()),
+		Drops: dropsInputOf(hb.GetResultDrops()),
 	}
 }
 

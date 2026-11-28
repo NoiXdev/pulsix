@@ -674,6 +674,43 @@ describe('HostChecksCard', () => {
     expect(screen.queryByText(/clock is about/)).not.toBeInTheDocument();
   });
 
+  describe('the agent\'s latest loss of check results (backlog 3.27)', () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const withLoss = (loss: unknown, monitored = true) =>
+      mockApi({
+        'GET /api/v1/orgs/acme/hosts/h1/items': { items: [] },
+        'GET /api/v1/orgs/acme/hosts/h1/effective-rules': { effective: [] },
+        'GET /api/v1/orgs/acme/monitoring-groups': { groups: [] },
+        'GET /api/v1/orgs/acme/hosts/h1/checks': { ...THREE_SOURCES, monitored },
+        'GET /api/v1/orgs/acme/hosts/h1/agent': {
+          agent: {
+            host_id: 'h1', host_name: 'web-1', agent_name: 'web-1', status: 'online', last_seen: ago(0),
+            version: 'v0.6', created_at: '', last_check_loss: loss,
+          },
+        },
+      });
+
+    it('names the gap beside the readings it cost', async () => {
+      withLoss({ count: 1200, oldest: ago(90), newest: ago(70) });
+      await renderCard();
+      expect(await screen.findByText(/The agent dropped 1,200 check results it could not deliver/)).toBeInTheDocument();
+      expect(screen.getByText(/the graphs have a gap there/)).toBeInTheDocument();
+    });
+
+    it('says nothing for an agent without a loss, or with one over 30 days old', async () => {
+      withLoss(undefined);
+      const { unmount } = await renderCard();
+      expect(await screen.findByRole('heading', { name: 'cpu' })).toBeInTheDocument();
+      expect(screen.queryByText(/The agent dropped/)).not.toBeInTheDocument();
+      unmount();
+
+      withLoss({ count: 5, oldest: ago(31 * 24 * 60 + 10), newest: ago(31 * 24 * 60) });
+      await renderCard();
+      expect(await screen.findByRole('heading', { name: 'cpu' })).toBeInTheDocument();
+      expect(screen.queryByText(/The agent dropped/)).not.toBeInTheDocument();
+    });
+  });
+
   it('distinguishes a host with nothing configured from one nobody is watching', async () => {
     // Three states share one card, and the empty list is the one that reads
     // like a bug when it is silent.

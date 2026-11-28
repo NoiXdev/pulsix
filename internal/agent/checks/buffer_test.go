@@ -155,8 +155,8 @@ func TestCappedRingEvictsOldestWholeInstantsOverTheCap(t *testing.T) {
 	}
 	// Five entries against a cap of four: a0 goes for the cap, b0 with it
 	// (same instant), the rest stay.
-	if e := ring.Put([]stamped{{"b1", t1}, {"a2", t2}}); e != (Evicted{OverCap: 2}) {
-		t.Fatalf("evicted %+v, want 2 over the cap", e)
+	if e := ring.Put([]stamped{{"b1", t1}, {"a2", t2}}); e != (Evicted{OverCap: 2, Oldest: t0, Newest: t0}) {
+		t.Fatalf("evicted %+v, want 2 over the cap, both at t0", e)
 	}
 	out := ring.Drain()
 	if len(out) != 3 || out[0].name != "a1" || out[1].name != "b1" || out[2].name != "a2" {
@@ -167,8 +167,8 @@ func TestCappedRingEvictsOldestWholeInstantsOverTheCap(t *testing.T) {
 	ring.Put([]stamped{{"old", base}})
 	now = base.Add(16 * time.Minute)
 	batch := []stamped{{"n1", now}, {"n2", now}, {"n3", now.Add(time.Second)}, {"n4", now.Add(time.Second)}, {"n5", now.Add(2 * time.Second)}}
-	if e := ring.Put(batch); e != (Evicted{Aged: 1, OverCap: 2}) {
-		t.Fatalf("evicted %+v, want 1 aged and 2 over the cap", e)
+	if e := ring.Put(batch); e != (Evicted{Aged: 1, OverCap: 2, Oldest: base, Newest: now}) {
+		t.Fatalf("evicted %+v, want 1 aged and 2 over the cap, from base to now", e)
 	}
 	if got := ring.Drain(); len(got) != 3 || got[0].name != "n3" {
 		t.Fatalf("kept %+v, want n3 n4 n5", got)
@@ -268,5 +268,24 @@ func TestCappedRingRefusesANonPositiveCap(t *testing.T) {
 			}()
 			NewCappedRing(time.Minute, limit, func(int) int { return 1 }, time.Now, func(int) time.Time { return time.Time{} })
 		}()
+	}
+}
+
+// TestRingPutReportsEvictedSpan: Put names the oldest and newest own
+// timestamp among what it evicted — the gap the drop leaves in a graph
+// (backlog 3.27) — and leaves both zero when it evicted nothing. Entries
+// need not arrive in timestamp order (several checks' goroutines add to
+// one ring), so the span is the extremes, not the first and last evicted.
+func TestRingPutReportsEvictedSpan(t *testing.T) {
+	base := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	now := base
+	buf := NewBuffer(15*time.Minute, func() time.Time { return now })
+	if e := buf.Put([]Result{{CheckKey: "a", At: base.Add(2 * time.Minute)}, {CheckKey: "b", At: base}, {CheckKey: "c", At: base.Add(time.Minute)}}); e != (Evicted{}) {
+		t.Fatalf("nothing aged, evicted %+v", e)
+	}
+	now = base.Add(17*time.Minute + 30*time.Second)
+	e := buf.Put([]Result{{CheckKey: "d", At: now}})
+	if e.Aged != 3 || !e.Oldest.Equal(base) || !e.Newest.Equal(base.Add(2*time.Minute)) {
+		t.Fatalf("evicted %+v, want 3 aged from %v to %v", e, base, base.Add(2*time.Minute))
 	}
 }

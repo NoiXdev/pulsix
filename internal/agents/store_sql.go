@@ -271,7 +271,7 @@ func (s *SQLStore) Touch(ctx context.Context, serial, version string) error {
 // page mode (backlog 3.132) is written as given, nil as NULL. The same
 // statement reads the organization's and host's names; an unknown serial
 // writes nothing and answers none, without an error.
-func (s *SQLStore) Heartbeat(ctx context.Context, serial, version string, secrets SecretsReport, local LocalChecksReport, probesSupported bool, statusPage *string) (Names, error) {
+func (s *SQLStore) Heartbeat(ctx context.Context, serial, version string, secrets SecretsReport, local LocalChecksReport, probesSupported bool, statusPage *string, drops ResultDrops) (Names, error) {
 	p := gen.RecordAgentHeartbeatParams{
 		Serial: serial, Version: version, ProbesSupported: probesSupported, StatusPage: statusPage,
 		ReconnectGapSeconds:      reconnectGap.Seconds(),
@@ -291,6 +291,7 @@ func (s *SQLStore) Heartbeat(ctx context.Context, serial, version string, secret
 		return Names{}, fmt.Errorf("record agent heartbeat: %w", err)
 	}
 	p.LocalChecks, p.LocalCheckProblems = checks, problems
+	setDropsParams(&p, drops)
 	row, err := s.q.RecordAgentHeartbeat(ctx, p)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Names{}, nil // an unknown serial: nothing written, as before
@@ -299,6 +300,43 @@ func (s *SQLStore) Heartbeat(ctx context.Context, serial, version string, secret
 		return Names{}, fmt.Errorf("record agent heartbeat: %w", err)
 	}
 	return Names{Org: row.OrgName, Host: row.HostName}, nil
+}
+
+// setDropsParams writes a validated report into the heartbeat statement's
+// parameters; an absent part stays NULL.
+func setDropsParams(p *gen.RecordAgentHeartbeatParams, d ResultDrops) {
+	if t := d.Totals; t != nil {
+		p.ResultDropsSince = pgtype.Timestamptz{Time: t.Since, Valid: true}
+		p.DroppedCheckResults, p.DroppedProbeResults = &t.CheckResults, &t.ProbeResults
+	}
+	if l := d.Loss; l != nil {
+		p.CheckLossCount = &l.Count
+		p.CheckLossOldest = pgtype.Timestamptz{Time: l.Oldest, Valid: true}
+		p.CheckLossNewest = pgtype.Timestamptz{Time: l.Newest, Valid: true}
+	}
+}
+
+// dropsFromRow reads the six columns back: totals when the start is set
+// (the heartbeat writes the three together), a loss when its count is
+// (the migration's CHECK keeps the loss's three together).
+func dropsFromRow(h gen.HostAgent) (*DropTotals, *CheckLoss) {
+	var totals *DropTotals
+	if h.ResultDropsSince.Valid {
+		totals = &DropTotals{Since: h.ResultDropsSince.Time, CheckResults: derefCount(h.DroppedCheckResults),
+			ProbeResults: derefCount(h.DroppedProbeResults)}
+	}
+	var loss *CheckLoss
+	if h.CheckLossCount != nil && h.CheckLossOldest.Valid && h.CheckLossNewest.Valid {
+		loss = &CheckLoss{Count: *h.CheckLossCount, Oldest: h.CheckLossOldest.Time, Newest: h.CheckLossNewest.Time}
+	}
+	return totals, loss
+}
+
+func derefCount(n *int64) int64 {
+	if n == nil {
+		return 0
+	}
+	return *n
 }
 
 // configCheckRewrite is how old a stored configuration check may grow
@@ -345,6 +383,7 @@ func toAgent(h gen.HostAgent, certNotAfter pgtype.Timestamptz, hostName string) 
 		HeartbeatInterval: intervalOf(h.HeartbeatIntervalS), ProbesSupported: h.ProbesSupported,
 		StatusPage: h.StatusPage,
 	}
+	a.Drops, a.LastCheckLoss = dropsFromRow(h)
 	if certNotAfter.Valid {
 		t := certNotAfter.Time
 		a.CertNotAfter = &t

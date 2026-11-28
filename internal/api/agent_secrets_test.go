@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/noixdev/pulsix/internal/agents"
 )
@@ -187,4 +188,59 @@ func TestAgentDTOReportsStatusPage(t *testing.T) {
 	expect(`"failed"`)
 	heartbeat("")
 	expect("null")
+}
+
+// TestAgentDTOReportsResultDrops: the agent read carries what the agent
+// dropped from its disconnect buffers (backlog 3.27): result_drops absent
+// for an agent that never reported (not zero), its totals and start
+// otherwise, and last_check_loss on its own, kept when a later heartbeat
+// carries none.
+func TestAgentDTOReportsResultDrops(t *testing.T) {
+	f := newAgentFixture(t, "agent-result-drops")
+	f.enroll(t, "agent-a", "v0.3a", "serial-drops-1", true)
+
+	read := func() map[string]json.RawMessage {
+		t.Helper()
+		var body struct {
+			Agent map[string]json.RawMessage `json:"agent"`
+		}
+		decodeInto(t, requestJSON(t, f.viewx, http.MethodGet, f.base+"/hosts/"+f.host.ID.String()+"/agent", nil), &body)
+		return body.Agent
+	}
+	heartbeat := func(d *agents.DropsInput) {
+		t.Helper()
+		if err := f.s.Deps.Agents.Heartbeat(context.Background(), "serial-drops-1", agents.HeartbeatReport{
+			Version: "v0.3a", SecretsState: "ok", Drops: d,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := read(); a["result_drops"] != nil || a["last_check_loss"] != nil {
+		t.Fatalf("never reported = %s, %s; want both absent", a["result_drops"], a["last_check_loss"])
+	}
+	since := time.Now().Add(-24 * time.Hour).Truncate(time.Second)
+	heartbeat(&agents.DropsInput{Since: since, CheckResults: 1200, ProbeResults: 7,
+		LastCheckLoss: &agents.LossInput{Count: 1200, Oldest: since.Add(time.Hour), Newest: since.Add(time.Hour + 20*time.Minute)}})
+	a := read()
+	var drops struct {
+		Since        time.Time `json:"since"`
+		CheckResults int64     `json:"check_results"`
+		ProbeResults int64     `json:"probe_results"`
+	}
+	if err := json.Unmarshal(a["result_drops"], &drops); err != nil || !drops.Since.Equal(since) || drops.CheckResults != 1200 || drops.ProbeResults != 7 {
+		t.Fatalf("result_drops = %s (%v)", a["result_drops"], err)
+	}
+	var loss struct {
+		Count  int64     `json:"count"`
+		Oldest time.Time `json:"oldest"`
+		Newest time.Time `json:"newest"`
+	}
+	if err := json.Unmarshal(a["last_check_loss"], &loss); err != nil || loss.Count != 1200 ||
+		!loss.Oldest.Equal(since.Add(time.Hour)) || !loss.Newest.Equal(since.Add(time.Hour+20*time.Minute)) {
+		t.Fatalf("last_check_loss = %s (%v)", a["last_check_loss"], err)
+	}
+	heartbeat(nil)
+	if a := read(); a["result_drops"] != nil || a["last_check_loss"] == nil {
+		t.Fatalf("after an older agent's heartbeat = %s, %s; want no totals and the loss kept", a["result_drops"], a["last_check_loss"])
+	}
 }

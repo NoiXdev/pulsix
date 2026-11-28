@@ -339,7 +339,7 @@ func (f *fakeStore) Touch(_ context.Context, serial, version string) error {
 	return nil
 }
 
-func (f *fakeStore) Heartbeat(_ context.Context, serial, version string, secrets agents.SecretsReport, local agents.LocalChecksReport, _ bool, statusPage *string) (agents.Names, error) {
+func (f *fakeStore) Heartbeat(_ context.Context, serial, version string, secrets agents.SecretsReport, local agents.LocalChecksReport, _ bool, statusPage *string, _ agents.ResultDrops) (agents.Names, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.touched = append(f.touched, serial+":"+version)

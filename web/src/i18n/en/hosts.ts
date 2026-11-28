@@ -307,6 +307,11 @@ export const enHosts = {
       network: 'On, network',
       failed: "Off — its settings in agent.yaml are refused or it could not start; the agent's log says why",
     },
+    drops: 'Dropped results',
+    dropsUnknown: 'Not reported — the agent is older than this version, or has not sent a heartbeat yet',
+    dropsNone: (since: string) => `None since the agent started ${since}`,
+    dropsSome: (checks: string, probes: string, since: string) =>
+      `Check results: ${checks}, probe results for other hosts: ${probes} — since the agent started ${since}. They were dropped while it could not reach the manager for longer than it buffers.`,
   },
   inventory: {
     needsManaged: 'Inventory groups need the Managed capability.',
@@ -405,6 +410,8 @@ export const enHosts = {
       'This host is not being monitored. Nothing measures these checks until the Monitored capability is on — they are the set that would apply.',
     clockSkew: (skew: string) =>
       `This host’s clock is about ${skew} the manager’s. Readings carry the host’s own timestamps, so a stale badge below may be the clock rather than a host that stopped reporting — check its time synchronisation.`,
+    agentLoss: (count: string, oldest: string, newest: string) =>
+      `The agent dropped ${count} check results it could not deliver: readings from ${oldest} to ${newest}, so the graphs have a gap there. It could not reach the manager for longer than it buffers.`,
     none: 'No checks resolve for this host yet.',
     every: (interval: string) => `every ${interval}`,
     disabled: 'disabled',

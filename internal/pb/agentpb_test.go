@@ -501,3 +501,55 @@ func TestStatusPageFieldNumbers(t *testing.T) {
 		t.Fatalf("round trip: %v %v", err, &got)
 	}
 }
+
+// TestResultDropsFieldNumbers pins the wire numbers of the heartbeat's
+// result drops (backlog 3.27), and that an older agent's heartbeat — one
+// without them — decodes with no report at all, which is not a report of
+// zero.
+func TestResultDropsFieldNumbers(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		msg   proto.Message
+		field string
+		num   int32
+	}{
+		{&agentpb.Heartbeat{}, "result_drops", 10},
+		{&agentpb.ResultDrops{}, "since", 1},
+		{&agentpb.ResultDrops{}, "check_results", 2},
+		{&agentpb.ResultDrops{}, "probe_results", 3},
+		{&agentpb.ResultDrops{}, "last_check_loss", 4},
+		{&agentpb.ResultLoss{}, "count", 1},
+		{&agentpb.ResultLoss{}, "oldest", 2},
+		{&agentpb.ResultLoss{}, "newest", 3},
+	}
+	for _, tc := range cases {
+		desc := tc.msg.ProtoReflect().Descriptor()
+		f := desc.Fields().ByName(protoreflect.Name(tc.field))
+		if f == nil {
+			t.Errorf("%s.%s missing", desc.Name(), tc.field)
+			continue
+		}
+		if int32(f.Number()) != tc.num {
+			t.Errorf("%s.%s = %d, want %d", desc.Name(), tc.field, f.Number(), tc.num)
+		}
+	}
+
+	b, err := proto.Marshal(&agentpb.Heartbeat{Version: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got agentpb.Heartbeat
+	if err := proto.Unmarshal(b, &got); err != nil || got.GetResultDrops() != nil {
+		t.Fatalf("an older agent's heartbeat: %v, drops %v", err, got.GetResultDrops())
+	}
+	since := timestamppb.Now()
+	msg := &agentpb.Heartbeat{Version: "v1", ResultDrops: &agentpb.ResultDrops{
+		Since: since, CheckResults: 0, ProbeResults: 0,
+	}}
+	if b, err = proto.Marshal(msg); err != nil {
+		t.Fatal(err)
+	}
+	if err := proto.Unmarshal(b, &got); err != nil || got.GetResultDrops() == nil || !proto.Equal(msg, &got) {
+		t.Fatalf("a report of zero drops must survive the round trip as a report: %v %v", err, &got)
+	}
+}

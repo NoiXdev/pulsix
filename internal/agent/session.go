@@ -430,6 +430,9 @@ func (l *Loop) sendHeartbeat(sender *streamSender) error {
 		// Whether the local status page is on and where; never its
 		// address, port or token (backlog 3.132).
 		StatusPage: statusPageMode(l.statusPage.Mode()),
+		// What the disconnect rings dropped since the agent started
+		// (backlog 3.27); zero counts included.
+		ResultDrops: l.drops.report(),
 	}
 	if err := sender.send(&agentpb.AgentMessage{Body: &agentpb.AgentMessage_Heartbeat{Heartbeat: hb}}); err != nil {
 		return err
@@ -464,9 +467,11 @@ func (l *Loop) activateChecks(sender *streamSender) error {
 		// aged past the window, and Add evicts them on the way back in.
 		// Those samples are gone for good, and a gap in a graph must have
 		// a cause somebody can read — the same reason handleResults logs
-		// its own overflow (both are readable only on the monitored
-		// host's journal today; backlog 3.27).
-		if dropped := l.buffer.Add(unsentAfter(l.log, "check results", pending, sent, err)); dropped > 0 {
+		// its own overflow; both are counted for the heartbeat too, which
+		// puts them on the host page (backlog 3.27).
+		e := l.buffer.Put(unsentAfter(l.log, "check results", pending, sent, err))
+		if dropped := e.Aged + e.OverCap; dropped > 0 {
+			l.drops.checksDropped(e)
 			l.log.Warn("check results aged out of the buffer while a reconnect replay failed; samples dropped",
 				"dropped", dropped, "replayed", sent, "err", err)
 		}
@@ -480,6 +485,8 @@ func (l *Loop) activateChecks(sender *streamSender) error {
 		l.beforeInstall(&l.checkRoute)
 	}
 	l.checkRoute.sender = sender
+	// The ring is replayed: a later drop is another outage's loss.
+	l.drops.reconnected()
 	l.status.connected(tptr(l.now()))
 	return nil
 }
@@ -538,7 +545,9 @@ func (l *Loop) handleResults(results []checks.Result) {
 	}
 	l.status.checkResults(results)
 	routeResults(l, &l.checkRoute, "check results", results, (*streamSender).sendResultsChunked, func(rest []checks.Result) {
-		if dropped := l.buffer.Add(rest); dropped > 0 {
+		e := l.buffer.Put(rest)
+		if dropped := e.Aged + e.OverCap; dropped > 0 {
+			l.drops.checksDropped(e)
 			l.log.Warn("check result buffer overflowed while disconnected; oldest samples dropped",
 				"dropped", dropped)
 		}

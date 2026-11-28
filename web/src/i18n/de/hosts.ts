@@ -301,6 +301,11 @@ export const deHosts: Messages['hosts'] = {
       network: 'An, im Netzwerk',
       failed: 'Aus – ihre Einstellungen in der agent.yaml werden abgelehnt oder sie konnte nicht starten; das Log des Agents nennt den Grund',
     },
+    drops: 'Verworfene Ergebnisse',
+    dropsUnknown: 'Nicht gemeldet – der Agent ist älter als diese Version oder hat noch keinen Heartbeat gesendet',
+    dropsNone: (since: string) => `Keine seit dem Start des Agents am ${since}`,
+    dropsSome: (checks: string, probes: string, since: string) =>
+      `Check-Ergebnisse: ${checks}, Prüfergebnisse für andere Hosts: ${probes} – seit dem Start des Agents am ${since}. Sie wurden verworfen, weil er den Manager länger nicht erreichte, als er puffert.`,
   },
   inventory: {
     needsManaged: 'Inventargruppen setzen die Fähigkeit „Verwaltet“ voraus.',
@@ -399,6 +404,8 @@ export const deHosts: Messages['hosts'] = {
       'Dieser Host wird nicht überwacht. Gemessen werden diese Checks erst, wenn die Fähigkeit „Überwacht“ aktiv ist – sie zeigen, was dann gelten würde.',
     clockSkew: (skew: string) =>
       `Die Uhr dieses Hosts geht gegenüber der des Managers etwa ${skew}. Messwerte tragen die eigenen Zeitstempel des Hosts, daher kann ein „veraltet“-Hinweis unten an der Uhr liegen statt an einem Host, der nicht mehr meldet – die Zeitsynchronisierung prüfen.`,
+    agentLoss: (count: string, oldest: string, newest: string) =>
+      `Der Agent hat ${count} Check-Ergebnisse verworfen, die er nicht zustellen konnte: Messwerte von ${oldest} bis ${newest}, die Graphen haben dort eine Lücke. Er erreichte den Manager länger nicht, als er puffert.`,
     none: 'Für diesen Host sind noch keine Checks aufgelöst.',
     every: (interval: string) => `alle ${interval}`,
     disabled: 'deaktiviert',

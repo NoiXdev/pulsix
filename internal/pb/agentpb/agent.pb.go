@@ -419,7 +419,11 @@ type Heartbeat struct {
 	ProbeConfigVersion string `protobuf:"bytes,8,opt,name=probe_config_version,json=probeConfigVersion,proto3" json:"probe_config_version,omitempty"`
 	// Whether the agent's local status page is on, and where (backlog
 	// 3.132). UNSPECIFIED from an agent older than the page.
-	StatusPage    StatusPageMode `protobuf:"varint,9,opt,name=status_page,json=statusPage,proto3,enum=pulsix.agent.v1.StatusPageMode" json:"status_page,omitempty"`
+	StatusPage StatusPageMode `protobuf:"varint,9,opt,name=status_page,json=statusPage,proto3,enum=pulsix.agent.v1.StatusPageMode" json:"status_page,omitempty"`
+	// The results this agent process dropped from its disconnect buffers
+	// since it started (backlog 3.27). Absent from an agent older than the
+	// count, which is "not reported", not zero.
+	ResultDrops   *ResultDrops `protobuf:"bytes,10,opt,name=result_drops,json=resultDrops,proto3" json:"result_drops,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -517,6 +521,151 @@ func (x *Heartbeat) GetStatusPage() StatusPageMode {
 	return StatusPageMode_STATUS_PAGE_MODE_UNSPECIFIED
 }
 
+func (x *Heartbeat) GetResultDrops() *ResultDrops {
+	if x != nil {
+		return x.ResultDrops
+	}
+	return nil
+}
+
+// ResultDrops counts the results the agent dropped without sending them:
+// its buffer overflowed while it was disconnected, or a reconnect's replay
+// failed and the put-back aged out. The counts run from since; a later
+// since than the last report means the agent restarted and began again.
+type ResultDrops struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Since *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=since,proto3" json:"since,omitempty"`
+	// The host's own check results.
+	CheckResults uint64 `protobuf:"varint,2,opt,name=check_results,json=checkResults,proto3" json:"check_results,omitempty"`
+	// Probe results for other hosts' synthetic checks.
+	ProbeResults uint64 `protobuf:"varint,3,opt,name=probe_results,json=probeResults,proto3" json:"probe_results,omitempty"`
+	// The latest loss of check results: those dropped between two
+	// successful reconnects. Absent when none was dropped since since.
+	LastCheckLoss *ResultLoss `protobuf:"bytes,4,opt,name=last_check_loss,json=lastCheckLoss,proto3" json:"last_check_loss,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResultDrops) Reset() {
+	*x = ResultDrops{}
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResultDrops) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResultDrops) ProtoMessage() {}
+
+func (x *ResultDrops) ProtoReflect() protoreflect.Message {
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResultDrops.ProtoReflect.Descriptor instead.
+func (*ResultDrops) Descriptor() ([]byte, []int) {
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ResultDrops) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *ResultDrops) GetCheckResults() uint64 {
+	if x != nil {
+		return x.CheckResults
+	}
+	return 0
+}
+
+func (x *ResultDrops) GetProbeResults() uint64 {
+	if x != nil {
+		return x.ProbeResults
+	}
+	return 0
+}
+
+func (x *ResultDrops) GetLastCheckLoss() *ResultLoss {
+	if x != nil {
+		return x.LastCheckLoss
+	}
+	return nil
+}
+
+// ResultLoss is one loss of results: how many, and the oldest and newest
+// of their own timestamps (the agent's clock, as the samples carry it).
+type ResultLoss struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Count         uint64                 `protobuf:"varint,1,opt,name=count,proto3" json:"count,omitempty"`
+	Oldest        *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=oldest,proto3" json:"oldest,omitempty"`
+	Newest        *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=newest,proto3" json:"newest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResultLoss) Reset() {
+	*x = ResultLoss{}
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResultLoss) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResultLoss) ProtoMessage() {}
+
+func (x *ResultLoss) ProtoReflect() protoreflect.Message {
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResultLoss.ProtoReflect.Descriptor instead.
+func (*ResultLoss) Descriptor() ([]byte, []int) {
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ResultLoss) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *ResultLoss) GetOldest() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Oldest
+	}
+	return nil
+}
+
+func (x *ResultLoss) GetNewest() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Newest
+	}
+	return nil
+}
+
 // LocalCheck is a check defined in the agent's own configuration file.
 type LocalCheck struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
@@ -530,7 +679,7 @@ type LocalCheck struct {
 
 func (x *LocalCheck) Reset() {
 	*x = LocalCheck{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +691,7 @@ func (x *LocalCheck) String() string {
 func (*LocalCheck) ProtoMessage() {}
 
 func (x *LocalCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +704,7 @@ func (x *LocalCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalCheck.ProtoReflect.Descriptor instead.
 func (*LocalCheck) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *LocalCheck) GetKey() string {
@@ -601,7 +750,7 @@ type Facts struct {
 
 func (x *Facts) Reset() {
 	*x = Facts{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -613,7 +762,7 @@ func (x *Facts) String() string {
 func (*Facts) ProtoMessage() {}
 
 func (x *Facts) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -626,7 +775,7 @@ func (x *Facts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Facts.ProtoReflect.Descriptor instead.
 func (*Facts) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Facts) GetValues() map[string]string {
@@ -652,7 +801,7 @@ type CheckResults struct {
 
 func (x *CheckResults) Reset() {
 	*x = CheckResults{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -664,7 +813,7 @@ func (x *CheckResults) String() string {
 func (*CheckResults) ProtoMessage() {}
 
 func (x *CheckResults) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -677,7 +826,7 @@ func (x *CheckResults) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckResults.ProtoReflect.Descriptor instead.
 func (*CheckResults) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CheckResults) GetResults() []*CheckResult {
@@ -705,7 +854,7 @@ type CheckResult struct {
 
 func (x *CheckResult) Reset() {
 	*x = CheckResult{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -717,7 +866,7 @@ func (x *CheckResult) String() string {
 func (*CheckResult) ProtoMessage() {}
 
 func (x *CheckResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -730,7 +879,7 @@ func (x *CheckResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckResult.ProtoReflect.Descriptor instead.
 func (*CheckResult) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CheckResult) GetCheckKey() string {
@@ -835,7 +984,7 @@ type ManagerMessage struct {
 
 func (x *ManagerMessage) Reset() {
 	*x = ManagerMessage{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -847,7 +996,7 @@ func (x *ManagerMessage) String() string {
 func (*ManagerMessage) ProtoMessage() {}
 
 func (x *ManagerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -860,7 +1009,7 @@ func (x *ManagerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagerMessage.ProtoReflect.Descriptor instead.
 func (*ManagerMessage) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ManagerMessage) GetAck() bool {
@@ -902,7 +1051,7 @@ type AgentNames struct {
 
 func (x *AgentNames) Reset() {
 	*x = AgentNames{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1063,7 @@ func (x *AgentNames) String() string {
 func (*AgentNames) ProtoMessage() {}
 
 func (x *AgentNames) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1076,7 @@ func (x *AgentNames) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentNames.ProtoReflect.Descriptor instead.
 func (*AgentNames) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *AgentNames) GetOrgName() string {
@@ -954,7 +1103,7 @@ type CheckConfig struct {
 
 func (x *CheckConfig) Reset() {
 	*x = CheckConfig{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -966,7 +1115,7 @@ func (x *CheckConfig) String() string {
 func (*CheckConfig) ProtoMessage() {}
 
 func (x *CheckConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -979,7 +1128,7 @@ func (x *CheckConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckConfig.ProtoReflect.Descriptor instead.
 func (*CheckConfig) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CheckConfig) GetVersion() string {
@@ -1008,7 +1157,7 @@ type CheckSpec struct {
 
 func (x *CheckSpec) Reset() {
 	*x = CheckSpec{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1020,7 +1169,7 @@ func (x *CheckSpec) String() string {
 func (*CheckSpec) ProtoMessage() {}
 
 func (x *CheckSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1033,7 +1182,7 @@ func (x *CheckSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckSpec.ProtoReflect.Descriptor instead.
 func (*CheckSpec) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CheckSpec) GetKey() string {
@@ -1078,7 +1227,7 @@ type ProbeConfig struct {
 
 func (x *ProbeConfig) Reset() {
 	*x = ProbeConfig{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1239,7 @@ func (x *ProbeConfig) String() string {
 func (*ProbeConfig) ProtoMessage() {}
 
 func (x *ProbeConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1252,7 @@ func (x *ProbeConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeConfig.ProtoReflect.Descriptor instead.
 func (*ProbeConfig) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ProbeConfig) GetVersion() string {
@@ -1135,7 +1284,7 @@ type ProbeSpec struct {
 
 func (x *ProbeSpec) Reset() {
 	*x = ProbeSpec{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1147,7 +1296,7 @@ func (x *ProbeSpec) String() string {
 func (*ProbeSpec) ProtoMessage() {}
 
 func (x *ProbeSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1160,7 +1309,7 @@ func (x *ProbeSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeSpec.ProtoReflect.Descriptor instead.
 func (*ProbeSpec) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ProbeSpec) GetTargetHostId() string {
@@ -1214,7 +1363,7 @@ type ProbeResults struct {
 
 func (x *ProbeResults) Reset() {
 	*x = ProbeResults{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1226,7 +1375,7 @@ func (x *ProbeResults) String() string {
 func (*ProbeResults) ProtoMessage() {}
 
 func (x *ProbeResults) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1239,7 +1388,7 @@ func (x *ProbeResults) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResults.ProtoReflect.Descriptor instead.
 func (*ProbeResults) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ProbeResults) GetResults() []*ProbeResult {
@@ -1270,7 +1419,7 @@ type ProbeResult struct {
 
 func (x *ProbeResult) Reset() {
 	*x = ProbeResult{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1282,7 +1431,7 @@ func (x *ProbeResult) String() string {
 func (*ProbeResult) ProtoMessage() {}
 
 func (x *ProbeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1295,7 +1444,7 @@ func (x *ProbeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProbeResult.ProtoReflect.Descriptor instead.
 func (*ProbeResult) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ProbeResult) GetTargetHostId() string {
@@ -1419,7 +1568,7 @@ type VirtualizationInventory struct {
 
 func (x *VirtualizationInventory) Reset() {
 	*x = VirtualizationInventory{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1431,7 +1580,7 @@ func (x *VirtualizationInventory) String() string {
 func (*VirtualizationInventory) ProtoMessage() {}
 
 func (x *VirtualizationInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[17]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1444,7 +1593,7 @@ func (x *VirtualizationInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtualizationInventory.ProtoReflect.Descriptor instead.
 func (*VirtualizationInventory) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{17}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *VirtualizationInventory) GetCheckKey() string {
@@ -1535,7 +1684,7 @@ type VirtMember struct {
 
 func (x *VirtMember) Reset() {
 	*x = VirtMember{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1547,7 +1696,7 @@ func (x *VirtMember) String() string {
 func (*VirtMember) ProtoMessage() {}
 
 func (x *VirtMember) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[18]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1560,7 +1709,7 @@ func (x *VirtMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtMember.ProtoReflect.Descriptor instead.
 func (*VirtMember) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{18}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *VirtMember) GetName() string {
@@ -1600,7 +1749,7 @@ type VirtGuest struct {
 
 func (x *VirtGuest) Reset() {
 	*x = VirtGuest{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1612,7 +1761,7 @@ func (x *VirtGuest) String() string {
 func (*VirtGuest) ProtoMessage() {}
 
 func (x *VirtGuest) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[19]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1625,7 +1774,7 @@ func (x *VirtGuest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtGuest.ProtoReflect.Descriptor instead.
 func (*VirtGuest) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{19}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *VirtGuest) GetId() string {
@@ -1741,7 +1890,7 @@ type VirtStorage struct {
 
 func (x *VirtStorage) Reset() {
 	*x = VirtStorage{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1753,7 +1902,7 @@ func (x *VirtStorage) String() string {
 func (*VirtStorage) ProtoMessage() {}
 
 func (x *VirtStorage) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[20]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1766,7 +1915,7 @@ func (x *VirtStorage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VirtStorage.ProtoReflect.Descriptor instead.
 func (*VirtStorage) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{20}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *VirtStorage) GetName() string {
@@ -1828,7 +1977,7 @@ type ProxmoxState struct {
 
 func (x *ProxmoxState) Reset() {
 	*x = ProxmoxState{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1840,7 +1989,7 @@ func (x *ProxmoxState) String() string {
 func (*ProxmoxState) ProtoMessage() {}
 
 func (x *ProxmoxState) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[21]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1853,7 +2002,7 @@ func (x *ProxmoxState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxmoxState.ProtoReflect.Descriptor instead.
 func (*ProxmoxState) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{21}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ProxmoxState) GetVersion() string {
@@ -1927,7 +2076,7 @@ type ProxmoxReplication struct {
 
 func (x *ProxmoxReplication) Reset() {
 	*x = ProxmoxReplication{}
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1939,7 +2088,7 @@ func (x *ProxmoxReplication) String() string {
 func (*ProxmoxReplication) ProtoMessage() {}
 
 func (x *ProxmoxReplication) ProtoReflect() protoreflect.Message {
-	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[22]
+	mi := &file_pulsix_agent_v1_agent_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1952,7 +2101,7 @@ func (x *ProxmoxReplication) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxmoxReplication.ProtoReflect.Descriptor instead.
 func (*ProxmoxReplication) Descriptor() ([]byte, []int) {
-	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{22}
+	return file_pulsix_agent_v1_agent_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ProxmoxReplication) GetId() string {
@@ -2019,7 +2168,7 @@ const file_pulsix_agent_v1_agent_proto_rawDesc = "" +
 	"\rcheck_results\x18\x03 \x01(\v2\x1d.pulsix.agent.v1.CheckResultsH\x00R\fcheckResults\x12D\n" +
 	"\rprobe_results\x18\x04 \x01(\v2\x1d.pulsix.agent.v1.ProbeResultsH\x00R\fprobeResults\x12e\n" +
 	"\x18virtualization_inventory\x18\x05 \x01(\v2(.pulsix.agent.v1.VirtualizationInventoryH\x00R\x17virtualizationInventoryB\x06\n" +
-	"\x04body\"\xa5\x03\n" +
+	"\x04body\"\xe6\x03\n" +
 	"\tHeartbeat\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12%\n" +
 	"\x0econfig_version\x18\x02 \x01(\tR\rconfigVersion\x12!\n" +
@@ -2030,7 +2179,19 @@ const file_pulsix_agent_v1_agent_proto_rawDesc = "" +
 	"\x10probes_supported\x18\a \x01(\bR\x0fprobesSupported\x120\n" +
 	"\x14probe_config_version\x18\b \x01(\tR\x12probeConfigVersion\x12@\n" +
 	"\vstatus_page\x18\t \x01(\x0e2\x1f.pulsix.agent.v1.StatusPageModeR\n" +
-	"statusPage\"\x82\x01\n" +
+	"statusPage\x12?\n" +
+	"\fresult_drops\x18\n" +
+	" \x01(\v2\x1c.pulsix.agent.v1.ResultDropsR\vresultDrops\"\xce\x01\n" +
+	"\vResultDrops\x120\n" +
+	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12#\n" +
+	"\rcheck_results\x18\x02 \x01(\x04R\fcheckResults\x12#\n" +
+	"\rprobe_results\x18\x03 \x01(\x04R\fprobeResults\x12C\n" +
+	"\x0flast_check_loss\x18\x04 \x01(\v2\x1b.pulsix.agent.v1.ResultLossR\rlastCheckLoss\"\x8a\x01\n" +
+	"\n" +
+	"ResultLoss\x12\x14\n" +
+	"\x05count\x18\x01 \x01(\x04R\x05count\x122\n" +
+	"\x06oldest\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06oldest\x122\n" +
+	"\x06newest\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06newest\"\x82\x01\n" +
 	"\n" +
 	"LocalCheck\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x16\n" +
@@ -2189,7 +2350,7 @@ func file_pulsix_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_pulsix_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_pulsix_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_pulsix_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_pulsix_agent_v1_agent_proto_goTypes = []any{
 	(StatusPageMode)(0),             // 0: pulsix.agent.v1.StatusPageMode
 	(*EnrollRequest)(nil),           // 1: pulsix.agent.v1.EnrollRequest
@@ -2197,64 +2358,71 @@ var file_pulsix_agent_v1_agent_proto_goTypes = []any{
 	(*RenewRequest)(nil),            // 3: pulsix.agent.v1.RenewRequest
 	(*AgentMessage)(nil),            // 4: pulsix.agent.v1.AgentMessage
 	(*Heartbeat)(nil),               // 5: pulsix.agent.v1.Heartbeat
-	(*LocalCheck)(nil),              // 6: pulsix.agent.v1.LocalCheck
-	(*Facts)(nil),                   // 7: pulsix.agent.v1.Facts
-	(*CheckResults)(nil),            // 8: pulsix.agent.v1.CheckResults
-	(*CheckResult)(nil),             // 9: pulsix.agent.v1.CheckResult
-	(*ManagerMessage)(nil),          // 10: pulsix.agent.v1.ManagerMessage
-	(*AgentNames)(nil),              // 11: pulsix.agent.v1.AgentNames
-	(*CheckConfig)(nil),             // 12: pulsix.agent.v1.CheckConfig
-	(*CheckSpec)(nil),               // 13: pulsix.agent.v1.CheckSpec
-	(*ProbeConfig)(nil),             // 14: pulsix.agent.v1.ProbeConfig
-	(*ProbeSpec)(nil),               // 15: pulsix.agent.v1.ProbeSpec
-	(*ProbeResults)(nil),            // 16: pulsix.agent.v1.ProbeResults
-	(*ProbeResult)(nil),             // 17: pulsix.agent.v1.ProbeResult
-	(*VirtualizationInventory)(nil), // 18: pulsix.agent.v1.VirtualizationInventory
-	(*VirtMember)(nil),              // 19: pulsix.agent.v1.VirtMember
-	(*VirtGuest)(nil),               // 20: pulsix.agent.v1.VirtGuest
-	(*VirtStorage)(nil),             // 21: pulsix.agent.v1.VirtStorage
-	(*ProxmoxState)(nil),            // 22: pulsix.agent.v1.ProxmoxState
-	(*ProxmoxReplication)(nil),      // 23: pulsix.agent.v1.ProxmoxReplication
-	nil,                             // 24: pulsix.agent.v1.Facts.ValuesEntry
-	(*timestamppb.Timestamp)(nil),   // 25: google.protobuf.Timestamp
+	(*ResultDrops)(nil),             // 6: pulsix.agent.v1.ResultDrops
+	(*ResultLoss)(nil),              // 7: pulsix.agent.v1.ResultLoss
+	(*LocalCheck)(nil),              // 8: pulsix.agent.v1.LocalCheck
+	(*Facts)(nil),                   // 9: pulsix.agent.v1.Facts
+	(*CheckResults)(nil),            // 10: pulsix.agent.v1.CheckResults
+	(*CheckResult)(nil),             // 11: pulsix.agent.v1.CheckResult
+	(*ManagerMessage)(nil),          // 12: pulsix.agent.v1.ManagerMessage
+	(*AgentNames)(nil),              // 13: pulsix.agent.v1.AgentNames
+	(*CheckConfig)(nil),             // 14: pulsix.agent.v1.CheckConfig
+	(*CheckSpec)(nil),               // 15: pulsix.agent.v1.CheckSpec
+	(*ProbeConfig)(nil),             // 16: pulsix.agent.v1.ProbeConfig
+	(*ProbeSpec)(nil),               // 17: pulsix.agent.v1.ProbeSpec
+	(*ProbeResults)(nil),            // 18: pulsix.agent.v1.ProbeResults
+	(*ProbeResult)(nil),             // 19: pulsix.agent.v1.ProbeResult
+	(*VirtualizationInventory)(nil), // 20: pulsix.agent.v1.VirtualizationInventory
+	(*VirtMember)(nil),              // 21: pulsix.agent.v1.VirtMember
+	(*VirtGuest)(nil),               // 22: pulsix.agent.v1.VirtGuest
+	(*VirtStorage)(nil),             // 23: pulsix.agent.v1.VirtStorage
+	(*ProxmoxState)(nil),            // 24: pulsix.agent.v1.ProxmoxState
+	(*ProxmoxReplication)(nil),      // 25: pulsix.agent.v1.ProxmoxReplication
+	nil,                             // 26: pulsix.agent.v1.Facts.ValuesEntry
+	(*timestamppb.Timestamp)(nil),   // 27: google.protobuf.Timestamp
 }
 var file_pulsix_agent_v1_agent_proto_depIdxs = []int32{
 	5,  // 0: pulsix.agent.v1.AgentMessage.heartbeat:type_name -> pulsix.agent.v1.Heartbeat
-	7,  // 1: pulsix.agent.v1.AgentMessage.facts:type_name -> pulsix.agent.v1.Facts
-	8,  // 2: pulsix.agent.v1.AgentMessage.check_results:type_name -> pulsix.agent.v1.CheckResults
-	16, // 3: pulsix.agent.v1.AgentMessage.probe_results:type_name -> pulsix.agent.v1.ProbeResults
-	18, // 4: pulsix.agent.v1.AgentMessage.virtualization_inventory:type_name -> pulsix.agent.v1.VirtualizationInventory
-	6,  // 5: pulsix.agent.v1.Heartbeat.local_checks:type_name -> pulsix.agent.v1.LocalCheck
+	9,  // 1: pulsix.agent.v1.AgentMessage.facts:type_name -> pulsix.agent.v1.Facts
+	10, // 2: pulsix.agent.v1.AgentMessage.check_results:type_name -> pulsix.agent.v1.CheckResults
+	18, // 3: pulsix.agent.v1.AgentMessage.probe_results:type_name -> pulsix.agent.v1.ProbeResults
+	20, // 4: pulsix.agent.v1.AgentMessage.virtualization_inventory:type_name -> pulsix.agent.v1.VirtualizationInventory
+	8,  // 5: pulsix.agent.v1.Heartbeat.local_checks:type_name -> pulsix.agent.v1.LocalCheck
 	0,  // 6: pulsix.agent.v1.Heartbeat.status_page:type_name -> pulsix.agent.v1.StatusPageMode
-	24, // 7: pulsix.agent.v1.Facts.values:type_name -> pulsix.agent.v1.Facts.ValuesEntry
-	9,  // 8: pulsix.agent.v1.CheckResults.results:type_name -> pulsix.agent.v1.CheckResult
-	25, // 9: pulsix.agent.v1.CheckResult.at:type_name -> google.protobuf.Timestamp
-	12, // 10: pulsix.agent.v1.ManagerMessage.check_config:type_name -> pulsix.agent.v1.CheckConfig
-	14, // 11: pulsix.agent.v1.ManagerMessage.probe_config:type_name -> pulsix.agent.v1.ProbeConfig
-	11, // 12: pulsix.agent.v1.ManagerMessage.agent_names:type_name -> pulsix.agent.v1.AgentNames
-	13, // 13: pulsix.agent.v1.CheckConfig.checks:type_name -> pulsix.agent.v1.CheckSpec
-	15, // 14: pulsix.agent.v1.ProbeConfig.probes:type_name -> pulsix.agent.v1.ProbeSpec
-	17, // 15: pulsix.agent.v1.ProbeResults.results:type_name -> pulsix.agent.v1.ProbeResult
-	25, // 16: pulsix.agent.v1.ProbeResult.at:type_name -> google.protobuf.Timestamp
-	25, // 17: pulsix.agent.v1.VirtualizationInventory.at:type_name -> google.protobuf.Timestamp
-	19, // 18: pulsix.agent.v1.VirtualizationInventory.members:type_name -> pulsix.agent.v1.VirtMember
-	20, // 19: pulsix.agent.v1.VirtualizationInventory.guests:type_name -> pulsix.agent.v1.VirtGuest
-	21, // 20: pulsix.agent.v1.VirtualizationInventory.storages:type_name -> pulsix.agent.v1.VirtStorage
-	22, // 21: pulsix.agent.v1.VirtualizationInventory.proxmox:type_name -> pulsix.agent.v1.ProxmoxState
-	25, // 22: pulsix.agent.v1.VirtGuest.last_backup:type_name -> google.protobuf.Timestamp
-	23, // 23: pulsix.agent.v1.ProxmoxState.replication:type_name -> pulsix.agent.v1.ProxmoxReplication
-	25, // 24: pulsix.agent.v1.ProxmoxReplication.last_sync:type_name -> google.protobuf.Timestamp
-	1,  // 25: pulsix.agent.v1.AgentService.Enroll:input_type -> pulsix.agent.v1.EnrollRequest
-	3,  // 26: pulsix.agent.v1.AgentService.Renew:input_type -> pulsix.agent.v1.RenewRequest
-	4,  // 27: pulsix.agent.v1.AgentService.AgentStream:input_type -> pulsix.agent.v1.AgentMessage
-	2,  // 28: pulsix.agent.v1.AgentService.Enroll:output_type -> pulsix.agent.v1.EnrollResponse
-	2,  // 29: pulsix.agent.v1.AgentService.Renew:output_type -> pulsix.agent.v1.EnrollResponse
-	10, // 30: pulsix.agent.v1.AgentService.AgentStream:output_type -> pulsix.agent.v1.ManagerMessage
-	28, // [28:31] is the sub-list for method output_type
-	25, // [25:28] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	6,  // 7: pulsix.agent.v1.Heartbeat.result_drops:type_name -> pulsix.agent.v1.ResultDrops
+	27, // 8: pulsix.agent.v1.ResultDrops.since:type_name -> google.protobuf.Timestamp
+	7,  // 9: pulsix.agent.v1.ResultDrops.last_check_loss:type_name -> pulsix.agent.v1.ResultLoss
+	27, // 10: pulsix.agent.v1.ResultLoss.oldest:type_name -> google.protobuf.Timestamp
+	27, // 11: pulsix.agent.v1.ResultLoss.newest:type_name -> google.protobuf.Timestamp
+	26, // 12: pulsix.agent.v1.Facts.values:type_name -> pulsix.agent.v1.Facts.ValuesEntry
+	11, // 13: pulsix.agent.v1.CheckResults.results:type_name -> pulsix.agent.v1.CheckResult
+	27, // 14: pulsix.agent.v1.CheckResult.at:type_name -> google.protobuf.Timestamp
+	14, // 15: pulsix.agent.v1.ManagerMessage.check_config:type_name -> pulsix.agent.v1.CheckConfig
+	16, // 16: pulsix.agent.v1.ManagerMessage.probe_config:type_name -> pulsix.agent.v1.ProbeConfig
+	13, // 17: pulsix.agent.v1.ManagerMessage.agent_names:type_name -> pulsix.agent.v1.AgentNames
+	15, // 18: pulsix.agent.v1.CheckConfig.checks:type_name -> pulsix.agent.v1.CheckSpec
+	17, // 19: pulsix.agent.v1.ProbeConfig.probes:type_name -> pulsix.agent.v1.ProbeSpec
+	19, // 20: pulsix.agent.v1.ProbeResults.results:type_name -> pulsix.agent.v1.ProbeResult
+	27, // 21: pulsix.agent.v1.ProbeResult.at:type_name -> google.protobuf.Timestamp
+	27, // 22: pulsix.agent.v1.VirtualizationInventory.at:type_name -> google.protobuf.Timestamp
+	21, // 23: pulsix.agent.v1.VirtualizationInventory.members:type_name -> pulsix.agent.v1.VirtMember
+	22, // 24: pulsix.agent.v1.VirtualizationInventory.guests:type_name -> pulsix.agent.v1.VirtGuest
+	23, // 25: pulsix.agent.v1.VirtualizationInventory.storages:type_name -> pulsix.agent.v1.VirtStorage
+	24, // 26: pulsix.agent.v1.VirtualizationInventory.proxmox:type_name -> pulsix.agent.v1.ProxmoxState
+	27, // 27: pulsix.agent.v1.VirtGuest.last_backup:type_name -> google.protobuf.Timestamp
+	25, // 28: pulsix.agent.v1.ProxmoxState.replication:type_name -> pulsix.agent.v1.ProxmoxReplication
+	27, // 29: pulsix.agent.v1.ProxmoxReplication.last_sync:type_name -> google.protobuf.Timestamp
+	1,  // 30: pulsix.agent.v1.AgentService.Enroll:input_type -> pulsix.agent.v1.EnrollRequest
+	3,  // 31: pulsix.agent.v1.AgentService.Renew:input_type -> pulsix.agent.v1.RenewRequest
+	4,  // 32: pulsix.agent.v1.AgentService.AgentStream:input_type -> pulsix.agent.v1.AgentMessage
+	2,  // 33: pulsix.agent.v1.AgentService.Enroll:output_type -> pulsix.agent.v1.EnrollResponse
+	2,  // 34: pulsix.agent.v1.AgentService.Renew:output_type -> pulsix.agent.v1.EnrollResponse
+	12, // 35: pulsix.agent.v1.AgentService.AgentStream:output_type -> pulsix.agent.v1.ManagerMessage
+	33, // [33:36] is the sub-list for method output_type
+	30, // [30:33] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_pulsix_agent_v1_agent_proto_init() }
@@ -2269,13 +2437,13 @@ func file_pulsix_agent_v1_agent_proto_init() {
 		(*AgentMessage_ProbeResults)(nil),
 		(*AgentMessage_VirtualizationInventory)(nil),
 	}
-	file_pulsix_agent_v1_agent_proto_msgTypes[8].OneofWrappers = []any{
+	file_pulsix_agent_v1_agent_proto_msgTypes[10].OneofWrappers = []any{
 		(*CheckResult_Value)(nil),
 		(*CheckResult_Label)(nil),
 		(*CheckResult_Error)(nil),
 	}
-	file_pulsix_agent_v1_agent_proto_msgTypes[9].OneofWrappers = []any{}
-	file_pulsix_agent_v1_agent_proto_msgTypes[16].OneofWrappers = []any{
+	file_pulsix_agent_v1_agent_proto_msgTypes[11].OneofWrappers = []any{}
+	file_pulsix_agent_v1_agent_proto_msgTypes[18].OneofWrappers = []any{
 		(*ProbeResult_Value)(nil),
 		(*ProbeResult_Label)(nil),
 		(*ProbeResult_Error)(nil),
@@ -2286,7 +2454,7 @@ func file_pulsix_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pulsix_agent_v1_agent_proto_rawDesc), len(file_pulsix_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   24,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

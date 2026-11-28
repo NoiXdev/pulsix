@@ -346,4 +346,36 @@ describe('HostAgentCard', () => {
       expect(screen.queryByText('Problems with local checks')).not.toBeInTheDocument();
     });
   });
+
+  describe('dropped results (backlog 3.27)', () => {
+    const withDrops = (drops: unknown) =>
+      mockApi({
+        'GET /api/v1/orgs/acme/hosts/h1/agent': {
+          agent: {
+            host_id: 'h1', host_name: 'web-1', agent_name: 'web-1', status: 'online',
+            last_seen: new Date().toISOString(), version: 'v0.6', created_at: '', result_drops: drops,
+          },
+        },
+      });
+
+    it('says an agent that never reported them has not, rather than zero', async () => {
+      withDrops(undefined);
+      renderCard();
+      expect(await screen.findByText('Dropped results')).toBeInTheDocument();
+      expect(screen.getByText(/^Not reported/)).toBeInTheDocument();
+    });
+
+    it('says none since the agent started', async () => {
+      withDrops({ since: '2026-11-28T08:00:00Z', check_results: 0, probe_results: 0 });
+      renderCard();
+      expect(await screen.findByText(/^None since the agent started/)).toBeInTheDocument();
+    });
+
+    it('counts check and probe results since the agent started', async () => {
+      withDrops({ since: '2026-11-28T08:00:00Z', check_results: 1200, probe_results: 7 });
+      renderCard();
+      const text = await screen.findByText(/^Check results: 1,200, probe results for other hosts: 7 — since the agent started/);
+      expect(text).toHaveAttribute('data-dropped');
+    });
+  });
 });

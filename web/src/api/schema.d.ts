@@ -4004,6 +4004,20 @@ export interface components {
             readonly $schema?: string;
             user: components["schemas"]["AdminUserDetailDTO"];
         };
+        AgentCheckLossDTO: {
+            /** Format: int64 */
+            count: number;
+            /**
+             * Format: date-time
+             * @description The newest dropped sample's own timestamp (the agent's clock)
+             */
+            newest: string;
+            /**
+             * Format: date-time
+             * @description The oldest dropped sample's own timestamp (the agent's clock)
+             */
+            oldest: string;
+        };
         AgentDTO: {
             agent_name: string;
             /** Format: date-time */
@@ -4021,12 +4035,16 @@ export interface components {
             created_at: string;
             host_id: string;
             host_name: string;
+            /** @description The agent's latest loss of the host's own check results: how many, and the oldest and newest of their timestamps — the gap they leave in the host's graphs. Kept across agent restarts until a later loss replaces it; omitted when none was reported */
+            last_check_loss?: components["schemas"]["AgentCheckLossDTO"];
             /** Format: date-time */
             last_seen?: string;
             /** @description The problems with the checks defined in the agent's agent.yaml, one line each: the agent's own reported problems first, then one line per local check the server ignores (key and reason, never its params); empty when there is none or the agent predates checks in agent.yaml, null when unknown (an agent older than agent.yaml, or no heartbeat yet) */
             local_check_problems: string[] | null;
             /** @description Whether the agent probes other hosts' synthetic checks as a vantage point: false for an agent too old to, for one whose local configuration turns it off, and while that configuration is refused */
             probes_supported: boolean;
+            /** @description The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since markedly later than before means the agent restarted and counts again from zero */
+            result_drops?: components["schemas"]["AgentResultDropsDTO"];
             /** @description The names of the secrets the agent loaded from its agent.yaml, sorted; null when unknown (an agent too old to report them, or no heartbeat yet) */
             secret_names: string[] | null;
             /** @description The state of the agent's agent.yaml: absent, ok, or the error that made the agent drop every secret; null when unknown */
@@ -4065,6 +4083,23 @@ export interface components {
              */
             readonly $schema?: string;
             agent: components["schemas"]["AgentDTO"];
+        };
+        AgentResultDropsDTO: {
+            /**
+             * Format: int64
+             * @description The host's own check results dropped since then
+             */
+            check_results: number;
+            /**
+             * Format: int64
+             * @description Probe results for other hosts' synthetic checks dropped since then
+             */
+            probe_results: number;
+            /**
+             * Format: date-time
+             * @description When the agent process started counting: the agent's clock now minus how long it has run, so a clock set after the agent started is followed; it may move by seconds as the clock is adjusted
+             */
+            since: string;
         };
         AgentTokenCreateInputBody: {
             /**

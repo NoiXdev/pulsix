@@ -1396,6 +1396,25 @@ rolling upgrade writes through the triggers too, so its writes move the token, a
 reads it. Workers and agents are not affected. A downgrade needs the usual restore; the column
 and triggers are harmless to an older manager if left in place.
 
+The agent drop counter (backlog 3.27) adds migration 00144 and one additive proto field.
+00144 adds six nullable columns to `host_agents` (`result_drops_since`, `dropped_check_results`,
+`dropped_probe_results`, `check_loss_count`, `check_loss_oldest`, `check_loss_newest`, with
+CHECKs that keep the counts non-negative and the loss's three columns together; catalog only,
+nothing backfilled): every existing row reads as "not reported" until that agent's first
+heartbeat after the upgrade, a renewal keeps them and a re-enrollment resets them like the other
+reports. A backup carries the columns. `Heartbeat.result_drops` (10, `ResultDrops` with
+`ResultLoss`) carries the check and probe results the agent dropped from its disconnect buffers
+since its process started, and its latest loss of check results; the heartbeat's own statement
+stores it (no extra query). The agent DTO gains `result_drops` and `last_check_loss` (both
+omitted when unknown, additive). **Skew:** an older agent sends no report — its totals are
+stored as unknown and the card reads "Not reported", never zero; a new agent under an older
+manager has the field ignored. An older manager leaves the columns alone. The counts are kept in
+the agent's memory: an agent restart starts them again from zero with a later start time, which
+the card shows; the latest loss is kept by the manager across the restart. The start is the
+agent's clock now minus its uptime, so it follows a clock set after the agent started; the
+manager ignores a start or a loss dated more than two minutes ahead of its own clock (the same
+rule as for check results).
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
