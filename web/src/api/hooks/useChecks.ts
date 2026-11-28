@@ -145,7 +145,8 @@ export function useMonitoringGroupMembers(org: string, groupId: string, enabled 
 /**
  * useMonitoringGroupMemberWrites adds, excludes and removes a host's entry
  * in a group. An entry changes which hosts the group's checks, rules,
- * routes and windows reach, so the check lists are refreshed with the
+ * routes and windows reach and which hosts the fleet's group filter lists,
+ * so the check lists, the fleet and the host views are refreshed with the
  * members list and any open preview.
  */
 export function useMonitoringGroupMemberWrites(org: string, groupId: string) {
@@ -155,6 +156,11 @@ export function useMonitoringGroupMemberWrites(org: string, groupId: string) {
     invalidate();
     void qc.invalidateQueries({ queryKey: ['monitoring-group-members', org, groupId] });
     void qc.invalidateQueries({ queryKey: ['monitoring-group-preview', org] });
+    // Every other view of the membership: the fleet's group filter, and a
+    // host's effective checks, effective rules and alert routes.
+    for (const key of ['fleet', 'host-checks', 'host-effective-rules', 'host-alert-routes']) {
+      void qc.invalidateQueries({ queryKey: [key, org] });
+    }
   };
   const set = useMutation({
     mutationFn: ({ hostId, mode }: { hostId: string; mode: 'added' | 'excluded' }) =>

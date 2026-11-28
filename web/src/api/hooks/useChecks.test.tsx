@@ -9,6 +9,7 @@ import {
   useDeleteCheck,
   useHostChecks,
   useHostMetric,
+  useMonitoringGroupMemberWrites,
   useMonitoringGroupPreview,
   useMonitoringGroups,
   type MetricSelection,
@@ -304,5 +305,38 @@ describe('useMonitoringGroupPreview', () => {
 
     await settle();
     expect(asked).toBe(0);
+  });
+});
+
+/**
+ * A member write (backlog 4.1) changes which hosts the group's checks,
+ * rules, routes and windows reach and which hosts the fleet's group filter
+ * lists, so every view of that membership is refreshed, not only the
+ * members list.
+ */
+describe('useMonitoringGroupMemberWrites', () => {
+  it('refreshes the fleet and the host views after an add, an exclude and a removal', async () => {
+    mockApi({
+      'PUT /api/v1/orgs/acme/monitoring-groups/g1/members/h1': { member: { group_id: 'g1', host_id: 'h1', mode: 'added', created_at: '' } },
+      'DELETE /api/v1/orgs/acme/monitoring-groups/g1/members/h1': {},
+    });
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, 'invalidateQueries');
+    const { result } = renderHook(() => useMonitoringGroupMemberWrites('acme', 'g1'), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+    });
+    const want = ['fleet', 'host-checks', 'host-effective-rules', 'host-alert-routes', 'monitoring-group-members', 'monitoring-group-preview'];
+    for (const write of [
+      () => result.current.set.mutateAsync({ hostId: 'h1', mode: 'added' }),
+      () => result.current.set.mutateAsync({ hostId: 'h1', mode: 'excluded' }),
+      () => result.current.remove.mutateAsync('h1'),
+    ]) {
+      spy.mockClear();
+      await act(async () => {
+        await write();
+      });
+      const keys = spy.mock.calls.map(([filters]) => (filters?.queryKey as string[] | undefined)?.[0]);
+      for (const key of want) expect(keys).toContain(key);
+    }
   });
 });
