@@ -34,7 +34,7 @@ type monitoringGroupDTO struct {
 // the one an operator can act on.
 type monitoringGroupBody struct {
 	Name     string `json:"name"`
-	Selector string `json:"selector" doc:"A host-tag selector expression, e.g. role=web,env!=dev"`
+	Selector string `json:"selector" doc:"A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only"`
 	Priority int    `json:"priority,omitempty"`
 }
 
@@ -64,26 +64,16 @@ type monitoringGroupOutput struct {
 type monitoringGroupPreviewInput struct {
 	Org  string `path:"org"`
 	Body struct {
-		Selector string `json:"selector" doc:"The selector to resolve; nothing is saved"`
+		Selector string `json:"selector" doc:"The selector to resolve; nothing is saved. Empty matches no host"`
+		GroupID  string `json:"group_id,omitempty" doc:"A saved group whose added and excluded hosts are applied to the selector (its editor's preview)"`
 	}
 }
 
-// previewHostDTO is deliberately narrower than hostDTO: the group editor
-// needs to recognise what it matched (and notice a host that is not
-// monitored, whose checks would never actually run), not render the host
-// list a second time.
-type previewHostDTO struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Monitored bool   `json:"monitored"`
-}
-
-type monitoringGroupPreviewOutput struct {
-	Body struct {
-		Count int              `json:"count"`
-		Hosts []previewHostDTO `json:"hosts"`
-	}
-}
+// The preview's hosts are groupHostDTO (monitoring_group_member_handlers.go),
+// deliberately narrower than hostDTO: the group editor needs to recognise
+// what it matched (and notice a host that is not monitored, whose checks
+// would never actually run), not render the host list a second time.
+type monitoringGroupPreviewOutput = groupMembersOutput
 
 func toMonitoringGroupDTO(g checks.Group) monitoringGroupDTO {
 	return monitoringGroupDTO{
@@ -223,34 +213,43 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		ids, err := deps.Checks.Preview(ctx, scope.OrgID, in.Body.Selector)
-		if err != nil {
-			// An unparseable selector arrives as checks.ErrInvalidInput
-			// carrying the parser's own message, which names where the
-			// expression went wrong — mapChecksErr answers 400 with it, the
-			// same answer and wording saving that selector would give.
-			return nil, mapChecksErr(ctx, err)
+		var listed []checks.GroupHost
+		if in.Body.GroupID != "" {
+			groupID, err := parseUUID(in.Body.GroupID, "monitoring group id")
+			if err != nil {
+				return nil, err
+			}
+			listed, err = deps.Checks.PreviewGroup(ctx, scope.OrgID, groupID, in.Body.Selector)
+			if err != nil {
+				return nil, mapChecksErr(ctx, err)
+			}
+		} else {
+			ids, err := deps.Checks.Preview(ctx, scope.OrgID, in.Body.Selector)
+			if err != nil {
+				// An unparseable selector arrives as checks.ErrInvalidInput
+				// carrying the parser's own message, which names where the
+				// expression went wrong — mapChecksErr answers 400 with it,
+				// the same answer and wording saving that selector would give.
+				return nil, mapChecksErr(ctx, err)
+			}
+			for _, id := range ids {
+				listed = append(listed, checks.GroupHost{HostID: id, Source: checks.SourceSelector})
+			}
 		}
 		byID, err := hostsByID(ctx, deps, scope.OrgID)
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
+		// The host list and the match were read separately; a host deleted
+		// in between is simply no longer listed.
 		out := &monitoringGroupPreviewOutput{}
-		out.Body.Hosts = make([]previewHostDTO, 0, len(ids))
-		for _, id := range ids {
-			h, ok := byID[id]
-			if !ok {
-				// The host list and the match were read separately; a host
-				// deleted in between is simply no longer a match.
-				continue
-			}
-			out.Body.Hosts = append(out.Body.Hosts, previewHostDTO{ID: id.String(), Name: h.Name, Monitored: h.Monitored})
-		}
-		out.Body.Count = len(out.Body.Hosts)
+		out.Body.Hosts, out.Body.Count = toGroupHostDTOs(listed, byID)
 		return out, nil
 	}) // no withAudit: this is a read (a POST only because the selector is
 	// a request body, not a query param) — see auditAllowlist's entry for
 	// this exact route (audit_coverage_test.go).
+
+	registerMonitoringGroupMemberRoutes(hapi, deps) // .../monitoring-groups/{id}/members... (backlog 4.1)
 }
 
 // hostsByID indexes the organization's hosts for the preview's own

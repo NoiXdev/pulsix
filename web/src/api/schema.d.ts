@@ -2541,6 +2541,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/monitoring-groups/{id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org monitoring groups by ID members */
+        get: operations["get-api-v1-orgs-by-org-monitoring-groups-by-id-members"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/monitoring-groups/{id}/members/{host_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org monitoring groups by ID members by host ID */
+        put: operations["setMonitoringGroupMember"];
+        post?: never;
+        /** Delete API v1 orgs by org monitoring groups by ID members by host ID */
+        delete: operations["removeMonitoringGroupMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/notification-channels": {
         parameters: {
             query?: never;
@@ -5650,6 +5685,16 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        GroupHostDTO: {
+            id: string;
+            monitored: boolean;
+            name: string;
+            /**
+             * @description selector: the selector matches it; added: added by hand; excluded: excluded by hand, so not a member
+             * @enum {string}
+             */
+            source: "selector" | "added" | "excluded";
+        };
         GroupListOutputBody: {
             /**
              * Format: uri
@@ -5658,6 +5703,50 @@ export interface components {
              */
             readonly $schema?: string;
             groups: components["schemas"]["GroupSummaryDTO"][] | null;
+        };
+        GroupMemberDTO: {
+            /** Format: date-time */
+            created_at: string;
+            group_id: string;
+            host_id: string;
+            /** @enum {string} */
+            mode: "added" | "excluded";
+        };
+        GroupMemberOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/GroupMemberOutputBody.json
+             */
+            readonly $schema?: string;
+            member: components["schemas"]["GroupMemberDTO"];
+        };
+        GroupMemberSetInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/GroupMemberSetInputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description added: a member whatever the selector says; excluded: never a member
+             * @enum {string}
+             */
+            mode: "added" | "excluded";
+        };
+        GroupMembersOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/GroupMembersOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * Format: int64
+             * @description The group's members: every listed host that is not excluded
+             */
+            count: number;
+            hosts: components["schemas"]["GroupHostDTO"][] | null;
         };
         GroupOutputBody: {
             /**
@@ -6925,7 +7014,7 @@ export interface components {
             name: string;
             /** Format: int64 */
             priority?: number;
-            /** @description A host-tag selector expression, e.g. role=web,env!=dev */
+            /** @description A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only */
             selector: string;
         };
         MonitoringGroupDTO: {
@@ -6967,19 +7056,10 @@ export interface components {
              * @example https://example.com/schemas/MonitoringGroupPreviewInputBody.json
              */
             readonly $schema?: string;
-            /** @description The selector to resolve; nothing is saved */
+            /** @description A saved group whose added and excluded hosts are applied to the selector (its editor's preview) */
+            group_id?: string;
+            /** @description The selector to resolve; nothing is saved. Empty matches no host */
             selector: string;
-        };
-        MonitoringGroupPreviewOutputBody: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/schemas/MonitoringGroupPreviewOutputBody.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
-            count: number;
-            hosts: components["schemas"]["PreviewHostDTO"][] | null;
         };
         NodeStateDTO: {
             quorate: boolean;
@@ -8315,11 +8395,6 @@ export interface components {
             source_rev: string;
             /** Format: int64 */
             unchanged: number;
-        };
-        PreviewHostDTO: {
-            id: string;
-            monitored: boolean;
-            name: string;
         };
         PreviewOutputBody: {
             /**
@@ -14013,7 +14088,7 @@ export interface operations {
             query?: {
                 /** @description A zone id */
                 zone?: string;
-                /** @description A monitoring group id — hosts its selector currently matches */
+                /** @description A monitoring group id — the group's hosts: those its selector matches, plus the hosts added to it, minus the hosts excluded from it */
                 group?: string;
                 /** @description A single "key" or "key=value" token (equality or existence only); != , in(...) and boolean composition are refused */
                 tag?: string;
@@ -17029,7 +17104,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MonitoringGroupPreviewOutputBody"];
+                    "application/json": components["schemas"]["GroupMembersOutputBody"];
                 };
             };
             /** @description Error */
@@ -17118,6 +17193,108 @@ export interface operations {
             path: {
                 org: string;
                 id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-monitoring-groups-by-id-members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMembersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMonitoringGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                host_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupMemberSetInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupMemberOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeMonitoringGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                host_id: string;
             };
             cookie?: never;
         };
