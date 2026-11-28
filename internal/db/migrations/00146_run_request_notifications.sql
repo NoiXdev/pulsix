@@ -48,14 +48,20 @@ CREATE POLICY org_isolation_bypass ON run_request_notify_channels
 
 -- When the notifier took a request up: its announcement once it waited
 -- for approval, its follow-up once it ended after an announcement. NULL
--- means not yet; nothing is backfilled, so a request pending at the upgrade
--- is announced once afterwards and one decided before is never followed up.
+-- means not yet. A request pending and unexpired at the upgrade is
+-- announced once afterwards; one decided before is never followed up; one
+-- still stored pending but already expired (expiry is read, not stored)
+-- is marked handled here, so it never sits in the announce index.
 ALTER TABLE run_requests
   ADD COLUMN notified_waiting_at timestamptz,
   ADD COLUMN notified_closed_at  timestamptz;
+UPDATE run_requests SET notified_waiting_at = now(), notified_closed_at = now()
+WHERE status = 'pending' AND expires_at <= now();
 -- The notifier's two scans, across every organization, over the open rows
--- only: pending and not yet announced; announced and not yet followed up.
-CREATE INDEX run_requests_to_announce_idx ON run_requests (created_at)
+-- only: pending and not yet announced (keyed on the expiry, so a request
+-- that expired while no manager ran is skipped by the scan's range, not
+-- walked); announced and not yet followed up.
+CREATE INDEX run_requests_to_announce_idx ON run_requests (expires_at)
   WHERE status = 'pending' AND notified_waiting_at IS NULL;
 CREATE INDEX run_requests_to_close_idx ON run_requests (expires_at)
   WHERE notified_waiting_at IS NOT NULL AND notified_closed_at IS NULL;
