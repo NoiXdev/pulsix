@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/db/testdb"
@@ -106,10 +107,11 @@ func evalOutcome(t *testing.T, d *db.DB, f evalFleet) []string {
 }
 
 // TestBatchedEvaluationMatchesPerHostEvaluation (backlog 3.32): the same
-// fleets evaluated host by host — the checks service without its resolve
-// cache and a batch of one, so every host reads its organization's
-// inputs and rules itself, the shape before 3.32 — and batched — the
-// cached service and the default batch, two organizations whose rules
+// fleets evaluated the way they were before 3.32 — the uncached
+// ResolveHostWithLocal and GroupsForHost per host (legacyHostChecks) and
+// a batch of one, so every host also reads its organization's rules
+// itself — and the way Build wires them now — ResolveForEvaluation over
+// the resolve cache and the default batch, two organizations whose rules
 // differ sharing each tick — write the same states, changes, roll-ups,
 // next due times and alerts, the cluster pass's merged alerts included,
 // over two rounds with a resolve input written in between.
@@ -123,8 +125,8 @@ func TestBatchedEvaluationMatchesPerHostEvaluation(t *testing.T) {
 	perHost := []evalFleet{seedEvalFleet(t, d, spec(big, "per-host-a"), now), seedEvalFleet(t, d, spec(small, "per-host-c"), now)}
 	batched := []evalFleet{seedEvalFleet(t, d, spec(big, "batched-a"), now), seedEvalFleet(t, d, spec(small, "batched-c"), now)}
 	all := append(append([]evalFleet{}, perHost...), batched...)
-	oldTicker := evalTicker(d, false, 1, clock)
-	newTicker := evalTicker(d, true, 200, clock)
+	oldTicker := evalTicker(d, perHostPath, 1, clock)
+	newTicker := evalTicker(d, batchedPath, 200, clock)
 
 	// run evaluates fleets — every other fleet parked — and returns what
 	// each wrote, read before anything else touches their cursors.
@@ -191,7 +193,9 @@ func TestBatchedEvaluationMatchesPerHostEvaluation(t *testing.T) {
 	}
 
 	compare("first round", `"metric": "pve.quorate"`, `"item": "member/pve3"`, `"metric": "cpu.used_pct"`, `"check_key": "disk-r0"`)
-	now = now.Add(time.Minute)
+	// Inside the cache's age limit (its clock is this one): only the
+	// resolve generation can make the batched side see the tag move.
+	now = now.Add(checks.DefaultResolveCacheMaxAge / 2)
 	for _, f := range all {
 		f.drift(t, d, now)
 	}

@@ -279,9 +279,37 @@ func (f evalFleet) markDue(t *testing.T, d *db.DB) {
 	}
 }
 
-// evalTicker is the ticker as Build wires it over d — the checks service
-// with or without the resolve cache — with the clock and batch given.
-func evalTicker(d *db.DB, cached bool, batch int, clock func() time.Time) *rules.Ticker {
+// evalPath is which resolve the evaluator's check context runs on.
+type evalPath int
+
+const (
+	// perHostPath is the evaluation's resolve before backlog 3.32:
+	// ResolveHostWithLocal and GroupsForHost, uncached, each loading the
+	// organization's inputs for the one host.
+	perHostPath evalPath = iota
+	// batchedPath is Build's wiring: ResolveForEvaluation over the resolve
+	// generation cache, whose age is measured on the test's clock.
+	batchedPath
+)
+
+// legacyHostChecks is rules.HostChecks as it was before backlog 3.32.
+type legacyHostChecks struct{ svc *checks.Service }
+
+func (l legacyHostChecks) ContextForHost(ctx context.Context, orgID, hostID uuid.UUID) (rules.CheckContext, error) {
+	set, err := l.svc.ResolveHostWithLocal(ctx, orgID, hostID)
+	if err != nil {
+		return rules.CheckContext{}, err
+	}
+	groups, err := l.svc.GroupsForHost(ctx, orgID, hostID)
+	if err != nil {
+		return rules.CheckContext{}, err
+	}
+	return checkContextOf(set, groups), nil
+}
+
+// evalTicker is the ticker over d on the given resolve path, with the
+// clock and batch given.
+func evalTicker(d *db.DB, path evalPath, batch int, clock func() time.Time) *rules.Ticker {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	hostsSvc := hosts.NewService(hosts.NewSQLStore(d), time.Now)
 	store := checks.NewSQLStore(d)
@@ -289,14 +317,18 @@ func evalTicker(d *db.DB, cached bool, batch int, clock func() time.Time) *rules
 		checks.WithMatcher(NewChecksHostMatcher(hostsSvc)), checks.WithHostRoster(NewChecksHostRoster(hostsSvc)),
 		checks.WithLocalChecks(NewChecksLocalChecks(agents.NewService(agents.NewSQLStore(d)))),
 	}
-	if cached {
-		opts = append(opts, checks.WithResolveCache(store, checks.DefaultResolveCacheMaxAge))
+	if path == batchedPath {
+		opts = append(opts, checks.WithResolveCache(store, checks.DefaultResolveCacheMaxAge), checks.WithClock(clock))
 	}
 	checksSvc := checks.NewService(store, opts...)
+	hostChecks := NewRulesHostChecks(checksSvc)
+	if path == perHostPath {
+		hostChecks = legacyHostChecks{svc: checksSvc}
+	}
 	alertsSvc := alerts.NewService(alerts.NewSQLStore(d), clock)
 	alertsSvc.SetDetailSource(NewAlertDetails(store, checksSvc), quiet)
 	return rules.NewTicker(
-		rules.NewEvalSQLStore(d, NewRulesHostChecks(checksSvc), items.NewSQLStore(d), rulesAgentWindow(), quiet),
+		rules.NewEvalSQLStore(d, hostChecks, items.NewSQLStore(d), rulesAgentWindow(), quiet),
 		alertsSvc, rules.WithTickerClock(clock), rules.WithTickerLogger(quiet), rules.WithBatch(batch))
 }
 
@@ -313,7 +345,7 @@ func TestEvaluationTickReadsOrganizationInputsOnce(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	f := seedEvalFleet(t, d, fleetSpec{slug: "eval-fleet", hosts: 197, groups: 5, cpuCrit: 80}, now)
 	clock := func() time.Time { return now }
-	ticker := evalTicker(d, true, rules.DefaultEvalBatch, clock)
+	ticker := evalTicker(d, batchedPath, rules.DefaultEvalBatch, clock)
 
 	tick := func(label string) map[string]int {
 		t.Helper()
@@ -345,7 +377,9 @@ func TestEvaluationTickReadsOrganizationInputsOnce(t *testing.T) {
 			t.Errorf("cold tick: %s ran %d times, want at most once for the organization", name, first[name])
 		}
 	}
-	now = now.Add(time.Minute)
+	// Within the cache's age limit on its own (injected) clock, so only
+	// the resolve generation decides whether the inputs are reloaded.
+	now = now.Add(checks.DefaultResolveCacheMaxAge / 2)
 	second := tick("warm tick")
 	for _, name := range []string{"ListCheckDefinitions", "ListMonitoringGroups", "ListAllHosts"} {
 		if second[name] != 0 {

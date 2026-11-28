@@ -71,6 +71,12 @@ func (a rulesHostChecks) ContextForHost(ctx context.Context, orgID, hostID uuid.
 	if err != nil {
 		return rules.CheckContext{}, err
 	}
+	return checkContextOf(set, groups), nil
+}
+
+// checkContextOf translates a host's resolved set and groups into the
+// evaluator's CheckContext.
+func checkContextOf(set checks.ResolvedSet, groups []checks.Group) rules.CheckContext {
 	// Every resolved check, synthetic and local ones included: the
 	// manager's probes (backlog 3.13) and the checks defined in the host's
 	// agent.yaml (backlog 3.5a) write into the same tuples an agent's
@@ -94,7 +100,7 @@ func (a rulesHostChecks) ContextForHost(ctx context.Context, orgID, hostID uuid.
 	for i, g := range groups {
 		ranks[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
 	}
-	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}, nil
+	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}
 }
 
 // asksFor is c's item predicate for the evaluation (backlog 3.55): the
