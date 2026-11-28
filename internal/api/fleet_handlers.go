@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -224,6 +225,11 @@ func sortFleetHosts(hosts []fleetHostDTO) {
 	})
 }
 
+// fleetTagKey is a tag key's shape (hosts.tagKeyPattern, which the hosts
+// package keeps unexported): a fleet tag filter naming any other key could
+// match no tag anyway.
+var fleetTagKey = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
+
 // validateFleetTag enforces FleetFilter.Tag's own contract: a single "key"
 // or "key=value" token, equality or existence only. raw == "" (no filter)
 // always passes.
@@ -235,20 +241,29 @@ func validateFleetTag(raw string) error {
 		return huma.Error422UnprocessableEntity(fmt.Sprintf(
 			"tag %q must be a single \"key\" or \"key=value\" token", raw))
 	}
-	// The filter is a tag, and no tag key may start with the host-field
-	// prefix (backlog 3.59): the roster would read host.kind as the host's
-	// kind through the selector grammar while the roll-ups read it as a tag.
-	if strings.HasPrefix(raw, selector.HostFieldPrefix) {
-		return huma.Error422UnprocessableEntity(fmt.Sprintf(
-			"tag %q: keys starting with %q are reserved for host fields; filter by a monitoring group with a host.kind selector instead",
-			raw, selector.HostFieldPrefix))
-	}
 	lower := strings.ToLower(raw)
 	for _, bad := range []string{"!=", "(", ")", ",", " and ", " or "} {
 		if strings.Contains(lower, bad) {
 			return huma.Error422UnprocessableEntity(fmt.Sprintf(
 				"tag %q must be a single \"key\" or \"key=value\" token; \"!=\", \"in(...)\" and boolean composition are not accepted here — use POST /hosts/query for a full selector", raw))
 		}
+	}
+	// The key must have a tag key's shape. The roster parses the token
+	// with the selector grammar, whose lexer skips whitespace, while the
+	// roll-ups look the key up as written: " host.kind" was the field for
+	// one and no tag for the other.
+	key, _, _ := strings.Cut(raw, "=")
+	if !fleetTagKey.MatchString(key) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"tag %q: the key must be lowercase letters, digits, \"_\", \".\" and \"-\" with no spaces", raw))
+	}
+	// The filter is a tag, and no tag key may start with the host-field
+	// prefix (backlog 3.59): the roster would read host.kind as the host's
+	// kind through the selector grammar while the roll-ups read it as a tag.
+	if strings.HasPrefix(key, selector.HostFieldPrefix) {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf(
+			"tag %q: keys starting with %q are reserved for host fields; filter by a monitoring group with a host.kind selector instead",
+			raw, selector.HostFieldPrefix))
 	}
 	return nil
 }

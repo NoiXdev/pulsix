@@ -57,4 +57,17 @@ func TestMonitoringGroupHostKind(t *testing.T) {
 	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "reserved") {
 		t.Fatalf("fleet tag=host.kind=client = %d %s, want 422 naming the reserved prefix", resp.StatusCode, body)
 	}
+	// Whitespace around the key would slip past a plain prefix check: the
+	// selector's lexer skips it (the field), the roll-ups' tag lookup keeps
+	// it (no tag). A key is a tag key's shape or refused.
+	for _, raw := range []string{" host.kind=client", "\thost.kind", " role=web", "role =web"} {
+		resp := requestJSON(t, f.viewerC, http.MethodGet, f.fleetURL("tag="+url.QueryEscape(raw)), nil)
+		if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "key") {
+			t.Fatalf("fleet tag=%q = %d %s, want 422 naming the key", raw, resp.StatusCode, body)
+		}
+	}
+	// A value may still hold spaces.
+	if resp := requestJSON(t, f.viewerC, http.MethodGet, f.fleetURL("tag="+url.QueryEscape("role=web tier")), nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("fleet tag with a spaced value = %d, want 200", resp.StatusCode)
+	}
 }
