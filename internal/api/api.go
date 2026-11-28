@@ -41,6 +41,7 @@ import (
 	"github.com/noixdev/pulsix/internal/playbooks"
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/repos"
+	"github.com/noixdev/pulsix/internal/requestnotify"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedules"
@@ -225,6 +226,9 @@ type Deps struct {
 	// lookup in production (internal/app.Build) — nothing here drives that
 	// side, only the six routes registerOncallRoutes wires.
 	Oncall *oncall.Service
+	// RunRequestNotify is the organization's run request notification
+	// setting (backlog 2.117); see registerRunRequestNotifyRoutes.
+	RunRequestNotify *requestnotify.Service
 	// Backups is the instance backup service (backlog 7.2): settings, the
 	// backup list, "Back up now", download and delete. See
 	// registerBackupRoutes and registerBackupDownloadRoute.
@@ -457,6 +461,9 @@ func (d Deps) validate() error {
 	}
 	if d.Oncall == nil {
 		missing = append(missing, "Oncall")
+	}
+	if d.RunRequestNotify == nil {
+		missing = append(missing, "RunRequestNotify")
 	}
 	if d.Backups == nil {
 		missing = append(missing, "Backups")
@@ -732,6 +739,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerMaintenanceRoutes(orgScoped, deps)        // /orgs/{org}/maintenance-windows...
 	registerScheduleNotifyRoutes(orgScoped, deps)     // /orgs/{org}/schedules/{id}/notifications
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
+	registerRunRequestNotifyRoutes(orgScoped, deps)   // /orgs/{org}/run-request-notifications
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
 	registerOrgSettingsRoutes(orgScoped, deps)        // /orgs/{org}/settings/jobs
 	registerAssistantSettingsRoutes(orgScoped, deps)  // /orgs/{org}/settings/assistant
