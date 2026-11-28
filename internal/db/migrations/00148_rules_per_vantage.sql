@@ -29,9 +29,9 @@ ALTER TABLE check_rules ADD CONSTRAINT check_rules_vantage_check CHECK (
 -- The CHECKs on check_states and alerts are added NOT VALID (review
 -- finding 4): they hold for every row written from now on, and every
 -- existing row carries the column's default '', which passes them by
--- construction, so validating would only scan both tables — alerts has no
--- retention — under the ACCESS EXCLUSIVE lock this migration already holds
--- for the key changes. They are not VALIDATEd later either: a VALIDATE in
+-- construction, so validating would only add a scan of both tables — alerts
+-- has no retention — under the ACCESS EXCLUSIVE lock this migration already
+-- holds for the key changes (which read every row anyway, to rebuild). They are not VALIDATEd later either: a VALIDATE in
 -- this transaction scans under the same lock, and one in a later migration
 -- would scan again for nothing; 00032, 00050, 00057 and 00062 leave their
 -- NOT VALID CHECKs the same way. check_rules is small and validated.

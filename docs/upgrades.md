@@ -1473,8 +1473,8 @@ change. 00148 adds `check_rules.per_vantage` (default false) and `check_rules.va
 CHECK: only on a per-vantage rule, `manager` or a lower-case host id), and a `vantage` column
 (default `''`, the check's combined result) to `check_states`, `check_state_changes` and
 `alerts`, with CHECKs on the first and the last (`''`, `manager` or a host id; on an alert only a
-tuple alert without a cluster), added `NOT VALID` so the migration does not scan the two tables
-(every existing row carries `''`; new rows are checked). `check_states`' primary key becomes
+tuple alert without a cluster), added `NOT VALID`, which saves only the CHECKs' own scan (every existing row carries `''`;
+new rows are checked): rebuilding the two keys below still reads every row of both tables. `check_states`' primary key becomes
 `(host_id, check_key, item, metric, vantage)` and `alerts_one_open_per_subject` gains `vantage`;
 both are rebuilt under a lock on their table during the first start, which takes longer on a
 long alert history. Nothing is rewritten and every existing row reads as the combined result,
