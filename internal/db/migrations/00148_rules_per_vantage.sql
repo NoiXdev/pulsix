@@ -26,11 +26,21 @@ ALTER TABLE check_rules ADD CONSTRAINT check_rules_vantage_check CHECK (
   vantage IS NULL OR (per_vantage AND (
     vantage = 'manager' OR vantage ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')));
 
+-- The CHECKs on check_states and alerts are added NOT VALID (review
+-- finding 4): they hold for every row written from now on, and every
+-- existing row carries the column's default '', which passes them by
+-- construction, so validating would only scan both tables — alerts has no
+-- retention — under the ACCESS EXCLUSIVE lock this migration already holds
+-- for the key changes. They are not VALIDATEd later either: a VALIDATE in
+-- this transaction scans under the same lock, and one in a later migration
+-- would scan again for nothing; 00032, 00050, 00057 and 00062 leave their
+-- NOT VALID CHECKs the same way. check_rules is small and validated.
+
 -- 2. States. The primary key is widened by the vantage; the index is
 --    rebuilt under a lock on check_states (one row per tuple, small).
 ALTER TABLE check_states ADD COLUMN vantage text NOT NULL DEFAULT '';
 ALTER TABLE check_states ADD CONSTRAINT check_states_vantage_check CHECK (
-  vantage = '' OR vantage = 'manager' OR vantage ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+  vantage = '' OR vantage = 'manager' OR vantage ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') NOT VALID;
 ALTER TABLE check_states DROP CONSTRAINT check_states_pkey,
   ADD PRIMARY KEY (host_id, check_key, item, metric, vantage);
 
@@ -44,7 +54,7 @@ ALTER TABLE check_state_changes ADD COLUMN vantage text NOT NULL DEFAULT '';
 ALTER TABLE alerts ADD COLUMN vantage text NOT NULL DEFAULT '';
 ALTER TABLE alerts ADD CONSTRAINT alerts_vantage_check CHECK (
   vantage = '' OR ((scope = 'tuple' AND cluster_id IS NULL) AND (
-    vantage = 'manager' OR vantage ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')));
+    vantage = 'manager' OR vantage ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))) NOT VALID;
 DROP INDEX alerts_one_open_per_subject;
 CREATE UNIQUE INDEX alerts_one_open_per_subject
   ON alerts (host_id, scope, check_key, item, metric, vantage) WHERE closed_at IS NULL;

@@ -94,3 +94,21 @@ func TestVantageSchema(t *testing.T) {
 		t.Errorf("check_rules.per_vantage default false: %v %v", perVantage, err)
 	}
 }
+
+// TestVantageChecksAreNotValidated (fix round 1, finding 4): the CHECKs on
+// the two unbounded tables are added NOT VALID, so the migration does not
+// scan them; TestVantageSchema shows they still hold for new rows.
+func TestVantageChecksAreNotValidated(t *testing.T) {
+	d := testdb.Open(t)
+	for name, wantValid := range map[string]bool{
+		"check_states_vantage_check": false, "alerts_vantage_check": false, "check_rules_vantage_check": true,
+	} {
+		var valid bool
+		if err := d.Pool().QueryRow(context.Background(), `SELECT convalidated FROM pg_constraint WHERE conname = $1`, name).Scan(&valid); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if valid != wantValid {
+			t.Errorf("%s validated = %v, want %v", name, valid, wantValid)
+		}
+	}
+}
