@@ -19,8 +19,7 @@ import (
 // without a database, the same shape maintenance_ports.go's own resolver
 // port uses.
 type checkResolver interface {
-	ResolveHostWithLocal(ctx context.Context, orgID, hostID uuid.UUID) (checks.ResolvedSet, error)
-	GroupsForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]checks.Group, error)
+	ResolveForEvaluation(ctx context.Context, orgID, hostID uuid.UUID) (checks.ResolvedSet, []checks.Group, error)
 }
 
 // rulesHostChecks adapts checks.Service to rules.HostChecks. The edge
@@ -56,19 +55,28 @@ func NewRulesHostChecks(svc *checks.Service) rules.HostChecks { return rulesHost
 // the host.
 //
 // Both halves come from the very same resolver the agent's own
-// configuration push runs on, which is what makes "a host cannot receive a
-// group's rules without also receiving that group's checks" true rather
-// than merely intended. Neither failure is softened into an empty answer:
+// configuration push runs on, and from one set of the organization's
+// inputs (checks.Service.ResolveForEvaluation, cached under the
+// organization's resolve generation since backlog 3.32, so a tick reads
+// them once rather than once per host), which is what makes "a host cannot
+// receive a group's rules without also receiving that group's checks" true
+// rather than merely intended. No failure is softened into an empty answer:
 // an evaluation that mistook a resolver outage for "this host has no
 // checks any more" would take every one of its tuples out of the
 // evaluation and delete its roll-up.
 func (a rulesHostChecks) ContextForHost(ctx context.Context, orgID, hostID uuid.UUID) (rules.CheckContext, error) {
 	// With the checks defined in the host's agent.yaml (backlog 3.5a):
 	// their tuples are judged like any other.
-	set, err := a.checks.ResolveHostWithLocal(ctx, orgID, hostID)
+	set, groups, err := a.checks.ResolveForEvaluation(ctx, orgID, hostID)
 	if err != nil {
 		return rules.CheckContext{}, err
 	}
+	return checkContextOf(set, groups), nil
+}
+
+// checkContextOf translates a host's resolved set and groups into the
+// evaluator's CheckContext.
+func checkContextOf(set checks.ResolvedSet, groups []checks.Group) rules.CheckContext {
 	// Every resolved check, synthetic and local ones included: the
 	// manager's probes (backlog 3.13) and the checks defined in the host's
 	// agent.yaml (backlog 3.5a) write into the same tuples an agent's
@@ -88,15 +96,11 @@ func (a rulesHostChecks) ContextForHost(ctx context.Context, orgID, hostID uuid.
 	for _, c := range set.Synthetic {
 		synthetic[c.Key] = true
 	}
-	groups, err := a.checks.GroupsForHost(ctx, orgID, hostID)
-	if err != nil {
-		return rules.CheckContext{}, err
-	}
 	ranks := make([]rules.GroupRank, len(groups))
 	for i, g := range groups {
 		ranks[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
 	}
-	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}, nil
+	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}
 }
 
 // asksFor is c's item predicate for the evaluation (backlog 3.55): the

@@ -361,8 +361,9 @@ func (s *Service) ResolveHost(ctx context.Context, orgID, hostID uuid.UUID) (Res
 
 // ResolveHostWithLocal is ResolveHost with Local filled from the host's
 // agent's last report (backlog 3.5a): the resolve of the callers that judge
-// or show the host's tuples — the rule evaluation, the host page and the
-// effective-rules view. An unmonitored host still resolves to an empty
+// or show the host's tuples — the host page and the effective-rules view
+// (the rule evaluation resolves through ResolveForEvaluation since backlog
+// 3.32, cached under the resolve generation). An unmonitored host still resolves to an empty
 // set, local checks included: its agent may still run them, but their
 // values are stored, not judged.
 func (s *Service) ResolveHostWithLocal(ctx context.Context, orgID, hostID uuid.UUID) (ResolvedSet, error) {

@@ -114,6 +114,45 @@ func (s *Service) ResolveHostCached(ctx context.Context, orgID, hostID uuid.UUID
 	return toResolvedSet(hostID, resolved, nil)
 }
 
+// ResolveForEvaluation is the rule evaluation's resolve (backlog 3.32):
+// hostID's set with its local checks, as ResolveHostWithLocal answers, and
+// the monitoring groups whose selector matches it, as GroupsForHost
+// answers — both from one and the same set of the organization's inputs,
+// so a host can never be judged by a group's rules without that group's
+// checks. With WithResolveCache the inputs are ResolveHostCached's: the
+// token is read on every call and the inputs are loaded only when it moved
+// or they aged out, so a tick over many hosts of one organization loads
+// them at most once, and a write committed between two of its hosts
+// reaches the second. Without the cache they are loaded once per call.
+func (s *Service) ResolveForEvaluation(ctx context.Context, orgID, hostID uuid.UUID) (ResolvedSet, []Group, error) {
+	var in *cachedInputs
+	var err error
+	if s.resolveCache != nil {
+		in, err = s.cachedResolveInputs(ctx, orgID)
+	} else {
+		in, err = s.loadResolveInputs(ctx, orgID)
+	}
+	if err != nil {
+		return ResolvedSet{}, nil, err
+	}
+	var groups []Group
+	for _, g := range in.bundle.groups {
+		if _, matched := in.bundle.groupHosts[g.ID][hostID]; matched {
+			groups = append(groups, g)
+		}
+	}
+	if _, ok := in.monitored[hostID]; !ok {
+		rs, err := toResolvedSet(hostID, nil, nil)
+		return rs, groups, err
+	}
+	local, err := s.localForHost(ctx, orgID, hostID)
+	if err != nil {
+		return ResolvedSet{}, nil, err
+	}
+	rs, err := toResolvedSet(hostID, in.bundle.resolve(hostID), local)
+	return rs, groups, err
+}
+
 // cachedResolveInputs returns orgID's current inputs, loading them when
 // the cached ones are not.
 func (s *Service) cachedResolveInputs(ctx context.Context, orgID uuid.UUID) (*cachedInputs, error) {
@@ -126,6 +165,18 @@ func (s *Service) cachedResolveInputs(ctx context.Context, orgID uuid.UUID) (*ca
 	if in := c.get(orgID); in != nil && c.current(in, gen, now) {
 		return in, nil
 	}
+	in, err := s.loadResolveInputs(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	in.generation, in.loadedAt = gen, now
+	c.put(orgID, in, now)
+	return in, nil
+}
+
+// loadResolveInputs loads orgID's monitored hosts and resolve bundle, with
+// no token and no load time: the cache stamps those on what it keeps.
+func (s *Service) loadResolveInputs(ctx context.Context, orgID uuid.UUID) (*cachedInputs, error) {
 	if s.hostRoster == nil {
 		return nil, fmt.Errorf("checks: resolve: service was built without WithHostRoster")
 	}
@@ -141,7 +192,5 @@ func (s *Service) cachedResolveInputs(ctx context.Context, orgID uuid.UUID) (*ca
 	for _, id := range monitoredIDs {
 		monitored[id] = struct{}{}
 	}
-	in := &cachedInputs{generation: gen, loadedAt: now, monitored: monitored, bundle: bundle}
-	c.put(orgID, in, now)
-	return in, nil
+	return &cachedInputs{monitored: monitored, bundle: bundle}, nil
 }

@@ -105,6 +105,25 @@ func Open(t *testing.T) *db.DB {
 	return d
 }
 
+// OpenTraced is Open with tracer installed on every connection of the
+// returned pool, for tests that count the statements a path issues
+// (backlog 3.32). Its connections run as pulsix_app like Open's, and all
+// tables are truncated when the test ends.
+func OpenTraced(t *testing.T, tracer pgx.QueryTracer) *db.DB {
+	t.Helper()
+	once.Do(start)
+	fatalOnErr(t, errC)
+
+	ctx := context.Background()
+	d, err := db.OpenAsRoleWithTracer(ctx, url, appRole, tracer)
+	fatalOnErr(t, err)
+	t.Cleanup(func() {
+		truncateAll(ctx, t, admin)
+		d.Close()
+	})
+	return d
+}
+
 // URL returns the raw connection string for the shared test database,
 // already migrated, for tests that need to open their own *db.DB against a
 // role Open's own pulsix_app-scoped *db.DB cannot express — namely
