@@ -6,6 +6,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -237,9 +238,13 @@ type VantageStore interface {
 
 // mutedVantageAlertIDs is mutedHostIDs for the open alerts of an agent's
 // vantage point (backlog 3.77 R14): a window on the probing agent's host
-// mutes them too, so each is decided by its whole target, one lookup per
-// distinct (target, agent), cached for the rows' labels. None for closed
-// alerts only.
+// mutes them too. Each is decided by its target host's windows and its
+// agent host's, taken from cache (mutedHostIDs has looked every open alert's
+// host up already) or looked up once per host, merged by window — the same
+// union the store's own lookup of such a target returns. The merged answer
+// is cached under the alert's target for the rows' labels. None for closed
+// alerts only (fix round 2, A: one lookup per distinct host, not two per
+// distinct pair).
 func (s *Service) mutedVantageAlertIDs(ctx context.Context, orgID uuid.UUID, f Filter, now time.Time, cache map[MuteTarget][]maintenance.Occurrence) ([]uuid.UUID, error) {
 	muted := []uuid.UUID{}
 	vs, ok := s.store.(VantageStore)
@@ -250,6 +255,17 @@ func (s *Service) mutedVantageAlertIDs(ctx context.Context, orgID uuid.UUID, f F
 	if err != nil {
 		return nil, err
 	}
+	hostWindows := func(h uuid.UUID) ([]maintenance.Occurrence, error) {
+		if w, ok := cache[HostTarget(h)]; ok {
+			return w, nil
+		}
+		w, err := s.store.WindowsFor(ctx, orgID, HostTarget(h), now)
+		if err != nil {
+			return nil, fmt.Errorf("windows for host %s: %w", h, err)
+		}
+		cache[HostTarget(h)] = w
+		return w, nil
+	}
 	for _, a := range open {
 		if f.HostID != nil && a.Subject.HostID != *f.HostID {
 			continue
@@ -257,9 +273,15 @@ func (s *Service) mutedVantageAlertIDs(ctx context.Context, orgID uuid.UUID, f F
 		target := a.Subject.MuteTarget()
 		windows, ok := cache[target]
 		if !ok {
-			if windows, err = s.store.WindowsFor(ctx, orgID, target, now); err != nil {
-				return nil, fmt.Errorf("windows for %+v: %w", target, err)
+			own, err := hostWindows(target.HostID)
+			if err != nil {
+				return nil, err
 			}
+			agent, err := hostWindows(target.VantageHostID)
+			if err != nil {
+				return nil, err
+			}
+			windows = mergeWindows(own, agent)
 			cache[target] = windows
 		}
 		if Mute(Alert{}, windows, now).Muted {
@@ -267,4 +289,15 @@ func (s *Service) mutedVantageAlertIDs(ctx context.Context, orgID uuid.UUID, f F
 		}
 	}
 	return muted, nil
+}
+
+// mergeWindows is a and the windows of b not already in a.
+func mergeWindows(a, b []maintenance.Occurrence) []maintenance.Occurrence {
+	out := slices.Clone(a)
+	for _, w := range b {
+		if !slices.ContainsFunc(out, func(o maintenance.Occurrence) bool { return o.WindowID == w.WindowID }) {
+			out = append(out, w)
+		}
+	}
+	return out
 }

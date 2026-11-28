@@ -2,10 +2,13 @@ package alerts_test
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/db/testdb"
@@ -124,5 +127,68 @@ func TestTheProbingAgentsWindowsReachTheEscalationAndItsGroups(t *testing.T) {
 	}
 	if windows, err = st.WindowsFor(ctx, org, combined.MuteTarget(), time.Now()); err != nil || len(windows) != 0 {
 		t.Fatalf("windows of the combined alert = %+v, %v; want none", windows, err)
+	}
+}
+
+// windowLookups is a pgx tracer counting the window lookups
+// (ListMaintenanceWindowsForTarget).
+type windowLookups struct{ n atomic.Int64 }
+
+func (c *windowLookups) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(strings.TrimSpace(data.SQL), "-- name: ListMaintenanceWindowsForTarget ") {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (c *windowLookups) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestTheMutedFilterLooksEachHostUpOnce (R14, fix round 2, A): the list's
+// muted filter and its rows' labels look every host's windows up once —
+// each target host, then each probing agent — however many per-vantage
+// alerts of however many targets one agent raises; the answer is the
+// same, a window on the agent muting all of them.
+func TestTheMutedFilterLooksEachHostUpOnce(t *testing.T) {
+	counter := &windowLookups{}
+	d := testdb.OpenTraced(t, counter)
+	org, web := seedHost(t, d)
+	shop := seedProbeAgent(t, d, org, web, "shop")
+	agent := seedProbeAgent(t, d, org, web, "probe-fra")
+	st := alerts.NewSQLStore(d)
+	svc := alerts.NewService(st, time.Now)
+	ctx := context.Background()
+	at := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)
+
+	tx := beginTx(t, d)
+	for _, host := range []uuid.UUID{web, shop} {
+		for _, metric := range []string{"http.response_ms", "http.up"} {
+			sub := alerts.Subject{HostID: host, Scope: alerts.ScopeTuple, CheckKey: "web", Metric: metric, Vantage: agent.String()}
+			if err := st.Execute(ctx, tx, org, []alerts.Action{{Kind: alerts.ActionOpen, Subject: sub, At: at, Severity: rules.StateWarn}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, starts_at, ends_at)
+		VALUES ($1, $2, 'site work', 'host', $3, now() - interval '1 hour', now() + interval '1 hour')`,
+		uuid.Must(uuid.NewV7()), org, agent); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	yes := true
+	counter.n.Store(0)
+	muted, total, err := svc.ListPage(ctx, org, alerts.Filter{Muted: &yes}, paging.Page{Number: 1, Size: 10, Sort: "opened", Desc: true})
+	if err != nil || total != 4 {
+		t.Fatalf("muted page = %d, %v; want all four vantage alerts", total, err)
+	}
+	for _, v := range muted {
+		if !v.Suppression.Muted {
+			t.Errorf("row %+v not labelled muted", v.Subject)
+		}
+	}
+	if got := counter.n.Load(); got != 3 {
+		t.Fatalf("window lookups = %d, want 3: the two targets and the agent, once each", got)
 	}
 }
