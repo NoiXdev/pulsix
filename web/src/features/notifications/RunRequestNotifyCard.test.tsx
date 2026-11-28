@@ -61,7 +61,7 @@ describe('RunRequestNotifyCard', () => {
 
     await user.click(screen.getByRole('checkbox', { name: /Approvers chat/ }));
     await user.click(screen.getByRole('switch', { name: 'Only send during a window' }));
-    expect(screen.getByText('A request made while the window is shut is announced when it next opens.')).toBeInTheDocument();
+    expect(screen.getByText(/A request made while the window is shut is announced when it next opens\./)).toBeInTheDocument();
     await user.click(save);
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toEqual({
@@ -69,6 +69,24 @@ describe('RunRequestNotifyCard', () => {
       window: { cron: '0 8 * * 1,2,3,4,5', duration_seconds: 36000, timezone: expect.any(String) },
     });
     expect(await screen.findByText('Run request notifications saved')).toBeInTheDocument();
+  });
+
+  it('shows the reason the server refuses a setting', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme/run-request-notifications': off,
+      'GET /api/v1/orgs/acme/oncall-rotations': rotations,
+      'PUT /api/v1/orgs/acme/run-request-notifications': () =>
+        new Response(JSON.stringify({ status: 400, detail: 'invalid run request notification setting: unknown channel c1' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+    });
+    renderIt(true);
+    await user.click(await screen.findByRole('checkbox', { name: /Approvers chat/ }));
+    await user.click(screen.getByRole('button', { name: 'Save request notifications' }));
+    expect(await screen.findByText('invalid run request notification setting: unknown channel c1')).toBeInTheDocument();
+    expect(screen.queryByText('Run request notifications saved')).not.toBeInTheDocument();
   });
 
   it('will not save a window without a day', async () => {
@@ -94,7 +112,7 @@ describe('RunRequestNotifyCard', () => {
       'GET /api/v1/orgs/acme/oncall-rotations': rotations,
     });
     renderIt(false, 'de');
-    expect(await screen.findByRole('region', { name: 'Ausführungsanfragen' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Laufanfragen' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Approvers chat/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /Approvers chat/ })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Anfrage-Benachrichtigungen speichern' })).not.toBeInTheDocument();

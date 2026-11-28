@@ -172,9 +172,9 @@ export const deNotifications: Messages['notifications'] = {
     saveFailed: 'Die Zusammenfassung konnte nicht gespeichert werden',
   },
   runRequests: {
-    title: 'Ausführungsanfragen',
+    title: 'Laufanfragen',
     description:
-      'Eine Ausführungsanfrage, die auf Freigabe wartet, mit einem Link in diesen Kanälen ankündigen und dort melden, sobald sie freigegeben, abgelehnt oder abgelaufen ist. Begründung und Werte der Anfrage werden nie gesendet.',
+      'Eine Laufanfrage, die auf Freigabe wartet, mit einem Link in diesen Kanälen ankündigen und dort melden, sobald sie freigegeben, abgelehnt oder abgelaufen ist. Begründung und Werte der Anfrage werden nie gesendet.',
     off: 'Aus: kein Kanal und keine Rotation gewählt.',
     sendTo: 'Senden an',
     addChannelFirst: 'Zuerst einen Kanal hinzufügen.',
@@ -182,12 +182,12 @@ export const deNotifications: Messages['notifications'] = {
     rotation: 'Zusätzlich der Kanal in Bereitschaft aus',
     noRotation: 'Keine Rotation',
     windowOnly: 'Nur in einem Zeitfenster senden',
-    windowHint: 'Eine Anfrage, die außerhalb des Fensters entsteht, wird angekündigt, sobald es sich wieder öffnet.',
+    windowHint: 'Eine Anfrage, die außerhalb des Fensters entsteht, wird angekündigt, sobald es sich wieder öffnet. Wie sie endete, geht sofort an die Kanäle, die sie angekündigt bekamen.',
     deliveryWindow: 'Zustellfenster',
     pickADay: 'Mindestens einen Tag für das Fenster wählen.',
     save: 'Anfrage-Benachrichtigungen speichern',
-    saved: 'Benachrichtigungen zu Ausführungsanfragen gespeichert',
-    saveFailed: 'Die Benachrichtigungen zu Ausführungsanfragen konnten nicht gespeichert werden',
+    saved: 'Benachrichtigungen zu Laufanfragen gespeichert',
+    saveFailed: 'Die Benachrichtigungen zu Laufanfragen konnten nicht gespeichert werden',
   },
   alertRoutes: {
     noAccess: 'Alarmrouten sind ab der Rolle Operator sichtbar.',

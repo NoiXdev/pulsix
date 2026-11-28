@@ -188,7 +188,7 @@ export const enNotifications = {
     rotation: 'Also the channel on call in',
     noRotation: 'No rotation',
     windowOnly: 'Only send during a window',
-    windowHint: 'A request made while the window is shut is announced when it next opens.',
+    windowHint: 'A request made while the window is shut is announced when it next opens. How it ended is sent at once to the channels that were told.',
     deliveryWindow: 'Delivery window',
     pickADay: 'Pick at least one day for the window.',
     save: 'Save request notifications',
