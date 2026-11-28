@@ -143,6 +143,15 @@ type Store interface {
 	// no such row exists.
 	Delete(ctx context.Context, orgID, id uuid.UUID) error
 
+	// Manual entries (backlog 4.1, group_members.go). ListGroupMembers
+	// returns every entry of orgID's groups. SetGroupMember adds or
+	// replaces the one entry of (m.GroupID, m.HostID); a group or host
+	// that is not m.OrgID's is ErrNotFound. DeleteGroupMember removes it;
+	// ErrNotFound if there is none.
+	ListGroupMembers(ctx context.Context, orgID uuid.UUID) ([]GroupMember, error)
+	SetGroupMember(ctx context.Context, m GroupMember) (GroupMember, error)
+	DeleteGroupMember(ctx context.Context, orgID, groupID, hostID uuid.UUID) error
+
 	// Definitions (Task 2, definitions.go): check_definitions rows, the
 	// same (org, id) scoping discipline as the group methods above.
 	CreateDefinition(ctx context.Context, d Definition) (Definition, error)

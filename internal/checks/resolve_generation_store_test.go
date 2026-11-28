@@ -265,6 +265,36 @@ func TestResolveGenerationMovesOnEveryInputWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
+		// A group's manual entries (backlog 4.1, migration 00147).
+		{"group member added", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"group member flipped to excluded", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}); err != nil {
+				t.Fatal(err)
+			}
+			before := w.generation(t, w.org)
+			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
+				t.Fatal(err)
+			}
+			if w.generation(t, w.org) == before {
+				t.Fatal("flipping the entry to excluded left the generation")
+			}
+		}},
+		{"group member removed", func(t *testing.T, w *resolveWorld) {
+			if _, err := w.st.SetGroupMember(w.scoped, checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberExcluded}); err != nil {
+				t.Fatal(err)
+			}
+			before := w.generation(t, w.org)
+			if err := w.st.DeleteGroupMember(w.scoped, w.org, w.group, w.host); err != nil {
+				t.Fatal(err)
+			}
+			if w.generation(t, w.org) == before {
+				t.Fatal("removing the entry left the generation")
+			}
+		}},
 		{"host deleted with its tags", func(t *testing.T, w *resolveWorld) {
 			if _, err := w.q.DeleteHost(ctx, gen.DeleteHostParams{ID: w.host, OrgID: w.org}); err != nil {
 				t.Fatal(err)
@@ -388,4 +418,23 @@ func zoneOf(t *testing.T, tx pgx.Tx, org uuid.UUID) uuid.UUID {
 		t.Fatal(err)
 	}
 	return z
+}
+
+// TestResolveGenerationIgnoresAnUnchangedGroupMember (backlog 4.1): setting
+// a host's entry to the mode it already has rewrites nothing the resolve
+// reads, so the token stays.
+func TestResolveGenerationIgnoresAnUnchangedGroupMember(t *testing.T) {
+	d := testdb.Open(t)
+	w := newResolveWorld(t, d, "gen-member-quiet")
+	m := checks.GroupMember{OrgID: w.org, GroupID: w.group, HostID: w.host, Mode: checks.MemberAdded}
+	if _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
+		t.Fatal(err)
+	}
+	before := w.generation(t, w.org)
+	if _, err := w.st.SetGroupMember(w.scoped, m); err != nil {
+		t.Fatal(err)
+	}
+	if w.generation(t, w.org) != before {
+		t.Fatal("re-setting an unchanged entry moved the resolve generation")
+	}
 }

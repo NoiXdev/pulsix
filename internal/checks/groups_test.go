@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +35,11 @@ type fakeStore struct {
 	// the store — what samples_test.go's contract-bound tests assert did
 	// NOT happen for a batch the service refused up front.
 	recordCalls int
+	// members is the manual entries (backlog 4.1), keyed by group then
+	// host; hosts is the host ids SetGroupMember accepts per organization
+	// (the composite foreign key), nil accepting any.
+	members map[uuid.UUID]map[uuid.UUID]checks.GroupMember
+	hosts   map[uuid.UUID][]uuid.UUID
 }
 
 func newFakeStore() *fakeStore {
@@ -107,6 +113,61 @@ func (f *fakeStore) Delete(_ context.Context, orgID, id uuid.UUID) error {
 		return checks.ErrNotFound
 	}
 	delete(f.byID, id)
+	delete(f.members, id)
+	return nil
+}
+
+func (f *fakeStore) ListGroupMembers(_ context.Context, orgID uuid.UUID) ([]checks.GroupMember, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []checks.GroupMember
+	for _, byHost := range f.members {
+		for _, m := range byHost {
+			if m.OrgID == orgID {
+				out = append(out, m)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) SetGroupMember(_ context.Context, m checks.GroupMember) (checks.GroupMember, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return checks.GroupMember{}, f.err
+	}
+	if g, ok := f.byID[m.GroupID]; !ok || g.OrgID != m.OrgID {
+		return checks.GroupMember{}, checks.ErrNotFound
+	}
+	if f.hosts != nil && !slices.Contains(f.hosts[m.OrgID], m.HostID) {
+		return checks.GroupMember{}, checks.ErrNotFound
+	}
+	if f.members == nil {
+		f.members = map[uuid.UUID]map[uuid.UUID]checks.GroupMember{}
+	}
+	if f.members[m.GroupID] == nil {
+		f.members[m.GroupID] = map[uuid.UUID]checks.GroupMember{}
+	}
+	m.CreatedAt = f.now()
+	f.members[m.GroupID][m.HostID] = m
+	return m, nil
+}
+
+func (f *fakeStore) DeleteGroupMember(_ context.Context, orgID, groupID, hostID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	m, ok := f.members[groupID][hostID]
+	if !ok || m.OrgID != orgID {
+		return checks.ErrNotFound
+	}
+	delete(f.members[groupID], hostID)
 	return nil
 }
 

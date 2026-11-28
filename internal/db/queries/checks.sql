@@ -409,3 +409,20 @@ LIMIT sqlc.arg(lim);
 SELECT DISTINCT item FROM check_current
 WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = sqlc.arg(check_key)
 ORDER BY item;
+
+-- name: ListMonitoringGroupHosts :many
+-- Every manual entry (backlog 4.1) of the organization's monitoring groups.
+SELECT * FROM monitoring_group_hosts WHERE org_id = sqlc.arg(org_id) ORDER BY group_id, host_id;
+
+-- name: UpsertMonitoringGroupHost :one
+-- One row per (group, host): setting a mode replaces the other one. The
+-- composite foreign keys refuse a group or host of another organization.
+INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
+VALUES (sqlc.arg(org_id), sqlc.arg(group_id), sqlc.arg(host_id), sqlc.arg(mode))
+ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode
+  WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
+RETURNING *;
+
+-- name: DeleteMonitoringGroupHost :execrows
+DELETE FROM monitoring_group_hosts
+WHERE org_id = sqlc.arg(org_id) AND group_id = sqlc.arg(group_id) AND host_id = sqlc.arg(host_id);

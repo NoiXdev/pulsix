@@ -379,6 +379,25 @@ func (q *Queries) DeleteMonitoringGroup(ctx context.Context, arg DeleteMonitorin
 	return result.RowsAffected(), nil
 }
 
+const deleteMonitoringGroupHost = `-- name: DeleteMonitoringGroupHost :execrows
+DELETE FROM monitoring_group_hosts
+WHERE org_id = $1 AND group_id = $2 AND host_id = $3
+`
+
+type DeleteMonitoringGroupHostParams struct {
+	OrgID   uuid.UUID `json:"org_id"`
+	GroupID uuid.UUID `json:"group_id"`
+	HostID  uuid.UUID `json:"host_id"`
+}
+
+func (q *Queries) DeleteMonitoringGroupHost(ctx context.Context, arg DeleteMonitoringGroupHostParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteMonitoringGroupHost, arg.OrgID, arg.GroupID, arg.HostID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCheckCurrentLabel = `-- name: GetCheckCurrentLabel :one
 SELECT label FROM check_current
 WHERE org_id = $1 AND host_id = $2
@@ -884,6 +903,37 @@ func (q *Queries) ListExpiredMetrics(ctx context.Context, arg ListExpiredMetrics
 	return items, nil
 }
 
+const listMonitoringGroupHosts = `-- name: ListMonitoringGroupHosts :many
+SELECT org_id, group_id, host_id, mode, created_at FROM monitoring_group_hosts WHERE org_id = $1 ORDER BY group_id, host_id
+`
+
+// Every manual entry (backlog 4.1) of the organization's monitoring groups.
+func (q *Queries) ListMonitoringGroupHosts(ctx context.Context, orgID uuid.UUID) ([]MonitoringGroupHost, error) {
+	rows, err := q.db.Query(ctx, listMonitoringGroupHosts, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitoringGroupHost
+	for rows.Next() {
+		var i MonitoringGroupHost
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.GroupID,
+			&i.HostID,
+			&i.Mode,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMonitoringGroups = `-- name: ListMonitoringGroups :many
 SELECT id, org_id, name, selector, priority, created_at, updated_at FROM monitoring_groups WHERE org_id = $1 ORDER BY name
 `
@@ -1292,4 +1342,39 @@ func (q *Queries) UpsertCheckCurrent(ctx context.Context, arg UpsertCheckCurrent
 		arg.Error,
 	)
 	return err
+}
+
+const upsertMonitoringGroupHost = `-- name: UpsertMonitoringGroupHost :one
+INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (group_id, host_id) DO UPDATE SET mode = EXCLUDED.mode
+  WHERE monitoring_group_hosts.org_id = EXCLUDED.org_id
+RETURNING org_id, group_id, host_id, mode, created_at
+`
+
+type UpsertMonitoringGroupHostParams struct {
+	OrgID   uuid.UUID `json:"org_id"`
+	GroupID uuid.UUID `json:"group_id"`
+	HostID  uuid.UUID `json:"host_id"`
+	Mode    string    `json:"mode"`
+}
+
+// One row per (group, host): setting a mode replaces the other one. The
+// composite foreign keys refuse a group or host of another organization.
+func (q *Queries) UpsertMonitoringGroupHost(ctx context.Context, arg UpsertMonitoringGroupHostParams) (MonitoringGroupHost, error) {
+	row := q.db.QueryRow(ctx, upsertMonitoringGroupHost,
+		arg.OrgID,
+		arg.GroupID,
+		arg.HostID,
+		arg.Mode,
+	)
+	var i MonitoringGroupHost
+	err := row.Scan(
+		&i.OrgID,
+		&i.GroupID,
+		&i.HostID,
+		&i.Mode,
+		&i.CreatedAt,
+	)
+	return i, err
 }
