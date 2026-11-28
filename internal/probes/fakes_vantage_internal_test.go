@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -52,12 +51,11 @@ func (f *fakeAgents) Calls() int {
 }
 
 // fakeGroups is the monitoring groups: group id → member hosts. A group
-// that is not set does not exist. Its selector is "group:<id>".
+// that is not set does not exist.
 type fakeGroups struct {
-	mu       sync.Mutex
-	members  map[uuid.UUID][]uuid.UUID
-	gets     map[uuid.UUID]int
-	previews int
+	mu      sync.Mutex
+	members map[uuid.UUID][]uuid.UUID
+	gets    map[uuid.UUID]int
 }
 
 func (f *fakeGroups) set(group uuid.UUID, hosts ...uuid.UUID) {
@@ -69,25 +67,18 @@ func (f *fakeGroups) set(group uuid.UUID, hosts ...uuid.UUID) {
 	f.members[group] = hosts
 }
 
-func (f *fakeGroups) GetGroup(_ context.Context, org, id uuid.UUID) (checks.Group, error) {
+func (f *fakeGroups) GroupMembers(_ context.Context, _, id uuid.UUID) ([]uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.gets == nil {
 		f.gets = map[uuid.UUID]int{}
 	}
 	f.gets[id]++
-	if _, ok := f.members[id]; !ok {
-		return checks.Group{}, checks.ErrNotFound
+	members, ok := f.members[id]
+	if !ok {
+		return nil, checks.ErrNotFound
 	}
-	return checks.Group{ID: id, OrgID: org, Selector: "group:" + id.String()}, nil
-}
-
-func (f *fakeGroups) ExpandStored(_ context.Context, _ uuid.UUID, sel string) ([]uuid.UUID, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.previews++
-	id := uuid.MustParse(strings.TrimPrefix(sel, "group:"))
-	return slices.Clone(f.members[id]), nil
+	return slices.Clone(members), nil
 }
 
 func (f *fakeGroups) Gets() map[uuid.UUID]int {

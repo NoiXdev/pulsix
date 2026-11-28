@@ -110,7 +110,7 @@ type fleetTotalsDTO struct {
 type fleetInput struct {
 	Org   string `path:"org"`
 	Zone  string `query:"zone" doc:"A zone id"`
-	Group string `query:"group" doc:"A monitoring group id — hosts its selector currently matches"`
+	Group string `query:"group" doc:"A monitoring group id — the group's hosts: those its selector matches, plus the hosts added to it, minus the hosts excluded from it"`
 	// Tag deliberately narrower than internal/hosts/selector's full
 	// grammar: FleetFilter.Tag (internal/rules/states.go) implements only
 	// equality and existence, so this route accepts only what that
@@ -268,22 +268,31 @@ func validateFleetTag(raw string) error {
 	return nil
 }
 
-// parseFleetFilter decodes in's query parameters into rules.FleetFilter,
-// rejecting a malformed id (400, huma-style) or an unsupported tag shape
-// (422, validateFleetTag's own message) before anything is queried.
-func parseFleetFilter(in *fleetInput) (rules.FleetFilter, error) {
+// fleetFilter is the fleet's filter: the roll-ups' own (zone, tag) and the
+// monitoring group, which only the roster applies (backlog 4.1: a group's
+// hosts are checks.Service.GroupMembers, not a selector the roll-up query
+// could evaluate).
+type fleetFilter struct {
+	states  rules.FleetFilter
+	groupID *uuid.UUID
+}
+
+// parseFleetFilter decodes in's query parameters, rejecting a malformed id
+// (400, huma-style) or an unsupported tag shape (422, validateFleetTag's
+// own message) before anything is queried.
+func parseFleetFilter(in *fleetInput) (fleetFilter, error) {
 	zoneID, err := optionalUUID(in.Zone, "zone id")
 	if err != nil {
-		return rules.FleetFilter{}, err
+		return fleetFilter{}, err
 	}
 	groupID, err := optionalUUID(in.Group, "group id")
 	if err != nil {
-		return rules.FleetFilter{}, err
+		return fleetFilter{}, err
 	}
 	if err := validateFleetTag(in.Tag); err != nil {
-		return rules.FleetFilter{}, err
+		return fleetFilter{}, err
 	}
-	return rules.FleetFilter{ZoneID: zoneID, GroupID: groupID, Tag: in.Tag}, nil
+	return fleetFilter{states: rules.FleetFilter{ZoneID: zoneID, Tag: in.Tag}, groupID: groupID}, nil
 }
 
 // tagSelector renders an already-validated fleet tag filter as a
@@ -342,24 +351,30 @@ func intersectHosts(a, b []hosts.Host) []hosts.Host {
 }
 
 // fleetRoster returns every host in orgID matching f's zone, tag and group
-// — the same three conditions rules.HostStates applies to check_host_states
-// — so a host with no roll-up row at all still appears on the fleet page.
-// This is the whole reason this function exists: HostStates only ever
-// returns a row for a host that has been evaluated at least once, and
-// there would otherwise be no way to tell "matches the filter, no data
-// yet" from "does not match the filter" (Task 11's own brief, and the
-// controller's own worked example: a host with no state row must appear
-// with zero counts, never be silently dropped).
-func fleetRoster(ctx context.Context, deps Deps, orgID uuid.UUID, f rules.FleetFilter) ([]hosts.Host, error) {
+// — the zone and tag being the conditions rules.HostStates applies to
+// check_host_states — so a host with no roll-up row at all still appears on
+// the fleet page. This is the whole reason this function exists:
+// HostStates only ever returns a row for a host that has been evaluated at
+// least once, and there would otherwise be no way to tell "matches the
+// filter, no data yet" from "does not match the filter" (Task 11's own
+// brief, and the controller's own worked example: a host with no state row
+// must appear with zero counts, never be silently dropped).
+//
+// The group condition is applied here alone (backlog 4.1): the group's
+// hosts are checks.Service.GroupMembers — its selector's matches plus its
+// added hosts minus its excluded hosts, the membership checks, rules,
+// routes and windows use — and the handler maps the roll-ups onto this
+// roster.
+func fleetRoster(ctx context.Context, deps Deps, orgID uuid.UUID, f fleetFilter) ([]hosts.Host, error) {
 	all, err := deps.Hosts.QueryHosts(ctx, orgID, selector.Selector{})
 	if err != nil {
 		return nil, mapHostsErr(ctx, err)
 	}
-	if f.ZoneID != nil {
-		all = filterHostsByZone(all, *f.ZoneID)
+	if f.states.ZoneID != nil {
+		all = filterHostsByZone(all, *f.states.ZoneID)
 	}
-	if f.Tag != "" {
-		sel, err := tagSelector(f.Tag)
+	if f.states.Tag != "" {
+		sel, err := tagSelector(f.states.Tag)
 		if err != nil {
 			return nil, err
 		}
@@ -369,34 +384,29 @@ func fleetRoster(ctx context.Context, deps Deps, orgID uuid.UUID, f rules.FleetF
 		}
 		all = intersectHosts(all, tagged)
 	}
-	if f.GroupID != nil {
-		group, err := deps.Checks.GetGroup(ctx, orgID, *f.GroupID)
+	if f.groupID != nil {
+		members, err := deps.Checks.GroupMembers(ctx, orgID, *f.groupID)
 		if errors.Is(err, checks.ErrNotFound) {
-			// A filter naming a deleted or foreign group matches no host —
-			// mirrors rules.HostStates' own choice for the identical case
-			// (states_store.go, errGroupNotFound), not a 404: the group id
-			// is a filter value, not a path parameter naming a resource this
-			// request is about.
+			// A filter naming a deleted or foreign group matches no host,
+			// not a 404: the group id is a filter value, not a path
+			// parameter naming a resource this request is about.
 			return nil, nil
 		}
 		if err != nil {
-			return nil, mapChecksErr(ctx, err)
-		}
-		sel, err := selector.ParseStored(group.Selector)
-		if err != nil {
-			// The group's own selector was already validated when it was
-			// saved (checks.Service's normalize); a parse failure here means
-			// that guarantee broke, not that this caller did anything wrong.
-			// ParseStored, as for every stored selector: a group saved
-			// before host fields existed keeps its meaning (backlog 3.59).
-			slog.ErrorContext(ctx, "fleet: stored monitoring group selector failed to parse", "group", *f.GroupID, "err", err)
+			slog.ErrorContext(ctx, "fleet: monitoring group members", "group", *f.groupID, "err", err)
 			return nil, huma.Error500InternalServerError("internal error")
 		}
-		matched, err := deps.Hosts.QueryHosts(ctx, orgID, sel)
-		if err != nil {
-			return nil, mapHostsErr(ctx, err)
+		in := make(map[uuid.UUID]bool, len(members))
+		for _, id := range members {
+			in[id] = true
 		}
-		all = intersectHosts(all, matched)
+		out := all[:0:0]
+		for _, h := range all {
+			if in[h.ID] {
+				out = append(out, h)
+			}
+		}
+		all = out
 	}
 	return all, nil
 }
@@ -416,7 +426,7 @@ func registerFleetRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		states, err := deps.RuleStates.HostStates(ctx, scope.OrgID, filter)
+		states, err := deps.RuleStates.HostStates(ctx, scope.OrgID, filter.states)
 		if err != nil {
 			slog.ErrorContext(ctx, "fleet: host states", "err", err)
 			return nil, huma.Error500InternalServerError("internal error")

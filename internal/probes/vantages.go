@@ -102,14 +102,10 @@ func (r *Runner) vantageCandidates(ctx context.Context, org uuid.UUID, sets map[
 	seen := map[uuid.UUID]bool{}
 	var agents []uuid.UUID
 	for _, g := range groups {
-		grp, err := r.groups.GetGroup(ctx, org, g)
+		hostIDs, err := r.groups.GroupMembers(ctx, org, g)
 		if errors.Is(err, checks.ErrNotFound) {
 			continue
 		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("read vantage group %s: %w", g, err)
-		}
-		hostIDs, err := r.groups.ExpandStored(ctx, org, grp.Selector)
 		if err != nil {
 			return nil, nil, fmt.Errorf("expand vantage group %s: %w", g, err)
 		}

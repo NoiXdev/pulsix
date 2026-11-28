@@ -216,16 +216,14 @@ func graceStart(since, onlineSince time.Time) time.Time {
 //     resolves it everywhere else (see internal/hosts.SQLStore.QueryHosts'
 //     own doc comment for why that merge cannot happen inside the SQL
 //     fragment alone).
-//   - GroupID, when set, matches hosts the named monitoring group's
-//     selector currently matches — the very same membership the rule
-//     precedence resolver (Resolve, resolve.go) and the check pipeline
-//     both already use, read through internal/hosts/selector against the
-//     group's own stored selector text, never a second notion of
-//     membership.
+//
+// It has no monitoring-group condition: a group's hosts are its selector's
+// matches plus its added hosts minus its excluded hosts (backlog 4.1),
+// which only checks.Service answers. The fleet narrows by a group through
+// its roster and maps these roll-ups onto it.
 type FleetFilter struct {
-	ZoneID  *uuid.UUID
-	GroupID *uuid.UUID
-	Tag     string
+	ZoneID *uuid.UUID
+	Tag    string
 }
 
 // StateStore is the read side of state storage (org-scoped). Nothing here

@@ -22,8 +22,8 @@ import (
 //
 // db is used directly only by HostStates (states_store.go): every other
 // method goes through q, the ordinary sqlc-generated path, but HostStates'
-// WHERE clause is built at runtime from FleetFilter's tag and group
-// conditions, which sqlc's static-query generation has no way to express —
+// WHERE clause is built at runtime from FleetFilter's tag
+// condition, which sqlc's static-query generation has no way to express —
 // the same reason hosts.SQLStore.QueryHosts bypasses q for its own
 // selector-built query.
 type SQLStore struct {

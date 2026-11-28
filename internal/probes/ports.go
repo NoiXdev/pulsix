@@ -81,13 +81,12 @@ type Agents interface {
 }
 
 // Groups expands a check's vantage groups into their member hosts, the
-// way check bindings resolve a group: checks.Service's GetGroup (which
-// answers checks.ErrNotFound for a group that no longer exists) and
-// ExpandStored of the group's stored selector (backlog 3.59: never the
-// write-time checks of Preview, which a group saved before them fails).
+// way check bindings resolve a group: checks.Service's GroupMembers — the
+// selector's matches plus the group's added hosts minus its excluded
+// hosts (backlog 4.1), checks.ErrNotFound for a group that no longer
+// exists.
 type Groups interface {
-	GetGroup(ctx context.Context, orgID, id uuid.UUID) (checks.Group, error)
-	ExpandStored(ctx context.Context, orgID uuid.UUID, sel string) ([]uuid.UUID, error)
+	GroupMembers(ctx context.Context, orgID, id uuid.UUID) ([]uuid.UUID, error)
 }
 
 // ErrTargetGone is RecordVantage naming a target host that no longer

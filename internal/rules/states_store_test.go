@@ -317,7 +317,7 @@ func TestStateStoreChangeCountsOrgIsolation(t *testing.T) {
 // TestStateStoreHostStates exercises HostStates under no filter and under
 // each of FleetFilter's three fields in turn, against three hosts: h1 in
 // zone1 tagged role=web, h2 in zone2 tagged role=web, h3 in zone1 untagged.
-// A monitoring group "web" selects role=web, matching h1 and h2.
+// The fleet's group filter is the API's (fleetRoster, backlog 4.1).
 func TestStateStoreHostStates(t *testing.T) {
 	d := testdb.Open(t)
 	org := seedOrg(t, d, "host-states")
@@ -327,7 +327,6 @@ func TestStateStoreHostStates(t *testing.T) {
 	insertTag(t, d, org, h1, "role", "web")
 	insertTag(t, d, org, h2, "role", "web")
 	insertTag(t, d, org, h3, "env", "staging")
-	webGroup := seedGroup(t, d, org, "web") // seedGroup (store_sql_test.go) sets selector "role="+name = "role=web"
 
 	st := rules.NewSQLStore(d)
 	scoped := db.WithOrgScope(context.Background(), org)
@@ -398,23 +397,6 @@ func TestStateStoreHostStates(t *testing.T) {
 		}
 	})
 
-	t.Run("group filter", func(t *testing.T) {
-		got, err := st.HostStates(scoped, org, rules.FleetFilter{GroupID: &webGroup})
-		if err != nil {
-			t.Fatal(err)
-		}
-		m := byHost(got)
-		if len(m) != 2 || !mapHasKeys(m, h1, h2) {
-			t.Fatalf("got = %+v, want h1 and h2 (the group's own selector matches both)", got)
-		}
-	})
-
-	t.Run("group filter naming a nonexistent group matches nothing, no error", func(t *testing.T) {
-		got, err := st.HostStates(scoped, org, rules.FleetFilter{GroupID: ptr(uuid.Must(uuid.NewV7()))})
-		if err != nil || len(got) != 0 {
-			t.Fatalf("got = %+v, %v, want empty, nil", got, err)
-		}
-	})
 }
 
 func mapHasKeys(m map[uuid.UUID]rules.HostState, ids ...uuid.UUID) bool {
@@ -428,16 +410,13 @@ func mapHasKeys(m map[uuid.UUID]rules.HostState, ids ...uuid.UUID) bool {
 
 // TestStateStoreHostStatesOrgIsolation pins that a host_states row never
 // crosses into another organization's HostStates result, under no filter
-// and under a filter that would otherwise match it (its own group's
-// selector matches its own tag, but that group id means nothing in the
-// other org).
+// and under a tag filter that would otherwise match it.
 func TestStateStoreHostStatesOrgIsolation(t *testing.T) {
 	d := testdb.Open(t)
 	orgA := seedOrg(t, d, "host-states-isolation-a")
 	orgB := seedOrg(t, d, "host-states-isolation-b")
 	_, hostA := seedZonedHost(t, d, orgA, "h1")
 	insertTag(t, d, orgA, hostA, "role", "web")
-	groupA := seedGroup(t, d, orgA, "web")
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	insertHostState(t, d, orgA, hostA, rules.StateCrit, 1, 0, 0, now, now)
 
@@ -451,10 +430,6 @@ func TestStateStoreHostStatesOrgIsolation(t *testing.T) {
 	gotTag, err := st.HostStates(scopedB, orgB, rules.FleetFilter{Tag: "role=web"})
 	if err != nil || len(gotTag) != 0 {
 		t.Fatalf("orgB tag filter = %+v, %v, want empty, nil", gotTag, err)
-	}
-	gotGroup, err := st.HostStates(scopedB, orgB, rules.FleetFilter{GroupID: &groupA})
-	if err != nil || len(gotGroup) != 0 {
-		t.Fatalf("orgB filtered by orgA's group id = %+v, %v, want empty, nil (the group is not orgB's)", gotGroup, err)
 	}
 }
 
@@ -566,13 +541,11 @@ func TestStateStoreRLS(t *testing.T) {
 // TestRuleStoreGenericErrorsSurface: a store failure that is neither "no
 // rows" nor a constraint violation (a context already canceled before the
 // statement runs) must surface as a plain wrapped error from every
-// StateStore method, including HostStates under a filter that exercises
-// groupSelector's own query.
+// StateStore method.
 func TestStateStoreGenericErrorsSurface(t *testing.T) {
 	d := testdb.Open(t)
 	org := seedOrg(t, d, "states-generic-errors")
 	_, host := seedZonedHost(t, d, org, "h1")
-	group := seedGroup(t, d, org, "g1")
 	st := rules.NewSQLStore(d)
 
 	canceled, cancel := context.WithCancel(db.WithOrgScope(context.Background(), org))
@@ -586,8 +559,5 @@ func TestStateStoreGenericErrorsSurface(t *testing.T) {
 	}
 	if _, err := st.HostStates(canceled, org, rules.FleetFilter{}); err == nil {
 		t.Fatal("HostStates on a canceled context must fail")
-	}
-	if _, err := st.HostStates(canceled, org, rules.FleetFilter{GroupID: &group}); err == nil {
-		t.Fatal("HostStates with a group filter on a canceled context must fail (groupSelector's own query)")
 	}
 }

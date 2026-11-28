@@ -2,7 +2,6 @@ package rules
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
-	"github.com/noixdev/pulsix/internal/hosts/selector"
 )
 
 // toTupleState converts one check_states row. CandidateState/CandidateSince
@@ -85,55 +83,14 @@ func tagFragment(tag string, offset int) (string, []any) {
 	), []any{tag}
 }
 
-// errGroupNotFound is returned by groupSelector when groupID names no
-// group in orgID — including one that belongs to another organization,
-// which reads the same as one that does not exist (ErrNotFound's own
-// contract elsewhere in this package). HostStates treats it as "matches no
-// host" rather than surfacing it as a store error: a fleet filter naming a
-// deleted or foreign group is not a caller mistake HostStates itself is
-// positioned to reject, only Task 11's API layer knows whether that is
-// worth a 404 of its own.
-var errGroupNotFound = errors.New("group not found")
-
-// groupSelector looks up groupID's stored selector text among orgID's
-// monitoring groups and parses it. Groups are few per organization (they
-// exist to be enumerated in an editor — see checks.Service.GetGroup's own
-// doc comment for the same reasoning applied to a single lookup), so
-// loading the whole list and filtering in Go costs nothing extra and needs
-// no new query in a table this package does not otherwise own.
-//
-// The selector was already validated by checks.Service when the group was
-// created (normalize's own selector.Parse call) — a parse failure here
-// would mean that guarantee broke, not that the caller did anything wrong,
-// so it is wrapped and returned as a plain error rather than ErrInvalidInput.
-// It parses with selector.ParseStored, as every reader of a stored selector
-// does: a group saved before host fields existed keeps its meaning
-// (backlog 3.59).
-func (s *SQLStore) groupSelector(ctx context.Context, orgID, groupID uuid.UUID) (selector.Selector, error) {
-	groups, err := s.q.ListMonitoringGroups(ctx, orgID)
-	if err != nil {
-		return selector.Selector{}, fmt.Errorf("list monitoring groups: %w", err)
-	}
-	for _, g := range groups {
-		if g.ID == groupID {
-			sel, err := selector.ParseStored(g.Selector)
-			if err != nil {
-				return selector.Selector{}, fmt.Errorf("parse stored selector for group %s: %w", groupID, err)
-			}
-			return sel, nil
-		}
-	}
-	return selector.Selector{}, errGroupNotFound
-}
-
 // hostStateColumns is the exact column list and order HostStates selects.
 // The Scan call below must list its destinations in this same order — like
 // hosts.queryHostsColumns, this query is hand-written, so a change to one
 // requires the matching change to the other.
 const hostStateColumns = "chs.org_id, chs.host_id, chs.state, chs.crit_count, chs.warn_count, chs.unknown_count, chs.since, chs.evaluated_at"
 
-// HostStates implements StateStore. Tag and GroupID both need a WHERE
-// fragment built at runtime (see tagFragment and groupSelector), which is
+// HostStates implements StateStore. Tag needs a WHERE fragment built at
+// runtime (see tagFragment), which is
 // why this method runs through s.db directly rather than a sqlc-generated
 // query — the same reason hosts.SQLStore.QueryHosts does, including the
 // leading CTE that renames "host_tags" to the manual-overrides-fact merged
@@ -160,20 +117,6 @@ WHERE chs.org_id = $1`
 		frag, tagArgs := tagFragment(f.Tag, len(args))
 		args = append(args, tagArgs...)
 		query += " AND " + frag
-	}
-	if f.GroupID != nil {
-		sel, err := s.groupSelector(ctx, orgID, *f.GroupID)
-		if errors.Is(err, errGroupNotFound) {
-			return nil, nil // a filter naming a nonexistent group matches no host
-		}
-		if err != nil {
-			return nil, fmt.Errorf("host states: %w", err)
-		}
-		frag, selArgs := sel.SQL(len(args))
-		if frag != "" {
-			args = append(args, selArgs...)
-			query += " AND (" + frag + ")"
-		}
 	}
 	query += " ORDER BY chs.host_id"
 
