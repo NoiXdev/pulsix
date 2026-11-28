@@ -32,19 +32,39 @@ func (s *SQLStore) ListGroupMembers(ctx context.Context, orgID uuid.UUID) ([]Gro
 
 // SetGroupMember implements Store. A group or host that is not the
 // organization's violates a composite foreign key and is ErrNotFound.
+//
+// Two statements in one transaction: the conditional upsert, and — only
+// when it wrote nothing because the host already has m.Mode — a read of
+// the stored row. The read is a statement of its own so its snapshot is
+// taken after the upsert waited on a concurrent writer of the same row: a
+// double-clicked first add, or a flip committed meanwhile, then reads the
+// row as it is stored now (backlog 4.1 fix round 2), never "no row" or the
+// mode it had before. changed is true exactly when this call wrote.
 func (s *SQLStore) SetGroupMember(ctx context.Context, m GroupMember) (GroupMember, bool, error) {
-	row, err := s.q.UpsertMonitoringGroupHost(ctx, gen.UpsertMonitoringGroupHostParams{
+	tx, err := s.d.Begin(ctx)
+	if err != nil {
+		return GroupMember{}, false, fmt.Errorf("set monitoring group member: %w", err)
+	}
+	defer tx.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck // no-op once committed
+	q := s.q.WithTx(tx)
+	row, err := q.UpsertMonitoringGroupHost(ctx, gen.UpsertMonitoringGroupHostParams{
 		OrgID: m.OrgID, GroupID: m.GroupID, HostID: m.HostID, Mode: string(m.Mode),
 	})
+	changed := true
+	if errors.Is(err, pgx.ErrNoRows) {
+		changed = false
+		row, err = q.GetMonitoringGroupHost(ctx, gen.GetMonitoringGroupHostParams{OrgID: m.OrgID, GroupID: m.GroupID, HostID: m.HostID})
+	}
 	if err != nil {
 		if db.IsForeignKeyViolation(err) || errors.Is(err, pgx.ErrNoRows) {
 			return GroupMember{}, false, ErrNotFound
 		}
 		return GroupMember{}, false, fmt.Errorf("set monitoring group member: %w", err)
 	}
-	return GroupMember{
-		OrgID: row.OrgID, GroupID: row.GroupID, HostID: row.HostID, Mode: MemberMode(row.Mode), UpdatedAt: row.UpdatedAt,
-	}, row.Changed, nil
+	if err := tx.Commit(ctx); err != nil {
+		return GroupMember{}, false, fmt.Errorf("set monitoring group member: %w", err)
+	}
+	return toGroupMember(row), changed, nil
 }
 
 // DeleteGroupMember implements Store; ErrNotFound when the host has no
