@@ -693,3 +693,50 @@ func TestToldTiesAWokenStepToItsRoute(t *testing.T) {
 		t.Errorf("the route whose step reached nobody at the same instant: Woke = true, want false")
 	}
 }
+
+// TestToldMatchesALegacyEventOnItsPosition pins the position predicate and
+// the fallback for an escalated event an older manager wrote without a
+// route_id (fix round 1, findings 1 and 2). At one instant route X's step 2
+// reached a channel and route Y's step 1 reached nobody (X steps at +10 and
+// +20, Y at +20): X is woken through the fallback, and Y is not, because
+// X's event names position 2.
+func TestToldMatchesALegacyEventOnItsPosition(t *testing.T) {
+	d := testdb.Open(t)
+	ctx := context.Background()
+	org := seedOrg(t, d)
+	ch := seedChannel(t, d, org)
+	alert := seedOpenAlert(t, d, org, seedHost(t, d, org))
+	x := seedRouteWithSteps(t, d, org, []alertroutes.Step{{Position: 1, Delay: 10 * time.Minute}, {Position: 2, Delay: 10 * time.Minute}})
+	y := seedRouteWithSteps(t, d, org, []alertroutes.Step{{Position: 1, Delay: 20 * time.Minute}})
+	base := time.Now().UTC().Truncate(time.Second)
+	at := base.Add(20 * time.Minute)
+	for _, r := range []uuid.UUID{x, y} {
+		mustClaim(t, d, org, alert, r, 0, base)
+	}
+	mustClaim(t, d, org, alert, x, 1, base.Add(10*time.Minute))
+	mustClaim(t, d, org, alert, x, 2, at)
+	mustClaim(t, d, org, alert, y, 1, at)
+	for _, p := range []string{
+		`{"position": 2, "channels": ["` + ch.String() + `"]}`,
+		`{"position": 1, "channels": []}`,
+	} {
+		if _, err := d.Pool().Exec(ctx, `
+			INSERT INTO alert_events (org_id, alert_id, at, kind, payload)
+			VALUES ($1, $2, $3, 'escalated', $4::jsonb)`, org, alert, at, p); err != nil {
+			t.Fatalf("insert legacy escalated event: %v", err)
+		}
+	}
+	tx := beginTx(t, d)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	got, err := alertroutes.NewSQLStore(d).Told(ctx, tx, org, alert)
+	if err != nil {
+		t.Fatalf("Told: %v", err)
+	}
+	if !got[x].Woke {
+		t.Errorf("route X, whose step 2 reached a channel: Woke = false, want true")
+	}
+	if got[y].Woke {
+		t.Errorf("route Y, whose step 1 reached nobody at the same instant: Woke = true, want false")
+	}
+}
