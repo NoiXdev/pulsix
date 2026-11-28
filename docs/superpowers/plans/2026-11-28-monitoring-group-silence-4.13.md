@@ -36,19 +36,19 @@
 
 ## Task 1: `GroupsForHost` through the resolve cache
 **Files:** `internal/checks/groups.go`, `internal/checks/resolve_cache.go`, `internal/checks/resolve_evaluation_test.go`.
-- [ ] Failing test, then `GroupsForHost` reads `cachedResolveInputs` when the cache is on. Commit `perf(checks): read monitoring-group membership through the resolve cache`.
+- [x] Failing test, then `GroupsForHost` reads `cachedResolveInputs` when the cache is on. Commit `perf(checks): read monitoring-group membership through the resolve cache`.
 
 ## Task 2: Resolve monitoring-group windows in the alerts store
 **Files:** `internal/db/queries/alerts.sql` (+ `sqlc generate`), `internal/alerts/store_sql_read.go`, `store_sql_coverage.go`, `store_sql.go` (port, setter), `internal/alerts/store_sql_group_test.go` (new), `internal/alertroutes/follow.go`, `internal/app/app.go`, `internal/api/apitest/apitest.go`.
-- [ ] Failing integration tests, then the query's candidates and target host, the post-filter shared by both readers, the port and its wiring. Commit `feat(alerts): mute the hosts a monitoring-group window's selector matches`.
+- [x] Failing integration tests, then the query's candidates and target host, the post-filter shared by both readers, the port and its wiring. Commit `feat(alerts): mute the hosts a monitoring-group window's selector matches`.
 
 ## Task 3: API
 **Files:** `internal/api/maintenance_handlers.go`, `calendar_handlers.go`, `internal/api/maintenance_group_test.go` (new).
-- [ ] Failing API test, then the enums. Commit `feat(api): accept monitoring-group maintenance and silence windows`.
+- [x] Failing API test, then the enums. Commit `feat(api): accept monitoring-group maintenance and silence windows`.
 
 ## Task 4: GUI
 **Files:** `web/src/api/schema.d.ts` (generated), `web/src/features/maintenance/WindowDialog.tsx`, `time.ts`, `web/src/i18n/{en,de}/maintenance.ts`, tests.
-- [ ] Failing tests, then the kind, its group picker and hint, the list label. Commit `feat(web): target a monitoring group from the window dialog`.
+- [x] Failing tests, then the kind, its group picker and hint, the list label. Commit `feat(web): target a monitoring group from the window dialog`.
 
 ## Task 5: Docs
-- [ ] Backlog 4.13 → done, 4.1/4.10/4.11 notes; `docs/upgrades.md`. Commit `docs: backlog 4.13 done`.
+- [x] Backlog 4.13 → done, 4.1/4.10/4.11 notes; `docs/upgrades.md`. Commit `docs: backlog 4.13 done`.

@@ -2580,6 +2580,20 @@ file turned the page on.
   reading. An agent whose correct clock steps back by some amount keeps its last reading
   current until its clock passes that reading again: up to that amount, at most an hour
   (older readings are refused as implausible).
+- **Maintenance and silence windows can target a monitoring group (backlog 4.13, no
+  migration):** migration 00050 already admits the target kind; the API and the window
+  dialog now offer it. Such a window mutes the alerts of the hosts the group's tag selector
+  matches at the moment an alert is judged (an alert list or detail, a notification, an
+  escalation step), so a host tagged into the group later is muted and one tagged out no
+  longer is; an unmonitored host the selector matches counts. It pauses no scheduled run,
+  as a cluster window does not. Deleting the group deletes its windows. The membership is
+  read through the check resolution's per-organization cache (backlog 3.19), which the
+  alert routes' group lookup now uses too: one token read per lookup, the selectors
+  expanded again only after a tag, host or group change. **Skew:** an older manager
+  still running during a rolling upgrade refuses the kind in its API and ignores such
+  windows when it mutes, so an alert muted only through a monitoring-group window can
+  still be notified from that manager until it is replaced. Create such windows after
+  every manager runs this release.
 
 ## Roll order
 
