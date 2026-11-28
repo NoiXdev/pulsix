@@ -225,6 +225,13 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 // once whatever the delivery window says: whoever was told hears the
 // all-clear, and a window holds only the announcement (plan R15). The
 // request is read only when someone was told.
+//
+// Two short transactions, and the reads between them on their own: a
+// read inside a transaction would ask the pool for a second connection
+// while the transaction holds one, and a few follow-ups at once exhaust a
+// small pool that way (fix round 2, N1; the hazard internal/notify's
+// Outbox doc and inventory's UpdateGroup record). A crash between the two
+// loses the follow-up, as at-most-once already allows (plan R7).
 func (n *Notifier) close(ctx context.Context, ref Ref) error {
 	switch ref.Status {
 	case runrequests.StatusApproved, runrequests.StatusRejected, runrequests.StatusExpired:
@@ -232,13 +239,13 @@ func (n *Notifier) close(ctx context.Context, ref Ref) error {
 		return nil
 	}
 	ctx = db.WithOrgScope(ctx, ref.OrgID)
-	return n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
+	var told []uuid.UUID
+	err := n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
 		withdrawn, err := n.outbox.Withdraw(ctx, tx, ref.OrgID, waitingKey(ref.ID))
 		if err != nil {
 			return err
 		}
-		told, err := n.outbox.ChannelsOf(ctx, tx, ref.OrgID, waitingKey(ref.ID))
-		if err != nil {
+		if told, err = n.outbox.ChannelsOf(ctx, tx, ref.OrgID, waitingKey(ref.ID)); err != nil {
 			return err
 		}
 		for ch, attempted := range withdrawn {
@@ -246,20 +253,23 @@ func (n *Notifier) close(ctx context.Context, ref Ref) error {
 				told = append(told, ch)
 			}
 		}
-		if len(told) == 0 {
-			return nil
-		}
-		slices.SortFunc(told, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-		r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
-		if err != nil {
-			return fmt.Errorf("read the request: %w", err)
-		}
-		// The end the claim saw, by the database's clock (plan R12).
-		r.Status = ref.Status
-		ev, err := n.event(ctx, r, notify.EventRunRequestClosed, nil)
-		if err != nil {
-			return err
-		}
+		return nil
+	})
+	if err != nil || len(told) == 0 {
+		return err
+	}
+	slices.SortFunc(told, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
+	if err != nil {
+		return fmt.Errorf("read the request: %w", err)
+	}
+	// The end the claim saw, by the database's clock (plan R12).
+	r.Status = ref.Status
+	ev, err := n.event(ctx, r, notify.EventRunRequestClosed, nil)
+	if err != nil {
+		return err
+	}
+	return n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
 		return n.outbox.EnqueueAt(ctx, tx, ref.OrgID, closedKey(ref.ID), ev, told, n.now())
 	})
 }

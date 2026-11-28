@@ -445,3 +445,65 @@ func TestSQLTwoManagersTakeEachRequestOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestSQLDecidedDoesNotStarveThePool pins fix round 2's N1: a follow-up
+// must never ask the pool for a second connection while its own
+// transaction holds one. With a pool of two and four decisions followed
+// up at once, a close that read the request inside its transaction left
+// every connection held by a transaction waiting for another, until the
+// 10 s DecidedTimeout lost the follow-ups (the hazard
+// inventory/concurrency_test.go pins for UpdateGroup).
+func TestSQLDecidedDoesNotStarveThePool(t *testing.T) {
+	w := newSQLWorld(t, "rrn-pool")
+	if _, err := w.settings.Set(w.ctx, w.org, requestnotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]uuid.UUID, 4)
+	for i := range ids {
+		ids[i] = w.request(t, time.Hour)
+	}
+	w.tick(t)
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1`, w.org); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, err := w.svc.Reject(w.ctx, w.org, id, w.user); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	small, err := db.OpenAsRole(bg, testdb.URL(t)+"&pool_max_conns=2", "pulsix_app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer small.Close()
+	svc := runrequests.NewService(runrequests.NewSQLStore(small), twoTargets{}, nil, nil, nil, nil, time.Now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
+	n := requestnotify.NewNotifier(requestnotify.NewSQLStore(small), svc, notify.NewOutbox(small, "https://pulsix.example.test", time.Now, rand.Reader, nil),
+		oncall.NewSQLStore(small), "https://pulsix.example.test", time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	began := time.Now()
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			n.Decided(w.ctx, w.org, id)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("four follow-ups on a pool of two took %v", took)
+	}
+	closed := 0
+	for _, d := range w.deliveries(t) {
+		if d.kind == "run_request.closed" {
+			closed++
+		}
+	}
+	if closed != len(ids) {
+		t.Fatalf("%d follow-ups queued, want %d", closed, len(ids))
+	}
+}
