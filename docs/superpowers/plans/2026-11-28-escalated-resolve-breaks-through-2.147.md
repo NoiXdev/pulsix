@@ -26,7 +26,7 @@
 - Routes with no fired step keep holding (`TestAResolveWithoutAFiredStepStaysHeld`), and a step that reached nobody does not count (`TestAStepThatReachedNobodyDoesNotBreakThrough`).
 - An acknowledgement after a fired step breaks through (`TestAnAcknowledgementAfterAStepFiredBreaksThrough`); an event held before the step fired is released on the next tick (`TestAHeldEventIsReleasedOnceAStepFires`).
 - A maintenance window still holds it (`TestMaintenanceStillHoldsAResolveAfterAStepFired`).
-- The store read: woke only for a step with a non-empty `escalated` event at its own instant and position (`TestToldIsScopedToOrganizationAndBase` extended, escalate_sql_test.go).
+- The store read: woke only for a step with a non-empty `escalated` event at its own instant and position (`TestToldReportsWhichRoutesAStepWoke`, escalate_sql_test.go; `TestToldIsScopedToOrganizationAndBase` adapted to `ToldRoute`).
 
 ## Task 1: The ledger read reports which steps woke somebody
 **Files:** `internal/db/queries/alert_escalations.sql` (+ sqlc), `internal/alertroutes/{escalate_sql.go,escalate_sql_test.go,follow_resolve.go}`.

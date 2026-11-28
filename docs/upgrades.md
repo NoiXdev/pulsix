@@ -1594,6 +1594,16 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
+  2.147, owner decision, no migration):** once an escalation step of a route has reached a
+  channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
+  messages for the alert cross its shut delivery window and go out immediately, to the
+  step's channels and the route's own, instead of being held (and, for an alert that
+  closed, dropped). Expect such messages outside a route's hours from now on; a maintenance
+  window or silence still holds them. Routes whose ladder never reached anybody behave as
+  before. While managers of both versions run, a tick an older manager takes holds the event
+  as before, and a held event of an alert that closed is still retired unsent; downgrading
+  restores the old behaviour.
 - **The agent replaces secret values before it sends anything (backlog 3.132, owner
   decision, no migration):** every value of a secret field in the agent's own `agent.yaml`
   that is 4 characters or longer is replaced by `[secret]` in check results (item, label and
