@@ -418,10 +418,28 @@ func (s *Service) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, err
 // Requires WithMatcher if orgID has any monitoring groups, exactly like
 // ResolveHost; an organization with none needs no matcher, also like
 // ResolveHost. Order is not significant — same contract as ListGroups.
+//
+// With WithResolveCache the bundle is the cached one (backlog 4.13): the
+// organization's token is read on every call and the selectors expanded
+// only when it moved or the inputs aged out. Alert routing and alert
+// muting ask this per alert, and the token covers everything a selector
+// reads (host tags, hosts, the groups themselves). Membership is the
+// selector's matches alone, unmonitored hosts included; 4.1's manual
+// members and exclusions, once they exist, extend groupHosts and so reach
+// every reader of this method at once.
 func (s *Service) GroupsForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]Group, error) {
-	bundle, err := s.loadResolveBundle(ctx, orgID)
-	if err != nil {
-		return nil, err
+	var bundle *resolveBundle
+	if s.resolveCache != nil {
+		in, err := s.cachedResolveInputs(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		bundle = in.bundle
+	} else {
+		var err error
+		if bundle, err = s.loadResolveBundle(ctx, orgID); err != nil {
+			return nil, err
+		}
 	}
 	var out []Group
 	for _, g := range bundle.groups {

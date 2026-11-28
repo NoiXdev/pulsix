@@ -105,3 +105,55 @@ func TestResolveForEvaluationSeesAWriteAtOnce(t *testing.T) {
 		t.Fatalf("db after its tag moved it into web: %v in %v, want cpu and disk in web", keysOf(got), groups)
 	}
 }
+
+// groupIDs is GroupsForHost's answer as ids.
+func (f *cacheFixture) groupIDs(t *testing.T, host uuid.UUID) []uuid.UUID {
+	t.Helper()
+	groups, err := f.svc.GroupsForHost(ctx, f.org, host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]uuid.UUID, len(groups))
+	for i, g := range groups {
+		ids[i] = g.ID
+	}
+	return ids
+}
+
+// TestGroupsForHostReadsTheResolveCache (backlog 4.13): the mute and
+// routing paths ask GroupsForHost per alert, so with the cache it expands
+// the organization's selectors once per generation, and a tag write that
+// moves the token is seen by the very next call.
+func TestGroupsForHostReadsTheResolveCache(t *testing.T) {
+	f := evaluationFixture(t, true)
+	for range 10 {
+		if got := f.groupIDs(t, f.web); len(got) != 1 {
+			t.Fatalf("web's groups = %v, want web", got)
+		}
+		if got := f.groupIDs(t, f.db); len(got) != 0 {
+			t.Fatalf("db's groups = %v, want none", got)
+		}
+	}
+	if f.matcher.calls != 1 || f.gens.calls != 20 {
+		t.Fatalf("cached: expansions %d, token reads %d over 20 calls; want 1 and 20", f.matcher.calls, f.gens.calls)
+	}
+	f.matcher.bySelector["role=web"] = []uuid.UUID{f.web, f.db}
+	f.gens.write(f.org)
+	if got := f.groupIDs(t, f.db); len(got) != 1 {
+		t.Fatalf("db after its tag moved it into web: %v, want web", got)
+	}
+	// An unmonitored host's groups are its selector matches too (4.30).
+	f.matcher.bySelector["role=web"] = []uuid.UUID{f.idle}
+	f.gens.write(f.org)
+	if got := f.groupIDs(t, f.idle); len(got) != 1 {
+		t.Fatalf("unmonitored host's groups = %v, want web", got)
+	}
+
+	u := evaluationFixture(t, false)
+	for range 3 {
+		u.groupIDs(t, u.web)
+	}
+	if u.matcher.calls != 3 {
+		t.Fatalf("uncached: expansions %d over 3 calls, want 3", u.matcher.calls)
+	}
+}
