@@ -8,6 +8,7 @@ import { VersionSkewBadge } from '../workers/VersionSkewBadge.tsx';
 import { ConfigVersionBadge } from '../agents/ConfigVersionBadge.tsx';
 import { AddAgentDialog } from '../agents/AddAgentDialog.tsx';
 import { useT } from '../../i18n/useT.ts';
+import { useFormat } from '../../i18n/format.ts';
 import { useRevokeAgentCommand } from '../agents/useRevokeAgentCommand.ts';
 
 /** HostAgentCard shows the agent running on this host (v0.3a, spec §8):
@@ -17,6 +18,7 @@ import { useRevokeAgentCommand } from '../agents/useRevokeAgentCommand.ts';
  * which is a state to render, not an error. */
 export function HostAgentCard({ org, hostId, hostName, zoneId, canWrite }: { org: string; hostId: string; hostName: string; zoneId?: string; canWrite: boolean }) {
   const t = useT();
+  const fmt = useFormat();
   const query = useHostAgent(org, hostId);
   const revoke = useRevokeAgentCommand(org);
   const agent = query.data?.agent;
@@ -90,6 +92,26 @@ export function HostAgentCard({ org, hostId, hostName, zoneId, canWrite }: { org
               <span className="text-right">{t.hosts.agent.statusPageModes[agent.status_page]}</span>
             </div>
           )}
+          {/* Backlog 3.27: what the agent dropped from its disconnect
+              buffers since it started. Absent is "not reported" (an agent
+              too old to count, or no heartbeat yet), never zero; a restart
+              shows as a later start with the counts begun again. */}
+          <div className="flex justify-between gap-2">
+            <span className="shrink-0 text-muted-foreground">{t.hosts.agent.drops}</span>
+            {!agent.result_drops && <span className="text-right text-muted-foreground">{t.hosts.agent.dropsUnknown}</span>}
+            {agent.result_drops && agent.result_drops.check_results + agent.result_drops.probe_results === 0 && (
+              <span className="text-right">{t.hosts.agent.dropsNone(fmt.dateTime(agent.result_drops.since))}</span>
+            )}
+            {agent.result_drops && agent.result_drops.check_results + agent.result_drops.probe_results > 0 && (
+              <span className="text-right text-[var(--px-warn)]" data-dropped>
+                {t.hosts.agent.dropsSome(
+                  fmt.number(agent.result_drops.check_results),
+                  fmt.number(agent.result_drops.probe_results),
+                  fmt.dateTime(agent.result_drops.since),
+                )}
+              </span>
+            )}
+          </div>
           <div className="flex flex-col gap-1">
             <div className="flex justify-between gap-2">
               <span className="text-muted-foreground">{t.hosts.agent.secrets}</span>

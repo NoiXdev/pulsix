@@ -71,6 +71,23 @@ type agentDTO struct {
 	// StatusPage is the agent's last heartbeat report on its local status
 	// page (backlog 3.132); null when it never reported one.
 	StatusPage *string `json:"status_page" nullable:"true" enum:"off,loopback,network,failed" doc:"Whether the agent's local status page is on: off; loopback (on, reachable from the host itself only); network (on, reachable over the network with a token, over HTTPS); failed (its local configuration asks for it, but the settings are refused or the page could not start — the agent's log says why). Null when unknown (an agent too old to report it, or no heartbeat yet). The address, port and token are never reported"`
+	// ResultDrops and LastCheckLoss are what the agent last reported it
+	// dropped from its disconnect buffers (backlog 3.27); omitted when it
+	// never reported, which is not zero (huma has no nullable object).
+	ResultDrops   *agentResultDropsDTO `json:"result_drops,omitempty" doc:"The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since later than before means the agent restarted and counts again from zero"`
+	LastCheckLoss *agentCheckLossDTO   `json:"last_check_loss,omitempty" doc:"The agent's latest loss of the host's own check results: how many, and the oldest and newest of their timestamps — the gap they leave in the host's graphs. Kept across agent restarts until a later loss replaces it; omitted when none was reported"`
+}
+
+type agentResultDropsDTO struct {
+	Since        time.Time `json:"since" doc:"When the agent process started counting (the agent's clock)"`
+	CheckResults int64     `json:"check_results" minimum:"0" doc:"The host's own check results dropped since then"`
+	ProbeResults int64     `json:"probe_results" minimum:"0" doc:"Probe results for other hosts' synthetic checks dropped since then"`
+}
+
+type agentCheckLossDTO struct {
+	Count  int64     `json:"count" minimum:"1"`
+	Oldest time.Time `json:"oldest" doc:"The oldest dropped sample's own timestamp (the agent's clock)"`
+	Newest time.Time `json:"newest" doc:"The newest dropped sample's own timestamp (the agent's clock)"`
 }
 
 type agentTokenDTO struct {
@@ -162,6 +179,12 @@ func toAgentDTO(v agents.View, managerVersion string) agentDTO {
 		if dto.SecretNames == nil {
 			dto.SecretNames = []string{}
 		}
+	}
+	if d := v.Drops; d != nil {
+		dto.ResultDrops = &agentResultDropsDTO{Since: d.Since, CheckResults: d.CheckResults, ProbeResults: d.ProbeResults}
+	}
+	if l := v.LastCheckLoss; l != nil {
+		dto.LastCheckLoss = &agentCheckLossDTO{Count: l.Count, Oldest: l.Oldest, Newest: l.Newest}
 	}
 	if v.LocalChecks.Known {
 		dto.LocalCheckProblems = v.LocalChecks.Problems
