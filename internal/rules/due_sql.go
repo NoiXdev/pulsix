@@ -403,7 +403,7 @@ func (s *EvalSQLStore) Apply(ctx context.Context, d Due, res Result) error {
 	for _, t := range res.Dropped {
 		if err := q.DeleteCheckState(ctx, gen.DeleteCheckStateParams{
 			OrgID: d.OrgID, HostID: d.HostID,
-			CheckKey: t.CheckKey, Item: t.Item, Metric: t.Metric,
+			CheckKey: t.CheckKey, Item: t.Item, Metric: t.Metric, Vantage: t.Vantage,
 		}); err != nil {
 			return fmt.Errorf("delete dropped check state: %w", err)
 		}
@@ -427,7 +427,7 @@ func (s *EvalSQLStore) Apply(ctx context.Context, d Due, res Result) error {
 		}
 		if err := q.UpsertCheckState(ctx, gen.UpsertCheckStateParams{
 			OrgID: d.OrgID, HostID: d.HostID,
-			CheckKey: st.Tuple.CheckKey, Item: st.Tuple.Item, Metric: st.Tuple.Metric,
+			CheckKey: st.Tuple.CheckKey, Item: st.Tuple.Item, Metric: st.Tuple.Metric, Vantage: st.Tuple.Vantage,
 			State: string(st.State), Since: st.Since, RuleID: db.NullUUID(st.RuleID),
 			LastValue: st.LastValue, LastLabel: st.LastLabel,
 			CandidateState: candidate, CandidateSince: candidateSince,
@@ -440,7 +440,7 @@ func (s *EvalSQLStore) Apply(ctx context.Context, d Due, res Result) error {
 	for _, ch := range res.Changes {
 		if err := q.InsertCheckStateChange(ctx, gen.InsertCheckStateChangeParams{
 			At: ch.At, OrgID: d.OrgID, HostID: d.HostID,
-			CheckKey: ch.Tuple.CheckKey, Item: ch.Tuple.Item, Metric: ch.Tuple.Metric,
+			CheckKey: ch.Tuple.CheckKey, Item: ch.Tuple.Item, Metric: ch.Tuple.Metric, Vantage: ch.Tuple.Vantage,
 			FromState: string(ch.From), ToState: string(ch.To),
 			RuleID: db.NullUUID(ch.RuleID), Value: ch.Value, Label: ch.Label,
 		}); err != nil {

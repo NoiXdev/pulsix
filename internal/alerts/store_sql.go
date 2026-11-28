@@ -302,7 +302,7 @@ func toAlert(r gen.Alert) Alert {
 		OrgID: r.OrgID,
 		Subject: Subject{
 			HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
-			CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
+			CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage,
 		},
 
 		OpenedAt:          r.OpenedAt,
@@ -348,7 +348,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 			OrgID: r.OrgID,
 			Subject: Subject{
 				HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
-				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
+				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage,
 			},
 			OpenedAt:          r.OpenedAt,
 			Severity:          rules.State(r.Severity),
@@ -373,6 +373,7 @@ func toAlertFromGetRow(r gen.GetAlertRow) AlertWithHost {
 		},
 		HostName:         r.HostName,
 		ClusterName:      r.ClusterName,
+		VantageName:      r.VantageName,
 		StandaloneHostID: r.StandaloneHostID,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
 	}
@@ -385,7 +386,7 @@ func toAlertFromListRow(r gen.ListAlertsRow) AlertWithHost {
 			OrgID: r.OrgID,
 			Subject: Subject{
 				HostID: db.UUIDOrNil(r.HostID), ClusterID: db.UUIDOrNil(r.ClusterID), Scope: Scope(r.Scope),
-				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric,
+				CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage,
 			},
 			OpenedAt:          r.OpenedAt,
 			Severity:          rules.State(r.Severity),
@@ -410,6 +411,7 @@ func toAlertFromListRow(r gen.ListAlertsRow) AlertWithHost {
 		},
 		HostName:         r.HostName,
 		ClusterName:      r.ClusterName,
+		VantageName:      r.VantageName,
 		AgentLastContact: unlessEpoch(r.AgentLastContact),
 	}
 }

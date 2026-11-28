@@ -20,7 +20,7 @@
 -- to break a tie.
 SELECT * FROM alerts
 WHERE org_id = @org_id AND host_id = @host_id::uuid AND cluster_id IS NULL AND closed_at IS NULL
-ORDER BY scope, check_key, item, metric;
+ORDER BY scope, check_key, item, metric, vantage;
 
 -- name: InsertAlert :one
 -- ActionOpen: a brand new row, never an update of a closed one — the
@@ -57,17 +57,17 @@ ORDER BY scope, check_key, item, metric;
 -- executor captured it for this opening (internal/alerts' captureDetails);
 -- NULL when there is none.
 INSERT INTO alerts (
-  org_id, host_id, scope, check_key, item, metric,
+  org_id, host_id, scope, check_key, item, metric, vantage,
   opened_at, severity, peak_severity, was_flapping, severity_changed_at, detail,
   acknowledged_at, acknowledged_by, acknowledged_severity, ack_note,
   snoozed_until, snooze_until_change, continues_alert_id
 ) VALUES (
-  @org_id, @host_id::uuid, @scope, @check_key, @item, @metric,
+  @org_id, @host_id::uuid, @scope, @check_key, @item, @metric, @vantage,
   @opened_at, @severity, @severity,
   COALESCE(
     (SELECT flapping FROM check_states s
      WHERE @scope::text = 'tuple' AND s.org_id = @org_id AND s.host_id = @host_id::uuid
-       AND s.check_key = @check_key AND s.item = @item AND s.metric = @metric),
+       AND s.check_key = @check_key AND s.item = @item AND s.metric = @metric AND s.vantage = @vantage),
     false),
   @opened_at, sqlc.narg(detail),
   sqlc.narg(acknowledged_at), sqlc.narg(acknowledged_by), sqlc.narg(acknowledged_severity), @ack_note,
@@ -83,10 +83,10 @@ RETURNING id;
 -- forgotten to leave an older stale one alone. alerts_host_closed_idx
 -- (migration 00120) bounds the read to the host's recent closes; the
 -- id tie-break makes the pick deterministic for two closes at one instant.
-SELECT DISTINCT ON (check_key, item, metric) * FROM alerts
+SELECT DISTINCT ON (check_key, item, metric, vantage) * FROM alerts
 WHERE org_id = @org_id AND host_id = @host_id::uuid AND cluster_id IS NULL AND scope = 'tuple'
   AND closed_at IS NOT NULL AND closed_at >= @since::timestamptz
-ORDER BY check_key, item, metric, closed_at DESC, id DESC;
+ORDER BY check_key, item, metric, vantage, closed_at DESC, id DESC;
 
 -- name: RaiseAlertSeverity :one
 -- The brief's own statement, verbatim, plus v0.4d's own fourth SET target.
@@ -252,7 +252,7 @@ WITH swept AS (
     AND NOT EXISTS (
       SELECT 1 FROM check_states s
       WHERE s.org_id = a.org_id AND s.host_id = a.host_id AND s.check_key = a.check_key
-        AND s.item = a.item AND s.metric = a.metric)
+        AND s.item = a.item AND s.metric = a.metric AND s.vantage = a.vantage)
   RETURNING id, org_id
 )
 INSERT INTO alert_events (org_id, alert_id, at, kind)
@@ -335,6 +335,7 @@ SELECT org_id, id, @now, 'closed' FROM forgotten;
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
        COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE(vh.name, '')::text AS vantage_name,
        COALESCE((SELECT sn.host_id FROM virt_nodes sn
          WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
          '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id
@@ -342,6 +343,7 @@ FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE a.org_id = @org_id AND a.id = @id;
 
 -- name: ListAlerts :many
@@ -386,11 +388,13 @@ WHERE a.org_id = @org_id AND a.id = @id;
 -- agent_last_contact is GetAlert's own (see there).
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
-       COALESCE(c.name, '')::text AS cluster_name
+       COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE(vh.name, '')::text AS vantage_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE a.org_id = @org_id
   AND (sqlc.narg(open)::boolean IS NULL
        OR (sqlc.narg(open)::boolean AND a.closed_at IS NULL)
@@ -431,11 +435,13 @@ LIMIT sqlc.arg(row_limit);
 -- hosts; a closed alert never is, the same rule Service.suppression applies.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
-       COALESCE(c.name, '')::text AS cluster_name
+       COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE(vh.name, '')::text AS vantage_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE a.org_id = sqlc.arg(org_id)
   AND (sqlc.narg(open)::boolean IS NULL
        OR (sqlc.narg(open)::boolean AND a.closed_at IS NULL)
@@ -471,11 +477,13 @@ OFFSET sqlc.arg(row_offset) LIMIT sqlc.arg(row_limit);
 -- pages are disjoint.
 SELECT a.*, COALESCE(h.name, '')::text AS host_name,
        COALESCE(ag.last_seen, ag.created_at, 'epoch')::timestamptz AS agent_last_contact,
-       COALESCE(c.name, '')::text AS cluster_name
+       COALESCE(c.name, '')::text AS cluster_name,
+       COALESCE(vh.name, '')::text AS vantage_name
 FROM alerts a
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN host_agents ag ON ag.org_id = a.org_id AND ag.host_id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 CROSS JOIN LATERAL (SELECT CASE a.severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS tracked,
   CASE a.peak_severity WHEN 'crit' THEN 3 WHEN 'warn' THEN 2 WHEN 'unknown' THEN 1 ELSE 0 END AS peak) r
 WHERE a.org_id = sqlc.arg(org_id)
@@ -579,7 +587,7 @@ SELECT * FROM alert_events WHERE org_id = @org_id AND alert_id = @alert_id ORDER
 -- no order left worth specifying.
 SELECT * FROM check_state_changes
 WHERE org_id = @org_id AND host_id = @host_id AND check_key = @check_key AND item = @item AND metric = @metric
-  AND at >= @from_at AND at <= @to_at
+  AND vantage = @vantage AND at >= @from_at AND at <= @to_at
 ORDER BY at, from_state, to_state;
 
 -- name: ListMaintenanceWindowsForTarget :many

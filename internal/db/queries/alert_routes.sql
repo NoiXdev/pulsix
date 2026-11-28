@@ -226,11 +226,13 @@ SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE((SELECT sn.host_id FROM virt_nodes sn
          WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
          '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
-       a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
+       a.check_key, a.item, a.metric, a.vantage, COALESCE(vh.name, '')::text AS vantage_name,
+       a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 --
 -- The anti-join names the organization on BOTH sides. Migration 00053
 -- made a ledger row whose org_id disagrees with its event's impossible —
@@ -278,13 +280,15 @@ SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE((SELECT sn.host_id FROM virt_nodes sn
          WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
          '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
-       a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
+       a.check_key, a.item, a.metric, a.vantage, COALESCE(vh.name, '')::text AS vantage_name,
+       a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.id = ae.alert_id
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE s.org_id = @org_id AND s.state IN ('suppressed', 'deferred') AND a.closed_at IS NULL
 ORDER BY ae.at, ae.id
 LIMIT @lim;

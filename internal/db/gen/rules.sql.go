@@ -134,14 +134,15 @@ func (q *Queries) ClaimDueEvalCursors(ctx context.Context, lim int32) ([]ClaimDu
 }
 
 const countStateChangesInFlappingWindow = `-- name: CountStateChangesInFlappingWindow :many
-SELECT c.check_key, c.item, c.metric, count(*)::bigint AS change_count
+SELECT c.check_key, c.item, c.metric, c.vantage, count(*)::bigint AS change_count
 FROM check_state_changes c
 LEFT JOIN check_states s
   ON s.host_id = c.host_id AND s.check_key = c.check_key AND s.item = c.item AND s.metric = c.metric
+  AND s.vantage = c.vantage
 WHERE c.org_id = $1 AND c.host_id = $2
   AND c.at >= now() - $3::interval
   AND (s.unmeasured_at IS NULL OR c.at > s.unmeasured_at)
-GROUP BY c.check_key, c.item, c.metric
+GROUP BY c.check_key, c.item, c.metric, c.vantage
 `
 
 type CountStateChangesInFlappingWindowParams struct {
@@ -154,6 +155,7 @@ type CountStateChangesInFlappingWindowRow struct {
 	CheckKey    string `json:"check_key"`
 	Item        string `json:"item"`
 	Metric      string `json:"metric"`
+	Vantage     string `json:"vantage"`
 	ChangeCount int64  `json:"change_count"`
 }
 
@@ -184,6 +186,7 @@ func (q *Queries) CountStateChangesInFlappingWindow(ctx context.Context, arg Cou
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,
+			&i.Vantage,
 			&i.ChangeCount,
 		); err != nil {
 			return nil, err
@@ -197,10 +200,10 @@ func (q *Queries) CountStateChangesInFlappingWindow(ctx context.Context, arg Cou
 }
 
 const countStateChangesSince = `-- name: CountStateChangesSince :many
-SELECT check_key, item, metric, count(*)::bigint AS change_count
+SELECT check_key, item, metric, vantage, count(*)::bigint AS change_count
 FROM check_state_changes
 WHERE org_id = $1 AND host_id = $2 AND at >= $3
-GROUP BY check_key, item, metric
+GROUP BY check_key, item, metric, vantage
 `
 
 type CountStateChangesSinceParams struct {
@@ -213,6 +216,7 @@ type CountStateChangesSinceRow struct {
 	CheckKey    string `json:"check_key"`
 	Item        string `json:"item"`
 	Metric      string `json:"metric"`
+	Vantage     string `json:"vantage"`
 	ChangeCount int64  `json:"change_count"`
 }
 
@@ -236,6 +240,7 @@ func (q *Queries) CountStateChangesSince(ctx context.Context, arg CountStateChan
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,
+			&i.Vantage,
 			&i.ChangeCount,
 		); err != nil {
 			return nil, err
@@ -251,14 +256,16 @@ func (q *Queries) CountStateChangesSince(ctx context.Context, arg CountStateChan
 const createRule = `-- name: CreateRule :exec
 INSERT INTO check_rules (
   id, org_id, name, enabled, origin, scope, group_id, host_id, item, item_check_key,
+  per_vantage, vantage,
   check_key, metric, severity, mode, ast, clear_ast, source, for_duration,
   created_at, updated_at
 ) VALUES (
   $1, $2, $3, $4, $5,
   $6, $7, $8, $9, $10,
-  $11, $12, $13, $14,
-  $15::jsonb, $16::jsonb, $17, $18,
-  $19, $20
+  $11, $12,
+  $13, $14, $15, $16,
+  $17::jsonb, $18::jsonb, $19, $20,
+  $21, $22
 )
 `
 
@@ -273,6 +280,8 @@ type CreateRuleParams struct {
 	HostID       pgtype.UUID     `json:"host_id"`
 	Item         string          `json:"item"`
 	ItemCheckKey *string         `json:"item_check_key"`
+	PerVantage   bool            `json:"per_vantage"`
+	Vantage      *string         `json:"vantage"`
 	CheckKey     string          `json:"check_key"`
 	Metric       string          `json:"metric"`
 	Severity     string          `json:"severity"`
@@ -302,6 +311,8 @@ func (q *Queries) CreateRule(ctx context.Context, arg CreateRuleParams) error {
 		arg.HostID,
 		arg.Item,
 		arg.ItemCheckKey,
+		arg.PerVantage,
+		arg.Vantage,
 		arg.CheckKey,
 		arg.Metric,
 		arg.Severity,
@@ -340,6 +351,7 @@ const deleteCheckState = `-- name: DeleteCheckState :exec
 DELETE FROM check_states
 WHERE org_id = $1 AND host_id = $2
   AND check_key = $3 AND item = $4 AND metric = $5
+  AND vantage = $6
 `
 
 type DeleteCheckStateParams struct {
@@ -348,6 +360,7 @@ type DeleteCheckStateParams struct {
 	CheckKey string    `json:"check_key"`
 	Item     string    `json:"item"`
 	Metric   string    `json:"metric"`
+	Vantage  string    `json:"vantage"`
 }
 
 // v0.3b-3 Task 5: what Evaluate asks for when an ignored tuple still has a
@@ -364,6 +377,7 @@ func (q *Queries) DeleteCheckState(ctx context.Context, arg DeleteCheckStatePara
 		arg.CheckKey,
 		arg.Item,
 		arg.Metric,
+		arg.Vantage,
 	)
 	return err
 }
@@ -501,7 +515,7 @@ func (q *Queries) GetHostPresence(ctx context.Context, arg GetHostPresenceParams
 }
 
 const getRule = `-- name: GetRule :one
-SELECT id, org_id, name, enabled, origin, scope, group_id, host_id, item, check_key, metric, severity, mode, ast, clear_ast, source, for_duration, created_at, updated_at, item_check_key FROM check_rules WHERE org_id = $1 AND id = $2
+SELECT id, org_id, name, enabled, origin, scope, group_id, host_id, item, check_key, metric, severity, mode, ast, clear_ast, source, for_duration, created_at, updated_at, item_check_key, per_vantage, vantage FROM check_rules WHERE org_id = $1 AND id = $2
 `
 
 type GetRuleParams struct {
@@ -533,17 +547,19 @@ func (q *Queries) GetRule(ctx context.Context, arg GetRuleParams) (CheckRule, er
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ItemCheckKey,
+		&i.PerVantage,
+		&i.Vantage,
 	)
 	return i, err
 }
 
 const insertCheckStateChange = `-- name: InsertCheckStateChange :exec
 INSERT INTO check_state_changes (
-  at, org_id, host_id, check_key, item, metric, from_state, to_state, rule_id, value, label
+  at, org_id, host_id, check_key, item, metric, vantage, from_state, to_state, rule_id, value, label
 ) VALUES (
   $1, $2, $3, $4, $5,
-  $6, $7, $8, $9,
-  $10, $11
+  $6, $7, $8, $9, $10,
+  $11, $12
 )
 `
 
@@ -554,6 +570,7 @@ type InsertCheckStateChangeParams struct {
 	CheckKey  string      `json:"check_key"`
 	Item      string      `json:"item"`
 	Metric    string      `json:"metric"`
+	Vantage   string      `json:"vantage"`
 	FromState string      `json:"from_state"`
 	ToState   string      `json:"to_state"`
 	RuleID    pgtype.UUID `json:"rule_id"`
@@ -573,6 +590,7 @@ func (q *Queries) InsertCheckStateChange(ctx context.Context, arg InsertCheckSta
 		arg.CheckKey,
 		arg.Item,
 		arg.Metric,
+		arg.Vantage,
 		arg.FromState,
 		arg.ToState,
 		arg.RuleID,
@@ -583,9 +601,9 @@ func (q *Queries) InsertCheckStateChange(ctx context.Context, arg InsertCheckSta
 }
 
 const listCheckStates = `-- name: ListCheckStates :many
-SELECT org_id, host_id, check_key, item, metric, state, since, rule_id, last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at, unmeasured_at FROM check_states
+SELECT org_id, host_id, check_key, item, metric, state, since, rule_id, last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at, unmeasured_at, vantage FROM check_states
 WHERE org_id = $1 AND host_id = $2
-ORDER BY check_key, item, metric
+ORDER BY check_key, item, metric, vantage
 `
 
 type ListCheckStatesParams struct {
@@ -624,6 +642,7 @@ func (q *Queries) ListCheckStates(ctx context.Context, arg ListCheckStatesParams
 			&i.Flapping,
 			&i.EvaluatedAt,
 			&i.UnmeasuredAt,
+			&i.Vantage,
 		); err != nil {
 			return nil, err
 		}
@@ -636,7 +655,7 @@ func (q *Queries) ListCheckStates(ctx context.Context, arg ListCheckStatesParams
 }
 
 const listRules = `-- name: ListRules :many
-SELECT id, org_id, name, enabled, origin, scope, group_id, host_id, item, check_key, metric, severity, mode, ast, clear_ast, source, for_duration, created_at, updated_at, item_check_key FROM check_rules
+SELECT id, org_id, name, enabled, origin, scope, group_id, host_id, item, check_key, metric, severity, mode, ast, clear_ast, source, for_duration, created_at, updated_at, item_check_key, per_vantage, vantage FROM check_rules
 WHERE org_id = $1
   AND ($2::text IS NULL OR scope = $2::text)
   AND ($3::text IS NULL OR check_key = $3::text)
@@ -690,6 +709,8 @@ func (q *Queries) ListRules(ctx context.Context, arg ListRulesParams) ([]CheckRu
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ItemCheckKey,
+			&i.PerVantage,
+			&i.Vantage,
 		); err != nil {
 			return nil, err
 		}
@@ -750,10 +771,11 @@ UPDATE check_states s SET unmeasured_at = $1::timestamptz
 FROM (
   SELECT unnest($4::text[]) AS check_key,
          unnest($5::text[]) AS item,
-         unnest($6::text[]) AS metric
+         unnest($6::text[]) AS metric,
+         unnest($7::text[]) AS vantage
 ) u
 WHERE s.org_id = $2 AND s.host_id = $3
-  AND s.check_key = u.check_key AND s.item = u.item AND s.metric = u.metric
+  AND s.check_key = u.check_key AND s.item = u.item AND s.metric = u.metric AND s.vantage = u.vantage
   AND (s.unmeasured_at IS NULL OR s.unmeasured_at <= s.evaluated_at)
   AND $1::timestamptz > s.evaluated_at
 `
@@ -765,6 +787,7 @@ type MarkCheckStatesUnmeasuredParams struct {
 	CheckKeys []string  `json:"check_keys"`
 	Items     []string  `json:"items"`
 	Metrics   []string  `json:"metrics"`
+	Vantages  []string  `json:"vantages"`
 }
 
 // Backlog 4.42: the tuples an evaluation reported unmeasured
@@ -779,7 +802,7 @@ type MarkCheckStatesUnmeasuredParams struct {
 // still cut the flapping count of the state Evaluate carries. The next
 // evaluation with a later moment stamps instead, so every mark on a row was
 // active when it was stamped.
-// The three unnests in the select list expand in lockstep, one row per
+// The four unnests in the select list expand in lockstep, one row per
 // tuple (InsertCheckItems' own shape, items.sql), so one statement marks
 // every tuple of the evaluation; Apply skips it when there is none.
 func (q *Queries) MarkCheckStatesUnmeasured(ctx context.Context, arg MarkCheckStatesUnmeasuredParams) error {
@@ -790,6 +813,7 @@ func (q *Queries) MarkCheckStatesUnmeasured(ctx context.Context, arg MarkCheckSt
 		arg.CheckKeys,
 		arg.Items,
 		arg.Metrics,
+		arg.Vantages,
 	)
 	return err
 }
@@ -882,10 +906,11 @@ UPDATE check_rules
 SET name = $1, enabled = $2, scope = $3,
     group_id = $4, host_id = $5, item = $6,
     item_check_key = $7,
-    check_key = $8, metric = $9, severity = $10,
-    mode = $11, ast = $12::jsonb, clear_ast = $13::jsonb,
-    source = $14, for_duration = $15, updated_at = $16
-WHERE org_id = $17 AND id = $18
+    per_vantage = $8, vantage = $9,
+    check_key = $10, metric = $11, severity = $12,
+    mode = $13, ast = $14::jsonb, clear_ast = $15::jsonb,
+    source = $16, for_duration = $17, updated_at = $18
+WHERE org_id = $19 AND id = $20
 `
 
 type UpdateRuleParams struct {
@@ -896,6 +921,8 @@ type UpdateRuleParams struct {
 	HostID       pgtype.UUID     `json:"host_id"`
 	Item         string          `json:"item"`
 	ItemCheckKey *string         `json:"item_check_key"`
+	PerVantage   bool            `json:"per_vantage"`
+	Vantage      *string         `json:"vantage"`
 	CheckKey     string          `json:"check_key"`
 	Metric       string          `json:"metric"`
 	Severity     string          `json:"severity"`
@@ -923,6 +950,8 @@ func (q *Queries) UpdateRule(ctx context.Context, arg UpdateRuleParams) (int64, 
 		arg.HostID,
 		arg.Item,
 		arg.ItemCheckKey,
+		arg.PerVantage,
+		arg.Vantage,
 		arg.CheckKey,
 		arg.Metric,
 		arg.Severity,
@@ -982,14 +1011,14 @@ func (q *Queries) UpsertCheckHostState(ctx context.Context, arg UpsertCheckHostS
 
 const upsertCheckState = `-- name: UpsertCheckState :exec
 INSERT INTO check_states (
-  org_id, host_id, check_key, item, metric, state, since, rule_id,
+  org_id, host_id, check_key, item, metric, vantage, state, since, rule_id,
   last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at
 ) VALUES (
   $1, $2, $3, $4, $5,
-  $6, $7, $8, $9, $10,
-  $11, $12, $13, $14
+  $6, $7, $8, $9, $10, $11,
+  $12, $13, $14, $15
 )
-ON CONFLICT (host_id, check_key, item, metric) DO UPDATE SET
+ON CONFLICT (host_id, check_key, item, metric, vantage) DO UPDATE SET
   state = excluded.state, since = excluded.since, rule_id = excluded.rule_id,
   last_value = excluded.last_value, last_label = excluded.last_label,
   candidate_state = excluded.candidate_state, candidate_since = excluded.candidate_since,
@@ -1002,6 +1031,7 @@ type UpsertCheckStateParams struct {
 	CheckKey       string             `json:"check_key"`
 	Item           string             `json:"item"`
 	Metric         string             `json:"metric"`
+	Vantage        string             `json:"vantage"`
 	State          string             `json:"state"`
 	Since          time.Time          `json:"since"`
 	RuleID         pgtype.UUID        `json:"rule_id"`
@@ -1029,6 +1059,7 @@ func (q *Queries) UpsertCheckState(ctx context.Context, arg UpsertCheckStatePara
 		arg.CheckKey,
 		arg.Item,
 		arg.Metric,
+		arg.Vantage,
 		arg.State,
 		arg.Since,
 		arg.RuleID,

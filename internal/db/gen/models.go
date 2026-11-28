@@ -110,6 +110,7 @@ type Alert struct {
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
 	ClusterID            pgtype.UUID        `json:"cluster_id"`
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
+	Vantage              string             `json:"vantage"`
 }
 
 type AlertEscalation struct {
@@ -347,6 +348,8 @@ type CheckRule struct {
 	CreatedAt    time.Time       `json:"created_at"`
 	UpdatedAt    time.Time       `json:"updated_at"`
 	ItemCheckKey *string         `json:"item_check_key"`
+	PerVantage   bool            `json:"per_vantage"`
+	Vantage      *string         `json:"vantage"`
 }
 
 type CheckSample struct {
@@ -376,6 +379,7 @@ type CheckState struct {
 	Flapping       bool               `json:"flapping"`
 	EvaluatedAt    time.Time          `json:"evaluated_at"`
 	UnmeasuredAt   pgtype.Timestamptz `json:"unmeasured_at"`
+	Vantage        string             `json:"vantage"`
 }
 
 type CheckStateChange struct {
@@ -390,6 +394,7 @@ type CheckStateChange struct {
 	RuleID    pgtype.UUID `json:"rule_id"`
 	Value     *float64    `json:"value"`
 	Label     *string     `json:"label"`
+	Vantage   string      `json:"vantage"`
 }
 
 type Credential struct {

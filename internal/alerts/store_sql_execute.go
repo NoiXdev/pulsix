@@ -125,7 +125,7 @@ func (s *SQLStore) open(ctx context.Context, q *gen.Queries, orgID uuid.UUID, a 
 	}
 	params := gen.InsertAlertParams{
 		OrgID: orgID, HostID: a.Subject.HostID, Scope: string(a.Subject.Scope),
-		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric,
+		CheckKey: a.Subject.CheckKey, Item: a.Subject.Item, Metric: a.Subject.Metric, Vantage: a.Subject.Vantage,
 		OpenedAt: a.At, Severity: string(a.Severity), Detail: nullDetail(a.Detail),
 	}
 	var payload []byte

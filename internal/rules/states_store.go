@@ -22,7 +22,7 @@ func toTupleState(r gen.CheckState) TupleState {
 		candidate = State(*r.CandidateState)
 	}
 	return TupleState{
-		Tuple:          Tuple{CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric},
+		Tuple:          Tuple{CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage},
 		State:          State(r.State),
 		Since:          r.Since,
 		RuleID:         db.UUIDPtr(r.RuleID),
@@ -57,7 +57,7 @@ func (s *SQLStore) ChangeCounts(ctx context.Context, orgID, hostID uuid.UUID, si
 	}
 	out := make(map[Tuple]int, len(rows))
 	for _, r := range rows {
-		out[Tuple{CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric}] = int(r.ChangeCount)
+		out[Tuple{CheckKey: r.CheckKey, Item: r.Item, Metric: r.Metric, Vantage: r.Vantage}] = int(r.ChangeCount)
 	}
 	return out, nil
 }

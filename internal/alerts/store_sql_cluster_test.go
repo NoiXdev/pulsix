@@ -75,7 +75,7 @@ func (r *clusterRig) state(t *testing.T, node, item, metric string, st rules.Sta
 	r.exec(t, `
 		INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, last_value, evaluated_at)
 		VALUES ($1, $2, 'proxmox', $3, $4, $5, $6, $7, $6)
-		ON CONFLICT (host_id, check_key, item, metric) DO UPDATE
+		ON CONFLICT (host_id, check_key, item, metric, vantage) DO UPDATE
 		SET state = excluded.state, since = excluded.since, last_value = excluded.last_value, evaluated_at = excluded.evaluated_at`,
 		r.org, r.hosts[node], item, metric, string(st), r.now, value)
 	return rules.TupleState{

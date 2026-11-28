@@ -39,11 +39,16 @@ const (
 // uuid.Nil, or a node's "member offline" alert, which keeps the offline
 // node's HostID. It is uuid.Nil on every other alert, whose lifecycle is
 // the host's own Reconcile.
+//
+// Vantage (backlog 3.77, migration 00148) is the vantage point a
+// per-vantage rule judged — "manager" or an agent's host id, rules.Tuple's
+// own — and "" on every other alert.
 type Subject struct {
 	HostID                 uuid.UUID
 	ClusterID              uuid.UUID
 	Scope                  Scope
 	CheckKey, Item, Metric string
+	Vantage                string
 }
 
 // Merged reports whether the cluster pass manages the subject.
@@ -142,6 +147,10 @@ type AlertWithHost struct {
 	// ClusterName is the name of the alert's cluster (Subject.ClusterID),
 	// "" on a host alert (backlog 3.133a).
 	ClusterName string
+	// VantageName is the name of the vantage point a per-vantage alert is
+	// about (Subject.Vantage, backlog 3.77): the probing agent's host name,
+	// read now; "" for the manager and on every other alert.
+	VantageName string
 	// StandaloneHostID is the node's host when the alert's cluster is a
 	// standalone node, uuid.Nil otherwise (read by GetAlert only): routes
 	// route such a cluster alert by that host (3.133a fix round 1, M5).

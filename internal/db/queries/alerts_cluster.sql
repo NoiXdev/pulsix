@@ -45,7 +45,7 @@ SELECT s.host_id, n.name AS node, s.item, s.metric, s.state, s.since, s.flapping
 FROM check_states s
 JOIN virt_nodes n ON n.org_id = s.org_id AND n.host_id = s.host_id AND n.check_key = s.check_key
 LEFT JOIN virt_storages st ON st.org_id = s.org_id AND st.node_host_id = s.host_id AND s.item = 'storage/' || st.name
-WHERE n.org_id = @org_id AND n.cluster_id = @cluster_id
+WHERE n.org_id = @org_id AND n.cluster_id = @cluster_id AND s.vantage = ''
   AND s.item = ANY(@items::text[])
   AND (s.item || E'\x1f' || s.metric) = ANY(@keys::text[])
 ORDER BY n.name, s.item, s.metric;

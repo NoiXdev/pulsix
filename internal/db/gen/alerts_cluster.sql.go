@@ -171,7 +171,7 @@ SELECT s.host_id, n.name AS node, s.item, s.metric, s.state, s.since, s.flapping
 FROM check_states s
 JOIN virt_nodes n ON n.org_id = s.org_id AND n.host_id = s.host_id AND n.check_key = s.check_key
 LEFT JOIN virt_storages st ON st.org_id = s.org_id AND st.node_host_id = s.host_id AND s.item = 'storage/' || st.name
-WHERE n.org_id = $1 AND n.cluster_id = $2
+WHERE n.org_id = $1 AND n.cluster_id = $2 AND s.vantage = ''
   AND s.item = ANY($3::text[])
   AND (s.item || E'\x1f' || s.metric) = ANY($4::text[])
 ORDER BY n.name, s.item, s.metric
@@ -247,7 +247,7 @@ func (q *Queries) ListClusterReporterStates(ctx context.Context, arg ListCluster
 }
 
 const listOpenClusterAlerts = `-- name: ListOpenClusterAlerts :many
-SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since FROM alerts
+SELECT id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, closed_at, closed_reason, acknowledged_at, acknowledged_by, acknowledged_severity, ack_note, snoozed_until, snooze_until_change, was_flapping, severity_changed_at, detail, continues_alert_id, cluster_id, unreported_since, vantage FROM alerts
 WHERE org_id = $1 AND cluster_id = $2::uuid AND closed_at IS NULL
 ORDER BY host_id NULLS FIRST, check_key, item, metric
 `
@@ -293,6 +293,7 @@ func (q *Queries) ListOpenClusterAlerts(ctx context.Context, arg ListOpenCluster
 			&i.ContinuesAlertID,
 			&i.ClusterID,
 			&i.UnreportedSince,
+			&i.Vantage,
 		); err != nil {
 			return nil, err
 		}
@@ -305,7 +306,7 @@ func (q *Queries) ListOpenClusterAlerts(ctx context.Context, arg ListOpenCluster
 }
 
 const listOpenHostlessAlerts = `-- name: ListOpenHostlessAlerts :many
-SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, COALESCE(
+SELECT a.id, a.org_id, a.host_id, a.scope, a.check_key, a.item, a.metric, a.opened_at, a.severity, a.peak_severity, a.closed_at, a.closed_reason, a.acknowledged_at, a.acknowledged_by, a.acknowledged_severity, a.ack_note, a.snoozed_until, a.snooze_until_change, a.was_flapping, a.severity_changed_at, a.detail, a.continues_alert_id, a.cluster_id, a.unreported_since, a.vantage, COALESCE(
     (SELECT g.node_host_id FROM virt_guests g
      WHERE g.org_id = a.org_id AND g.cluster_id = a.cluster_id
        AND (a.item LIKE 'qemu/%' OR a.item LIKE 'lxc/%') AND g.guest_id = split_part(a.item, '/', 2)),
@@ -341,6 +342,7 @@ type ListOpenHostlessAlertsRow struct {
 	ContinuesAlertID     pgtype.UUID        `json:"continues_alert_id"`
 	ClusterID            pgtype.UUID        `json:"cluster_id"`
 	UnreportedSince      pgtype.Timestamptz `json:"unreported_since"`
+	Vantage              string             `json:"vantage"`
 	MuteHostID           uuid.UUID          `json:"mute_host_id"`
 }
 
@@ -383,6 +385,7 @@ func (q *Queries) ListOpenHostlessAlerts(ctx context.Context, orgID uuid.UUID) (
 			&i.ContinuesAlertID,
 			&i.ClusterID,
 			&i.UnreportedSince,
+			&i.Vantage,
 			&i.MuteHostID,
 		); err != nil {
 			return nil, err

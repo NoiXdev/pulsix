@@ -24,9 +24,10 @@ func markUnmeasured(ctx context.Context, q *gen.Queries, d Due, res Result) erro
 		CheckKeys: make([]string, len(res.Unmeasured)),
 		Items:     make([]string, len(res.Unmeasured)),
 		Metrics:   make([]string, len(res.Unmeasured)),
+		Vantages:  make([]string, len(res.Unmeasured)),
 	}
 	for i, t := range res.Unmeasured {
-		arg.CheckKeys[i], arg.Items[i], arg.Metrics[i] = t.CheckKey, t.Item, t.Metric
+		arg.CheckKeys[i], arg.Items[i], arg.Metrics[i], arg.Vantages[i] = t.CheckKey, t.Item, t.Metric, t.Vantage
 	}
 	if err := q.MarkCheckStatesUnmeasured(ctx, arg); err != nil {
 		return fmt.Errorf("mark unmeasured check states: %w", err)

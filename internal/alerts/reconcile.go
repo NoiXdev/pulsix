@@ -56,6 +56,7 @@ func Reconcile(in rules.AlertInput, open, closed []Alert) []Action {
 			CheckKey: ts.Tuple.CheckKey,
 			Item:     ts.Tuple.Item,
 			Metric:   ts.Tuple.Metric,
+			Vantage:  ts.Tuple.Vantage,
 		}
 		existing, found := bySubject[sub]
 
@@ -176,6 +177,7 @@ func staleActions(in rules.AlertInput, bySubject map[Subject]Alert) []Action {
 			CheckKey: t.CheckKey,
 			Item:     t.Item,
 			Metric:   t.Metric,
+			Vantage:  t.Vantage,
 		}
 		if existing, found := bySubject[sub]; found {
 			out = append(out, Action{Kind: ActionClose, AlertID: existing.ID, At: in.At, Reason: Stale})

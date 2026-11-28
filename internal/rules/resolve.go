@@ -21,11 +21,15 @@ import (
 )
 
 // Tuple is what a state is about: one metric of one item of one check on
-// one host.
+// one host, as one vantage point saw it (backlog 3.77). Vantage is "" for
+// the check's own (combined) result — every tuple before 3.77, and every
+// tuple of a check without vantage points — and "manager" or an agent's
+// host id for one vantage point's result (probe_current's identity, 3.13a).
 type Tuple struct {
 	CheckKey string
 	Item     string
 	Metric   string
+	Vantage  string
 }
 
 // GroupRank is a monitoring group reduced to what the among-groups

@@ -6,11 +6,13 @@
 -- sees again.
 INSERT INTO check_rules (
   id, org_id, name, enabled, origin, scope, group_id, host_id, item, item_check_key,
+  per_vantage, vantage,
   check_key, metric, severity, mode, ast, clear_ast, source, for_duration,
   created_at, updated_at
 ) VALUES (
   sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(name), sqlc.arg(enabled), sqlc.arg(origin),
   sqlc.arg(scope), sqlc.arg(group_id), sqlc.arg(host_id), sqlc.arg(item), sqlc.narg(item_check_key),
+  sqlc.arg(per_vantage), sqlc.narg(vantage),
   sqlc.arg(check_key), sqlc.arg(metric), sqlc.arg(severity), sqlc.arg(mode),
   sqlc.arg(ast)::jsonb, sqlc.arg(clear_ast)::jsonb, sqlc.arg(source), sqlc.arg(for_duration),
   sqlc.arg(created_at), sqlc.arg(updated_at)
@@ -29,6 +31,7 @@ UPDATE check_rules
 SET name = sqlc.arg(name), enabled = sqlc.arg(enabled), scope = sqlc.arg(scope),
     group_id = sqlc.arg(group_id), host_id = sqlc.arg(host_id), item = sqlc.arg(item),
     item_check_key = sqlc.narg(item_check_key),
+    per_vantage = sqlc.arg(per_vantage), vantage = sqlc.narg(vantage),
     check_key = sqlc.arg(check_key), metric = sqlc.arg(metric), severity = sqlc.arg(severity),
     mode = sqlc.arg(mode), ast = sqlc.arg(ast)::jsonb, clear_ast = sqlc.arg(clear_ast)::jsonb,
     source = sqlc.arg(source), for_duration = sqlc.arg(for_duration), updated_at = sqlc.arg(updated_at)
@@ -58,7 +61,7 @@ ORDER BY created_at, id;
 -- against the same, unchanged data always agree on order.
 SELECT * FROM check_states
 WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id)
-ORDER BY check_key, item, metric;
+ORDER BY check_key, item, metric, vantage;
 
 -- name: CountStateChangesSince :many
 -- Task 7 (Store.ChangeCounts): the flapping count, one row per tuple that
@@ -68,10 +71,10 @@ ORDER BY check_key, item, metric;
 -- trailing `at DESC` column serves, and the GROUP BY reduces to exactly
 -- the map ChangeCounts hands back — a tuple absent from the result changed
 -- zero times, not an error.
-SELECT check_key, item, metric, count(*)::bigint AS change_count
+SELECT check_key, item, metric, vantage, count(*)::bigint AS change_count
 FROM check_state_changes
 WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND at >= sqlc.arg(since)
-GROUP BY check_key, item, metric;
+GROUP BY check_key, item, metric, vantage;
 
 -- name: MarkHostDirty :exec
 -- Task 9, the ingest path's one contribution to evaluation (v0.3b-2 spec,
@@ -294,14 +297,15 @@ WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id);
 -- on the row after the tuple is judged again, so every transition at or
 -- before it predates the gap and every one after it is the fresh start's
 -- own. The join is one primary-key probe per counted tuple.
-SELECT c.check_key, c.item, c.metric, count(*)::bigint AS change_count
+SELECT c.check_key, c.item, c.metric, c.vantage, count(*)::bigint AS change_count
 FROM check_state_changes c
 LEFT JOIN check_states s
   ON s.host_id = c.host_id AND s.check_key = c.check_key AND s.item = c.item AND s.metric = c.metric
+  AND s.vantage = c.vantage
 WHERE c.org_id = sqlc.arg(org_id) AND c.host_id = sqlc.arg(host_id)
   AND c.at >= now() - sqlc.arg(flapping_window)::interval
   AND (s.unmeasured_at IS NULL OR c.at > s.unmeasured_at)
-GROUP BY c.check_key, c.item, c.metric;
+GROUP BY c.check_key, c.item, c.metric, c.vantage;
 
 -- name: UpsertCheckState :exec
 -- Task 9: one tuple's state, written in place on every evaluation — the
@@ -314,14 +318,14 @@ GROUP BY c.check_key, c.item, c.metric;
 -- written here supersedes it, and it stays as the lower bound the flapping
 -- count reads (CountStateChangesInFlappingWindow).
 INSERT INTO check_states (
-  org_id, host_id, check_key, item, metric, state, since, rule_id,
+  org_id, host_id, check_key, item, metric, vantage, state, since, rule_id,
   last_value, last_label, candidate_state, candidate_since, flapping, evaluated_at
 ) VALUES (
   sqlc.arg(org_id), sqlc.arg(host_id), sqlc.arg(check_key), sqlc.arg(item), sqlc.arg(metric),
-  sqlc.arg(state), sqlc.arg(since), sqlc.arg(rule_id), sqlc.arg(last_value), sqlc.arg(last_label),
+  sqlc.arg(vantage), sqlc.arg(state), sqlc.arg(since), sqlc.arg(rule_id), sqlc.arg(last_value), sqlc.arg(last_label),
   sqlc.arg(candidate_state), sqlc.arg(candidate_since), sqlc.arg(flapping), sqlc.arg(evaluated_at)
 )
-ON CONFLICT (host_id, check_key, item, metric) DO UPDATE SET
+ON CONFLICT (host_id, check_key, item, metric, vantage) DO UPDATE SET
   state = excluded.state, since = excluded.since, rule_id = excluded.rule_id,
   last_value = excluded.last_value, last_label = excluded.last_label,
   candidate_state = excluded.candidate_state, candidate_since = excluded.candidate_since,
@@ -340,17 +344,18 @@ ON CONFLICT (host_id, check_key, item, metric) DO UPDATE SET
 -- still cut the flapping count of the state Evaluate carries. The next
 -- evaluation with a later moment stamps instead, so every mark on a row was
 -- active when it was stamped.
--- The three unnests in the select list expand in lockstep, one row per
+-- The four unnests in the select list expand in lockstep, one row per
 -- tuple (InsertCheckItems' own shape, items.sql), so one statement marks
 -- every tuple of the evaluation; Apply skips it when there is none.
 UPDATE check_states s SET unmeasured_at = sqlc.arg(at)::timestamptz
 FROM (
   SELECT unnest(sqlc.arg(check_keys)::text[]) AS check_key,
          unnest(sqlc.arg(items)::text[]) AS item,
-         unnest(sqlc.arg(metrics)::text[]) AS metric
+         unnest(sqlc.arg(metrics)::text[]) AS metric,
+         unnest(sqlc.arg(vantages)::text[]) AS vantage
 ) u
 WHERE s.org_id = sqlc.arg(org_id) AND s.host_id = sqlc.arg(host_id)
-  AND s.check_key = u.check_key AND s.item = u.item AND s.metric = u.metric
+  AND s.check_key = u.check_key AND s.item = u.item AND s.metric = u.metric AND s.vantage = u.vantage
   AND (s.unmeasured_at IS NULL OR s.unmeasured_at <= s.evaluated_at)
   AND sqlc.arg(at)::timestamptz > s.evaluated_at;
 
@@ -360,10 +365,10 @@ WHERE s.org_id = sqlc.arg(org_id) AND s.host_id = sqlc.arg(host_id)
 -- really moved), which is what the table's own CHECK (from_state <>
 -- to_state) enforces on the other side.
 INSERT INTO check_state_changes (
-  at, org_id, host_id, check_key, item, metric, from_state, to_state, rule_id, value, label
+  at, org_id, host_id, check_key, item, metric, vantage, from_state, to_state, rule_id, value, label
 ) VALUES (
   sqlc.arg(at), sqlc.arg(org_id), sqlc.arg(host_id), sqlc.arg(check_key), sqlc.arg(item),
-  sqlc.arg(metric), sqlc.arg(from_state), sqlc.arg(to_state), sqlc.arg(rule_id),
+  sqlc.arg(metric), sqlc.arg(vantage), sqlc.arg(from_state), sqlc.arg(to_state), sqlc.arg(rule_id),
   sqlc.arg(value), sqlc.arg(label)
 );
 
@@ -390,7 +395,8 @@ ON CONFLICT (host_id) DO UPDATE SET
 -- UpsertCheckState in Apply, inside the same claimed transaction.
 DELETE FROM check_states
 WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id)
-  AND check_key = sqlc.arg(check_key) AND item = sqlc.arg(item) AND metric = sqlc.arg(metric);
+  AND check_key = sqlc.arg(check_key) AND item = sqlc.arg(item) AND metric = sqlc.arg(metric)
+  AND vantage = sqlc.arg(vantage);
 
 -- name: DeleteCheckHostState :exec
 -- Task 9: what an evaluation that judged no tuple at all asks for (see

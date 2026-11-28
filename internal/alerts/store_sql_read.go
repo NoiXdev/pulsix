@@ -223,7 +223,7 @@ func (s *SQLStore) Events(ctx context.Context, orgID, alertID uuid.UUID) ([]Even
 func (s *SQLStore) StateChanges(ctx context.Context, orgID uuid.UUID, subject Subject, from, to time.Time) ([]StateChange, error) {
 	rows, err := gen.New(s.d).ListStateChangesForTuple(ctx, gen.ListStateChangesForTupleParams{
 		OrgID: orgID, HostID: subject.HostID, CheckKey: subject.CheckKey, Item: subject.Item, Metric: subject.Metric,
-		FromAt: from, ToAt: to,
+		Vantage: subject.Vantage, FromAt: from, ToAt: to,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list state changes: %w", err)

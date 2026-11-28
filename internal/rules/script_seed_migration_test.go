@@ -21,11 +21,13 @@ var scriptRuleNames = []string{"Script reports critical", "Script reports warnin
 // namedRuleRows returns org's check_rules rows with one of names, each as
 // the whole row's jsonb without the columns that differ between any two
 // writes of the same rule (ids, organization, timestamps), keyed by name;
-// a name held twice fails the test.
+// a name held twice fails the test. The columns migration 00148 added
+// (per_vantage, vantage) are left out too: a test that captures a row
+// before an older migration compares it with the row after the latest.
 func namedRuleRows(ctx context.Context, t *testing.T, d *db.DB, org uuid.UUID, names []string) map[string]string {
 	t.Helper()
 	rows, err := d.Pool().Query(ctx, `
-SELECT name, (to_jsonb(r) - 'id' - 'org_id' - 'created_at' - 'updated_at')::text
+SELECT name, (to_jsonb(r) - 'id' - 'org_id' - 'created_at' - 'updated_at' - 'per_vantage' - 'vantage')::text
 FROM check_rules r WHERE org_id = $1 AND name = ANY($2)`, org, names)
 	if err != nil {
 		t.Fatal(err)

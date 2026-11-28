@@ -251,7 +251,7 @@ func (s *EvalSQLStore) Load(ctx context.Context, d Due, now time.Time) (HostLoad
 	}
 	changes30 := make(map[Tuple]int, len(countRows))
 	for _, row := range countRows {
-		changes30[Tuple{CheckKey: row.CheckKey, Item: row.Item, Metric: row.Metric}] = int(row.ChangeCount)
+		changes30[Tuple{CheckKey: row.CheckKey, Item: row.Item, Metric: row.Metric, Vantage: row.Vantage}] = int(row.ChangeCount)
 	}
 
 	previousHost, err := s.previousHost(ctx, q, d)

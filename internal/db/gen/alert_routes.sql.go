@@ -336,13 +336,15 @@ SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE((SELECT sn.host_id FROM virt_nodes sn
          WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
          '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
-       a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail,
+       a.check_key, a.item, a.metric, a.vantage, COALESCE(vh.name, '')::text AS vantage_name,
+       a.severity, ae.kind, ae.at, ae.detail,
        s.state AS ledger_state
 FROM alert_notify_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.id = ae.alert_id
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE s.org_id = $1 AND s.state IN ('suppressed', 'deferred') AND a.closed_at IS NULL
 ORDER BY ae.at, ae.id
 LIMIT $2
@@ -363,6 +365,8 @@ type HeldAlertEventsRow struct {
 	CheckKey         string      `json:"check_key"`
 	Item             string      `json:"item"`
 	Metric           string      `json:"metric"`
+	Vantage          string      `json:"vantage"`
+	VantageName      string      `json:"vantage_name"`
 	Severity         string      `json:"severity"`
 	Kind             string      `json:"kind"`
 	At               time.Time   `json:"at"`
@@ -412,6 +416,8 @@ func (q *Queries) HeldAlertEvents(ctx context.Context, arg HeldAlertEventsParams
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,
+			&i.Vantage,
+			&i.VantageName,
 			&i.Severity,
 			&i.Kind,
 			&i.At,
@@ -725,11 +731,13 @@ SELECT ae.id AS event_id, ae.alert_id, a.host_id, a.cluster_id,
        COALESCE((SELECT sn.host_id FROM virt_nodes sn
          WHERE c.standalone AND sn.org_id = a.org_id AND sn.cluster_id = c.id LIMIT 1),
          '00000000-0000-0000-0000-000000000000')::uuid AS standalone_host_id,
-       a.check_key, a.item, a.metric, a.severity, ae.kind, ae.at, ae.detail
+       a.check_key, a.item, a.metric, a.vantage, COALESCE(vh.name, '')::text AS vantage_name,
+       a.severity, ae.kind, ae.at, ae.detail
 FROM alert_events ae
 JOIN alerts a ON a.id = ae.alert_id
 LEFT JOIN hosts h ON h.org_id = a.org_id AND h.id = a.host_id
 LEFT JOIN virt_clusters c ON c.org_id = a.org_id AND c.id = a.cluster_id
+LEFT JOIN hosts vh ON vh.org_id = a.org_id AND vh.id = NULLIF(NULLIF(a.vantage, ''), 'manager')::uuid
 WHERE ae.org_id = $1
   AND NOT EXISTS (
     SELECT 1 FROM alert_notify_state s
@@ -754,6 +762,8 @@ type UndecidedAlertEventsRow struct {
 	CheckKey         string      `json:"check_key"`
 	Item             string      `json:"item"`
 	Metric           string      `json:"metric"`
+	Vantage          string      `json:"vantage"`
+	VantageName      string      `json:"vantage_name"`
 	Severity         string      `json:"severity"`
 	Kind             string      `json:"kind"`
 	At               time.Time   `json:"at"`
@@ -810,6 +820,8 @@ func (q *Queries) UndecidedAlertEvents(ctx context.Context, arg UndecidedAlertEv
 			&i.CheckKey,
 			&i.Item,
 			&i.Metric,
+			&i.Vantage,
+			&i.VantageName,
 			&i.Severity,
 			&i.Kind,
 			&i.At,
