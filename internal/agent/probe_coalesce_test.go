@@ -1,0 +1,184 @@
+package agent
+
+// Probe rounds coalesced into fuller messages (backlog 3.139), at the
+// loop: many small rounds over a slow acknowledgement round trip reach the
+// manager's admitted rate, and rounds queued at a stream that fails are
+// replayed on the next one, each result exactly once and in order.
+
+import (
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/noixdev/pulsix/internal/agent/probes"
+	"github.com/noixdev/pulsix/internal/pb/agentpb"
+)
+
+// smallRound is round i's n results, items "r<i>-<j>" in order.
+func smallRound(i, n int, at time.Time) []probes.Result {
+	out := make([]probes.Result, n)
+	for j := range out {
+		out[j] = probes.Result{TargetHostID: probeTarget, CheckKey: "web", Item: fmt.Sprintf("r%d-%d", i, j),
+			Metric: "tcp.up", Value: floatPtr(1), At: at}
+	}
+	return out
+}
+
+// deliveredProbeItems is every probe result item streams received, in the
+// order sent.
+func deliveredProbeItems(streams ...*fakeStream) []string {
+	var out []string
+	for _, s := range streams {
+		for _, m := range probeResultMessages(s) {
+			for _, r := range m.GetResults() {
+				out = append(out, r.GetItem())
+			}
+		}
+	}
+	return out
+}
+
+// checkEachRoundOnceInOrder fails unless items holds every result of
+// rounds rounds of n exactly once, each round's in order.
+func checkEachRoundOnceInOrder(t *testing.T, items []string, rounds, n int) {
+	t.Helper()
+	seen := map[string]bool{}
+	next := make([]int, rounds)
+	for _, it := range items {
+		if seen[it] {
+			t.Fatalf("result %s delivered twice", it)
+		}
+		seen[it] = true
+		var i, j int
+		if _, err := fmt.Sscanf(it, "r%d-%d", &i, &j); err != nil || i >= rounds {
+			t.Fatalf("unexpected result %q", it)
+		}
+		if j != next[i] {
+			t.Fatalf("round %d's result %d delivered before its result %d", i, j, next[i])
+		}
+		next[i]++
+	}
+	if len(seen) != rounds*n {
+		t.Fatalf("%d results delivered, want %d", len(seen), rounds*n)
+	}
+}
+
+// settle polls cond for up to a second.
+func settle(cond func() bool) bool {
+	deadline := time.Now().Add(time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return true
+}
+
+func probeRouteLive(l *Loop) bool {
+	l.probeRoute.mu.Lock()
+	defer l.probeRoute.mu.Unlock()
+	return l.probeRoute.sender != nil
+}
+
+// TestSmallProbeRoundsReachTheAdmittedRateOverASlowRoundTrip: 400 rounds of
+// five results — 200 slots of a small probe — wait while the manager
+// acknowledges one round trip at a time. The window lets two messages out
+// per round trip; one message per round delivered 10 results a round
+// trip, far below the 409.6 a second the manager admits at a 1 s round
+// trip. Coalesced, each round trip carries two full messages, 400 results,
+// so the 2 000 go out in five round trips, every result once, each
+// round's in order.
+func TestSmallProbeRoundsReachTheAdmittedRateOverASlowRoundTrip(t *testing.T) {
+	lt := newLoopTest(t)
+	lt.withIdentity()
+	stream := newFakeStream()
+	stream.holdAcks = true
+	lt.dialer.agentConn = &fakeAgentConn{streams: []*fakeStream{stream}}
+	l := lt.newLoop()
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	waitFor(t, routeWait, func() bool { return heartbeatCount(stream) == 1 && probeRouteLive(l) })
+
+	const rounds, perRound, perTrip = 400, 5, 2 * maxResultsPerMessage
+	const total = rounds * perRound
+	var returned atomic.Int64
+	for i := range rounds {
+		go func() {
+			l.handleProbeResults(smallRound(i, perRound, lt.now()))
+			returned.Add(1)
+		}()
+	}
+
+	acked, trips := 0, 0
+	for len(deliveredProbeItems(stream)) < total {
+		if trips == 8 {
+			t.Fatalf("%d of %d results delivered after %d round trips, want all within %d",
+				len(deliveredProbeItems(stream)), total, trips, total/perTrip)
+		}
+		// Before the round trip ends, the rounds have queued as many results
+		// as the next two messages carry (one message per round, as before
+		// 3.139, never queues any: each round waits for its own place).
+		queued := func() int { return int(returned.Load())*perRound - len(deliveredProbeItems(stream)) }
+		want := min(perTrip, total-len(deliveredProbeItems(stream)))
+		settle(func() bool { return queued() >= want })
+		before := len(probeResultMessages(stream))
+		for ; acked < len(stream.sentMessages()); acked++ {
+			stream.pushManagerMessage(ackMsg())
+		}
+		trips++
+		settle(func() bool {
+			return len(probeResultMessages(stream)) >= before+probeAckWindow || len(deliveredProbeItems(stream)) == total
+		})
+	}
+	if trips > total/perTrip {
+		t.Errorf("%d round trips for %d results, want %d (two full messages each)", trips, total, total/perTrip)
+	}
+	for i, m := range probeResultMessages(stream) {
+		if n := len(m.GetResults()); n > maxResultsPerMessage {
+			t.Fatalf("probe message %d carries %d results, over %d", i, n, maxResultsPerMessage)
+		}
+	}
+	checkEachRoundOnceInOrder(t, deliveredProbeItems(stream), rounds, perRound)
+}
+
+// TestProbeResultsQueuedAtAFailedStreamAreReplayedOnce: rounds queued
+// while the window is shut, on a stream that then fails, go into the
+// probe ring and are replayed on the next stream: every result reaches the
+// manager exactly once, each round's in order.
+func TestProbeResultsQueuedAtAFailedStreamAreReplayedOnce(t *testing.T) {
+	lt := newLoopTest(t)
+	lt.withIdentity()
+	first, second := newFakeStream(), newFakeStream()
+	first.holdAcks = true
+	lt.dialer.agentConn = &fakeAgentConn{streams: []*fakeStream{first, second}}
+	l := lt.newLoop()
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	waitFor(t, routeWait, func() bool { return heartbeatCount(first) == 1 && probeRouteLive(l) })
+
+	const rounds, perRound = 60, 5
+	var returned atomic.Int64
+	for i := range rounds {
+		go func() {
+			l.handleProbeResults(smallRound(i, perRound, lt.now()))
+			returned.Add(1)
+		}()
+	}
+	// One round trip lets two messages out; the rest waits.
+	settle(func() bool { return int(returned.Load()) == rounds })
+	for range len(first.sentMessages()) {
+		first.pushManagerMessage(ackMsg())
+	}
+	settle(func() bool { return len(probeResultMessages(first)) == probeAckWindow })
+	first.failRecv(errors.New("connection reset"))
+
+	waitFor(t, routeWait, func() bool {
+		return int(returned.Load()) == rounds && len(deliveredProbeItems(first, second)) == rounds*perRound
+	})
+	checkEachRoundOnceInOrder(t, deliveredProbeItems(first, second), rounds, perRound)
+}
+
+func ackMsg() *agentpb.ManagerMessage { return &agentpb.ManagerMessage{Ack: true} }

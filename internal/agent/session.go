@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/probes"
 	"github.com/noixdev/pulsix/internal/pb/agentpb"
 )
 
@@ -63,6 +64,9 @@ type streamSender struct {
 	mu     sync.Mutex
 	stream Stream
 	window *ackWindow
+	// outbox, when set, coalesces live probe rounds into the messages the
+	// window lets out (backlog 3.139, probe_outbox.go); set with window.
+	outbox *probeOutbox
 }
 
 func newStreamSender(stream Stream) *streamSender { return &streamSender{stream: stream} }
@@ -214,6 +218,9 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 	// Probe results wait for the manager's acknowledgements, which the
 	// receive goroutine below counts (backlog 3.136).
 	sender.windowProbes(newAckWindow(l.ackTimer, l.log))
+	// Live probe rounds that wait for the window share its next message
+	// (backlog 3.139).
+	sender.outbox = newProbeOutbox(sender, l.log, func(rest []probes.Result) { l.rerouteProbeResults(sender, rest) })
 	recvErr := make(chan error, 1)
 	go func() { recvErr <- l.consumeManagerMessages(stream, sender) }()
 
@@ -262,6 +269,10 @@ func (l *Loop) streamSession(ctx context.Context, id *Identity) error {
 	defer func() {
 		cancel()
 		<-probeReplayDone
+		// The outbox's pump hands what the ended stream did not take back
+		// to the probe route while this sender is still installed, so it
+		// goes into the ring (backlog 3.139).
+		sender.outbox.shutdown()
 		l.deactivateSender(sender)
 	}()
 

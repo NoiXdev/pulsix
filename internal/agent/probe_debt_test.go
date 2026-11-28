@@ -21,14 +21,21 @@ import (
 	"github.com/noixdev/pulsix/internal/probeconfig"
 )
 
-// countingProbes answers every probe with one observation and counts the
-// rounds started.
-type countingProbes struct{ n atomic.Int64 }
+// countingProbes answers every probe with perRound observations (one when
+// zero) and counts the rounds started.
+type countingProbes struct {
+	perRound int
+	n        atomic.Int64
+}
 
 func (c *countingProbes) registry() probe.Registry {
 	return probe.Registry{"tcp": func(context.Context, *probe.Guard, map[string]any, string, map[string]string) []probe.Observation {
 		c.n.Add(1)
-		return []probe.Observation{{Metric: "tcp.up", Item: "live", Value: floatPtr(1)}}
+		out := make([]probe.Observation, max(c.perRound, 1))
+		for i := range out {
+			out[i] = probe.Observation{Metric: "tcp.up", Item: "live", Value: floatPtr(1)}
+		}
+		return out
 	}}
 }
 
@@ -57,7 +64,7 @@ type debtLoop struct {
 	ticks  *fakeTickers
 }
 
-func newDebtLoop(t *testing.T) *debtLoop {
+func newDebtLoop(t *testing.T, perRound int) *debtLoop {
 	t.Helper()
 	lt := newLoopTest(t)
 	// The certificate first, the clock after it (TestProbeRoundReachesTheStreamInChunks).
@@ -67,7 +74,7 @@ func newDebtLoop(t *testing.T) *debtLoop {
 	stream := newFakeStream()
 	stream.holdAcks = true
 	lt.dialer.agentConn = &fakeAgentConn{streams: []*fakeStream{stream}}
-	cp := &countingProbes{}
+	cp := &countingProbes{perRound: perRound}
 	ticks := &fakeTickers{}
 	l := NewLoop(lt.cfg, lt.dialer, lt.facts, append(lt.options(),
 		withProbeRegistry(cp.registry()), withProbeTicker(ticks.factory()))...)
@@ -75,9 +82,9 @@ func newDebtLoop(t *testing.T) *debtLoop {
 }
 
 // probeForIntervals assigns 20 slots and lets eleven of their intervals
-// pass while nothing is acknowledged, returning once the runner has seen
-// every tick.
-func (d *debtLoop) probeForIntervals(t *testing.T) {
+// pass while nothing is acknowledged, returning once want rounds started
+// and the runner has seen every tick.
+func (d *debtLoop) probeForIntervals(t *testing.T, want int) {
 	t.Helper()
 	d.stream.pushManagerMessage(&agentpb.ManagerMessage{ProbeConfig: probeconfig.ToProto(debtSpecs(20))})
 	waitFor(t, routeWait, func() bool { _, ts := d.ticks.recorded(); return len(ts) == 1 })
@@ -85,7 +92,7 @@ func (d *debtLoop) probeForIntervals(t *testing.T) {
 	tk := ts[0]
 	d.clock.advance(10 * time.Second)
 	tk.c <- d.clock.Now()
-	waitFor(t, routeWait, func() bool { return d.cp.calls() >= probes.MaxRounds })
+	waitFor(t, routeWait, func() bool { return d.cp.calls() >= want })
 	for range 10 {
 		d.clock.advance(10 * time.Second)
 		tk.c <- d.clock.Now()
@@ -120,22 +127,25 @@ func probeWindowWaiting(l *Loop) int {
 
 // TestProbeRoundsStayBoundedUnderSteadyDebt: with the ack window shut (the
 // manager pacing probe results it admits more slowly than they come),
-// eleven intervals of 20 slots start probes.MaxRounds rounds, not 220;
-// those wait for the window, a check result does not, and once the
-// manager acknowledges, the held rounds go out.
+// eleven intervals of 20 slots of 50 observations start as many rounds as
+// the probe outbox queues (backlog 3.139) plus probes.MaxRounds held
+// waiting for its room — not 220; a check result does not wait, and once
+// the manager acknowledges, the rounds go out.
 func TestProbeRoundsStayBoundedUnderSteadyDebt(t *testing.T) {
-	d := newDebtLoop(t)
+	const perRound = 50
+	want := probes.MaxRounds + probeOutboxCap/perRound
+	d := newDebtLoop(t, perRound)
 	cancel, done := runLoop(t, d.l)
 	defer stopLoop(t, cancel, done)
 	// The facts and the first heartbeat, unacknowledged, shut the window.
 	waitFor(t, routeWait, func() bool { return heartbeatCount(d.stream) == 1 })
 
-	d.probeForIntervals(t)
-	if n := d.cp.calls(); n != probes.MaxRounds {
-		t.Errorf("%d probe rounds started while their results waited, want %d", n, probes.MaxRounds)
+	d.probeForIntervals(t, want)
+	if n := d.cp.calls(); n != want {
+		t.Errorf("%d probe rounds started while their results waited, want %d", n, want)
 	}
-	if n := probeWindowWaiting(d.l); n > probes.MaxRounds {
-		t.Errorf("%d probe messages wait for the ack window, want at most %d", n, probes.MaxRounds)
+	if n := probeWindowWaiting(d.l); n > 1 {
+		t.Errorf("%d probe messages wait for the ack window, want at most the outbox's one", n)
 	}
 	if n := len(probeResultMessages(d.stream)); n != 0 {
 		t.Errorf("%d probe messages went out with the window shut", n)
@@ -145,23 +155,23 @@ func TestProbeRoundsStayBoundedUnderSteadyDebt(t *testing.T) {
 		t.Fatalf("a check result waited behind the held probe rounds (%d sent)", n)
 	}
 
-	d.ackUntil(t, func() bool { return len(probeResultMessages(d.stream)) >= probes.MaxRounds })
+	d.ackUntil(t, func() bool { return len(deliveredProbeItems(d.stream)) >= want*perRound })
 }
 
 // TestProbeRoundsStayBoundedDuringAReplay: while a reconnect's probe
 // replay waits for acknowledgements under the probe route's lock, eleven
-// intervals of 20 slots start probes.MaxRounds rounds, not 220; once the
-// manager acknowledges, the replayed messages go out first and the live
-// rounds after them.
+// intervals of 20 slots start probes.MaxRounds rounds, not 220 (they wait
+// for the route, ahead of the outbox); once the manager acknowledges, the
+// replayed messages go out first and the live rounds after them.
 func TestProbeRoundsStayBoundedDuringAReplay(t *testing.T) {
-	d := newDebtLoop(t)
+	d := newDebtLoop(t, 1)
 	const replayed = 5
 	d.l.handleProbeResults(manyProbeResults(replayed*maxResultsPerMessage, d.lt.now()))
 	cancel, done := runLoop(t, d.l)
 	defer stopLoop(t, cancel, done)
 	waitFor(t, routeWait, func() bool { return heartbeatCount(d.stream) == 1 })
 
-	d.probeForIntervals(t)
+	d.probeForIntervals(t, probes.MaxRounds)
 	if n := d.cp.calls(); n != probes.MaxRounds {
 		t.Errorf("%d probe rounds started during the replay, want %d", n, probes.MaxRounds)
 	}
@@ -169,7 +179,9 @@ func TestProbeRoundsStayBoundedDuringAReplay(t *testing.T) {
 		t.Errorf("%d probe messages went out with nothing acknowledged, want at most 1", n)
 	}
 
-	d.ackUntil(t, func() bool { return len(probeResultMessages(d.stream)) >= replayed+probes.MaxRounds })
+	d.ackUntil(t, func() bool {
+		return len(deliveredProbeItems(d.stream)) >= replayed*maxResultsPerMessage+probes.MaxRounds
+	})
 	msgs := probeResultMessages(d.stream)
 	for i, m := range msgs {
 		live := m.GetResults()[0].GetItem() == "live"

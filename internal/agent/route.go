@@ -47,7 +47,16 @@ type route struct {
 func routeResults[T any](l *Loop, r *route, kind string, results []T,
 	send func(*streamSender, []T) (int, error), buffer func([]T),
 ) {
-	var failed *streamSender
+	routeResultsAfter(l, r, kind, results, nil, send, buffer)
+}
+
+// routeResultsAfter is routeResults for results a send through failed did
+// not deliver: they go into the ring while failed is still installed (or
+// none is), or through a newer sender. The probe outbox hands back what
+// its failed stream did not take this way (backlog 3.139).
+func routeResultsAfter[T any](l *Loop, r *route, kind string, results []T, failed *streamSender,
+	send func(*streamSender, []T) (int, error), buffer func([]T),
+) {
 	for len(results) > 0 {
 		r.mu.Lock()
 		sender := r.sender

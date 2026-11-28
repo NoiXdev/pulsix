@@ -157,21 +157,47 @@ func (l *Loop) applyProbeConfig(pc *agentpb.ProbeConfig) {
 // round's results to the current session's sender, or to the probe ring
 // when no stream is up (or the send just failed and no newer stream is
 // live), by the same routeResults. It runs on the runner's probe
-// goroutines, and while it waits — on the probe route's lock during a
-// replay, or for the ack window — the round keeps its place in the runner,
-// which starts no further round once probes.MaxRounds wait (backlog 3.138).
+// goroutines. A live round is queued in the sender's probe outbox, which
+// coalesces the rounds waiting for the ack window into fuller messages
+// (backlog 3.139); while it waits — on the probe route's lock during a
+// replay, or for room in a full outbox — the round keeps its place in the
+// runner, which starts no further round once probes.MaxRounds wait
+// (backlog 3.138).
 func (l *Loop) handleProbeResults(results []probes.Result) {
 	results = l.validUTF8ProbeResults(l.redactProbeResults(results))
 	if len(results) == 0 {
 		return
 	}
 	l.status.probeResults(results)
-	routeResults(l, &l.probeRoute, "probe results", results, (*streamSender).sendProbeResultsChunked, func(rest []probes.Result) {
-		if covers, due := l.probeEvictWarn.note(l.now(), l.probeBuffer.Put(rest)); due {
-			l.logProbeEvictions("probe result buffer overflowed while disconnected; oldest samples dropped",
-				covers, "every", probeEvictWarnEvery)
-		}
-	})
+	routeResults(l, &l.probeRoute, "probe results", results, (*streamSender).queueProbeResults, l.bufferProbeResults)
+}
+
+// bufferProbeResults puts results into the probe ring, warning (rate
+// limited) about what the ring dropped to make room. Called under the
+// probe route's lock.
+func (l *Loop) bufferProbeResults(rest []probes.Result) {
+	if covers, due := l.probeEvictWarn.note(l.now(), l.probeBuffer.Put(rest)); due {
+		l.logProbeEvictions("probe result buffer overflowed while disconnected; oldest samples dropped",
+			covers, "every", probeEvictWarnEvery)
+	}
+}
+
+// rerouteProbeResults is a probe outbox's reroute: what failed's stream
+// did not take goes back to the probe route as after a failed send —
+// into the ring, or through a newer session's sender (backlog 3.139).
+func (l *Loop) rerouteProbeResults(failed *streamSender, rest []probes.Result) {
+	routeResultsAfter(l, &l.probeRoute, "probe results", rest, failed, (*streamSender).queueProbeResults, l.bufferProbeResults)
+}
+
+// queueProbeResults is the live probe sink's send: through the sender's
+// outbox, which coalesces rounds waiting for the ack window (backlog
+// 3.139), and reports how many results it took; a sender without one (no
+// ack window) sends them directly.
+func (s *streamSender) queueProbeResults(results []probes.Result) (int, error) {
+	if s.outbox == nil {
+		return s.sendProbeResultsChunked(results)
+	}
+	return s.outbox.put(results)
 }
 
 // replayProbeResults drains the probe ring over sender — activateProbes'
@@ -199,10 +225,15 @@ func (l *Loop) replayProbeResults(sender *streamSender) error {
 // message waits for the sender's ack window (backlog 3.136).
 func (s *streamSender) sendProbeResultsChunked(results []probes.Result) (int, error) {
 	return sendChunked(results, func(chunk []probes.Result) error {
-		return s.sendProbe(&agentpb.AgentMessage{Body: &agentpb.AgentMessage_ProbeResults{
-			ProbeResults: &agentpb.ProbeResults{Results: toProbeResultProtos(chunk)},
-		}})
+		return s.sendProbe(probeResultsMessage(chunk))
 	})
+}
+
+// probeResultsMessage is one ProbeResults message carrying results.
+func probeResultsMessage(results []probes.Result) *agentpb.AgentMessage {
+	return &agentpb.AgentMessage{Body: &agentpb.AgentMessage_ProbeResults{
+		ProbeResults: &agentpb.ProbeResults{Results: toProbeResultProtos(results)},
+	}}
 }
 
 func toProbeResultProtos(results []probes.Result) []*agentpb.ProbeResult {
