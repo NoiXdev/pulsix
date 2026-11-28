@@ -13,6 +13,7 @@ import (
 	"github.com/noixdev/pulsix/internal/alertroutes"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/runrequests"
 )
 
 // SQLStore implements Store, and the notifier's claims, with sqlc
@@ -122,21 +123,26 @@ func (s *SQLStore) ClaimToClose(ctx context.Context, settle time.Duration, limit
 	}
 	out := make([]Ref, len(rows))
 	for i, r := range rows {
-		out[i] = Ref{OrgID: r.OrgID, ID: r.ID}
+		out[i] = Ref{OrgID: r.OrgID, ID: r.ID, Status: runrequests.Status(r.Status)}
 	}
 	return out, nil
 }
 
 // ClaimClose implements NoticeStore.
-func (s *SQLStore) ClaimClose(ctx context.Context, orgID, id uuid.UUID) (claimed, announced bool, err error) {
-	announced, err = s.q.ClaimRunRequestClose(db.WithOrgScope(ctx, orgID), gen.ClaimRunRequestCloseParams{OrgID: orgID, ID: id})
+func (s *SQLStore) ClaimClose(ctx context.Context, orgID, id uuid.UUID) (claimed, announced bool, status runrequests.Status, err error) {
+	row, err := s.q.ClaimRunRequestClose(db.WithOrgScope(ctx, orgID), gen.ClaimRunRequestCloseParams{OrgID: orgID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, false, nil
+		return false, false, "", nil
 	}
 	if err != nil {
-		return false, false, err
+		return false, false, "", err
 	}
-	return true, announced, nil
+	return true, row.Announced, runrequests.Status(row.Status), nil
+}
+
+// Settings implements NoticeStore.
+func (s *SQLStore) Settings(ctx context.Context, orgID uuid.UUID) (Settings, error) {
+	return readSettings(db.WithOrgScope(ctx, orgID), s.q, orgID)
 }
 
 // Names implements NoticeStore.
@@ -156,12 +162,12 @@ func (s *SQLStore) InOrgTx(ctx context.Context, orgID uuid.UUID, fn func(tx pgx.
 }
 
 // LockStatus implements NoticeStore.
-func (s *SQLStore) LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (string, time.Time, error) {
+func (s *SQLStore) LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (string, bool, error) {
 	row, err := gen.New(tx).LockRunRequestForNotice(ctx, gen.LockRunRequestForNoticeParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return "", time.Time{}, err
+		return "", false, err
 	}
-	return row.Status, row.ExpiresAt.Time, nil
+	return row.Status, row.Open, nil
 }
 
 // SettingsIn implements NoticeStore.

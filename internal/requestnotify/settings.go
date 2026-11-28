@@ -49,6 +49,20 @@ type Settings struct {
 	Window   *alertroutes.Window
 }
 
+// reachesAnyone reports whether the setting names an enabled channel or a
+// rotation, i.e. whether an announcement could reach anyone.
+func (s Settings) reachesAnyone() bool {
+	if s.Rotation != nil {
+		return true
+	}
+	for _, c := range s.Channels {
+		if c.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
 // Input is what an operator submits.
 type Input struct {
 	Channels   []uuid.UUID

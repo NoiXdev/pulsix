@@ -48,22 +48,26 @@ RETURNING r.org_id, r.id;
 
 -- name: ClaimRunRequestsToClose :many
 -- The notifier's second scan: announced requests that ended and were not
--- followed up yet. A rejection is final at once; an approval only once it
--- stood for settle, because a failed enqueue puts it back to pending (the
--- direct path after a successful approval claims it before that); a
--- pending request ends when it expires.
+-- followed up yet. A rejection is final at once; an approval of a run or a
+-- retry only once it stood for settle, because a failed enqueue puts it
+-- back to pending (the direct path after a successful approval claims it
+-- before that); other kinds never go back. A pending request ends when it
+-- expires. status is the end as the database's clock judges it (expired
+-- for a pending request past its expiry), so the notifier never asks a
+-- manager clock that lags behind the database again (review finding 1).
 UPDATE run_requests AS r SET notified_closed_at = now()
 WHERE r.id IN (
   SELECT p.id FROM run_requests AS p
   WHERE p.notified_waiting_at IS NOT NULL AND p.notified_closed_at IS NULL
     AND (p.status = 'rejected'
-      OR (p.status = 'approved' AND p.decided_at <= now() - @settle::interval)
+      OR (p.status = 'approved' AND (p.kind NOT IN ('run', 'retry_failed') OR p.decided_at <= now() - @settle::interval))
       OR (p.status = 'pending' AND p.expires_at <= now()))
   ORDER BY p.expires_at
   LIMIT @lim
   FOR UPDATE SKIP LOCKED
 )
-RETURNING r.org_id, r.id;
+RETURNING r.org_id, r.id,
+  (CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN 'expired' ELSE r.status END)::text AS status;
 
 -- name: ClaimRunRequestClose :one
 -- The direct path after a decision: claims one request's follow-up unless
@@ -71,13 +75,15 @@ RETURNING r.org_id, r.id;
 -- announced (nothing to follow up; the claim still marks it).
 UPDATE run_requests SET notified_closed_at = now()
 WHERE org_id = @org_id AND id = @id AND notified_closed_at IS NULL
-RETURNING (notified_waiting_at IS NOT NULL)::boolean AS announced;
+RETURNING (notified_waiting_at IS NOT NULL)::boolean AS announced,
+  (CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END)::text AS status;
 
 -- name: LockRunRequestForNotice :one
 -- The request's state, read under a share lock the transaction holds to its
 -- end: a decision on it waits for the announcement being queued, and an
--- announcement queued after a decision sees it.
-SELECT status, expires_at FROM run_requests
+-- announcement queued after a decision sees it. open is whether it has not
+-- expired by the database's clock.
+SELECT status, (expires_at IS NOT NULL AND expires_at > now())::boolean AS open FROM run_requests
 WHERE org_id = @org_id AND id = @id
 FOR SHARE;
 

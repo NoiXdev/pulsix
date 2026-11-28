@@ -26,6 +26,9 @@ const (
 	// pending, and the direct path after a successful approval claims it
 	// long before this.
 	ApprovalSettle = 5 * time.Minute
+	// DecidedTimeout bounds the follow-up of a decision, which runs
+	// detached from the request that made the decision (plan R13).
+	DecidedTimeout = 10 * time.Second
 	// batch bounds one scan's claims of each kind.
 	batch = 50
 )
@@ -50,8 +53,14 @@ type Rotations interface {
 	Resolve(ctx context.Context, tx pgx.Tx, orgID, rotationID uuid.UUID) (oncall.Rotation, []oncall.Exception, error)
 }
 
-// Ref names one request a scan claimed.
-type Ref struct{ OrgID, ID uuid.UUID }
+// Ref names one request a scan claimed. Status is, for a follow-up's
+// claim, how the request ended as the database judged it (approved,
+// rejected or expired by the database's clock, plan R12); unset for an
+// announcement's.
+type Ref struct {
+	OrgID, ID uuid.UUID
+	Status    runrequests.Status
+}
 
 // Names are the names a message carries, read when it is built.
 type Names struct {
@@ -64,19 +73,22 @@ type NoticeStore interface {
 	// yet announced, across every organization.
 	ClaimToAnnounce(ctx context.Context, limit int) ([]Ref, error)
 	// ClaimToClose marks and returns announced requests that ended and
-	// were not followed up: rejected, approved at least settle ago, or
-	// expired.
+	// were not followed up: rejected, approved (a run or a retry at least
+	// settle ago), or expired, with that end as Ref.Status.
 	ClaimToClose(ctx context.Context, settle time.Duration, limit int) ([]Ref, error)
 	// ClaimClose marks one request's follow-up as taken; claimed is false
 	// when it was taken already, announced false when the request was
-	// never announced.
-	ClaimClose(ctx context.Context, orgID, id uuid.UUID) (claimed, announced bool, err error)
+	// never announced; status is its end as the database judges it.
+	ClaimClose(ctx context.Context, orgID, id uuid.UUID) (claimed, announced bool, status runrequests.Status, err error)
+	// Settings is the organization's setting, read on its own.
+	Settings(ctx context.Context, orgID uuid.UUID) (Settings, error)
 	Names(ctx context.Context, orgID uuid.UUID, template, requestedBy, decidedBy *uuid.UUID) (Names, error)
 	// InOrgTx runs fn in one transaction scoped to orgID.
 	InOrgTx(ctx context.Context, orgID uuid.UUID, fn func(tx pgx.Tx) error) error
-	// LockStatus is the request's stored status and expiry, under a share
-	// lock tx holds to its end.
-	LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (string, time.Time, error)
+	// LockStatus is the request's stored status and whether it has not
+	// expired by the database's clock, under a share lock tx holds to its
+	// end.
+	LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (status string, open bool, err error)
 	// SettingsIn is the organization's setting, read in tx.
 	SettingsIn(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (Settings, error)
 }
@@ -137,9 +149,15 @@ func (n *Notifier) Tick(ctx context.Context) error {
 
 // Decided implements runrequests.DecisionNotifier: it follows up a
 // decision at once, unless the scan took it already or the request was
-// never announced. Failures are logged only.
+// never announced. Failures are logged only. It runs detached from ctx's
+// cancellation (a client that disconnects after its approval must not
+// lose the follow-up between the claim and the queueing), bounded by
+// DecidedTimeout; synchronously, because it costs one claim and one
+// short transaction when nobody was told (plan R13).
 func (n *Notifier) Decided(ctx context.Context, orgID, id uuid.UUID) {
-	claimed, announced, err := n.store.ClaimClose(ctx, orgID, id)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), DecidedTimeout)
+	defer cancel()
+	claimed, announced, status, err := n.store.ClaimClose(ctx, orgID, id)
 	if err != nil {
 		n.log.ErrorContext(ctx, "run request notification: claim the follow-up", "org", orgID, "request_id", id, "err", err)
 		return
@@ -147,41 +165,52 @@ func (n *Notifier) Decided(ctx context.Context, orgID, id uuid.UUID) {
 	if !claimed || !announced {
 		return
 	}
-	if err := n.close(ctx, Ref{OrgID: orgID, ID: id}); err != nil {
+	if err := n.close(ctx, Ref{OrgID: orgID, ID: id, Status: status}); err != nil {
 		n.log.ErrorContext(ctx, "run request notification: follow up", "org", orgID, "request_id", id, "err", err)
 	}
 }
 
 // announce queues the waiting message of r for the setting's channels, at
-// the delivery window's next opening when it is shut. A request decided or
-// expired meanwhile is announced nowhere.
+// the delivery window's next opening when it is shut. An organization
+// without a channel or a rotation costs nothing more than the setting's
+// read (plan R16). A request decided or expired meanwhile, by the
+// database's clock, is announced nowhere.
 func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	ctx = db.WithOrgScope(ctx, ref.OrgID)
+	s, err := n.store.Settings(ctx, ref.OrgID)
+	if err != nil {
+		return fmt.Errorf("read the setting: %w", err)
+	}
+	if !s.reachesAnyone() {
+		return nil
+	}
 	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
 	if err != nil {
 		return fmt.Errorf("read the request: %w", err)
 	}
-	if r.Status != runrequests.StatusPending {
+	// Expired by the manager's clock is not trusted: the locked read below
+	// asks the database's (plan R12).
+	if r.Status != runrequests.StatusPending && r.Status != runrequests.StatusExpired {
 		return nil
 	}
+	r.Status = runrequests.StatusPending
 	ev, err := n.event(ctx, r, notify.EventRunRequestWaiting, n.hosts(ctx, r))
 	if err != nil {
 		return err
 	}
 	return n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
-		status, expires, err := n.store.LockStatus(ctx, tx, ref.OrgID, ref.ID)
+		status, open, err := n.store.LockStatus(ctx, tx, ref.OrgID, ref.ID)
 		if err != nil {
 			return fmt.Errorf("lock the request: %w", err)
 		}
-		now := n.now()
-		if status != string(runrequests.StatusPending) || !now.Before(expires) {
+		if status != string(runrequests.StatusPending) || !open {
 			return nil
 		}
 		s, err := n.store.SettingsIn(ctx, tx, ref.OrgID)
 		if err != nil {
 			return err
 		}
-		at := releaseAt(ctx, n.log, s.Window, now)
+		at := releaseAt(ctx, n.log, s.Window, n.now())
 		channels := n.channels(ctx, tx, ref.OrgID, s, at)
 		if len(channels) == 0 {
 			return nil
@@ -190,24 +219,19 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	})
 }
 
-// close follows up an announced request that ended: its announcement is
-// withdrawn wherever it has not gone out, and the follow-up goes to every
-// channel that was (or may have been) told.
+// close follows up an announced request that ended as ref.Status says:
+// its announcement is withdrawn wherever it has not gone out, and the
+// follow-up goes to every channel that was (or may have been) told, at
+// once whatever the delivery window says: whoever was told hears the
+// all-clear, and a window holds only the announcement (plan R15). The
+// request is read only when someone was told.
 func (n *Notifier) close(ctx context.Context, ref Ref) error {
-	ctx = db.WithOrgScope(ctx, ref.OrgID)
-	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
-	if err != nil {
-		return fmt.Errorf("read the request: %w", err)
-	}
-	switch r.Status {
+	switch ref.Status {
 	case runrequests.StatusApproved, runrequests.StatusRejected, runrequests.StatusExpired:
 	default:
 		return nil
 	}
-	ev, err := n.event(ctx, r, notify.EventRunRequestClosed, nil)
-	if err != nil {
-		return err
-	}
+	ctx = db.WithOrgScope(ctx, ref.OrgID)
 	return n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
 		withdrawn, err := n.outbox.Withdraw(ctx, tx, ref.OrgID, waitingKey(ref.ID))
 		if err != nil {
@@ -226,11 +250,17 @@ func (n *Notifier) close(ctx context.Context, ref Ref) error {
 			return nil
 		}
 		slices.SortFunc(told, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-		s, err := n.store.SettingsIn(ctx, tx, ref.OrgID)
+		r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
+		if err != nil {
+			return fmt.Errorf("read the request: %w", err)
+		}
+		// The end the claim saw, by the database's clock (plan R12).
+		r.Status = ref.Status
+		ev, err := n.event(ctx, r, notify.EventRunRequestClosed, nil)
 		if err != nil {
 			return err
 		}
-		return n.outbox.EnqueueAt(ctx, tx, ref.OrgID, closedKey(ref.ID), ev, told, releaseAt(ctx, n.log, s.Window, n.now()))
+		return n.outbox.EnqueueAt(ctx, tx, ref.OrgID, closedKey(ref.ID), ev, told, n.now())
 	})
 }
 

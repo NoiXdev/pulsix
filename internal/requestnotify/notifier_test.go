@@ -26,10 +26,13 @@ type fakeNotices struct {
 	announce, closing []Ref
 	closeClaimed      bool
 	closeAnnounced    bool
+	closeStatus       string
 	status            string
-	expires           time.Time
+	open              bool
 	settings          Settings
 	names             Names
+	// settingsReads counts the setting reads outside a transaction.
+	settingsReads int
 }
 
 func (f *fakeNotices) ClaimToAnnounce(context.Context, int) ([]Ref, error) {
@@ -44,20 +47,29 @@ func (f *fakeNotices) ClaimToClose(context.Context, time.Duration, int) ([]Ref, 
 	return out, nil
 }
 
-func (f *fakeNotices) ClaimClose(context.Context, uuid.UUID, uuid.UUID) (bool, bool, error) {
-	return f.closeClaimed, f.closeAnnounced, nil
+func (f *fakeNotices) ClaimClose(context.Context, uuid.UUID, uuid.UUID) (bool, bool, runrequests.Status, error) {
+	return f.closeClaimed, f.closeAnnounced, runrequests.Status(f.closeStatus), nil
+}
+
+func (f *fakeNotices) Settings(context.Context, uuid.UUID) (Settings, error) {
+	f.settingsReads++
+	return f.settings, nil
 }
 
 func (f *fakeNotices) Names(context.Context, uuid.UUID, *uuid.UUID, *uuid.UUID, *uuid.UUID) (Names, error) {
 	return f.names, nil
 }
 
-func (f *fakeNotices) InOrgTx(_ context.Context, _ uuid.UUID, fn func(tx pgx.Tx) error) error {
+// InOrgTx fails on a cancelled context, as a database transaction would.
+func (f *fakeNotices) InOrgTx(ctx context.Context, _ uuid.UUID, fn func(tx pgx.Tx) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return fn(nil)
 }
 
-func (f *fakeNotices) LockStatus(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (string, time.Time, error) {
-	return f.status, f.expires, nil
+func (f *fakeNotices) LockStatus(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (string, bool, error) {
+	return f.status, f.open, nil
 }
 
 func (f *fakeNotices) SettingsIn(context.Context, pgx.Tx, uuid.UUID) (Settings, error) {
@@ -68,13 +80,17 @@ type fakeRequests struct {
 	r       runrequests.Request
 	targets int
 	picErr  error
+	// lookups and gets count the reads.
+	lookups, gets int
 }
 
 func (f *fakeRequests) Lookup(context.Context, uuid.UUID, uuid.UUID) (runrequests.Request, error) {
+	f.lookups++
 	return f.r, nil
 }
 
 func (f *fakeRequests) Get(context.Context, uuid.UUID, uuid.UUID) (runrequests.Request, runrequests.Picture, string, error) {
+	f.gets++
 	return f.r, runrequests.Picture{Targets: make([]runrequests.PictureHost, f.targets)}, "fp", f.picErr
 }
 
@@ -140,7 +156,7 @@ func newWorld() *world {
 		Overrides: &runrequests.Overrides{ExtraVars: map[string]any{"release": "EXTRA-VALUE"}},
 	}}
 	w.store = &fakeNotices{
-		status: "pending", expires: w.now.Add(time.Hour),
+		status: "pending", open: true,
 		settings: Settings{Channels: []ChannelRef{{ID: w.chA, Enabled: true}, {ID: w.chOff, Enabled: false}}},
 		names:    Names{OrgSlug: "acme", OrgName: "Acme", Template: "patch-all", RequestedBy: "Alice", DecidedBy: "Bob"},
 	}
@@ -185,12 +201,12 @@ func TestNotifierAnnouncesAPendingRequest(t *testing.T) {
 
 func TestNotifierSkipsARequestDecidedMeanwhile(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		status  string
-		expires time.Duration
-	}{{"decided", "approved", time.Hour}, {"expired", "pending", 0}} {
+		name   string
+		status string
+		open   bool
+	}{{"decided", "approved", true}, {"expired", "pending", false}} {
 		w := newWorld()
-		w.store.status, w.store.expires = c.status, w.now.Add(c.expires)
+		w.store.status, w.store.open = c.status, c.open
 		w.announce(t)
 		if len(w.outbox.queued) != 0 {
 			t.Errorf("%s: queued %+v", c.name, w.outbox.queued)
@@ -283,7 +299,7 @@ func TestCloseSendsOneFollowUpPerToldChannel(t *testing.T) {
 	w.reqs.r.Status = runrequests.StatusRejected
 	decider := uuid.New()
 	w.reqs.r.DecidedBy = &decider
-	w.store.closeClaimed, w.store.closeAnnounced = true, true
+	w.store.closeClaimed, w.store.closeAnnounced, w.store.closeStatus = true, true, "rejected"
 	w.n.Decided(context.Background(), w.org, w.reqs.r.ID)
 	if len(w.outbox.queued) != 1 {
 		t.Fatalf("queued %+v", w.outbox.queued)
@@ -304,7 +320,7 @@ func TestCloseSendsOneFollowUpPerToldChannel(t *testing.T) {
 		w := newWorld()
 		w.outbox.told = []uuid.UUID{sent}
 		w.reqs.r.Status = runrequests.StatusApproved
-		w.store.closeClaimed, w.store.closeAnnounced = c[0], c[1]
+		w.store.closeClaimed, w.store.closeAnnounced, w.store.closeStatus = c[0], c[1], "approved"
 		w.n.Decided(context.Background(), w.org, w.reqs.r.ID)
 		if len(w.outbox.queued) != 0 {
 			t.Errorf("claimed %v announced %v: queued %+v", c[0], c[1], w.outbox.queued)
@@ -314,11 +330,12 @@ func TestCloseSendsOneFollowUpPerToldChannel(t *testing.T) {
 
 func TestCloseByTheScan(t *testing.T) {
 	// An expired request: the scan follows it up, naming nobody as the
-	// decider; a held announcement alone is withdrawn and nothing is sent.
+	// decider, at once even though the window is shut (plan R15: whoever
+	// was told hears the all-clear; a window holds only the announcement).
 	w := newWorld()
 	w.outbox.told = []uuid.UUID{w.chA}
 	w.reqs.r.Status = runrequests.StatusExpired
-	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID}}
+	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID, Status: runrequests.StatusExpired}}
 	w.store.settings.Window = &alertroutes.Window{Cron: "0 7 * * 1-5", Duration: 11 * time.Hour, Timezone: "Europe/Berlin"}
 	if err := w.n.Tick(context.Background()); err != nil {
 		t.Fatal(err)
@@ -326,27 +343,80 @@ func TestCloseByTheScan(t *testing.T) {
 	if len(w.outbox.queued) != 1 || w.outbox.queued[0].ev.Request.Status != "expired" || w.outbox.queued[0].ev.Request.DecidedBy != "" {
 		t.Fatalf("queued %+v", w.outbox.queued)
 	}
-	if want := time.Date(2026, 11, 30, 6, 0, 0, 0, time.UTC); !w.outbox.queued[0].at.Equal(want) {
-		t.Fatalf("the follow-up is held until %v, want the window's opening %v", w.outbox.queued[0].at, want)
+	if got := w.outbox.queued[0].at; !got.Equal(w.now) {
+		t.Fatalf("the follow-up waits until %v under a shut window, want it at once (%v)", got, w.now)
 	}
+	// A request whose announcement never went out: withdrawn, no follow-up,
+	// and the request is not even read.
 	w = newWorld()
 	w.outbox.withdrawn = map[uuid.UUID]bool{w.chA: false}
-	w.reqs.r.Status = runrequests.StatusExpired
-	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID}}
+	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID, Status: runrequests.StatusExpired}}
 	if err := w.n.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.outbox.queued) != 0 {
-		t.Fatalf("a request whose announcement never went out was followed up: %+v", w.outbox.queued)
+	if len(w.outbox.queued) != 0 || w.reqs.lookups != 0 {
+		t.Fatalf("a request whose announcement never went out: queued %+v, %d reads", w.outbox.queued, w.reqs.lookups)
 	}
-	// A request still pending (an approval put back) is not followed up.
+	// A claim that does not say the request ended is not followed up.
 	w = newWorld()
 	w.outbox.told = []uuid.UUID{w.chA}
-	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID}}
+	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID, Status: runrequests.StatusPending}}
 	if err := w.n.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if len(w.outbox.queued) != 0 {
 		t.Fatalf("a pending request was followed up: %+v", w.outbox.queued)
+	}
+}
+
+// TestExpiryIsTheDatabases pins review finding 1: whether a request
+// expired is the database's judgement on both paths, never the manager's
+// clock, which may lag behind it or run ahead.
+func TestExpiryIsTheDatabases(t *testing.T) {
+	// The scan's claim says expired; the manager, behind, still reads it
+	// pending. It is followed up as expired.
+	w := newWorld()
+	w.outbox.told = []uuid.UUID{w.chA}
+	w.store.closing = []Ref{{OrgID: w.org, ID: w.reqs.r.ID, Status: runrequests.StatusExpired}}
+	if err := w.n.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.outbox.queued) != 1 || w.outbox.queued[0].ev.Request.Status != "expired" {
+		t.Fatalf("queued %+v, want an expiry follow-up", w.outbox.queued)
+	}
+	// The manager, ahead, reads a request expired that the database holds
+	// open: it is announced, as pending.
+	w = newWorld()
+	w.reqs.r.Status = runrequests.StatusExpired
+	w.announce(t)
+	if len(w.outbox.queued) != 1 || w.outbox.queued[0].ev.Request.Status != "pending" {
+		t.Fatalf("queued %+v, want the announcement", w.outbox.queued)
+	}
+}
+
+// TestNotifierReadsTheSettingFirst pins review finding 5: an organization
+// that chose no channel and no rotation costs no request read and no run
+// picture.
+func TestNotifierReadsTheSettingFirst(t *testing.T) {
+	w := newWorld()
+	w.store.settings = Settings{Channels: []ChannelRef{{ID: w.chOff, Enabled: false}}}
+	w.announce(t)
+	if len(w.outbox.queued) != 0 || w.reqs.lookups != 0 || w.reqs.gets != 0 {
+		t.Fatalf("queued %+v after %d lookups and %d pictures, want nothing read", w.outbox.queued, w.reqs.lookups, w.reqs.gets)
+	}
+}
+
+// TestDecidedOutlivesTheRequestContext pins review finding 3: the
+// follow-up of a decision does not depend on the HTTP request that made it.
+func TestDecidedOutlivesTheRequestContext(t *testing.T) {
+	w := newWorld()
+	w.outbox.told = []uuid.UUID{w.chA}
+	w.reqs.r.Status = runrequests.StatusApproved
+	w.store.closeClaimed, w.store.closeAnnounced, w.store.closeStatus = true, true, "approved"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w.n.Decided(ctx, w.org, w.reqs.r.ID)
+	if len(w.outbox.queued) != 1 {
+		t.Fatalf("queued %+v, want the follow-up despite the cancelled request", w.outbox.queued)
 	}
 }

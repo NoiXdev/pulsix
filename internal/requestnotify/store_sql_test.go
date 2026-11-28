@@ -51,8 +51,14 @@ func (twoTargets) BindFollowUp(context.Context, uuid.UUID, uuid.UUID, uuid.UUID,
 	return runrequests.PictureFollowUp{}, nil
 }
 
-func newSQLWorld(t *testing.T, slug string) *sqlWorld {
+// newSQLWorld builds the world; clock, when given, is the managers' clock
+// (the run request service's and the notifier's), else time.Now.
+func newSQLWorld(t *testing.T, slug string, clock ...func() time.Time) *sqlWorld {
 	t.Helper()
+	now := time.Now
+	if len(clock) > 0 {
+		now = clock[0]
+	}
 	d := testdb.Open(t)
 	q := gen.New(d.Pool())
 	org, err := q.CreateOrganization(bg, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: slug, Name: "Org " + slug})
@@ -88,9 +94,9 @@ func newSQLWorld(t *testing.T, slug string) *sqlWorld {
 	store := requestnotify.NewSQLStore(d)
 	w.settings = requestnotify.NewService(store)
 	w.requests = runrequests.NewSQLStore(d)
-	w.svc = runrequests.NewService(w.requests, twoTargets{}, nil, nil, nil, nil, time.Now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
+	w.svc = runrequests.NewService(w.requests, twoTargets{}, nil, nil, nil, nil, now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
 	outbox := notify.NewOutbox(d, "https://pulsix.example.test", time.Now, rand.Reader, nil)
-	w.notifier = requestnotify.NewNotifier(store, w.svc, outbox, rotations, "https://pulsix.example.test", time.Now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.notifier = requestnotify.NewNotifier(store, w.svc, outbox, rotations, "https://pulsix.example.test", now, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return w
 }
 
@@ -276,7 +282,14 @@ func TestSQLScanCatchUp(t *testing.T) {
 	expired := w.request(t, time.Hour)
 	waiting := w.request(t, time.Hour)
 	neverAnnounced := w.request(t, time.Hour)
-	for _, id := range []uuid.UUID{rejected, approvedNow, approvedOld, expired, waiting} {
+	// A review approved now: only a run's or a retry's approval can go
+	// back to pending, so any other kind is followed up without the settle
+	// (review finding 4: reviews closed by resuming their item).
+	reviewApproved := w.request(t, time.Hour)
+	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET kind = 'schedule_review', payload = '{}' WHERE id = $1`, reviewApproved); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uuid.UUID{rejected, approvedNow, approvedOld, expired, waiting, reviewApproved} {
 		if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET notified_waiting_at = now() WHERE id = $1`, id); err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +298,7 @@ func TestSQLScanCatchUp(t *testing.T) {
 		id     uuid.UUID
 		status runrequests.Status
 		at     time.Time
-	}{{rejected, runrequests.StatusRejected, time.Now()}, {approvedNow, runrequests.StatusApproved, time.Now()}, {approvedOld, runrequests.StatusApproved, time.Now().Add(-10 * time.Minute)}, {neverAnnounced, runrequests.StatusRejected, time.Now()}} {
+	}{{rejected, runrequests.StatusRejected, time.Now()}, {approvedNow, runrequests.StatusApproved, time.Now()}, {approvedOld, runrequests.StatusApproved, time.Now().Add(-10 * time.Minute)}, {neverAnnounced, runrequests.StatusRejected, time.Now()}, {reviewApproved, runrequests.StatusApproved, time.Now()}} {
 		if ok, err := w.requests.Decide(w.ctx, w.org, c.id, c.status, w.user, c.at, "", jobs.ApprovedRun{}, nil); err != nil || !ok {
 			t.Fatalf("decide %v: %v %v", c.id, ok, err)
 		}
@@ -308,10 +321,40 @@ func TestSQLScanCatchUp(t *testing.T) {
 		closed[id] = c
 	}
 	rows.Close()
-	want := map[uuid.UUID]bool{rejected: true, approvedNow: false, approvedOld: true, expired: true, waiting: false, neverAnnounced: false}
+	want := map[uuid.UUID]bool{rejected: true, approvedNow: false, approvedOld: true, expired: true, waiting: false, neverAnnounced: false, reviewApproved: true}
 	for id, c := range want {
 		if closed[id] != c {
 			t.Errorf("%v: closed %v, want %v", id, closed[id], c)
 		}
+	}
+}
+
+// TestSQLExpiryFollowUpWithALaggingManagerClock pins review finding 1: a
+// manager whose clock runs a minute behind the database still follows up a
+// request the database judges expired, as expired.
+func TestSQLExpiryFollowUpWithALaggingManagerClock(t *testing.T) {
+	w := newSQLWorld(t, "rrn-lag", func() time.Time { return time.Now().Add(-time.Minute) })
+	if _, err := w.settings.Set(w.ctx, w.org, requestnotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	id := w.request(t, time.Hour)
+	w.tick(t)
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1`, w.org); err != nil {
+		t.Fatal(err)
+	}
+	// Expired ten seconds ago by the database's clock; fifty seconds ahead
+	// by the manager's.
+	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET expires_at = now() - interval '10 seconds' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t)
+	var closed []delivery
+	for _, d := range w.deliveries(t) {
+		if d.kind == "run_request.closed" {
+			closed = append(closed, d)
+		}
+	}
+	if len(closed) != 1 || closed[0].ev.Request.Status != "expired" {
+		t.Fatalf("follow-ups %+v, want one saying expired", closed)
 	}
 }
