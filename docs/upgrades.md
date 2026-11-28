@@ -2618,7 +2618,9 @@ file turned the page on.
   cannot be saved again until it is renamed (the error names the key). A monitoring group
   saved before the upgrade keeps resolving: a selector naming such a tag still reads the tag,
   except `host.kind`, which now reads the host's kind; the group is held to the new rules
-  the next time it is saved.
+  the next time it is saved. The fleet's `?tag=` filter also refuses a key that is not a tag
+  key's shape (a space, an uppercase letter): such a filter listed hosts in its roster but
+  matched no tag in its roll-ups before.
 - **Maintenance and silence windows can target a monitoring group (backlog 4.13, no
   migration):** migration 00050 already admits the target kind; the API and the window
   dialog now offer it. Such a window mutes the alerts of the hosts the group's tag selector
