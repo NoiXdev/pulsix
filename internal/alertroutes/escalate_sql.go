@@ -168,7 +168,10 @@ func (s *Store) Told(ctx context.Context, tx pgx.Tx, orgID, alertID uuid.UUID) (
 // a step whose own channels are gone still fires and is still worth a
 // timeline entry naming that nobody was reached, the same "survives and
 // says so" ruling v0.4b already gives a route that reaches nobody.
-func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID uuid.UUID, position int, channels []uuid.UUID, at time.Time) error {
+// routeID is the route whose step fired; the payload carries it so the
+// told read can tie a step that reached somebody to its own route
+// (backlog 2.147).
+func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID, routeID uuid.UUID, position int, channels []uuid.UUID, at time.Time) error {
 	if channels == nil {
 		// A nil slice marshals as JSON null; an unreachable step's payload
 		// should still read as "reached nobody" — an empty list — not as
@@ -179,7 +182,7 @@ func (s *Store) RecordEscalation(ctx context.Context, tx pgx.Tx, orgID, alertID 
 	// same column back into that struct (alert_handlers.go), and one shared
 	// definition is what keeps the write and read sides from drifting apart
 	// on their json tags.
-	payload, err := json.Marshal(alerts.EscalatedPayload{Position: position, Channels: channels})
+	payload, err := json.Marshal(alerts.EscalatedPayload{Position: position, Channels: channels, RouteID: routeID})
 	if err != nil {
 		return fmt.Errorf("marshal escalated payload: %w", err)
 	}

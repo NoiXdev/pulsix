@@ -305,7 +305,7 @@ func (f *Follower) fireStep(ctx context.Context, tx pgx.Tx, res *resolution, org
 	// a rung exactly the same way (Review Focus 2). The ladder is never
 	// stuck behind a deleted channel or a broken rotation, and the alert's
 	// own timeline still shows that this rung was tried.
-	return f.store.RecordEscalation(ctx, tx, orgID, d.chain.AlertID, d.step.Position, channels, now)
+	return f.store.RecordEscalation(ctx, tx, orgID, d.chain.AlertID, d.chain.RouteID, d.step.Position, channels, now)
 }
 
 // deliverEscalation sends one message for d's step. One message per rung,

@@ -44,9 +44,18 @@ type Event struct {
 // internal/alertroutes where it is written, so the write side
 // (RecordEscalation) and every future read side share one struct instead
 // of two json tags that could drift apart.
+//
+// RouteID is the route whose ladder the step belongs to (backlog 2.147,
+// fix round 1): two routes with the same ladder shape fire the same
+// position in the same tick, and the follower must tell which of them
+// reached somebody. Written from that release on; a payload an older
+// manager wrote has none (uuid.Nil, omitted), and the reader
+// (EscalationLedgerForAlert) falls back to matching any route for it. The
+// API's timeline does not expose it.
 type EscalatedPayload struct {
 	Position int         `json:"position"`
 	Channels []uuid.UUID `json:"channels"`
+	RouteID  uuid.UUID   `json:"route_id,omitzero"`
 }
 
 // OpenedPayload is the EventOpened payload of an opening that continued a
