@@ -1425,6 +1425,21 @@ replaced: create those selectors after every manager runs this release. An older
 ignores the trigger. A downgrade needs the usual restore; the trigger is harmless if left in
 place.
 
+Manual members and exclusions of monitoring groups (backlog 4.1) add migration 00147 and no
+proto change: a new table `monitoring_group_hosts` (one row per group and host, mode `added` or
+`excluded`, composite foreign keys to the group and the host that cascade on delete, the
+row-level security pair) with triggers that replace the organization's resolve generation (00143)
+on every write; nothing is backfilled, so every group keeps resolving by its selector alone until
+an entry is made. A backup carries the table. A group's hosts are now its selector's matches, plus
+its added hosts, minus its excluded hosts, for checks, rules, alert routes, maintenance and
+silence windows, probe vantage groups and the fleet's group filter. A group's selector may be
+empty (a group of added hosts only). **Skew:** an older manager still running during a rolling
+upgrade ignores the table, so it resolves groups by selector alone, and it cannot parse an empty
+selector, which fails its check resolution of that whole organization until it is replaced: add
+members, exclude hosts and create groups without a selector after every manager runs this release.
+An older manager ignores the triggers. A downgrade needs the usual restore; the table is harmless
+to an older manager if left in place, but entries made since are lost to it.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2635,6 +2650,12 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Monitoring groups take manual members and exclusions (backlog 4.1, migration 00147):** a
+  group's Hosts dialog adds a host whatever the selector says, or excludes one the selector
+  matches; checks, rules, alert routes, maintenance and silence windows, probe vantage groups and
+  the fleet's group filter all follow. Existing groups are unchanged until an entry is made. A
+  selector may now be left empty for a group of hand-picked hosts. The preview API marks each
+  host's `source`; its `hosts` entries carry the field in addition to before.
 
 ## Roll order
 
