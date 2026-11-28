@@ -55,3 +55,7 @@
 - [x] I1 manager side: `UpsertProbeCurrent` applies only `WHERE probe_current.at <= EXCLUDED.at` (`TestRecordVantageNeverReplacesANewerReadingWithAnOlderOne`); its only writer is `RecordVantage`, whose callers (agent vantages, the manager's own probing) both send newest-last, so nothing relied on an older reading overwriting. Commit `fix(probes): never replace a probe's current reading with an older one`.
 - [x] M1 a stream ending mid-replay ends the session as the receive side reports (`TestAStreamEndingDuringTheProbeReplayEndsTheSessionAsTheManagerSaid`). Commit `fix(agent): end a session as the manager said when it ends mid-replay`.
 - [x] M2 R11's cost corrected above; follow-up row 3.138.
+
+## Fix round 2 (re-review 2026-11-28)
+- [x] R1-M1 the newest-reading guard also replaces a stored reading that lies in the future of the store's clock (`probe_current.at > now`), so a manager clock stepped back or an agent clock corrected after running ahead no longer freezes a vantage; `probes.WithStoreClock` (time.Now by default, the clock the timestamp checks use) (`TestRecordVantageRecoversFromAClockThatSteppedBack`). Commit `fix(probes): replace a current reading that lies in the clock's future`.
+- [x] R1-N1 R8 holds for a real stall too: one window-wide safety-net timer, restarted by every acknowledgement and after each resync, so a stall frees the window once per 30 s for all its waiters (`TestAStalledWindowPausesOnceForAllItsWaiters`). Commit `fix(agent): one safety-net timer for the whole ack window`.
