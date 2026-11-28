@@ -1601,7 +1601,13 @@ file turned the page on.
   step's channels and the route's own, instead of being held (and, for an alert that
   closed, dropped). Expect such messages outside a route's hours from now on; a maintenance
   window or silence still holds them. Routes whose ladder never reached anybody behave as
-  before. While managers of both versions run, a tick an older manager takes holds the event
+  before. Steps that fired before the upgrade count, so on the first tick after it, held
+  acknowledgements (and voided acknowledgements) of open alerts whose route already
+  escalated go out at once, possibly hours after the acknowledgement and outside the
+  route's hours; a held resolve of an alert that already closed was retired before the
+  upgrade and stays unsent. Since
+  fix round 1 the escalation record names its route; one written by an older manager
+  matches any route with a step at the same position fired at the same instant. While managers of both versions run, a tick an older manager takes holds the event
   as before, and a held event of an alert that closed is still retired unsent; downgrading
   restores the old behaviour.
 - **The agent replaces secret values before it sends anything (backlog 3.132, owner
