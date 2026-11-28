@@ -8,6 +8,7 @@ import { ToastProvider } from '../ui/toast.tsx';
 import { mockApi } from '../test/mockApi.ts';
 import { lastOrg } from '../lib/lastOrg.ts';
 import { OrgLayout } from './OrgLayout.tsx';
+import { ALERT_DOT, REQUEST_DOT } from '../features/browsertab/faviconMarks.ts';
 
 afterEach(() => {
   sessionStorage.clear();
@@ -61,7 +62,7 @@ function renderAt(initialPath: string, locale?: 'de') {
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [initialPath] }) });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-  render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <I18nProvider locale={locale ?? 'en'}>
         <ToastProvider>
@@ -70,6 +71,7 @@ function renderAt(initialPath: string, locale?: 'de') {
       </I18nProvider>
     </QueryClientProvider>,
   );
+  return { router, unmount: view.unmount };
 }
 
 describe('OrgLayout (Important 7 error handling + breadcrumbs)', () => {
@@ -394,5 +396,91 @@ describe('OrgLayout (Important 7 error handling + breadcrumbs)', () => {
 
     expect(await screen.findByText('HOSTS PAGE')).toBeInTheDocument();
     expect(screen.getByText('Tim R.').parentElement).toHaveTextContent(label);
+  });
+
+  describe('browser tab (backlog 2.148)', () => {
+    const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"/>';
+    const orgAs = (role: string, slug = 'acme') => ({ org: { ...ORG_OK.org, slug, role } });
+    const svgIcon = () => document.head.querySelector('link[rel~="icon"][type="image/svg+xml"]');
+    const iconSvg = () => {
+      const href = svgIcon()?.getAttribute('href') ?? '';
+      return href.startsWith('data:') ? decodeURIComponent(href.slice('data:image/svg+xml,'.length)) : '';
+    };
+
+    function addIcon() {
+      const link = document.createElement('link');
+      link.setAttribute('rel', 'icon');
+      link.setAttribute('type', 'image/svg+xml');
+      link.setAttribute('href', '/favicon.svg');
+      document.head.appendChild(link);
+    }
+
+    function routes(role: string, pending: number, alerts: number) {
+      return {
+        'GET /api/v1/orgs/acme': orgAs(role),
+        'GET /api/v1/auth/me': ME_OK,
+        'GET /api/v1/orgs': ORGS_OK,
+        'GET /api/v1/orgs/acme/run-requests/pending-count': { count: pending },
+        'GET /api/v1/orgs/acme/alerts': { alerts: [], next_cursor: '', total: alerts },
+        'GET /favicon.svg': () => new Response(FAVICON, { status: 200, headers: { 'Content-Type': 'image/svg+xml' } }),
+      };
+    }
+
+    it('prefixes the tab title with the pending count for an approver and restores it on unmount', async () => {
+      document.title = 'Pulsix';
+      addIcon();
+      mockApi(routes('operator', 3, 0));
+      const { unmount } = renderAt('/o/acme/hosts');
+
+      await waitFor(() => expect(document.title).toBe('(3) Pulsix'));
+      await waitFor(() => expect(iconSvg()).toContain(REQUEST_DOT));
+      expect(iconSvg()).not.toContain(ALERT_DOT);
+
+      unmount();
+      expect(document.title).toBe('Pulsix');
+      expect(svgIcon()?.getAttribute('href')).toBe('/favicon.svg');
+    });
+
+    it('shows no tab count to a role that cannot approve, while the navigation still shows the badge', async () => {
+      document.title = 'Pulsix';
+      addIcon();
+      mockApi(routes('viewer', 7, 0));
+      renderAt('/o/acme/hosts');
+
+      expect(await screen.findByText('7 pending run requests')).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(document.title).toBe('Pulsix');
+      expect(svgIcon()?.getAttribute('href')).toBe('/favicon.svg');
+    });
+
+    it('marks open alerts on the icon for every member who reads alerts, not in the title', async () => {
+      document.title = 'Pulsix';
+      addIcon();
+      mockApi(routes('viewer', 0, 2));
+      renderAt('/o/acme/hosts');
+
+      await waitFor(() => expect(iconSvg()).toContain(ALERT_DOT));
+      expect(iconSvg()).not.toContain(REQUEST_DOT);
+      expect(document.title).toBe('Pulsix');
+    });
+
+    it('clears the marks when switching to an organization with nothing pending', async () => {
+      document.title = 'Pulsix';
+      addIcon();
+      mockApi({
+        ...routes('owner', 2, 1),
+        'GET /api/v1/orgs': { orgs: [...ORGS_OK.orgs, { ...ORGS_OK.orgs[0], id: 'o2', slug: 'beta', name: 'Beta' }] },
+        'GET /api/v1/orgs/beta': orgAs('owner', 'beta'),
+        'GET /api/v1/orgs/beta/run-requests/pending-count': { count: 0 },
+        'GET /api/v1/orgs/beta/alerts': { alerts: [], next_cursor: '', total: 0 },
+      });
+      const { router } = renderAt('/o/acme/hosts');
+      await waitFor(() => expect(document.title).toBe('(2) Pulsix'));
+      await waitFor(() => expect(iconSvg()).toContain(ALERT_DOT));
+
+      router.history.push('/o/beta/hosts');
+      await waitFor(() => expect(document.title).toBe('Pulsix'));
+      expect(svgIcon()?.getAttribute('href')).toBe('/favicon.svg');
+    });
   });
 });

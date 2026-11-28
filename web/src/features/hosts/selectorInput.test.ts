@@ -32,6 +32,16 @@ describe('parseTagChip', () => {
     });
   });
 
+  it('rejects a key under host., which selectors read as a host field', () => {
+    const result = parseTagChip('host.kind=client');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toMatch(/reserved/);
+    }
+    // A key that only starts with "host" is an ordinary tag.
+    expect(parseTagChip('hostname=web-1')).toEqual({ ok: true, tag: { key: 'hostname', value: 'web-1' } });
+  });
+
   it('rejects input with no "=" at all', () => {
     const result = parseTagChip('justsometext');
     expect(result.ok).toBe(false);

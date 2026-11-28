@@ -106,6 +106,9 @@ var errGroupNotFound = errors.New("group not found")
 // created (normalize's own selector.Parse call) — a parse failure here
 // would mean that guarantee broke, not that the caller did anything wrong,
 // so it is wrapped and returned as a plain error rather than ErrInvalidInput.
+// It parses with selector.ParseStored, as every reader of a stored selector
+// does: a group saved before host fields existed keeps its meaning
+// (backlog 3.59).
 func (s *SQLStore) groupSelector(ctx context.Context, orgID, groupID uuid.UUID) (selector.Selector, error) {
 	groups, err := s.q.ListMonitoringGroups(ctx, orgID)
 	if err != nil {
@@ -113,7 +116,7 @@ func (s *SQLStore) groupSelector(ctx context.Context, orgID, groupID uuid.UUID) 
 	}
 	for _, g := range groups {
 		if g.ID == groupID {
-			sel, err := selector.Parse(g.Selector)
+			sel, err := selector.ParseStored(g.Selector)
 			if err != nil {
 				return selector.Selector{}, fmt.Errorf("parse stored selector for group %s: %w", groupID, err)
 			}

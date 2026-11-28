@@ -42,6 +42,7 @@ export const enHosts = {
     enter: 'enter a tag as key=value',
     format: 'expected key=value',
     invalidKey: (key: string) => `"${key}" is not a valid tag key — lowercase letters, digits, "_", "." and "-" only`,
+    reservedKey: (key: string) => `"${key}" is not a valid tag key — keys starting with "host." are reserved for host fields such as host.kind`,
   },
   clock: {
     seconds: (n: number) => `${n} s`,

@@ -54,9 +54,13 @@ func NewChecksHostMatcher(svc *hosts.Service) checks.HostMatcher {
 // already treat a bad selector as — a monitoring group's own selector is
 // validated at write time (groups.go), so a parse failure reaching here
 // means a group was persisted before the grammar changed underneath it,
-// not a caller mistake in this call itself.
+// not a caller mistake in this call itself. It parses with
+// selector.ParseStored: what it is handed is a stored group's selector
+// (the resolver, ExpandStored) or text Preview has already held to
+// selector.Parse, and a group saved before host fields existed must keep
+// resolving (backlog 3.59).
 func (m checksHostMatcher) MatchingHosts(ctx context.Context, orgID uuid.UUID, sel string) ([]uuid.UUID, error) {
-	parsed, err := selector.Parse(sel)
+	parsed, err := selector.ParseStored(sel)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", checks.ErrInvalidInput, err)
 	}

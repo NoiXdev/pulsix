@@ -129,6 +129,11 @@ afterEach(() => {
   // The run request count route's missing-route memory is module state that
   // would otherwise leak from one test into the next.
   resetPendingCountRouteMemory();
+  // The browser tab marks (backlog 2.148) write the document title and the
+  // icon link. Their hook puts both back on unmount; this is the net under
+  // it, so no test starts with a title or icon another one left behind.
+  document.title = '';
+  document.head.querySelectorAll('link[rel~="icon"]').forEach((link) => link.remove());
 });
 
 // ---------------------------------------------------------------------------

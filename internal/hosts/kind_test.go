@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/hosts"
+	"github.com/noixdev/pulsix/internal/hosts/selector"
 )
 
 // TestHostKindValidation (backlog 3.57): a host is a server or a client.
@@ -126,5 +127,22 @@ func TestKindChangeMarksTheHostDirty(t *testing.T) {
 	}
 	if got, _ := svc.GetHost(ctx, org, h.ID); got.Kind != hosts.KindServer || len(dirty.marked) != 2 {
 		t.Fatalf("after a failed mark: kind %q, marks %v", got.Kind, dirty.marked)
+	}
+}
+
+// TestSelectorKindsMatchHostKinds (backlog 3.59): the selector package
+// keeps its own list of kinds (it cannot import this one); every Kind is a
+// value a written selector may name, and anything the kind validation
+// refuses is refused there too.
+func TestSelectorKindsMatchHostKinds(t *testing.T) {
+	for _, k := range []hosts.Kind{hosts.KindServer, hosts.KindClient} {
+		if _, err := selector.Parse("host.kind = " + string(k)); err != nil {
+			t.Errorf("host.kind = %s: %v", k, err)
+		}
+	}
+	for _, bad := range []string{"laptop", "Server"} {
+		if _, err := selector.Parse("host.kind = " + bad); err == nil {
+			t.Errorf("host.kind = %s parsed", bad)
+		}
 	}
 }

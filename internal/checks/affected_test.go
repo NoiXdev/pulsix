@@ -19,6 +19,7 @@ type affectedFixture struct {
 	web, dbHost uuid.UUID
 	matcher     *fakeGroupMatcher
 	roster      *fakeHostRoster
+	store       checks.Store
 }
 
 func newAffectedFixture(t *testing.T) affectedFixture {
@@ -30,12 +31,14 @@ func newAffectedFixture(t *testing.T) affectedFixture {
 		"role=web": {web},
 		"role=db":  {dbHost},
 		"role=all": {web, dbHost, cold},
+		// A selector stored before backlog 3.59 reserved host.: the tag.
+		"host.role = edge": {web},
 	}}
 	roster := &fakeHostRoster{monitored: map[uuid.UUID]bool{web: true, dbHost: true, cold: false}}
 	return affectedFixture{
 		svc: checks.NewService(store, checks.WithMatcher(matcher), checks.WithHostRoster(roster)),
 		org: org, web: web, dbHost: dbHost,
-		matcher: matcher, roster: roster,
+		matcher: matcher, roster: roster, store: store,
 	}
 }
 
@@ -183,6 +186,37 @@ func TestAffectedHostsForGroupNeedsABinding(t *testing.T) {
 	}
 	if len(empty.Hosts) != 0 {
 		t.Fatalf("an unbound sibling group = %+v, want nothing", empty)
+	}
+}
+
+// TestAffectedHostsExpandsAStoredLegacySelector (backlog 3.59): a group
+// stored before the host. prefix was reserved, whose selector names a tag
+// under it, still expands for both affected-host questions — the strict
+// parser of a selector written now would refuse it, and the caller reads a
+// refusal as "nothing to push".
+func TestAffectedHostsExpandsAStoredLegacySelector(t *testing.T) {
+	f := newAffectedFixture(t)
+	legacy, err := f.store.Create(ctx, checks.Group{ID: uuid.Must(uuid.NewV7()), OrgID: f.org, Name: "edge", Selector: "host.role = edge"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateDefinition(ctx, f.org, checks.DefinitionInput{
+		Plugin: checks.PluginCPU, Interval: time.Minute, Enabled: true,
+		BindingKind: checks.BindingGroup, GroupID: &legacy.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := f.svc.AffectedHosts(ctx, f.org, checks.Binding{Kind: checks.BindingGroup, GroupID: &legacy.ID})
+	if err != nil || !sameIDs(bound.Hosts, []uuid.UUID{f.web}) {
+		t.Fatalf("AffectedHosts(legacy group) = %+v, %v; want web", bound, err)
+	}
+	edited, err := f.svc.AffectedHostsForGroup(ctx, f.org, legacy.ID, "host.role = edge", "role=db")
+	if err != nil || !sameIDs(edited.Hosts, []uuid.UUID{f.web, f.dbHost}) {
+		t.Fatalf("AffectedHostsForGroup(legacy, new) = %+v, %v; want web and db", edited, err)
+	}
+	// The strict check stays where a person types: the preview.
+	if _, err := f.svc.Preview(ctx, f.org, "host.role = edge"); !errors.Is(err, checks.ErrInvalidInput) {
+		t.Fatalf("Preview(host.role = edge) = %v, want ErrInvalidInput", err)
 	}
 }
 
