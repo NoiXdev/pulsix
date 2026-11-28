@@ -113,13 +113,17 @@ func monitoringTools() []toolDef {
 				setIf(q, "vantage", in.Vantage)
 				return passGet(ctx, c, q, "/hosts/%s/metrics", in.HostID)
 			}),
-		define("list_monitoring_groups", "List monitoring groups", "The monitoring groups: sets of hosts that checks and rules can be bound to.",
+		define("list_monitoring_groups", "List monitoring groups", "The monitoring groups: sets of hosts that checks, rules, alert routes and maintenance windows can be bound to. A group's hosts are the hosts its selector matches, plus hosts added by hand, minus hosts excluded by hand; list_monitoring_group_members lists them.",
 			read, readTool, func(ctx context.Context, c *caller, _ noInput) (any, error) {
 				return passGet(ctx, c, nil, "/monitoring-groups")
 			}),
-		define("get_monitoring_group", "Get monitoring group", "One monitoring group with its selector.",
+		define("get_monitoring_group", "Get monitoring group", "One monitoring group with its selector. The selector alone is not its hosts: hosts added by hand belong to it too and hosts excluded by hand do not; list_monitoring_group_members lists them.",
 			read, readTool, func(ctx context.Context, c *caller, in monitoringGroupInput) (any, error) {
 				return passGet(ctx, c, nil, "/monitoring-groups/%s", in.MonitoringGroupID)
+			}),
+		define("list_monitoring_group_members", "List monitoring group hosts", "A monitoring group's hosts now, each with why it is listed: source selector (the selector matches it), added (added by hand) or excluded (excluded by hand, so not a member). count is the members.",
+			read, readTool, func(ctx context.Context, c *caller, in monitoringGroupInput) (any, error) {
+				return passGet(ctx, c, nil, "/monitoring-groups/%s/members", in.MonitoringGroupID)
 			}),
 		define("list_alert_rules", "List alert rules", "The alert rules of the organization, optionally filtered by scope, check key or host.",
 			read, readTool, func(ctx context.Context, c *caller, in alertRuleListInput) (any, error) {

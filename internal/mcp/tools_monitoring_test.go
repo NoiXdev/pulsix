@@ -16,7 +16,7 @@ import (
 
 var monitoringReadTools = []string{
 	"list_agents", "get_host_agent", "list_checks", "get_check", "list_host_checks", "get_host_metrics",
-	"list_monitoring_groups", "get_monitoring_group", "list_alert_rules", "get_alert_rule",
+	"list_monitoring_groups", "get_monitoring_group", "list_monitoring_group_members", "list_alert_rules", "get_alert_rule",
 	"get_host_effective_rules", "list_alerts", "get_alert", "list_maintenance_windows", "get_maintenance_window",
 }
 
@@ -162,6 +162,8 @@ func TestMonitoringReadTools(t *testing.T) {
 		{"list_host_checks", map[string]any{"host_id": host}, []string{`"checks"`}},
 		{"list_monitoring_groups", nil, []string{"web-tier", grpID}},
 		{"get_monitoring_group", map[string]any{"monitoring_group_id": grpID}, []string{"web-tier"}},
+		// Backlog 4.1: the group's resolved hosts, each with why it is listed.
+		{"list_monitoring_group_members", map[string]any{"monitoring_group_id": grpID}, []string{`"count"`, `"hosts"`}},
 		{"list_alert_rules", nil, []string{rules.Rules[0].ID}},
 		{"list_alert_rules", map[string]any{"scope": "org"}, []string{rules.Rules[0].ID}},
 		{"get_alert_rule", map[string]any{"rule_id": rules.Rules[0].ID}, []string{rules.Rules[0].ID}},
