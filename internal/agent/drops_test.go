@@ -16,7 +16,7 @@ import (
 // nothing changes nothing (backlog 3.27).
 func TestDropCounterLossEndsOnReconnect(t *testing.T) {
 	start := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
-	c := newDropCounter(start)
+	c := newDropCounter(func() time.Time { return start }, func() time.Duration { return 0 })
 	at := func(m int) time.Time { return start.Add(time.Duration(m) * time.Minute) }
 
 	r := c.report()
@@ -43,6 +43,27 @@ func TestDropCounterLossEndsOnReconnect(t *testing.T) {
 		t.Fatalf("total = %d, want 12 (cumulative across losses)", r.GetCheckResults())
 	}
 	assertLoss(t, r.GetLastCheckLoss(), 7, at(40), at(41))
+}
+
+// TestDropCounterSinceFollowsTheCorrectedClock: the start is reported as
+// the clock now minus the time the process has run (a monotonic reading),
+// not as the wall clock captured at start, so an agent that started before
+// its host's clock was set (no RTC, a stale saved clock, a resumed VM)
+// reports its real start once the clock is corrected, not 1970.
+func TestDropCounterSinceFollowsTheCorrectedClock(t *testing.T) {
+	unsynced := time.Date(1970, 1, 1, 0, 0, 5, 0, time.UTC)
+	now := unsynced
+	var ran time.Duration
+	c := newDropCounter(func() time.Time { return now }, func() time.Duration { return ran })
+	if got := c.report().GetSince().AsTime(); !got.Equal(unsynced) {
+		t.Fatalf("since before the clock is set = %v, want %v", got, unsynced)
+	}
+	// Two minutes later the clock is stepped to the real time.
+	ran = 2 * time.Minute
+	now = time.Date(2026, 11, 28, 9, 2, 0, 0, time.UTC)
+	if got, want := c.report().GetSince().AsTime(), time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("since after the clock was set = %v, want %v", got, want)
+	}
 }
 
 func assertLoss(t *testing.T, got *agentpb.ResultLoss, count uint64, oldest, newest time.Time) {

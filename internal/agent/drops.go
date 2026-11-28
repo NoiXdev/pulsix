@@ -22,9 +22,17 @@ import (
 // to store loses nothing, since the next one carries the same totals, and
 // a restart starts again from a later since — as the rings it counts start
 // again empty.
+//
+// since is not the wall clock read at start: an agent can start before its
+// host's clock is set (no RTC, a stale saved clock, a resumed VM), and that
+// reading would stay wrong for the life of the process. Each report takes
+// the clock now minus how long the process has run (monotonic), so it is
+// right once the clock is.
 type dropCounter struct {
+	now     func() time.Time
+	elapsed func() time.Duration
+
 	mu     sync.Mutex
-	since  time.Time
 	checks uint64
 	probes uint64
 	// loss is the latest loss of check results (count 0: none yet);
@@ -39,7 +47,11 @@ type resultLoss struct {
 	oldest, newest time.Time
 }
 
-func newDropCounter(since time.Time) *dropCounter { return &dropCounter{since: since} }
+// newDropCounter counts from now on: now is the clock a report reads,
+// elapsed how long the process has run since (a monotonic reading).
+func newDropCounter(now func() time.Time, elapsed func() time.Duration) *dropCounter {
+	return &dropCounter{now: now, elapsed: elapsed}
+}
 
 // checksDropped counts what the check ring evicted.
 func (c *dropCounter) checksDropped(e checks.Evicted) {
@@ -86,9 +98,10 @@ func (c *dropCounter) reconnected() {
 // report is the heartbeat's ResultDrops: never nil, zero counts included,
 // since "nothing dropped" must not read as "not reported".
 func (c *dropCounter) report() *agentpb.ResultDrops {
+	since := c.now().Add(-c.elapsed())
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	r := &agentpb.ResultDrops{Since: timestamppb.New(c.since), CheckResults: c.checks, ProbeResults: c.probes}
+	r := &agentpb.ResultDrops{Since: timestamppb.New(since), CheckResults: c.checks, ProbeResults: c.probes}
 	if c.loss.count > 0 {
 		r.LastCheckLoss = &agentpb.ResultLoss{Count: c.loss.count,
 			Oldest: timestamppb.New(c.loss.oldest), Newest: timestamppb.New(c.loss.newest)}

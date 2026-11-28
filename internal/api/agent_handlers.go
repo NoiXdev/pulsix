@@ -74,12 +74,12 @@ type agentDTO struct {
 	// ResultDrops and LastCheckLoss are what the agent last reported it
 	// dropped from its disconnect buffers (backlog 3.27); omitted when it
 	// never reported, which is not zero (huma has no nullable object).
-	ResultDrops   *agentResultDropsDTO `json:"result_drops,omitempty" doc:"The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since later than before means the agent restarted and counts again from zero"`
+	ResultDrops   *agentResultDropsDTO `json:"result_drops,omitempty" doc:"The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since markedly later than before means the agent restarted and counts again from zero"`
 	LastCheckLoss *agentCheckLossDTO   `json:"last_check_loss,omitempty" doc:"The agent's latest loss of the host's own check results: how many, and the oldest and newest of their timestamps — the gap they leave in the host's graphs. Kept across agent restarts until a later loss replaces it; omitted when none was reported"`
 }
 
 type agentResultDropsDTO struct {
-	Since        time.Time `json:"since" doc:"When the agent process started counting (the agent's clock)"`
+	Since        time.Time `json:"since" doc:"When the agent process started counting: the agent's clock now minus how long it has run, so a clock set after the agent started is followed; it may move by seconds as the clock is adjusted"`
 	CheckResults int64     `json:"check_results" minimum:"0" doc:"The host's own check results dropped since then"`
 	ProbeResults int64     `json:"probe_results" minimum:"0" doc:"Probe results for other hosts' synthetic checks dropped since then"`
 }

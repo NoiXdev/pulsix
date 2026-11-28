@@ -285,7 +285,11 @@ func NewLoop(cfg Config, dial Dialer, facts Collector, opts ...LoopOption) *Loop
 	l.buffer = checks.NewBuffer(bufferWindow, l.now)
 	l.probes = l.newProbeRunner()
 	l.probeBuffer = newProbeBuffer(l.now)
-	l.drops = newDropCounter(l.now())
+	// Elapsed is l.now's own difference: with the wall clock both readings
+	// carry a monotonic one, which Sub uses, so a clock step at boot does
+	// not move it; a test's fake clock makes since its start exactly.
+	start := l.now()
+	l.drops = newDropCounter(l.now, func() time.Duration { return l.now().Sub(start) })
 	l.status = newStatusRecorder()
 	l.statusPage = l.newStatusPage()
 	return l

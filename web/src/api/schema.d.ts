@@ -4043,7 +4043,7 @@ export interface components {
             local_check_problems: string[] | null;
             /** @description Whether the agent probes other hosts' synthetic checks as a vantage point: false for an agent too old to, for one whose local configuration turns it off, and while that configuration is refused */
             probes_supported: boolean;
-            /** @description The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since later than before means the agent restarted and counts again from zero */
+            /** @description The results the agent dropped without sending them since it started: its buffer overflowed while it could not reach the server, or a reconnect failed and the results it held aged out meanwhile. Omitted when unknown (an agent too old to report it, or no heartbeat yet), which is not zero; a since markedly later than before means the agent restarted and counts again from zero */
             result_drops?: components["schemas"]["AgentResultDropsDTO"];
             /** @description The names of the secrets the agent loaded from its agent.yaml, sorted; null when unknown (an agent too old to report them, or no heartbeat yet) */
             secret_names: string[] | null;
@@ -4097,7 +4097,7 @@ export interface components {
             probe_results: number;
             /**
              * Format: date-time
-             * @description When the agent process started counting (the agent's clock)
+             * @description When the agent process started counting: the agent's clock now minus how long it has run, so a clock set after the agent started is followed; it may move by seconds as the clock is adjusted
              */
             since: string;
         };
