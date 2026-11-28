@@ -1434,11 +1434,15 @@ an entry is made. A backup carries the table. A group's hosts are now its select
 its added hosts, minus its excluded hosts, for checks, rules, alert routes, maintenance and
 silence windows, probe vantage groups and the fleet's group filter. A group's selector may be
 empty (a group of added hosts only). **Skew:** an older manager still running during a rolling
-upgrade ignores the table, so it resolves groups by selector alone, and it cannot parse an empty
-selector, which fails its check resolution of that whole organization until it is replaced: add
-members, exclude hosts and create groups without a selector after every manager runs this release.
-An older manager ignores the triggers. A downgrade needs the usual restore; the table is harmless
-to an older manager if left in place, but entries made since are lost to it.
+upgrade ignores the table, so it resolves groups by selector alone. It also cannot parse an empty
+selector, and it expands every group of the organization at once, so one group without a selector
+breaks that whole organization on that manager until it is replaced: the agents' heartbeat check
+resolution, alert routing for every alert, muting by monitoring-group windows, rule evaluation of
+every host, probe vantage groups and the fleet's group filter all fail. Add members, exclude
+hosts and create groups without a selector only after every manager runs this release. An older
+manager ignores the triggers. A downgrade needs the usual restore; one that keeps the database
+instead has the same failures for as long as any group without a selector exists, and loses the
+members and exclusions (the table is otherwise harmless to an older manager).
 
 ## Behaviour changes to check after an upgrade
 
