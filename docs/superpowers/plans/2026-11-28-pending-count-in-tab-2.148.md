@@ -25,8 +25,8 @@
 - **R10 Restore points:** both counts at zero, organization switch (the counts are keyed by organization, so they are undefined until the new one answers and the role check runs against the new organization), logout and leaving the organization routes (`OrgLayout` unmounts). Restoring puts the original `href` and `type` back on the link.
 
 ## Review Focus
-- A viewer sees the nav badge but no title prefix or request dot (`OrgLayout.test.tsx`: "shows no tab count to a role that cannot approve").
-- An operator sees `(3) Pulsix` and the title is restored after unmount (`OrgLayout.test.tsx`: "prefixes the tab title with the pending count for an approver").
+- A viewer sees the nav badge but no title prefix or request dot (`OrgLayout.test.tsx`: "shows no tab count to a role that cannot approve, while the navigation still shows the badge").
+- An operator sees `(3) Pulsix` and the title is restored after unmount (`OrgLayout.test.tsx`: "prefixes the tab title with the pending count for an approver and restores it on unmount").
 - The alert count sends open / not acknowledged / not muted in page mode and returns `total` (`useAlerts.test.tsx`: "counts open, unacknowledged, unmuted alerts from the page total").
 - Switching to an organization with nothing pending clears title and icon (`useTabAttention.test.tsx`: "restores title and icon when the counts drop to zero").
 - Unmount restores the original icon `href`/`type`; a failed icon load leaves the icon alone (`useTabAttention.test.tsx`).
@@ -38,10 +38,10 @@
 
 ## Task 2: Tab title and icon
 **Files:** `web/src/features/browsertab/{tabTitle.ts,faviconMarks.ts,useTabAttention.ts}` and tests; `web/src/test/setup.ts`.
-- [x] `withCount(title, n)`, `withoutCount(title)`; `markedIconSvg(original, { requests, alerts })`; `useTabAttention({ pendingRequests, openAlerts }, { loadIcon })`. Commit `feat(web): show pending run requests and open alerts in the browser tab`.
+- [x] `withCount(title, n)`, `withoutCount(title)`; `markedIconSvg(original, { requests, alerts })`; `useTabAttention({ pendingRequests, openAlerts }, loadIcon = fetchIcon)`. Commit `feat(web): show pending run requests and open alerts in the browser tab`.
 
 ## Task 3: Wire into OrgLayout
-**Files:** `web/src/routes/OrgLayout.tsx`, `web/src/routes/OrgLayout.test.tsx`.
+**Files:** `web/src/features/browsertab/useOrgTabAttention.ts` (the role gates), `web/src/routes/OrgLayout.tsx`, `web/src/routes/OrgLayout.test.tsx`.
 - [x] Role-gated counts (R1, R4) into `useTabAttention`. Commit `feat(web): mark the browser tab for approvers and alert readers`.
 
 ## Task 4: Docs
