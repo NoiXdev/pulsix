@@ -32,8 +32,9 @@ type maintenanceWindowDTO struct {
 	// face v0.4a gives alert silencing (design doc "Suppression") — a
 	// silence window mutes any alert it covers, surfaced on the alert as
 	// mute_reason = silence (alert_handlers.go). Added by v0.4a Task 8.
-	// A monitoring_group target (backlog 4.13) mutes the hosts the group's
-	// selector matches when an alert is judged; like a cluster it guards
+	// A monitoring_group target (backlog 4.13) mutes the group's hosts
+	// (selector matches + added − excluded, backlog 4.1) when an alert is
+	// judged; like a cluster it guards
 	// no scheduled run.
 	Reason    string    `json:"reason" enum:"maintenance,silence"`
 	ActiveNow bool      `json:"active_now"`

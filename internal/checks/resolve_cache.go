@@ -116,7 +116,8 @@ func (s *Service) ResolveHostCached(ctx context.Context, orgID, hostID uuid.UUID
 
 // ResolveForEvaluation is the rule evaluation's resolve (backlog 3.32):
 // hostID's set with its local checks, as ResolveHostWithLocal answers, and
-// the monitoring groups whose selector matches it, as GroupsForHost
+// the monitoring groups it is in (selector matches + added − excluded,
+// backlog 4.1), as GroupsForHost
 // answers — both from one and the same set of the organization's inputs,
 // so a host can never be judged by a group's rules without that group's
 // checks. With WithResolveCache the inputs are ResolveHostCached's: the

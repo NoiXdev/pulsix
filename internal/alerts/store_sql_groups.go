@@ -1,7 +1,7 @@
 // Monitoring-group windows (backlog 4.13): a maintenance or silence window
-// on a monitoring group covers the hosts the group's tag selector matches
-// when the alert is judged. The selector is parsed per group and cannot be
-// evaluated by the window query, so the query returns such windows as
+// on a monitoring group covers the group's hosts (selector matches + added
+// − excluded, backlog 4.1) when the alert is judged. Membership is not
+// something the window query can evaluate, so the query returns such windows as
 // candidates and this file keeps the ones whose group the target's host is
 // in, asked through GroupMembership at most once per lookup and only when
 // a candidate exists.
@@ -21,7 +21,8 @@ import (
 )
 
 // GroupMembership answers which monitoring groups a host is in right now:
-// the groups whose selector matches it, unmonitored hosts included (the
+// the groups it is a host of (selector matches + added − excluded, backlog
+// 4.1), unmonitored hosts included (the
 // same membership alert routes use, backlog 4.30). Production wires
 // checks.Service.GroupsForHost, which reads the resolve-generation cache.
 type GroupMembership interface {

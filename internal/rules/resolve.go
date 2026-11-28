@@ -59,13 +59,14 @@ func (g GroupRank) beats(other GroupRank) bool {
 // an organization's rules against it.
 type HostContext struct {
 	HostID uuid.UUID
-	// Groups is the groups whose selector matches this host — the same
+	// Groups is the groups this host is in (selector matches + added −
+	// excluded, backlog 4.1) — the same
 	// membership internal/checks's resolver already computes to expand a
 	// group into hosts (checks.Service.GroupsForHost), so a host can never
 	// receive a group's rules without also receiving that group's checks.
 	// A group-scoped rule whose GroupID is not in this slice does not
-	// apply to this host at all, the same way a group whose selector no
-	// longer matches a host stops contributing its check definitions.
+	// apply to this host at all, the same way a group the host is no
+	// longer in stops contributing its check definitions.
 	Groups []GroupRank
 	// Tuples is what the host actually reports today.
 	Tuples []Tuple
@@ -158,8 +159,8 @@ type tupleSeverity struct {
 // metric unjudged. rules is an organization's whole rule set, not
 // pre-filtered to one host by the caller: Resolve itself ignores a
 // host-scoped or item-scoped rule bound to a different host, and a
-// group-scoped rule bound to a group absent from host.Groups (one whose
-// selector no longer matches this host).
+// group-scoped rule bound to a group absent from host.Groups (one this
+// host is no longer in: its selector stopped matching, or it was excluded).
 //
 // An org-, group- or host-scoped rule competes for every tuple whose
 // metric is its own, whatever the tuple's check key; an item-scoped rule
@@ -212,7 +213,7 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 			}
 			g, matched := groupByID[*r.GroupID]
 			if !matched {
-				continue // the group's selector no longer matches this host
+				continue // this host is not one of the group's hosts
 			}
 			addToEveryMatchingTuple(r, g)
 		case ScopeHost:

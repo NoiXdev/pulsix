@@ -51,8 +51,8 @@ func NewRulesHostChecks(svc *checks.Service) rules.HostChecks { return rulesHost
 // check key, whether that check still asks for an item and for a metric
 // of an item that reads given labels now (checks.Resolved.AsksForMetric,
 // the host page's own rule), and the
-// monitoring groups whose selector currently matches
-// the host.
+// monitoring groups the host is in now (selector matches + added −
+// excluded, backlog 4.1).
 //
 // Both halves come from the very same resolver the agent's own
 // configuration push runs on, and from one set of the organization's

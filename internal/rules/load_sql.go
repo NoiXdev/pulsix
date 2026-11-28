@@ -31,7 +31,8 @@ const flappingWindow = 30 * time.Minute
 // applies to it — which is what "stale" is defined against, and whose
 // absence is what takes a tuple out of the evaluation entirely — whether
 // each of those checks still asks for a given item, and the monitoring
-// groups whose selector currently matches it, which is how a group-scoped
+// groups it is in now (selector matches + added − excluded, backlog 4.1),
+// which is how a group-scoped
 // rule reaches the host.
 type CheckContext struct {
 	Intervals map[string]time.Duration

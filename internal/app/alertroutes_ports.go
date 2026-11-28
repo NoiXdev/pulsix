@@ -30,12 +30,12 @@ func NewAlertRouteGroups(svc *checks.Service) alertroutes.GroupReader {
 }
 
 // GroupsForHost implements alertroutes.GroupReader: the monitoring groups
-// whose selector currently matches the host. It implements
+// the host is in now (selector matches + added − excluded, backlog 4.1). It implements
 // alerts.GroupMembership too, so a monitoring-group window mutes exactly
 // the hosts a monitoring-group route reaches (backlog 4.13).
 //
 // A monitoring group's membership is a selector over the organization's
-// hosts, so this covers EVERY member, unmanaged hosts included — which is
+// hosts plus its manual entries, so this covers EVERY member, unmanaged hosts included — which is
 // exactly what MatchRoutes' own doc comment requires of this argument
 // (backlog 4.30: an unmanaged host still reports checks and still raises
 // alerts). The managed-only definition maintenance.HostsInMaintenance

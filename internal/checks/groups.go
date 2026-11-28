@@ -417,8 +417,8 @@ func (s *Service) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, err
 	return Group{}, ErrNotFound
 }
 
-// GroupsForHost returns the monitoring groups in orgID whose selector
-// currently matches hostID, built from the exact same
+// GroupsForHost returns the monitoring groups in orgID hostID is in now
+// (selector matches + added − excluded, backlog 4.1), built from the exact same
 // loadResolveBundle/groupHosts membership the resolver (resolver.go) uses
 // to expand a group into the hosts its own definitions reach — never a
 // second selector evaluation written beside it, so a host can never

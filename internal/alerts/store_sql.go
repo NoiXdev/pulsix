@@ -197,8 +197,9 @@ type Store interface {
 	// whose target covers hostID — the organization, the host itself, or
 	// an inventory group hostID descends into, group resolution included
 	// (design doc "Suppression": "that belongs in SQL"). A window on a
-	// monitoring group covers the host when the group's selector matches
-	// it at the time of the call (backlog 4.13, store_sql_groups.go).
+	// monitoring group covers the host when it is one of the group's hosts
+	// (selector matches + added − excluded, backlog 4.1) at the time of the
+	// call (backlog 4.13, store_sql_groups.go).
 	//
 	// Since backlog 3.133a it takes the alert's MuteTarget: the host, or a
 	// cluster alert's cluster and its guest's current node, and a window
