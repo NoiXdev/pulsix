@@ -91,7 +91,7 @@ func (s *Service) AffectedHosts(ctx context.Context, orgID uuid.UUID, bindings .
 			if err != nil {
 				return Affected{}, fmt.Errorf("affected hosts: group %s: %w", *b.GroupID, err)
 			}
-			ids, err := s.ExpandStored(ctx, orgID, g.Selector)
+			ids, err := s.GroupMembers(ctx, orgID, g.ID)
 			if err != nil {
 				return Affected{}, fmt.Errorf("affected hosts: expand group %s: %w", g.ID, err)
 			}
@@ -146,23 +146,26 @@ func (s *Service) AffectedHosts(ctx context.Context, orgID uuid.UUID, bindings .
 // replacing one alike: the stored one may predate the host. reservation
 // (backlog 3.59), and the replacing one is held to selector.Parse by the
 // write itself, whose refusal discards this answer.
+//
+// The group's added hosts (backlog 4.1) are affected too: a delete takes
+// the group's checks from them, and an edit of the group's priority can
+// change which group's definition wins on them.
 func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid.UUID, selectors ...string) (Affected, error) {
-	defs, err := s.store.ListDefinitions(ctx, orgID)
-	if err != nil {
-		return Affected{}, fmt.Errorf("affected hosts: list definitions: %w", err)
-	}
-	bound := false
-	for _, d := range defs {
-		if d.BindingKind == BindingGroup && d.GroupID != nil && *d.GroupID == groupID {
-			bound = true
-			break
-		}
-	}
-	if !bound {
-		return Affected{}, nil
+	bound, err := s.groupBound(ctx, orgID, groupID)
+	if err != nil || !bound {
+		return Affected{}, err
 	}
 
 	seen := map[uuid.UUID]struct{}{}
+	entries, err := s.entriesByGroup(ctx, orgID)
+	if err != nil {
+		return Affected{}, fmt.Errorf("affected hosts: %w", err)
+	}
+	for _, e := range entries[groupID] {
+		if e.Mode == MemberAdded {
+			seen[e.HostID] = struct{}{}
+		}
+	}
 	for _, sel := range selectors {
 		ids, err := s.ExpandStored(ctx, orgID, sel)
 		if err != nil {
@@ -177,4 +180,30 @@ func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid
 		out.Hosts = append(out.Hosts, id)
 	}
 	return out, nil
+}
+
+// AffectedHostsForGroupHost reports which hosts a change of hostID's manual
+// entry in the group reaches (backlog 4.1): hostID alone when some check
+// definition binds to the group, nothing otherwise — the same rule
+// AffectedHostsForGroup applies.
+func (s *Service) AffectedHostsForGroupHost(ctx context.Context, orgID, groupID, hostID uuid.UUID) (Affected, error) {
+	bound, err := s.groupBound(ctx, orgID, groupID)
+	if err != nil || !bound {
+		return Affected{}, err
+	}
+	return Affected{Hosts: []uuid.UUID{hostID}}, nil
+}
+
+// groupBound reports whether a check definition of orgID binds to groupID.
+func (s *Service) groupBound(ctx context.Context, orgID, groupID uuid.UUID) (bool, error) {
+	defs, err := s.store.ListDefinitions(ctx, orgID)
+	if err != nil {
+		return false, fmt.Errorf("affected hosts: list definitions: %w", err)
+	}
+	for _, d := range defs {
+		if d.BindingKind == BindingGroup && d.GroupID != nil && *d.GroupID == groupID {
+			return true, nil
+		}
+	}
+	return false, nil
 }

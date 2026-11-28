@@ -26,7 +26,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/checkplugins"
-	"github.com/noixdev/pulsix/internal/hosts/selector"
 )
 
 // Sentinel errors mapped to HTTP status by the transport layer, the same
@@ -293,7 +292,8 @@ func (s *Service) newID() uuid.UUID {
 // validated by parsing it — an unparseable expression is ErrInvalidInput
 // with the parser's own message, never stored (the parsed value itself is
 // discarded; only the source text is kept, so a group's selector reads
-// back exactly as it was typed).
+// back exactly as it was typed). An empty selector is a group of manually
+// added hosts only (backlog 4.1) and matches no host.
 func normalize(in GroupInput) (Group, error) {
 	var g Group
 	name := strings.TrimSpace(in.Name)
@@ -309,8 +309,8 @@ func normalize(in GroupInput) (Group, error) {
 		return g, fmt.Errorf("%w: priority must fit in a 32-bit integer", ErrInvalidInput)
 	}
 	sel := strings.TrimSpace(in.Selector)
-	if _, err := selector.Parse(sel); err != nil {
-		return g, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	if err := validateSelector(sel); err != nil {
+		return g, err
 	}
 	g.Name, g.Selector, g.Priority = name, sel, in.Priority
 	return g, nil
@@ -432,10 +432,9 @@ func (s *Service) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, err
 // organization's token is read on every call and the selectors expanded
 // only when it moved or the inputs aged out. Alert routing and alert
 // muting ask this per alert, and the token covers everything a selector
-// reads (host tags, hosts, the groups themselves). Membership is the
-// selector's matches alone, unmonitored hosts included; 4.1's manual
-// members and exclusions, once they exist, extend groupHosts and so reach
-// every reader of this method at once.
+// reads (host tags, hosts, the groups themselves, their manual entries).
+// Membership is the selector's matches plus the added hosts minus the
+// excluded ones (backlog 4.1, expandGroups), unmonitored hosts included.
 func (s *Service) GroupsForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]Group, error) {
 	var bundle *resolveBundle
 	if s.resolveCache != nil {
@@ -464,15 +463,17 @@ func (s *Service) GroupsForHost(ctx context.Context, orgID, hostID uuid.UUID) ([
 // the resolver later uses to expand a group into hosts, so the two
 // answers to "what does this selector mean" can never disagree. An
 // unparseable selector is ErrInvalidInput, exactly like Create/UpdateGroup
-// give for the same input.
+// give for the same input. An empty selector matches no host (a group of
+// added hosts only); PreviewGroup applies a saved group's entries.
 func (s *Service) Preview(ctx context.Context, orgID uuid.UUID, sel string) ([]uuid.UUID, error) {
-	if s.matcher == nil {
+	sel = strings.TrimSpace(sel)
+	if err := validateSelector(sel); err != nil {
+		return nil, err
+	}
+	if sel != "" && s.matcher == nil {
 		return nil, errors.New("checks: preview: service was built without WithMatcher")
 	}
-	if _, err := selector.Parse(sel); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
-	}
-	return s.matcher.MatchingHosts(ctx, orgID, sel)
+	return s.selectorMatches(ctx, orgID, sel)
 }
 
 // ExpandStored resolves a stored group's selector against orgID's current
@@ -483,9 +484,9 @@ func (s *Service) Preview(ctx context.Context, orgID uuid.UUID, sel string) ([]u
 // (affected hosts, probe vantage groups) uses this; Preview is for text a
 // person is typing. A selector that does not parse at all is still
 // ErrInvalidInput.
+//
+// It answers for the selector alone, never a group's manual entries
+// (backlog 4.1): what a group's hosts are is GroupMembers'.
 func (s *Service) ExpandStored(ctx context.Context, orgID uuid.UUID, sel string) ([]uuid.UUID, error) {
-	if s.matcher == nil {
-		return nil, errors.New("checks: expand group: service was built without WithMatcher")
-	}
-	return s.matcher.MatchingHosts(ctx, orgID, sel)
+	return s.selectorMatches(ctx, orgID, sel)
 }

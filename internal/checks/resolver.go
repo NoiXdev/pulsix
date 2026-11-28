@@ -106,18 +106,19 @@ type resolveBundle struct {
 	// groups is every monitoring group in the organization, carrying the
 	// Priority/CreatedAt/ID the among-groups tie-break needs.
 	groups []Group
-	// groupHosts[groupID] is the set of host ids that group's selector
-	// currently matches, computed once per group per bundle so that
+	// groupHosts[groupID] is the set of host ids in that group now — its
+	// selector's matches plus its added hosts minus its excluded hosts
+	// (backlog 4.1, expandGroups) — computed once per group per bundle so that
 	// resolving many hosts in one ResolveOrg call sees one consistent
 	// answer to "does this group match this host" for all of them.
 	groupHosts map[uuid.UUID]map[uuid.UUID]struct{}
 }
 
 // loadResolveBundle fetches every definition and group for orgID and
-// expands each group's selector into the set of host ids it currently
-// matches. Expansion is skipped entirely (and s.matcher is never
-// dereferenced) when the organization has no groups — a Service built
-// without WithMatcher can still resolve an organization that has none.
+// expands each group into the set of host ids in it now (expandGroups).
+// The matcher is asked only for a non-empty selector — a Service built
+// without WithMatcher can still resolve an organization that has no group,
+// or only groups of added hosts.
 func (s *Service) loadResolveBundle(ctx context.Context, orgID uuid.UUID) (*resolveBundle, error) {
 	defs, err := s.store.ListDefinitions(ctx, orgID)
 	if err != nil {
@@ -161,22 +162,8 @@ func (s *Service) loadResolveBundle(ctx context.Context, orgID uuid.UUID) (*reso
 		}
 	}
 
-	b.groupHosts = map[uuid.UUID]map[uuid.UUID]struct{}{}
-	if len(groups) > 0 {
-		if s.matcher == nil {
-			return nil, fmt.Errorf("checks: resolve: service was built without WithMatcher")
-		}
-		for _, g := range groups {
-			ids, err := s.matcher.MatchingHosts(ctx, orgID, g.Selector)
-			if err != nil {
-				return nil, fmt.Errorf("resolve: expand group %s: %w", g.ID, err)
-			}
-			set := make(map[uuid.UUID]struct{}, len(ids))
-			for _, id := range ids {
-				set[id] = struct{}{}
-			}
-			b.groupHosts[g.ID] = set
-		}
+	if b.groupHosts, err = s.expandGroups(ctx, orgID, groups); err != nil {
+		return nil, fmt.Errorf("resolve: %w", err)
 	}
 	return b, nil
 }
