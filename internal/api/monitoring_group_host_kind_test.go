@@ -7,7 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
 // TestMonitoringGroupHostKind (backlog 3.59) through the API: a selector
@@ -36,6 +40,25 @@ func TestMonitoringGroupHostKind(t *testing.T) {
 	g := f.createGroup(t, map[string]any{"name": "web servers", "selector": "role = web and host.kind = server"})
 	if got := f.fleet(t, f.viewerC, "group="+g.ID).hostIDs(); !equalStrings(got, []string{f.web.String()}) {
 		t.Fatalf("fleet group=%s hosts = %v, want only web-1", g.Name, got)
+	}
+
+	// A group stored before the host. prefix was reserved, naming a tag
+	// under it: the fleet's group filter reads it leniently, as the
+	// resolver does, instead of answering 500.
+	scoped := db.WithOrgScope(context.Background(), f.orgID)
+	if err := gen.New(f.s.DB.Pool()).InsertHostTag(scoped, gen.InsertHostTagParams{
+		HostID: f.web, OrgID: f.orgID, Key: "host.name", Value: "legacy", Source: "manual",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := checks.NewSQLStore(f.s.DB).Create(scoped, checks.Group{
+		ID: uuid.Must(uuid.NewV7()), OrgID: f.orgID, Name: "legacy", Selector: "host.name = legacy",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.fleet(t, f.viewerC, "group="+legacy.ID.String()).hostIDs(); !equalStrings(got, []string{f.web.String()}) {
+		t.Fatalf("fleet group=legacy hosts = %v, want only web-1", got)
 	}
 
 	for _, c := range []struct{ selector, want string }{
