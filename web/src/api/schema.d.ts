@@ -7093,7 +7093,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** @enum {string} */
-            event_kind: "run.finished" | "schedule.skipped" | "schedule.failed" | "digest.weekly" | "test";
+            event_kind: "run.finished" | "schedule.skipped" | "schedule.failed" | "digest.weekly" | "test" | "alert.batch" | "run_request.waiting" | "run_request.closed";
             id: string;
             last_error?: string;
             /**
