@@ -480,7 +480,8 @@ func Evaluate(s Snapshot) Result {
 	// the fail policy already decided what the target's state is, and one
 	// location's path must not turn it red or grey; a vantage's verdict
 	// reaches the operator through its own alert.
-	host := rollUp(append(combinedOnly(states), standing...), s.Now, s.PreviousHost)
+	// A held vantage state (holdWindowedVantages) stays out of it too.
+	host := rollUp(append(combinedOnly(states), combinedOnly(standing)...), s.Now, s.PreviousHost)
 	return Result{
 		States:     states,
 		Changes:    changes,

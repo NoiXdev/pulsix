@@ -139,3 +139,52 @@ func (s *Service) checkVantageHost(ctx context.Context, orgID uuid.UUID, vantage
 	}
 	return nil
 }
+
+// splitWindowRequests separates the combined series' requests from the
+// vantage points' (backlog 3.140 fix round 1), keeping each part's order.
+func splitWindowRequests(reqs []WindowRequest) (combined, perVantage []WindowRequest) {
+	for _, r := range reqs {
+		if r.Vantage == "" {
+			combined = append(combined, r)
+		} else {
+			perVantage = append(perVantage, r)
+		}
+	}
+	return combined, perVantage
+}
+
+// mergeWindows is a and b in one map; either may be nil.
+func mergeWindows(a, b map[WindowRequest]float64) map[WindowRequest]float64 {
+	out := make(map[WindowRequest]float64, len(a)+len(b))
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+// holdWindowedVantages is s.Tuples with every vantage tuple a winning rule
+// of which names a window marked Held, when the per-vantage window read
+// failed (backlog 3.140 fix round 1): such a tuple cannot be judged this
+// time, so it is handled as a held tuple (held.go) — its stored state
+// stands, unwritten, its alert neither closes nor moves — and the next
+// evaluation judges it again. Every other tuple, a sibling of the same
+// vantage item included, is judged as usual. It never aliases s.Tuples.
+func holdWindowedVantages(s Snapshot) []TupleSnapshot {
+	windowed := map[Tuple]bool{}
+	for _, e := range s.Effective {
+		if e.Tuple.Vantage != "" && (len(WindowKeys(e.Winner.Trigger)) > 0 || len(WindowKeys(e.Winner.Clear)) > 0) {
+			windowed[e.Tuple] = true
+		}
+	}
+	out := make([]TupleSnapshot, len(s.Tuples))
+	for i, ts := range s.Tuples {
+		if windowed[ts.Tuple] {
+			ts.Held = true
+		}
+		out[i] = ts
+	}
+	return out
+}

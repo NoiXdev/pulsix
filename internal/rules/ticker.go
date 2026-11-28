@@ -137,8 +137,9 @@ type EvalStore interface {
 	// the evaluation's own clock reading, the one the replay hold's cap is
 	// measured against (HostReplaying).
 	Load(ctx context.Context, d Due, now time.Time) (HostLoad, error)
-	// Windows fetches the requested aggregates in one round trip, measured
-	// back from now. A request whose window holds no sample is simply
+	// Windows fetches the requested aggregates, measured back from now:
+	// one round trip for the combined series, one for the vantage points'
+	// (backlog 3.140), whose failure leaves the host's transaction usable. A request whose window holds no sample is simply
 	// absent from the result — a missing window is a non-match, never a
 	// zero (the spec's "A missing value is not a false comparison").
 	Windows(ctx context.Context, d Due, reqs []WindowRequest, now time.Time) (map[WindowRequest]float64, error)
@@ -357,14 +358,35 @@ func (t *Ticker) evaluate(ctx context.Context, d Due, now time.Time) error {
 	// the snapshot while Windows is still nil and fills that field from its
 	// own result. A host whose rules name no window costs no round trip at
 	// all.
-	if reqs := WindowRequests(snap); len(reqs) > 0 {
-		windows, err := t.store.Windows(ctx, d, reqs, now)
+	//
+	// The combined and the per-vantage windows are two reads (backlog 3.140
+	// fix round 1): a per-vantage rule's windows are asked once per vantage
+	// point, so that read can be the far larger one, and its failure must
+	// not postpone the host's combined rules. It fails into a hold of the
+	// tuples that needed it instead (holdWindowedVantages); the store runs
+	// it so that its failure leaves the host's transaction usable.
+	combined, perVantage := splitWindowRequests(WindowRequests(snap))
+	if len(combined) > 0 {
+		windows, err := t.store.Windows(ctx, d, combined, now)
 		if err != nil {
 			t.log.ErrorContext(ctx, "fetch window aggregates; "+failedHostNext(ctx),
-				"org", d.OrgID, "host", d.HostID, "windows", len(reqs), "err", err)
+				"org", d.OrgID, "host", d.HostID, "windows", len(combined), "err", err)
 			return err
 		}
 		snap.Windows = windows
+	}
+	if len(perVantage) > 0 {
+		windows, err := t.store.Windows(ctx, d, perVantage, now)
+		if err != nil {
+			if ctx.Err() != nil {
+				return err // the host's own deadline or a shutdown: nothing left to judge with
+			}
+			t.log.ErrorContext(ctx, "fetch per-vantage window aggregates; holding the vantage states that need them",
+				"org", d.OrgID, "host", d.HostID, "windows", len(perVantage), "err", err)
+			snap.Tuples = holdWindowedVantages(snap)
+		} else {
+			snap.Windows = mergeWindows(snap.Windows, windows)
+		}
 	}
 	res := Evaluate(snap)
 	if err := t.store.Apply(ctx, d, res); err != nil {

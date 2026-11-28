@@ -118,10 +118,12 @@ func TestWindowsReadEachVantagesOwnSeries(t *testing.T) {
 	}
 }
 
-// TestVantageWindowUsesTheLookupIndex (R5): the per-vantage branch of the
-// window statement reads probe_samples through probe_samples_lookup_idx
-// (00098), which is why 3.140 needs no migration.
-func TestVantageWindowUsesTheLookupIndex(t *testing.T) {
+// TestWindowStatementsUseTheirLookupIndexes (R5, fix round 1 finding 3):
+// the per-vantage statement reads probe_samples through
+// probe_samples_lookup_idx (00098), which is why 3.140 needs no migration,
+// and the combined statement still reads check_samples through
+// check_samples_lookup_idx; neither scans a chunk sequentially.
+func TestWindowStatementsUseTheirLookupIndexes(t *testing.T) {
 	d := testdb.Open(t)
 	org := seedOrg(t, d, "vantage-window-plan")
 	host := seedHost(t, d, org, "target")
@@ -130,6 +132,14 @@ func TestVantageWindowUsesTheLookupIndex(t *testing.T) {
 	agent := uuid.Must(uuid.NewV7()).String()
 	err := d.WithOrg(context.Background(), org, func(tx pgx.Tx) error {
 		for _, h := range []uuid.UUID{host, other} {
+			if _, err := tx.Exec(context.Background(), `
+				INSERT INTO check_samples (at, org_id, host_id, check_key, item, metric, value)
+				SELECT g, $1, $2, 'web', '', m, 1
+				FROM generate_series($3::timestamptz - interval '1 day', $3::timestamptz, interval '1 minute') g,
+				     unnest(ARRAY['http.response_ms', 'http.up', 'http.status_code']) m`,
+				org, h, now); err != nil {
+				return err
+			}
 			for _, v := range []string{"manager", agent} {
 				if _, err := tx.Exec(context.Background(), `
 					INSERT INTO probe_samples (at, org_id, host_id, check_key, vantage, item, metric, value)
@@ -141,27 +151,40 @@ func TestVantageWindowUsesTheLookupIndex(t *testing.T) {
 				}
 			}
 		}
-		_, err := tx.Exec(context.Background(), `ANALYZE probe_samples`)
+		_, err := tx.Exec(context.Background(), `ANALYZE check_samples; ANALYZE probe_samples`)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = d.WithOrg(context.Background(), org, func(tx pgx.Tx) error {
-		var raw []byte
-		if err := tx.QueryRow(context.Background(), "EXPLAIN (FORMAT JSON) "+rules.WindowStatement,
-			org, host, []string{"web"}, []string{""}, []string{"http.response_ms"}, []string{"avg"},
-			[]time.Time{now.Add(-5 * time.Minute)}, []float64{300}, rules.WindowValueBound, []string{agent},
-		).Scan(&raw); err != nil {
-			return err
-		}
-		if !strings.Contains(string(raw), "probe_samples_lookup_idx") {
-			t.Fatalf("the per-vantage window does not use probe_samples_lookup_idx:\n%s", raw)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+	args := []any{org, host, []string{"web"}, []string{""}, []string{"http.response_ms"}, []string{"avg"},
+		[]time.Time{now.Add(-5 * time.Minute)}, []float64{300}, rules.WindowValueBound}
+	for _, tc := range []struct {
+		name, statement, index, other string
+		args                          []any
+	}{
+		{"combined", rules.WindowStatement, "check_samples_lookup_idx", "probe_samples", args},
+		{"per vantage", rules.VantageWindowStatement, "probe_samples_lookup_idx", "check_samples", append(args[:len(args):len(args)], []string{agent})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := d.WithOrg(context.Background(), org, func(tx pgx.Tx) error {
+				var raw []byte
+				if err := tx.QueryRow(context.Background(), "EXPLAIN (FORMAT JSON) "+tc.statement, tc.args...).Scan(&raw); err != nil {
+					return err
+				}
+				plan := string(raw)
+				if !strings.Contains(plan, tc.index) {
+					t.Fatalf("the %s window does not use %s:\n%s", tc.name, tc.index, plan)
+				}
+				if strings.Contains(plan, "Seq Scan") || strings.Contains(plan, tc.other) {
+					t.Fatalf("the %s window scans a chunk sequentially or reads %s:\n%s", tc.name, tc.other, plan)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -233,7 +256,8 @@ func (c *windowStatements) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQu
 // windowed per-vantage rule issues no window statement for its vantages —
 // none at all without windows, though per-vantage rules judge the host —
 // and a windowed per-vantage rule costs one statement per evaluated host,
-// the same one a combined window rule already pays.
+// next to the one combined windows cost (fix round 1: two statements, so
+// the per-vantage read can fail alone).
 func TestWindowStatementsOnlyForWindowedRules(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -255,7 +279,7 @@ func TestWindowStatementsOnlyForWindowedRules(t *testing.T) {
 		{"combined and per-vantage windows", func(t *testing.T, f vantageFixture) {
 			windowRule(t, f.d, f.org, f.host, false)
 			windowRule(t, f.d, f.org, f.host, true)
-		}, 1},
+		}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			counter := &windowStatements{}
@@ -267,5 +291,53 @@ func TestWindowStatementsOnlyForWindowedRules(t *testing.T) {
 				t.Fatalf("window statements = %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestAFailedVantageWindowReadLeavesTheHostsTransactionUsable (backlog
+// 3.140 fix round 1, finding 1): the per-vantage read runs in a savepoint
+// of the claimed host's transaction, so when it fails — here its lock wait
+// times out behind a lock on probe_samples — the transaction carries on:
+// the combined windows and the host's writes still run on it.
+func TestAFailedVantageWindowReadLeavesTheHostsTransactionUsable(t *testing.T) {
+	d := testdb.Open(t)
+	org := seedOrg(t, d, "vantage-window-savepoint")
+	host := seedHost(t, d, org, "target")
+	store := rules.NewEvalSQLStore(d, cpuMinute(), items.NewSQLStore(d), testAgentWindow, discard())
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	combined := rules.Tuple{CheckKey: "web", Metric: "http.response_ms"}
+	insertSample(t, d, org, host, combined, now.Add(-time.Minute), ptr(300.0), nil)
+	ctx := context.Background()
+
+	locker, err := d.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = locker.Rollback(ctx) }()
+	if _, err := locker.Exec(ctx, `LOCK TABLE probe_samples IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := d.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '200ms'`); err != nil {
+		t.Fatal(err)
+	}
+	claimed := rules.ContextWithClaimedTx(ctx, tx)
+	item := rules.ItemKey{CheckKey: "web"}
+	vantageReq := rules.WindowRequest{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300, Vantage: "manager"}
+	if _, err := store.Windows(claimed, rules.Due{OrgID: org, HostID: host}, []rules.WindowRequest{vantageReq}, now); err == nil {
+		t.Fatal("the per-vantage read succeeded behind an exclusive lock; the test proves nothing")
+	}
+	combinedReq := rules.WindowRequest{Key: item, Metric: "http.response_ms", Agg: "avg", Seconds: 300}
+	got, err := store.Windows(claimed, rules.Due{OrgID: org, HostID: host}, []rules.WindowRequest{combinedReq}, now)
+	if err != nil {
+		t.Fatalf("combined read after a failed per-vantage read: %v; the transaction is aborted", err)
+	}
+	if v, ok := got[combinedReq]; !ok || math.Abs(v-300) > 1e-9 {
+		t.Fatalf("combined window = %v (%v), want 300", v, ok)
 	}
 }

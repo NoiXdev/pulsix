@@ -84,8 +84,8 @@ func TestBuildRulePerVantage(t *testing.T) {
 
 // TestPerVantageWindowOnEveryVantageMetric (backlog 3.140, R3): every
 // numeric metric of a plugin with vantage points has a series per vantage
-// (probe_samples), so a window over any of them validates per vantage —
-// in the trigger and in the clear condition.
+// (probe_samples), so a window over any of them validates per vantage,
+// anywhere in the trigger expression.
 func TestPerVantageWindowOnEveryVantageMetric(t *testing.T) {
 	org := uuid.Must(uuid.NewV7())
 	svc := rules.NewService(newFakeStore())

@@ -1,16 +1,19 @@
 // This file is the window fetch: every aggregate one host's rules ask for,
-// in a single round trip. It is split from due_sql.go because it is the
-// one statement in this package that is hand-written rather than
-// sqlc-generated (a per-call list of requests is not a static query) and
-// because the shape of that statement — one lateral aggregate per request,
-// each served by check_samples_lookup_idx — is the whole reason windows
-// cost one statement per host rather than one per rule.
+// in a single round trip for the combined series and one more for the
+// vantage points' own series (backlog 3.140). It is split from due_sql.go
+// because these are the statements in this package that are hand-written
+// rather than sqlc-generated (a per-call list of requests is not a static
+// query) and because their shape — one lateral aggregate per request, each
+// served by its table's lookup index — is the whole reason windows cost
+// one statement per host rather than one per rule.
 package rules
 
 import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
 // windowStatement aggregates check_samples once per request.
@@ -72,23 +75,19 @@ import (
 // the window. NaN sorts above every number in PostgreSQL, so BETWEEN
 // leaves it out too.
 //
-// The requests carry a vantage too (backlog 3.140): "" is the combined
-// series, check_samples, as above; a vantage point reads its own series,
-// probe_samples, through probe_samples_lookup_idx (org_id, host_id,
-// check_key, vantage, item, metric, at DESC — 00098), with the same
-// filters and aggregates. The requests are unnested once (the CTE r) and
-// each branch filters r on the vantage before its lateral join, so a
-// request is aggregated over exactly one table and a host whose rules
-// name no per-vantage window runs the probe_samples branch over no row.
 // The leading comment names the statement for statement-count tests.
-const windowStatement = `-- name: EvalWindows (rules/window_sql.go)
-WITH r AS (
-  SELECT * FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::double precision[], $10::text[])
-       WITH ORDINALITY AS r(check_key, item, metric, agg, from_at, seconds, vantage, idx)
-),
-a AS (
-  SELECT r.idx, r.agg, r.seconds, x.*
-  FROM r CROSS JOIN LATERAL (
+const windowStatement = `-- name: EvalWindows (combined, rules/window_sql.go)
+SELECT idx, value FROM (
+  SELECT r.idx AS idx,
+         CASE r.agg
+           WHEN 'avg'  THEN a.avg_value
+           WHEN 'min'  THEN a.min_value
+           WHEN 'max'  THEN a.max_value
+           WHEN 'rate' THEN (a.last_value - a.first_value) / NULLIF(r.seconds, 0)
+         END AS value
+  FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::double precision[])
+       WITH ORDINALITY AS r(check_key, item, metric, agg, from_at, seconds, idx)
+  CROSS JOIN LATERAL (
     SELECT count(s.value) AS samples,
            avg(s.value) AS avg_value,
            min(s.value) AS min_value,
@@ -100,11 +99,43 @@ a AS (
       AND s.check_key = r.check_key AND s.item = r.item AND s.metric = r.metric
       AND s.at >= r.from_at AND s.value IS NOT NULL
       AND s.value BETWEEN -$9::double precision AND $9::double precision
-  ) x
-  WHERE r.vantage = ''
-  UNION ALL
-  SELECT r.idx, r.agg, r.seconds, x.*
-  FROM r CROSS JOIN LATERAL (
+  ) a
+  WHERE a.samples > 0
+) w
+WHERE value IS NOT NULL`
+
+// vantageWindowStatement is windowStatement over the vantage points' own
+// series (backlog 3.140): a request with a vantage aggregates that
+// vantage's probe_samples, through probe_samples_lookup_idx (org_id,
+// host_id, check_key, vantage, item, metric, at DESC — 00098), with the
+// same filters, aggregates and empty-window rule.
+//
+// It is a statement of its own rather than a branch of windowStatement
+// (fix round 1, finding 1): a per-vantage rule's windows are asked once
+// per vantage point, so up to (vantage points × windows of the rule) of
+// them per item, and this can be by far the larger read of a host — it
+// must be able to fail, statement timeout included, without taking the
+// host's combined rules with it. Windows runs it in a savepoint of the
+// host's transaction for that reason.
+//
+// The window is measured on the prober's clock: an agent's samples carry
+// the agent's own timestamps (accepted up to an hour behind the manager's
+// and two minutes ahead), so for an agent whose clock lags by more than a
+// window's length that window is empty and its rule does not match for
+// that vantage point — as a combined window on an agent-reported check
+// already behaves for a lagging agent.
+const vantageWindowStatement = `-- name: EvalWindows (per vantage, rules/window_sql.go)
+SELECT idx, value FROM (
+  SELECT r.idx AS idx,
+         CASE r.agg
+           WHEN 'avg'  THEN a.avg_value
+           WHEN 'min'  THEN a.min_value
+           WHEN 'max'  THEN a.max_value
+           WHEN 'rate' THEN (a.last_value - a.first_value) / NULLIF(r.seconds, 0)
+         END AS value
+  FROM unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::timestamptz[], $8::double precision[], $10::text[])
+       WITH ORDINALITY AS r(check_key, item, metric, agg, from_at, seconds, vantage, idx)
+  CROSS JOIN LATERAL (
     SELECT count(s.value) AS samples,
            avg(s.value) AS avg_value,
            min(s.value) AS min_value,
@@ -116,18 +147,7 @@ a AS (
       AND s.check_key = r.check_key AND s.vantage = r.vantage AND s.item = r.item AND s.metric = r.metric
       AND s.at >= r.from_at AND s.value IS NOT NULL
       AND s.value BETWEEN -$9::double precision AND $9::double precision
-  ) x
-  WHERE r.vantage <> ''
-)
-SELECT idx, value FROM (
-  SELECT a.idx AS idx,
-         CASE a.agg
-           WHEN 'avg'  THEN a.avg_value
-           WHEN 'min'  THEN a.min_value
-           WHEN 'max'  THEN a.max_value
-           WHEN 'rate' THEN (a.last_value - a.first_value) / NULLIF(a.seconds, 0)
-         END AS value
-  FROM a
+  ) a
   WHERE a.samples > 0
 ) w
 WHERE value IS NOT NULL`
@@ -137,8 +157,11 @@ WHERE value IS NOT NULL`
 // keeps the two equal; internal/rules never imports internal/checks).
 const WindowValueBound = 1e100
 
-// Windows implements EvalStore: every requested aggregate in one
-// statement, measured back from now — the same now the evaluation itself
+// Windows implements EvalStore: every requested aggregate, measured back
+// from now — one statement for the combined series' requests and one for
+// the vantage points' (backlog 3.140), the latter in a savepoint of the
+// claimed host's transaction, so that its failure leaves that transaction
+// usable for the caller to carry on with — the same now the evaluation itself
 // is stamped with, so a window and the state it decides can never be
 // judged against two different presents.
 //
@@ -162,6 +185,46 @@ func (s *EvalSQLStore) Windows(ctx context.Context, d Due, reqs []WindowRequest,
 			return nil, fmt.Errorf("window aggregate %q is not one of avg, min, max, rate", req.Agg)
 		}
 	}
+	combined, perVantage := splitWindowRequests(reqs)
+	out := make(map[WindowRequest]float64, len(reqs))
+	if err := s.readWindows(ctx, s.conn(ctx), windowStatement, d, combined, now, out); err != nil {
+		return nil, err
+	}
+	if len(perVantage) == 0 {
+		return out, nil
+	}
+	tx, claimed := claimTx(ctx)
+	if !claimed {
+		// A direct call outside an evaluation: the statement is its own
+		// transaction, so a failure leaves nothing to protect.
+		if err := s.readWindows(ctx, s.conn(ctx), vantageWindowStatement, d, perVantage, now, out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	// A savepoint (pgx's nested transaction): a failed per-vantage read is
+	// rolled back to it, and the host's transaction stays usable for the
+	// rest of the evaluation (vantageWindowStatement).
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("fetch per-vantage window aggregates: %w", err)
+	}
+	if err := s.readWindows(ctx, sp, vantageWindowStatement, d, perVantage, now, out); err != nil {
+		_ = sp.Rollback(ctx)
+		return nil, fmt.Errorf("per-vantage %w", err)
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("fetch per-vantage window aggregates: %w", err)
+	}
+	return out, nil
+}
+
+// readWindows runs one window statement over reqs on q and adds what it
+// returns to out. No requests, no statement.
+func (s *EvalSQLStore) readWindows(ctx context.Context, q gen.DBTX, statement string, d Due, reqs []WindowRequest, now time.Time, out map[WindowRequest]float64) error {
+	if len(reqs) == 0 {
+		return nil
+	}
 	checkKeys := make([]string, len(reqs))
 	items := make([]string, len(reqs))
 	metrics := make([]string, len(reqs))
@@ -178,31 +241,31 @@ func (s *EvalSQLStore) Windows(ctx context.Context, d Due, reqs []WindowRequest,
 		seconds[i] = float64(req.Seconds)
 		vantages[i] = req.Vantage
 	}
-
-	rows, err := s.conn(ctx).Query(ctx, windowStatement,
-		d.OrgID, d.HostID, checkKeys, items, metrics, aggs, froms, seconds, WindowValueBound, vantages)
+	args := []any{d.OrgID, d.HostID, checkKeys, items, metrics, aggs, froms, seconds, WindowValueBound}
+	if statement == vantageWindowStatement {
+		args = append(args, vantages)
+	}
+	rows, err := q.Query(ctx, statement, args...)
 	if err != nil {
-		return nil, fmt.Errorf("fetch window aggregates: %w", err)
+		return fmt.Errorf("fetch window aggregates: %w", err)
 	}
 	defer rows.Close()
-
-	out := make(map[WindowRequest]float64, len(reqs))
 	for rows.Next() {
 		var idx int64
 		var value float64
 		if err := rows.Scan(&idx, &value); err != nil {
-			return nil, fmt.Errorf("fetch window aggregates: %w", err)
+			return fmt.Errorf("fetch window aggregates: %w", err)
 		}
 		if idx < 1 || int(idx) > len(reqs) {
 			// Unreachable: WITH ORDINALITY numbers the rows it was given.
 			// Guarded rather than trusted, since the alternative is a panic
 			// inside a ticker.
-			return nil, fmt.Errorf("window aggregate returned index %d for %d requests", idx, len(reqs))
+			return fmt.Errorf("window aggregate returned index %d for %d requests", idx, len(reqs))
 		}
 		out[reqs[idx-1]] = value
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("fetch window aggregates: %w", err)
+		return fmt.Errorf("fetch window aggregates: %w", err)
 	}
-	return out, nil
+	return nil
 }

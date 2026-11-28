@@ -147,11 +147,15 @@ func (s *fakeSink) Sweep(_ context.Context, _ time.Time) error {
 type fakeEvalStore struct {
 	mu sync.Mutex
 
-	due      []rules.Due
-	load     rules.HostLoad
-	windows  map[rules.WindowRequest]float64
-	claimErr error
-	loadErr  map[uuid.UUID]error
+	due     []rules.Due
+	load    rules.HostLoad
+	windows map[rules.WindowRequest]float64
+	// vantageWindowErr fails a Windows call whose requests name a vantage
+	// (backlog 3.140 fix round 1): the per-vantage read, which the ticker
+	// issues on its own.
+	vantageWindowErr error
+	claimErr         error
+	loadErr          map[uuid.UUID]error
 	// recordLoadDeadline makes Load count the calls whose context carried
 	// a deadline — the batch's own, threaded down to the per-host work.
 	recordLoadDeadline bool
@@ -217,8 +221,13 @@ func (f *fakeEvalStore) Load(ctx context.Context, d rules.Due, _ time.Time) (rul
 func (f *fakeEvalStore) Windows(_ context.Context, d rules.Due, reqs []rules.WindowRequest, now time.Time) (map[rules.WindowRequest]float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.reqs[d.HostID] = reqs
+	f.reqs[d.HostID] = append(f.reqs[d.HostID], reqs...)
 	f.windowAt[d.HostID] = now
+	for _, r := range reqs {
+		if r.Vantage != "" && f.vantageWindowErr != nil {
+			return nil, f.vantageWindowErr
+		}
+	}
 	return f.windows, nil
 }
 
