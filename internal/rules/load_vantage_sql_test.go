@@ -2,10 +2,13 @@ package rules_test
 
 import (
 	"context"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -53,7 +56,10 @@ type vantageFixture struct {
 }
 
 func newVantageFixture(t *testing.T) vantageFixture {
-	d := testdb.Open(t)
+	return newVantageFixtureOn(t, testdb.Open(t))
+}
+
+func newVantageFixtureOn(t *testing.T, d *db.DB) vantageFixture {
 	org := seedOrg(t, d, "vantage-rules")
 	host := seedHost(t, d, org, "target")
 	f := vantageFixture{
@@ -174,5 +180,52 @@ func TestRuleStoreKeepsPerVantage(t *testing.T) {
 	}
 	if got, err = st.Get(scoped, org, r.ID); err != nil || !got.PerVantage || got.Vantage != "" {
 		t.Fatalf("Get after update = %+v, %v; want per_vantage for every vantage", got, err)
+	}
+}
+
+// probeCurrentReads is a pgx tracer counting the evaluator's per-vantage
+// read (ListHostProbeCurrent).
+type probeCurrentReads struct{ n atomic.Int64 }
+
+func (c *probeCurrentReads) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(strings.TrimSpace(data.SQL), "-- name: ListHostProbeCurrent ") {
+		c.n.Add(1)
+	}
+	return ctx
+}
+
+func (c *probeCurrentReads) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TestLoadReadsVantagesOnlyForPerVantageRules (backlog 3.77 R6, fix round
+// 1, finding 5): an organization whose rules judge only combined values
+// issues no per-vantage read at all, though its host has vantage rows; one
+// enabled per-vantage rule costs exactly one read per evaluated host, and
+// a disabled one none.
+func TestLoadReadsVantagesOnlyForPerVantageRules(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		perVantage bool
+		disabled   bool
+		want       int64
+	}{
+		{"combined rules only", false, false, 0},
+		{"a disabled per-vantage rule", true, true, 0},
+		{"a per-vantage rule", true, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			counter := &probeCurrentReads{}
+			f := newVantageFixtureOn(t, testdb.OpenTraced(t, counter))
+			slowRule(t, f.d, f.org, f.host, tc.perVantage)
+			if tc.disabled {
+				if _, err := f.d.Pool().Exec(context.Background(), `UPDATE check_rules SET enabled = false WHERE org_id = $1`, f.org); err != nil {
+					t.Fatal(err)
+				}
+			}
+			counter.n.Store(0)
+			f.tick(t)
+			if got := counter.n.Load(); got != tc.want {
+				t.Fatalf("ListHostProbeCurrent ran %d times, want %d", got, tc.want)
+			}
+		})
 	}
 }

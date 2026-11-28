@@ -109,3 +109,83 @@ func TestPerVantageRuleOpensAlertNamingTheVantage(t *testing.T) {
 		}
 	}
 }
+
+// TestVantageAlertsAdoptOnlyTheirOwnEpisode (backlog 3.77 R8, fix round 1,
+// finding 5): the combined tuple and two vantage points were acknowledged
+// and closed stale; reopening within the hour, each vantage takes over its
+// own episode's acknowledgement, and a third vantage — whose tuple has no
+// episode of its own — adopts nothing, not even the combined one's.
+func TestVantageAlertsAdoptOnlyTheirOwnEpisode(t *testing.T) {
+	d := testdb.Open(t)
+	org, host := seedHost(t, d)
+	agent := seedProbeAgent(t, d, org, host, "probe-fra").String()
+	other := seedProbeAgent(t, d, org, host, "probe-ams").String()
+	st := alerts.NewSQLStore(d)
+	svc := alerts.NewService(st, time.Now)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+
+	tuple := func(v string) rules.Tuple {
+		return rules.Tuple{CheckKey: "web", Metric: "http.response_ms", Vantage: v}
+	}
+	subject := func(v string) alerts.Subject {
+		return alerts.Subject{HostID: host, Scope: alerts.ScopeTuple, CheckKey: "web", Metric: "http.response_ms", Vantage: v}
+	}
+	notes := map[string]string{"": "combined known", "manager": "server known", agent: "fra known"}
+	prev := map[string]uuid.UUID{}
+	tx := beginTx(t, d)
+	for v := range notes {
+		if err := st.Execute(ctx, tx, org, []alerts.Action{
+			{Kind: alerts.ActionOpen, Subject: subject(v), At: at.Add(-time.Hour), Severity: rules.StateWarn},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open, err := st.OpenForHost(ctx, tx, org, host)
+	if err != nil || len(open) != 3 {
+		t.Fatalf("open = %d, %v", len(open), err)
+	}
+	for _, a := range open {
+		prev[a.Subject.Vantage] = a.ID
+		if _, err := tx.Exec(ctx, `UPDATE alerts SET acknowledged_at = $2, acknowledged_severity = 'warn', ack_note = $3 WHERE id = $1`,
+			a.ID, at.Add(-50*time.Minute), notes[a.Subject.Vantage]); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Execute(ctx, tx, org, []alerts.Action{{Kind: alerts.ActionClose, AlertID: a.ID, At: at.Add(-10 * time.Minute), Reason: alerts.Stale}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	tx = beginTx(t, d)
+	state := func(v string) rules.TupleState {
+		return rules.TupleState{Tuple: tuple(v), State: rules.StateWarn, Since: at, EvaluatedAt: at}
+	}
+	if err := svc.Apply(ctx, tx, rules.AlertInput{
+		OrgID: org, HostID: host, At: at,
+		States: []rules.TupleState{state("manager"), state(agent), state(other)},
+		Host:   rules.HostState{HostID: host, State: rules.StateOK, Since: at, EvaluatedAt: at},
+	}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	reopened, err := st.OpenForHost(ctx, tx, org, host)
+	if err != nil || len(reopened) != 3 {
+		t.Fatalf("reopened = %d, %v", len(reopened), err)
+	}
+	for _, a := range reopened {
+		switch v := a.Subject.Vantage; v {
+		case "manager", agent:
+			if a.ContinuesAlertID == nil || *a.ContinuesAlertID != prev[v] || a.AckNote != notes[v] {
+				t.Errorf("vantage %s: continues %v note %q, want its own episode %s and %q", v, a.ContinuesAlertID, a.AckNote, prev[v], notes[v])
+			}
+		case other:
+			if a.ContinuesAlertID != nil || a.AckSeverity != "" {
+				t.Errorf("a vantage without an episode adopted %v (ack %q)", a.ContinuesAlertID, a.AckSeverity)
+			}
+		default:
+			t.Errorf("unexpected open alert %+v", a.Subject)
+		}
+	}
+}
