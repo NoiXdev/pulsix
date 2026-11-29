@@ -76,6 +76,7 @@ describe('Make shared', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Make infra shared' });
     expect(await within(dialog).findByText('2 other organizations get it, without a credential: each adds its own.')).toBeInTheDocument();
     expect(within(dialog).getByText(/same address/)).toBeInTheDocument();
+    expect(within(dialog).getByText("The repository's address, branch and subpath become visible to every organization. Its credential does not.")).toBeInTheDocument();
     expect(within(dialog).getByText('Beta')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Make shared' }));
     await waitFor(() => expect(posted).toEqual([{ org_id: 'org-1', repo_id: 'r1' }]));

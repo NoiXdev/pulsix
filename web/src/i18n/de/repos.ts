@@ -43,7 +43,8 @@ export const deRepos: Messages['repos'] = {
   share: {
     action: 'Für alle freigeben…',
     title: (name: string) => `${name} für alle freigeben`,
-    intro: 'Jede Organisation erhält dieses Repository. Name, URL, Branch und Unterpfad gehören dann der Installation: Sie sind hier schreibgeschützt und werden unter Gemeinsame Repositories geändert.',
+    intro: 'Jede Organisation erhält dieses Repository. Name, URL, Branch und Unterverzeichnis gehören dann der Installation: Sie sind hier schreibgeschützt und werden unter Gemeinsame Repositories geändert.',
+    visible: 'Adresse, Branch und Unterverzeichnis des Repositorys werden für jede Organisation sichtbar, seine Zugangsdaten nicht.',
     keeps: 'Diese Organisation behält das Repository wie es ist, mit seinen Vorlagen, Zeitplänen, Triggern, dem Lauf-Verlauf und seinen Zugangsdaten.',
     others: (n: number) =>
       n === 0

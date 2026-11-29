@@ -44,6 +44,7 @@ export const enRepos = {
     action: 'Make shared…',
     title: (name: string) => `Make ${name} shared`,
     intro: 'Every organization gets this repository. Its name, URL, branch and subpath then belong to the installation: they are read-only here and changed under Shared repositories.',
+    visible: "The repository's address, branch and subpath become visible to every organization. Its credential does not.",
     keeps: 'This organization keeps the repository as it is, with its templates, schedules, triggers, run history and credential.',
     others: (n: number) =>
       n === 0

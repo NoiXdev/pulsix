@@ -70,6 +70,7 @@ export function MakeSharedDialog({ org, orgId, repo, onClose }: MakeSharedDialog
           <>
             <p>{s.intro}</p>
             <ul className="list-disc pl-5 text-muted-foreground">
+              <li>{s.visible}</li>
               <li>{s.keeps}</li>
               <li>{s.others(p.projections)}</li>
               <li>{s.noDelete}</li>
