@@ -31,6 +31,32 @@ func seedOwnRepo(t *testing.T, d *db.DB, orgID uuid.UUID, name, url string) (rep
 	return repoID, credID
 }
 
+// seedTemplateRunAndTrigger gives orgID a template on playbookID, one run
+// of it and a template_run trigger on it — the has_run and template-trigger
+// branches of the usage check.
+func seedTemplateRunAndTrigger(t *testing.T, d *db.DB, orgID, playbookID uuid.UUID) {
+	t.Helper()
+	scoped := db.WithOrgScope(ctx, orgID)
+	tplID, zoneID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	stmts := []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO job_templates (id, org_id, name, playbook_id, scope) VALUES ($1, $2, 'deploy', $3, '{}')`, []any{tplID, orgID, playbookID}},
+		{`INSERT INTO zones (id, org_id, slug, name) VALUES ($1, $2, 'default', 'Default')`, []any{zoneID, orgID}},
+		{`INSERT INTO jobs (id, org_id, zone_id, kind, template_id, run_group_id, status) VALUES ($1, $2, $3, 'run', $4, $1, 'succeeded')`,
+			[]any{uuid.Must(uuid.NewV7()), orgID, zoneID, tplID}},
+		{`INSERT INTO job_triggers (id, org_id, kind, template_id, name, preset, auth, signature_header, secret, rate_limit)
+		  VALUES ($1, $2, 'template_run', $3, 'deploy-hook', 'pulsix', 'hmac', 'X-Signature', $4, '{}'::jsonb)`,
+			[]any{uuid.Must(uuid.NewV7()), orgID, tplID, []byte("secret")}},
+	}
+	for _, st := range stmts {
+		if _, err := d.Exec(scoped, st.sql, st.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func seedTemplateAndSchedule(t *testing.T, d *db.DB, orgID, playbookID uuid.UUID) {
 	t.Helper()
 	tplID := uuid.Must(uuid.NewV7())
@@ -195,6 +221,9 @@ func TestUnshareRefusedWhileAnotherOrgUsesIt(t *testing.T) {
 	origin := seedOrg(t, q, "origin")
 	user := seedOrg(t, q, "user")
 	hooked := seedOrg(t, q, "hooked")
+	runner := seedOrg(t, q, "runner")
+	registered := seedOrg(t, q, "registered")
+	idle := seedOrg(t, q, "idle")
 	repoID, _ := seedOwnRepo(t, d, origin, "infra", "https://git.example.com/acme/infra.git")
 	c := newConverter(d)
 	def, err := c.Share(ctx, origin, repoID)
@@ -205,6 +234,29 @@ func TestUnshareRefusedWhileAnotherOrgUsesIt(t *testing.T) {
 	seedTemplateAndSchedule(t, d, user, seedPlaybook(t, d, user, userProj))
 	hookedProj, _, _, _, _ := projectionRow(t, d, hooked, def.ID)
 	seedJobTrigger(t, d, hooked, hookedProj)
+	runnerProj, _, _, _, _ := projectionRow(t, d, runner, def.ID)
+	seedTemplateRunAndTrigger(t, d, runner, seedPlaybook(t, d, runner, runnerProj))
+	registeredProj, _, _, _, _ := projectionRow(t, d, registered, def.ID)
+	seedPlaybook(t, d, registered, registeredProj)
+	idleProj, _, _, _, _ := projectionRow(t, d, idle, def.ID)
+	idleCred := uuid.Must(uuid.NewV7())
+	if _, err := d.Exec(db.WithOrgScope(ctx, idle),
+		`INSERT INTO credentials (id, org_id, name, kind, secret) VALUES ($1, $2, 'deploy', 'git_key', $3)`, idleCred, idle, []byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(db.WithOrgScope(ctx, idle), `UPDATE git_repos SET credential_id = $1 WHERE id = $2`, idleCred, idleProj); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := c.PreviewUnshare(ctx, def.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range p.Usage {
+		if u.OrgID == idle && (!u.Configured || u.Used()) {
+			t.Fatalf("idle usage = %+v, want configured (credential_id) and unused", u)
+		}
+	}
 
 	_, err = c.Unshare(ctx, def.ID, origin)
 	var used *shared.UsedElsewhereError
@@ -215,11 +267,22 @@ func TestUnshareRefusedWhileAnotherOrgUsesIt(t *testing.T) {
 	for _, u := range used.Orgs {
 		got[u.OrgID] = u.Reasons()
 	}
-	if !slices.Equal(got[user], []string{shared.UsageJobTemplate, shared.UsageSchedule}) || !slices.Equal(got[hooked], []string{shared.UsageJobTrigger}) || len(got) != 2 {
-		t.Fatalf("blockers = %v, want user (template, schedule) and hooked (trigger)", got)
+	want := map[uuid.UUID][]string{
+		user:       {shared.UsageJobTemplate, shared.UsageSchedule},
+		hooked:     {shared.UsageJobTrigger},
+		runner:     {shared.UsageJobTemplate, shared.UsageRun, shared.UsageJobTrigger},
+		registered: {shared.UsagePlaybook},
 	}
-	if n := countProjections(t, d, def.ID); n != 3 {
-		t.Fatalf("projections after refusal = %d, want 3 untouched", n)
+	if len(got) != len(want) {
+		t.Fatalf("blockers = %v, want %v", got, want)
+	}
+	for org, reasons := range want {
+		if !slices.Equal(got[org], reasons) {
+			t.Fatalf("blockers = %v, want %v", got, want)
+		}
+	}
+	if n := countProjections(t, d, def.ID); n != 6 {
+		t.Fatalf("projections after refusal = %d, want 6 untouched", n)
 	}
 }
 
