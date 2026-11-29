@@ -1522,6 +1522,18 @@ a definition it creates; it has no conversion routes. A conversion made by a new
 row that is a projection, which an older manager already handles. A downgrade in place keeps
 working: the column and the index are harmless to an older manager.
 
+Per-member extra permissions (backlog 3.137a) add migration 00150 and no proto change: a new
+org-scoped table `org_member_permissions` (one row per member and permission, a composite
+foreign key to `org_memberships` that cascades, the row-level security pair). Nothing is
+backfilled, so no member holds an extra after the upgrade. A backup carries the table. API
+additions, all additive: `extra_permissions` on every member in `GET
+/api/v1/orgs/{org}/members`, and `PUT /api/v1/orgs/{org}/members/{userId}/extra-permissions`
+(members.manage, interactive session). The only grantable permission, `devices.approve`, is not
+checked by any route yet. **Skew:** an older manager still running during a rolling upgrade
+ignores the table: it neither lists nor honours extras, and it has no route to set them. Since
+nothing checks `devices.approve` yet, that changes no answer. A downgrade in place keeps working;
+the table is harmless to an older manager.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
