@@ -33,6 +33,13 @@
 - **R13 Mixed versions:** the column is nullable and the generated queries list columns explicitly, so an older manager still running during a rolling upgrade reads and writes `shared_repos` as before and leaves the origin empty on a definition it creates. It has no conversion routes. A conversion done by a new manager is fully visible to an old one: the projection marker (`shared_repo_id`) predates this item. No proto change.
 - **R14 No assistant (MCP) tool**: the shared-repository admin has none.
 
+### Fix round 1 (review of 2026-11-28, coordinator rulings)
+- **R11a An organization's edit or delete that read the row before "Make shared" committed is refused** exactly like one on an already shared repository: `DeleteRepo` skips projections in SQL (`AND shared_repo_id IS NULL`, and zero rows on a row that is now a projection is the projection refusal), and `repos.Service.Update` locks the row (`GetForUpdate`) inside its transaction and judges the shared-field refusal on the locked row. Pinned by `internal/repos/share_race_test.go`, which holds the conversion's transaction open.
+- **R11b "Make organization-only" locks first and checks after**, in a second statement (2.90's `DeleteWithProjections` shape): the definition row, then every projection (`ListProjectedReposForUpdate`), then `ProjectionUsage` without a lock, whose fresh snapshot sees a trigger whose insert committed while the lock was awaited. Pinned by `TestUnshareSeesATriggerCommittedWhileItWaitedForTheLock`.
+- **R11c Both previews only read and take no lock.** The run check runs only where a template exists (it is only a reason label; a template already blocks) and uses `jobs_org_template_idx` (`jobs (org_id, template_id) WHERE template_id IS NOT NULL`), added to migration 00149 because no existing index covers it.
+- **R15 Every organization that loses its copy gets an event in its own activity log** (coordinator ruling, finding 4): action `POST unshareRepoDefinition`, object the definition, summary naming the repository and that an instance administrator made it organization-only; no other organization is named.
+- **R16 The "Make shared" confirmation says the address, branch and subpath become visible to every organization, and the credential does not.**
+
 ## Review Focus
 - A converted row keeps id, credential, vault identities, playbooks and triggers (`TestShareKeepsTheRowAndItsBindings`).
 - Other organizations get projections without a credential; a same-URL repository is untouched and still there (`TestShareProjectsIntoOtherOrgsAndLeavesSameURLRepos`).

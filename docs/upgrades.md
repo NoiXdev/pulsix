@@ -1493,15 +1493,17 @@ states on the widened key.
 
 Turning an organization's repository into a shared one and back (backlog 2.149) adds migration
 00149 and no proto change: a nullable `shared_repos.origin_org_id` (the organization a shared
-repository was made from, `ON DELETE SET NULL`). Nothing is backfilled: every existing
-definition reads as created shared, with no origin. A backup carries the column. API additions,
+repository was made from, `ON DELETE SET NULL`) and an index `jobs_org_template_idx` on
+`jobs (org_id, template_id)` for rows with a template. The index is built during the first start
+and blocks writes to `jobs` while it builds, which takes longer on a long run history. Nothing is
+backfilled: every existing definition reads as created shared, with no origin. A backup carries the column. API additions,
 all additive: `origin_org_id` on a repository definition and four instance-admin routes under
 `/api/v1/admin/repos/definitions` (`share-preview`, `share`, `{id}/unshare-preview`,
 `{id}/unshare`). **Skew:** an older manager still running during a rolling upgrade reads and
 writes `shared_repos` as before (its queries name their columns) and leaves the origin empty on
 a definition it creates; it has no conversion routes. A conversion made by a new manager is a
 row that is a projection, which an older manager already handles. A downgrade in place keeps
-working: the column is harmless to an older manager.
+working: the column and the index are harmless to an older manager.
 
 ## Behaviour changes to check after an upgrade
 
