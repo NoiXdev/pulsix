@@ -22,7 +22,7 @@
 - R7 **A granter grants only what their own effective role holds.** Today `members.manage` (admin) already holds `devices.approve` (operator), so this only binds future, higher-bar extras. Revoking is always allowed. — If wrong: one check.
 - R8 **Audit:** one `setMemberExtraPermissions` event on object `member`, summary "granted devices.approve", "revoked devices.approve" or both, plus `granted` and `revoked` in meta. A request that changes nothing is skipped. The store computes the diff in the same statement that writes it, so concurrent writes cannot misreport. — If wrong: summary text only.
 - R9 **Removing a member removes their extras** through the cascade, and rejoining starts with none. Extras on an owner are allowed and harmless (R7 does not apply to revoking). — If wrong: nothing breaks.
-- R10 **SPA:** an "Extra permissions" card on the member page, with one checkbox per allow-list entry, its label and a help line, and its own save bar. It is read-only without `members.manage`. The members list shows a small pill next to the role when a member has extras. `devices.approve` joins the SPA role mirror for plan 3. — If wrong: presentational.
+- R10 **SPA:** an "Extra permissions" card on the member page, with one checkbox per allow-list entry, its label and a help line, and its own save bar. It is read-only without `members.manage`. The members list shows a `+n` marker next to the role when a member has extras; its accessible name spells them out. `devices.approve` joins the SPA role mirror for plan 3. — If wrong: presentational.
 - R11 **No assistant tool.** There is no member tool in `internal/mcp` today, so there is nothing to extend.
 
 ## Review Focus
@@ -33,10 +33,10 @@
 - A non-interactive caller cannot set extras: `TestSetMemberExtrasRequiresInteractiveSession`.
 
 ## Tasks
-1. **tenancy: permission, allow-list, decision.** `roles.go`: `PermDevicesApprove = "devices.approve"` → operator. `extras.go`: `GrantableExtras()`, `Grantable(p)`, `AllowsWithExtras(role, extras, perm)`. Tests: `TestGrantableExtras`, `TestAllowsWithExtras`, `TestNoAreaGrantsDevicesApprove`, and the matrix row in `roles_test.go`.
+1. **tenancy: permission, allow-list, decision.** `roles.go`: `PermDevicesApprove = "devices.approve"` → operator. `extras.go`: `GrantableExtras()`, `Grantable(p)`, `AllowsWithExtras(role, extras, perm)`. Tests: `TestGrantableExtras`, `TestAllowsWithExtras`, `TestNoAreaGrantsAGrantableExtra`, `TestGrantableExtrasAreInTheMatrix`, and the matrix row in `roles_test.go`.
 2. **Migration 00150, queries, store.** `org_member_permissions` with RLS and FK. Queries: `ReplaceMemberPermissions` (diff rows), `HasMemberPermission`, and `ListMembers` with `extra_permissions`. Store methods `ReplaceExtraPermissions`, `HasExtraPermission`; `Member.ExtraPermissions`. Backup fixture row. Tests: `TestSQLStoreExtraPermissions`, `TestSQLStoreExtrasCascadeWithMembership`, and the backup round trip.
 3. **Service.** `SetExtraPermissions(ctx, orgID, actorRole, target, perms) (granted, revoked, now []Permission, err)` and `HasExtraPermission`. Tests are table-driven with the fake store: unknown permission → `ErrInvalidInput`; not a member → `ErrNotFound`; above the actor's role → `ErrForbidden`; dedupe.
 4. **requireOrg.** `extrasApply(ts, hasToken)`; consult `deps.Tenancy.HasExtraPermission` when the role refused. Tests: `TestExtrasApply` (pure), and `TestRequireOrgExtras` (an internal test on the test database, with tokens resolved through `auth.BearerMiddleware`).
 5. **API.** `memberDTO.ExtraPermissions`; the PUT route with `withAudit`. Tests in `member_handlers_test.go`: list shows extras; set grants and revokes with an audit event; 422 on an unknown name; 403 for an operator; a bearer token is refused; nothing changed → no event. Regenerate the OpenAPI client.
-6. **SPA.** `useSetMemberExtras`, the `MemberExtras` card, the list pill, EN/DE strings, and `devices.approve` in `lib/roles.ts`. Tests: `MemberPage.test.tsx` (shows, saves, read-only), and `MembersPage.list.test.tsx` (pill).
+6. **SPA.** `useSetMemberExtras`, the `MemberExtras` card, the list marker, EN/DE strings, and `devices.approve` in `lib/roles.ts`. Tests: `MemberPage.test.tsx` (shows, saves, read-only), and `MembersPage.list.test.tsx` (marker).
 7. **Docs.** Backlog row 3.137a done; 3.137 → planned with a note; `docs/upgrades.md` paragraph.
