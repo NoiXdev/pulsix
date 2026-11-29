@@ -34,10 +34,13 @@ func raceShare(t *testing.T, d *db.DB, orgID, repoID uuid.UUID, write func() err
 	mustExec(t, tx, `UPDATE git_repos SET shared_repo_id = $1 WHERE org_id = $2 AND id = $3`, defID, orgID, repoID)
 	done := make(chan error, 1)
 	go func() { done <- write() }()
+	// The write must be blocked on the row lock before the conversion
+	// commits, or the test would pass without the race.
+	testdb.WaitForLockWaiter(t, "git_repos", 10*time.Second)
 	select {
 	case err := <-done:
 		t.Fatalf("the write did not wait for the conversion: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)

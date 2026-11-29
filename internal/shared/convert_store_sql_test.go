@@ -448,10 +448,13 @@ func TestUnshareSeesATriggerCommittedWhileItWaitedForTheLock(t *testing.T) {
 		_, err := c.Unshare(ctx, def.ID, origin)
 		done <- err
 	}()
+	// Unshare must be blocked on the projection lock before the insert
+	// commits, or the test would pass without the race.
+	testdb.WaitForLockWaiter(t, "git_repos", 10*time.Second)
 	select {
 	case err := <-done:
 		t.Fatalf("unshare did not wait for the trigger insert: %v", err)
-	case <-time.After(300 * time.Millisecond):
+	default:
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
