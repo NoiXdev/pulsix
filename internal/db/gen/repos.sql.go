@@ -62,7 +62,7 @@ func (q *Queries) CreateRepo(ctx context.Context, arg CreateRepoParams) (GitRepo
 }
 
 const deleteRepo = `-- name: DeleteRepo :execrows
-DELETE FROM git_repos WHERE org_id = $1 AND id = $2
+DELETE FROM git_repos WHERE org_id = $1 AND id = $2 AND shared_repo_id IS NULL
 `
 
 type DeleteRepoParams struct {
@@ -71,7 +71,11 @@ type DeleteRepoParams struct {
 }
 
 // No cascade on purpose: a playbook still referencing the repository turns
-// this into a foreign-key violation the store maps to ErrInUse.
+// this into a foreign-key violation the store maps to ErrInUse. A
+// projection of a shared repository is never deleted here (spec v0.2f
+// decision 6): the service refuses it, and this guard keeps that true for
+// a row made shared after the service read it (backlog 2.149) — zero rows
+// then, which the service tells apart from a missing row.
 func (q *Queries) DeleteRepo(ctx context.Context, arg DeleteRepoParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteRepo, arg.OrgID, arg.ID)
 	if err != nil {

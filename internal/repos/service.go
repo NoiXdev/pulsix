@@ -390,16 +390,27 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, in UpdateInpu
 	}
 	var updated Repo
 	if err := s.store.InTx(ctx, orgID, func(ctx context.Context) error {
-		var err error
+		// The row this write overwrites, locked until it commits. An
+		// instance admin may have made the repository shared since the read
+		// above (backlog 2.149, Make shared): the shared-field refusal is
+		// judged again on the locked row, so a lost race is refused exactly
+		// like an edit of an already shared repository.
+		locked, err := s.store.GetForUpdate(ctx, orgID, id)
+		if err != nil {
+			return err
+		}
+		if locked.SharedRepoID != nil {
+			if err := refuseSharedFieldChange(locked, next.Name, next.URL, next.Branch, next.Subpath); err != nil {
+				return err
+			}
+		}
 		before := cur
 		if in.Actor.Assistant && s.watcher != nil {
 			// The diff is against the row this write overwrites, locked:
 			// repositories have no revision to guard the write with, so a
 			// write landing after the read above must not hide from it
 			// (final review 7).
-			if before, err = s.store.GetForUpdate(ctx, orgID, id); err != nil {
-				return err
-			}
+			before = locked
 			if before.VaultIdentities, err = s.store.ListRepoVaultIdentities(ctx, orgID, id); err != nil {
 				return fmt.Errorf("list repo vault identities: %w", err)
 			}
@@ -468,10 +479,22 @@ func (s *Service) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 		return err
 	}
 	if cur.SharedRepoID != nil {
-		return fmt.Errorf("%w: this repository is a projection of an installation-owned definition and cannot be deleted from inside an organization", ErrForbidden)
+		return errProjectionDelete
 	}
-	return s.store.Delete(ctx, orgID, id)
+	err = s.store.Delete(ctx, orgID, id)
+	if errors.Is(err, ErrNotFound) {
+		// The delete skips a projection (backlog 2.149): the row may have
+		// been made shared since the read above. That lost race is refused
+		// like a delete of an already shared repository.
+		if now, getErr := s.store.Get(ctx, orgID, id); getErr == nil && now.SharedRepoID != nil {
+			return errProjectionDelete
+		}
+	}
+	return err
 }
+
+// errProjectionDelete is Delete's refusal for a projection (spec decision 6).
+var errProjectionDelete = fmt.Errorf("%w: this repository is a projection of an installation-owned definition and cannot be deleted from inside an organization", ErrForbidden)
 
 // ClearHostKey removes the repository's git server key pin (backlog 2.41's
 // unpin): the next successful sync pins whatever the server then presents

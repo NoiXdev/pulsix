@@ -44,5 +44,9 @@ WHERE org_id = $1 AND id = $2;
 
 -- name: DeleteRepo :execrows
 -- No cascade on purpose: a playbook still referencing the repository turns
--- this into a foreign-key violation the store maps to ErrInUse.
-DELETE FROM git_repos WHERE org_id = $1 AND id = $2;
+-- this into a foreign-key violation the store maps to ErrInUse. A
+-- projection of a shared repository is never deleted here (spec v0.2f
+-- decision 6): the service refuses it, and this guard keeps that true for
+-- a row made shared after the service read it (backlog 2.149) — zero rows
+-- then, which the service tells apart from a missing row.
+DELETE FROM git_repos WHERE org_id = $1 AND id = $2 AND shared_repo_id IS NULL;
