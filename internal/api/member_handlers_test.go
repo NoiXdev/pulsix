@@ -22,6 +22,9 @@ type memberDTO struct {
 	Role        string  `json:"role"`
 	DisabledAt  *string `json:"disabled_at"`
 	CreatedAt   string  `json:"created_at"`
+	// ExtraPermissions is a pointer so a test can tell a missing field
+	// from an empty list.
+	ExtraPermissions *[]string `json:"extra_permissions"`
 }
 
 // TestInviteAcceptAppearsInMembers is the invite/accept/list happy path:

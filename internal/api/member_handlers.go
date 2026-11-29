@@ -22,6 +22,9 @@ type memberDTO struct {
 	Role        string     `json:"role"`
 	DisabledAt  *time.Time `json:"disabled_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
+	// ExtraPermissions are the member's permissions on top of Role
+	// (backlog 3.137a); empty when there are none.
+	ExtraPermissions []extraPermission `json:"extra_permissions" nullable:"false"`
 }
 
 type memberListInput struct {
@@ -142,6 +145,7 @@ func registerMemberRoutes(hapi huma.API, deps Deps) {
 			out.Body.Members[i] = memberDTO{
 				UserID: m.UserID.String(), Email: m.Email, DisplayName: m.DisplayName,
 				Role: string(m.Role), DisabledAt: m.DisabledAt, CreatedAt: m.CreatedAt,
+				ExtraPermissions: toExtraPermissions(m.ExtraPermissions),
 			}
 		}
 		return out, nil
@@ -203,6 +207,8 @@ func registerMemberRoutes(hapi huma.API, deps Deps) {
 		setAuditObject(ctx, target.String(), "removed member")
 		return &okOutput{}, nil
 	}, withAudit("removeMember", "member"))
+
+	registerMemberExtrasRoute(hapi, deps)
 }
 
 // registerInviteAcceptRoute wires POST /invites/accept: the one route in
