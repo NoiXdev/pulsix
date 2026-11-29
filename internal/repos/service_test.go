@@ -1119,3 +1119,36 @@ func TestUpdateKeepsStoredSSHURLWhenTheFormEchoesItsRedaction(t *testing.T) {
 		})
 	}
 }
+
+// rereadFailingStore skips every delete (as DeleteRepo does for a row made
+// shared meanwhile) and fails every Get after the first.
+type rereadFailingStore struct {
+	*fakeStore
+	gets int
+}
+
+var errReread = errors.New("connection reset")
+
+func (s *rereadFailingStore) Get(ctx context.Context, orgID, id uuid.UUID) (repos.Repo, error) {
+	s.gets++
+	if s.gets > 1 {
+		return repos.Repo{}, errReread
+	}
+	return s.fakeStore.Get(ctx, orgID, id)
+}
+
+func (s *rereadFailingStore) Delete(context.Context, uuid.UUID, uuid.UUID) error {
+	return repos.ErrNotFound
+}
+
+// A database error on the re-read after a skipped delete (backlog 2.149) is
+// returned, not reported as "not found".
+func TestDeleteReturnsTheRereadError(t *testing.T) {
+	org, id := uuid.New(), uuid.New()
+	f := newFakeStore()
+	f.byID[id] = repos.Repo{ID: id, OrgID: org, Name: "infra"}
+	err := repos.NewService(&rereadFailingStore{fakeStore: f}, nil, nil).Delete(ctx, org, id)
+	if !errors.Is(err, errReread) || errors.Is(err, repos.ErrNotFound) {
+		t.Fatalf("err = %v, want the re-read error", err)
+	}
+}

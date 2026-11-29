@@ -486,7 +486,13 @@ func (s *Service) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 		// The delete skips a projection (backlog 2.149): the row may have
 		// been made shared since the read above. That lost race is refused
 		// like a delete of an already shared repository.
-		if now, getErr := s.store.Get(ctx, orgID, id); getErr == nil && now.SharedRepoID != nil {
+		now, getErr := s.store.Get(ctx, orgID, id)
+		switch {
+		case errors.Is(getErr, ErrNotFound):
+			return err
+		case getErr != nil:
+			return fmt.Errorf("re-read repository after a skipped delete: %w", getErr)
+		case now.SharedRepoID != nil:
 			return errProjectionDelete
 		}
 	}
