@@ -284,6 +284,10 @@ func TestConverterUnshare(t *testing.T) {
 		if !slices.Equal(f.locks, []string{"definition", "projections", "usage"}) {
 			t.Fatalf("calls = %v, want the locks taken before the usage is read", f.locks)
 		}
+		res, _ := shared.NewConverter(&fakeConversionStore{usage: usage[:2]}, nil).Unshare(ctx, uuid.New(), origin)
+		if !slices.Equal(res.Removed, []uuid.UUID{idle}) {
+			t.Fatalf("removed = %v, want idle", res.Removed)
+		}
 		if !slices.Equal(f.deleted, []uuid.UUID{idle}) || f.unlinked != origin || !f.defGone {
 			t.Fatalf("deleted=%v unlinked=%v defGone=%v", f.deleted, f.unlinked, f.defGone)
 		}

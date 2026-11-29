@@ -395,6 +395,9 @@ func (c *Converter) readUnshare(ctx context.Context, defID uuid.UUID, lock bool)
 type UnshareResult struct {
 	Definition RepoDefinition
 	RepoID     uuid.UUID
+	// Removed are the organizations whose projection was removed, each of
+	// which gets an event in its own activity log (fix round 1 ruling R15).
+	Removed []uuid.UUID
 }
 
 // Unshare turns the shared repository defID into target's own repository
@@ -430,6 +433,7 @@ func (c *Converter) Unshare(ctx context.Context, defID, target uuid.UUID) (Unsha
 			if err := c.store.DeleteProjection(ctx, u.OrgID, defID); err != nil {
 				return err
 			}
+			res.Removed = append(res.Removed, u.OrgID)
 		}
 		res.Definition = p.Definition
 		if res.RepoID, err = c.store.UnlinkProjection(ctx, target, defID); err != nil {

@@ -150,6 +150,15 @@ func TestShareAndUnshareThroughTheAPI(t *testing.T) {
 	if n, trail := countAudit(t, s, "POST unshareRepoDefinition", user, defID); n != 1 || !strings.Contains(trail, userProj.String()) {
 		t.Fatalf("unshare audit = %d %q", n, trail)
 	}
+	// Every organization that lost its copy sees it in its own activity
+	// log, naming the repository and nobody else (fix round 1, finding 4).
+	for _, lost := range []uuid.UUID{origin, twin} {
+		n, trail := countAudit(t, s, "POST unshareRepoDefinition", lost, defID)
+		if n != 1 || !strings.Contains(trail, "infra") || !strings.Contains(trail, "instance administrator") ||
+			strings.Contains(trail, "convert-") || strings.Contains(trail, user.String()) {
+			t.Fatalf("removal audit in %s = %d %q, want one event naming only the repository", lost, n, trail)
+		}
+	}
 	var left int
 	if err := s.DB.Pool().QueryRow(t.Context(), `SELECT count(*) FROM git_repos WHERE id = $1`, repoID).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("origin's projection left = %d (%v), want removed", left, err)

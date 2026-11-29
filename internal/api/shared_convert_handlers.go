@@ -230,6 +230,13 @@ func registerSharedRepoConversionRoutes(hapi huma.API, deps Deps) {
 		setAuditScope(ctx, &orgID, p.UserID)
 		setAuditObject(ctx, id.String(), "made shared repository "+res.Definition.Name+" organization-only")
 		setAuditMeta(ctx, "repo_id", res.RepoID.String())
+		// Every organization that lost its copy gets an event of its own
+		// (plan ruling R15): it names the repository and that an instance
+		// administrator did it, and no other organization.
+		for _, lost := range res.Removed {
+			recordOrgEvent(ctx, deps, lost, p.UserID, "POST unshareRepoDefinition", "shared_repo", id.String(),
+				"shared repository "+res.Definition.Name+" was made organization-only by an instance administrator and removed from this organization")
+		}
 		out := &unshareOutput{}
 		out.Body.OrgID, out.Body.RepoID = orgID.String(), res.RepoID.String()
 		return out, nil
