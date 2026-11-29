@@ -50,6 +50,43 @@ func (q *Queries) CreateSharedRepoFrom(ctx context.Context, arg CreateSharedRepo
 	return i, err
 }
 
+const getOrgRepo = `-- name: GetOrgRepo :one
+SELECT id, org_id, name, url, branch, subpath, shared_repo_id
+FROM git_repos
+WHERE org_id = $1 AND id = $2
+`
+
+type GetOrgRepoParams struct {
+	OrgID uuid.UUID `json:"org_id"`
+	ID    uuid.UUID `json:"id"`
+}
+
+type GetOrgRepoRow struct {
+	ID           uuid.UUID   `json:"id"`
+	OrgID        uuid.UUID   `json:"org_id"`
+	Name         string      `json:"name"`
+	Url          string      `json:"url"`
+	Branch       string      `json:"branch"`
+	Subpath      string      `json:"subpath"`
+	SharedRepoID pgtype.UUID `json:"shared_repo_id"`
+}
+
+// LockOrgRepo without the lock, for the "Make shared" preview.
+func (q *Queries) GetOrgRepo(ctx context.Context, arg GetOrgRepoParams) (GetOrgRepoRow, error) {
+	row := q.db.QueryRow(ctx, getOrgRepo, arg.OrgID, arg.ID)
+	var i GetOrgRepoRow
+	err := row.Scan(
+		&i.ID,
+		&i.OrgID,
+		&i.Name,
+		&i.Url,
+		&i.Branch,
+		&i.Subpath,
+		&i.SharedRepoID,
+	)
+	return i, err
+}
+
 const linkRepoToDefinition = `-- name: LinkRepoToDefinition :execrows
 UPDATE git_repos SET shared_repo_id = $1::uuid, updated_at = now()
 WHERE org_id = $2 AND id = $3 AND shared_repo_id IS NULL
@@ -162,86 +199,6 @@ func (q *Queries) LockOrgRepo(ctx context.Context, arg LockOrgRepoParams) (LockO
 	return i, err
 }
 
-const lockProjectionUsage = `-- name: LockProjectionUsage :many
-SELECT r.id, r.org_id,
-  (r.credential_id IS NOT NULL OR EXISTS (
-     SELECT 1 FROM git_repo_vault_credentials v WHERE v.org_id = r.org_id AND v.repo_id = r.id
-  ))::bool AS configured,
-  EXISTS (SELECT 1 FROM playbooks p WHERE p.org_id = r.org_id AND p.repo_id = r.id)::bool AS has_playbook,
-  EXISTS (
-    SELECT 1 FROM job_templates t JOIN playbooks p ON p.org_id = t.org_id AND p.id = t.playbook_id
-    WHERE p.org_id = r.org_id AND p.repo_id = r.id
-  )::bool AS has_template,
-  EXISTS (
-    SELECT 1 FROM schedules s
-    JOIN job_templates t ON t.org_id = s.org_id AND t.id = s.template_id
-    JOIN playbooks p ON p.org_id = t.org_id AND p.id = t.playbook_id
-    WHERE p.org_id = r.org_id AND p.repo_id = r.id
-  )::bool AS has_schedule,
-  EXISTS (
-    SELECT 1 FROM jobs j
-    JOIN job_templates t ON t.org_id = j.org_id AND t.id = j.template_id
-    JOIN playbooks p ON p.org_id = t.org_id AND p.id = t.playbook_id
-    WHERE p.org_id = r.org_id AND p.repo_id = r.id
-  )::bool AS has_run,
-  EXISTS (
-    SELECT 1 FROM job_triggers jt
-    WHERE jt.org_id = r.org_id AND (jt.repo_id = r.id OR jt.template_id IN (
-      SELECT t.id FROM job_templates t JOIN playbooks p ON p.org_id = t.org_id AND p.id = t.playbook_id
-      WHERE p.org_id = r.org_id AND p.repo_id = r.id))
-  )::bool AS has_trigger
-FROM git_repos r
-WHERE r.shared_repo_id = $1::uuid
-ORDER BY r.org_id
-FOR UPDATE OF r
-`
-
-type LockProjectionUsageRow struct {
-	ID          uuid.UUID `json:"id"`
-	OrgID       uuid.UUID `json:"org_id"`
-	Configured  bool      `json:"configured"`
-	HasPlaybook bool      `json:"has_playbook"`
-	HasTemplate bool      `json:"has_template"`
-	HasSchedule bool      `json:"has_schedule"`
-	HasRun      bool      `json:"has_run"`
-	HasTrigger  bool      `json:"has_trigger"`
-}
-
-// Every projection of a definition with what uses it, locked FOR UPDATE:
-// a playbook or a job trigger inserted concurrently takes a key-share lock
-// on the row it references and waits until the decision commits (the
-// argument of ListProjectedReposForUpdate in queries/shared.sql). Templates,
-// schedules, runs and template triggers reach a repository only through a
-// playbook, so no row of theirs can appear while no playbook exists.
-func (q *Queries) LockProjectionUsage(ctx context.Context, sharedRepoID uuid.UUID) ([]LockProjectionUsageRow, error) {
-	rows, err := q.db.Query(ctx, lockProjectionUsage, sharedRepoID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LockProjectionUsageRow
-	for rows.Next() {
-		var i LockProjectionUsageRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.Configured,
-			&i.HasPlaybook,
-			&i.HasTemplate,
-			&i.HasSchedule,
-			&i.HasRun,
-			&i.HasTrigger,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockSharedRepo = `-- name: LockSharedRepo :one
 SELECT id, name, url, branch, subpath, created_at, updated_at, origin_org_id FROM shared_repos WHERE id = $1 FOR UPDATE
 `
@@ -262,6 +219,96 @@ func (q *Queries) LockSharedRepo(ctx context.Context, id uuid.UUID) (SharedRepo,
 		&i.OriginOrgID,
 	)
 	return i, err
+}
+
+const projectionUsage = `-- name: ProjectionUsage :many
+WITH p AS (
+  SELECT r.id, r.org_id, r.credential_id,
+    EXISTS (
+      SELECT 1 FROM job_templates t JOIN playbooks pb ON pb.org_id = t.org_id AND pb.id = t.playbook_id
+      WHERE pb.org_id = r.org_id AND pb.repo_id = r.id
+    ) AS has_template
+  FROM git_repos r
+  WHERE r.shared_repo_id = $1::uuid
+)
+SELECT p.id, p.org_id,
+  (p.credential_id IS NOT NULL OR EXISTS (
+     SELECT 1 FROM git_repo_vault_credentials v WHERE v.org_id = p.org_id AND v.repo_id = p.id
+  ))::bool AS configured,
+  EXISTS (SELECT 1 FROM playbooks pb WHERE pb.org_id = p.org_id AND pb.repo_id = p.id)::bool AS has_playbook,
+  p.has_template::bool AS has_template,
+  (p.has_template AND EXISTS (
+    SELECT 1 FROM schedules s
+    JOIN job_templates t ON t.org_id = s.org_id AND t.id = s.template_id
+    JOIN playbooks pb ON pb.org_id = t.org_id AND pb.id = t.playbook_id
+    WHERE pb.org_id = p.org_id AND pb.repo_id = p.id
+  ))::bool AS has_schedule,
+  (CASE WHEN p.has_template THEN EXISTS (
+    SELECT 1 FROM jobs j
+    WHERE j.org_id = p.org_id AND j.template_id IN (
+      SELECT t.id FROM job_templates t JOIN playbooks pb ON pb.org_id = t.org_id AND pb.id = t.playbook_id
+      WHERE pb.org_id = p.org_id AND pb.repo_id = p.id)
+  ) ELSE false END)::bool AS has_run,
+  EXISTS (
+    SELECT 1 FROM job_triggers jt
+    WHERE jt.org_id = p.org_id AND (jt.repo_id = p.id OR jt.template_id IN (
+      SELECT t.id FROM job_templates t JOIN playbooks pb ON pb.org_id = t.org_id AND pb.id = t.playbook_id
+      WHERE pb.org_id = p.org_id AND pb.repo_id = p.id))
+  )::bool AS has_trigger
+FROM p
+ORDER BY p.org_id
+`
+
+type ProjectionUsageRow struct {
+	ID          uuid.UUID `json:"id"`
+	OrgID       uuid.UUID `json:"org_id"`
+	Configured  bool      `json:"configured"`
+	HasPlaybook bool      `json:"has_playbook"`
+	HasTemplate bool      `json:"has_template"`
+	HasSchedule bool      `json:"has_schedule"`
+	HasRun      bool      `json:"has_run"`
+	HasTrigger  bool      `json:"has_trigger"`
+}
+
+// Every projection of a definition with what uses it. No lock of its own:
+// Unshare runs it as a second statement after ListProjectedReposForUpdate
+// (queries/shared.sql) has locked every projection, so its fresh snapshot
+// sees anything that committed while the lock was awaited — a trigger
+// insert in flight at that moment included — and nothing new can reference
+// a locked row until the decision commits (2.90's DeleteWithProjections
+// shape). The preview runs it unlocked. Templates, schedules, runs and
+// template triggers reach a repository only through a playbook. The run
+// check is only a reason label (a template already blocks), so it runs only
+// where a template exists, on jobs_org_template_idx (migration 00149).
+// configured ignores the legacy git_repos.vault_credential_id: nothing has
+// written it since backlog 2.92.
+func (q *Queries) ProjectionUsage(ctx context.Context, sharedRepoID uuid.UUID) ([]ProjectionUsageRow, error) {
+	rows, err := q.db.Query(ctx, projectionUsage, sharedRepoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProjectionUsageRow
+	for rows.Next() {
+		var i ProjectionUsageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.Configured,
+			&i.HasPlaybook,
+			&i.HasTemplate,
+			&i.HasSchedule,
+			&i.HasRun,
+			&i.HasTrigger,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sharedRepoTemplateNames = `-- name: SharedRepoTemplateNames :many

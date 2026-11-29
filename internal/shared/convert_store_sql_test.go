@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -409,5 +410,64 @@ func TestDeletingTheOriginOrgClearsTheOrigin(t *testing.T) {
 	got, err := shared.NewService(shared.NewSQLStore(d)).GetRepo(ctx, def.ID)
 	if err != nil || got.OriginOrgID != nil {
 		t.Fatalf("after deleting the origin: %+v, %v; want origin nil", got, err)
+	}
+}
+
+// A repo_sync trigger whose insert is in flight when "Make organization-only"
+// starts (backlog 2.149 fix round 1): the unshare waits on the projection
+// lock the insert's foreign key holds, and its usage check, taken after the
+// lock, sees the committed trigger and refuses rather than cascading it
+// away with the projection.
+func TestUnshareSeesATriggerCommittedWhileItWaitedForTheLock(t *testing.T) {
+	d := testdb.Open(t)
+	q := gen.New(d.Pool())
+	origin := seedOrg(t, q, "origin")
+	late := seedOrg(t, q, "late")
+	repoID, _ := seedOwnRepo(t, d, origin, "infra", "https://git.example.com/acme/infra.git")
+	c := newConverter(d)
+	def, err := c.Share(ctx, origin, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lateProj, _, _, _, _ := projectionRow(t, d, late, def.ID)
+
+	tx, err := d.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+	trigID := uuid.Must(uuid.NewV7())
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO job_triggers (id, org_id, kind, repo_id, name, preset, auth, signature_header, secret, rate_limit)
+		 VALUES ($1, $2, 'repo_sync', $3, 'push', 'pulsix', 'hmac', 'X-Signature', $4, '{}'::jsonb)`,
+		trigID, late, lateProj, []byte("secret")); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.Unshare(ctx, def.ID, origin)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("unshare did not wait for the trigger insert: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var unshareErr error
+	select {
+	case unshareErr = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("unshare never finished")
+	}
+	var used *shared.UsedElsewhereError
+	if !errors.As(unshareErr, &used) || len(used.Orgs) != 1 || used.Orgs[0].OrgID != late {
+		t.Fatalf("err = %v, want the late trigger's organization named", unshareErr)
+	}
+	var n int
+	if err := d.Pool().QueryRow(ctx, `SELECT count(*) FROM job_triggers WHERE id = $1`, trigID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("trigger left = %d (%v), want it kept", n, err)
 	}
 }

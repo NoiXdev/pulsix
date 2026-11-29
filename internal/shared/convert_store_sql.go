@@ -37,6 +37,21 @@ func (s *SQLStore) LockOrgRepo(ctx context.Context, orgID, repoID uuid.UUID) (Or
 	}, nil
 }
 
+// GetOrgRepo implements ConversionStore.
+func (s *SQLStore) GetOrgRepo(ctx context.Context, orgID, repoID uuid.UUID) (OrgRepo, error) {
+	r, err := gen.New(s.d).GetOrgRepo(ctx, gen.GetOrgRepoParams{OrgID: orgID, ID: repoID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return OrgRepo{}, ErrNotFound
+		}
+		return OrgRepo{}, fmt.Errorf("get repository: %w", err)
+	}
+	return OrgRepo{
+		ID: r.ID, OrgID: r.OrgID, Name: r.Name, URL: r.Url, Branch: r.Branch, Subpath: r.Subpath,
+		SharedRepoID: db.UUIDPtr(r.SharedRepoID),
+	}, nil
+}
+
 // ListReposExcept implements ConversionStore.
 func (s *SQLStore) ListReposExcept(ctx context.Context, excludeID uuid.UUID) ([]OrgRepo, error) {
 	rows, err := gen.New(s.d).ListReposExcept(ctx, excludeID)
@@ -132,11 +147,20 @@ func (s *SQLStore) DefinitionTemplateNames(ctx context.Context, id uuid.UUID) ([
 	return names, nil
 }
 
-// LockProjectionUsage implements ConversionStore.
-func (s *SQLStore) LockProjectionUsage(ctx context.Context, defID uuid.UUID) ([]ProjectionUsage, error) {
-	rows, err := gen.New(s.d).LockProjectionUsage(ctx, defID)
+// LockProjections implements ConversionStore with 2.90's
+// ListProjectedReposForUpdate.
+func (s *SQLStore) LockProjections(ctx context.Context, defID uuid.UUID) error {
+	if _, err := gen.New(s.d).ListProjectedReposForUpdate(ctx, defID); err != nil {
+		return fmt.Errorf("lock projections: %w", err)
+	}
+	return nil
+}
+
+// ProjectionUsage implements ConversionStore.
+func (s *SQLStore) ProjectionUsage(ctx context.Context, defID uuid.UUID) ([]ProjectionUsage, error) {
+	rows, err := gen.New(s.d).ProjectionUsage(ctx, defID)
 	if err != nil {
-		return nil, fmt.Errorf("lock projections: %w", err)
+		return nil, fmt.Errorf("read projection usage: %w", err)
 	}
 	out := make([]ProjectionUsage, len(rows))
 	for i, r := range rows {

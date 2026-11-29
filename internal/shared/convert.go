@@ -203,8 +203,10 @@ type UnsharePreview struct {
 type ConversionStore interface {
 	InInstanceTx(ctx context.Context, fn func(ctx context.Context) error) error
 	// LockOrgRepo reads and locks one organization's repository;
-	// ErrNotFound when it does not exist.
+	// ErrNotFound when it does not exist. GetOrgRepo reads it without a
+	// lock (the preview).
 	LockOrgRepo(ctx context.Context, orgID, repoID uuid.UUID) (OrgRepo, error)
+	GetOrgRepo(ctx context.Context, orgID, repoID uuid.UUID) (OrgRepo, error)
 	// ListReposExcept returns every repository of every organization but
 	// excludeID (Branch and Subpath left empty).
 	ListReposExcept(ctx context.Context, excludeID uuid.UUID) ([]OrgRepo, error)
@@ -219,13 +221,21 @@ type ConversionStore interface {
 	// without a credential; ErrNameTaken on a name already taken there.
 	ProjectIntoOrgs(ctx context.Context, def RepoDefinition, orgIDs []uuid.UUID) error
 	// LockDefinition reads and locks a definition; ErrNotFound.
+	// GetDefinition reads it without a lock (the preview).
 	LockDefinition(ctx context.Context, id uuid.UUID) (RepoDefinition, error)
+	GetDefinition(ctx context.Context, id uuid.UUID) (RepoDefinition, error)
 	// DefinitionTemplateNames lists the template definitions resolving
 	// against the shared repository id.
 	DefinitionTemplateNames(ctx context.Context, id uuid.UUID) ([]string, error)
-	// LockProjectionUsage reads and locks every projection of defID with
-	// its usage, ordered by organization.
-	LockProjectionUsage(ctx context.Context, defID uuid.UUID) ([]ProjectionUsage, error)
+	// LockProjections locks every projection of defID until the
+	// transaction ends: a playbook or trigger insert referencing one waits
+	// for the decision.
+	LockProjections(ctx context.Context, defID uuid.UUID) error
+	// ProjectionUsage reads every projection of defID with its usage,
+	// ordered by organization, in a statement of its own — after
+	// LockProjections, so it sees what committed while the lock was
+	// awaited.
+	ProjectionUsage(ctx context.Context, defID uuid.UUID) ([]ProjectionUsage, error)
 	// DeleteProjection removes orgID's projection of defID; *InUseError
 	// when something still references it.
 	DeleteProjection(ctx context.Context, orgID, defID uuid.UUID) error
@@ -251,22 +261,27 @@ func NewConverter(store ConversionStore, newID func() uuid.UUID) *Converter {
 	return &Converter{store: store, newID: newID}
 }
 
-// PreviewShare reports what Share would do, or why it is refused. It reads
-// under the same locks as Share and writes nothing.
+// PreviewShare reports what Share would do, or why it is refused. It only
+// reads, and takes no lock.
 func (c *Converter) PreviewShare(ctx context.Context, orgID, repoID uuid.UUID) (SharePreview, error) {
 	var p SharePreview
 	err := c.store.InInstanceTx(ctx, func(ctx context.Context) error {
 		var err error
-		p, _, err = c.planShare(ctx, orgID, repoID)
+		p, _, err = c.planShare(ctx, orgID, repoID, false)
 		return err
 	})
 	return p, err
 }
 
 // planShare reads what Share needs and judges it: the preview, and every
-// organization but the origin, in id order.
-func (c *Converter) planShare(ctx context.Context, orgID, repoID uuid.UUID) (SharePreview, []uuid.UUID, error) {
-	r, err := c.store.LockOrgRepo(ctx, orgID, repoID)
+// organization but the origin, in id order. lock takes the row lock Share
+// needs; the preview reads without it.
+func (c *Converter) planShare(ctx context.Context, orgID, repoID uuid.UUID, lock bool) (SharePreview, []uuid.UUID, error) {
+	read := c.store.GetOrgRepo
+	if lock {
+		read = c.store.LockOrgRepo
+	}
+	r, err := read(ctx, orgID, repoID)
 	if err != nil {
 		return SharePreview{}, nil, err
 	}
@@ -306,7 +321,7 @@ func (c *Converter) planShare(ctx context.Context, orgID, repoID uuid.UUID) (Sha
 func (c *Converter) Share(ctx context.Context, orgID, repoID uuid.UUID) (RepoDefinition, error) {
 	var created RepoDefinition
 	err := c.store.InInstanceTx(ctx, func(ctx context.Context) error {
-		p, targets, err := c.planShare(ctx, orgID, repoID)
+		p, targets, err := c.planShare(ctx, orgID, repoID, true)
 		if err != nil {
 			return err
 		}
@@ -333,19 +348,29 @@ func (c *Converter) Share(ctx context.Context, orgID, repoID uuid.UUID) (RepoDef
 }
 
 // PreviewUnshare reports the definition, the template definitions that
-// block "Make organization-only", and every projection's usage.
+// block "Make organization-only", and every projection's usage. It only
+// reads, and takes no lock.
 func (c *Converter) PreviewUnshare(ctx context.Context, defID uuid.UUID) (UnsharePreview, error) {
 	var p UnsharePreview
 	err := c.store.InInstanceTx(ctx, func(ctx context.Context) error {
 		var err error
-		p, err = c.readUnshare(ctx, defID)
+		p, err = c.readUnshare(ctx, defID, false)
 		return err
 	})
 	return p, err
 }
 
-func (c *Converter) readUnshare(ctx context.Context, defID uuid.UUID) (UnsharePreview, error) {
-	def, err := c.store.LockDefinition(ctx, defID)
+// readUnshare reads what Unshare decides on. With lock, the definition and
+// then every projection are locked first and the usage is read after, in a
+// statement of its own (2.90's DeleteWithProjections shape): what committed
+// while the locks were awaited is seen, and nothing new can reference a
+// projection until the transaction ends.
+func (c *Converter) readUnshare(ctx context.Context, defID uuid.UUID, lock bool) (UnsharePreview, error) {
+	readDef := c.store.GetDefinition
+	if lock {
+		readDef = c.store.LockDefinition
+	}
+	def, err := readDef(ctx, defID)
 	if err != nil {
 		return UnsharePreview{}, err
 	}
@@ -353,7 +378,12 @@ func (c *Converter) readUnshare(ctx context.Context, defID uuid.UUID) (UnsharePr
 	if err != nil {
 		return UnsharePreview{}, err
 	}
-	usage, err := c.store.LockProjectionUsage(ctx, defID)
+	if lock {
+		if err := c.store.LockProjections(ctx, defID); err != nil {
+			return UnsharePreview{}, err
+		}
+	}
+	usage, err := c.store.ProjectionUsage(ctx, defID)
 	if err != nil {
 		return UnsharePreview{}, err
 	}
@@ -380,7 +410,7 @@ type UnshareResult struct {
 func (c *Converter) Unshare(ctx context.Context, defID, target uuid.UUID) (UnshareResult, error) {
 	var res UnshareResult
 	err := c.store.InInstanceTx(ctx, func(ctx context.Context) error {
-		p, err := c.readUnshare(ctx, defID)
+		p, err := c.readUnshare(ctx, defID, true)
 		if err != nil {
 			return err
 		}

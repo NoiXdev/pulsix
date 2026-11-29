@@ -93,12 +93,19 @@ type fakeConversionStore struct {
 	deleted   []uuid.UUID
 	unlinked  uuid.UUID
 	defGone   bool
+	// locks records the lock calls in order, and "usage" where the usage
+	// is read.
+	locks []string
 }
 
 func (f *fakeConversionStore) InInstanceTx(ctx context.Context, fn func(context.Context) error) error {
 	return fn(ctx)
 }
 func (f *fakeConversionStore) LockOrgRepo(context.Context, uuid.UUID, uuid.UUID) (shared.OrgRepo, error) {
+	f.locks = append(f.locks, "repo")
+	return f.repo, f.repoErr
+}
+func (f *fakeConversionStore) GetOrgRepo(context.Context, uuid.UUID, uuid.UUID) (shared.OrgRepo, error) {
 	return f.repo, f.repoErr
 }
 func (f *fakeConversionStore) ListReposExcept(context.Context, uuid.UUID) ([]shared.OrgRepo, error) {
@@ -120,12 +127,21 @@ func (f *fakeConversionStore) ProjectIntoOrgs(_ context.Context, _ shared.RepoDe
 	return nil
 }
 func (f *fakeConversionStore) LockDefinition(context.Context, uuid.UUID) (shared.RepoDefinition, error) {
+	f.locks = append(f.locks, "definition")
+	return f.def, nil
+}
+func (f *fakeConversionStore) GetDefinition(context.Context, uuid.UUID) (shared.RepoDefinition, error) {
 	return f.def, nil
 }
 func (f *fakeConversionStore) DefinitionTemplateNames(context.Context, uuid.UUID) ([]string, error) {
 	return f.templates, nil
 }
-func (f *fakeConversionStore) LockProjectionUsage(context.Context, uuid.UUID) ([]shared.ProjectionUsage, error) {
+func (f *fakeConversionStore) LockProjections(context.Context, uuid.UUID) error {
+	f.locks = append(f.locks, "projections")
+	return nil
+}
+func (f *fakeConversionStore) ProjectionUsage(context.Context, uuid.UUID) ([]shared.ProjectionUsage, error) {
+	f.locks = append(f.locks, "usage")
 	return f.usage, nil
 }
 func (f *fakeConversionStore) DeleteProjection(_ context.Context, orgID, _ uuid.UUID) error {
@@ -192,6 +208,9 @@ func TestConverterShareProjectsIntoEveryOtherOrg(t *testing.T) {
 	if p.Projections != 2 || !slices.Equal(p.SameURL, []uuid.UUID{other1}) || len(p.NameTakenBy) != 0 {
 		t.Fatalf("preview = %+v, want 2 projections and other1 once as same URL (projections excluded)", p)
 	}
+	if len(f.locks) != 0 {
+		t.Fatalf("preview took locks %v, want none", f.locks)
+	}
 	def, err := c.Share(ctx, org, repo.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -248,10 +267,22 @@ func TestConverterUnshare(t *testing.T) {
 			t.Fatalf("err = %v, want ErrNotFound", err)
 		}
 	})
+	t.Run("previews without a lock", func(t *testing.T) {
+		f := &fakeConversionStore{usage: usage}
+		if _, err := shared.NewConverter(f, nil).PreviewUnshare(ctx, uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(f.locks, []string{"usage"}) {
+			t.Fatalf("calls = %v, want only the unlocked usage read", f.locks)
+		}
+	})
 	t.Run("removes the others and unlinks the target", func(t *testing.T) {
 		f := &fakeConversionStore{usage: usage[:2]}
 		if _, err := shared.NewConverter(f, nil).Unshare(ctx, uuid.New(), origin); err != nil {
 			t.Fatal(err)
+		}
+		if !slices.Equal(f.locks, []string{"definition", "projections", "usage"}) {
+			t.Fatalf("calls = %v, want the locks taken before the usage is read", f.locks)
 		}
 		if !slices.Equal(f.deleted, []uuid.UUID{idle}) || f.unlinked != origin || !f.defGone {
 			t.Fatalf("deleted=%v unlinked=%v defGone=%v", f.deleted, f.unlinked, f.defGone)

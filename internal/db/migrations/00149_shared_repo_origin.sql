@@ -10,5 +10,12 @@
 ALTER TABLE shared_repos
   ADD COLUMN origin_org_id uuid REFERENCES organizations (id) ON DELETE SET NULL;
 
+-- The runs of a set of templates, for "Make organization-only"'s usage
+-- check (queries/shared_convert.sql ProjectionUsage). The only index with
+-- template_id so far is the partial one over active jobs (00024); a run
+-- history lookup would otherwise scan every job of the installation.
+CREATE INDEX jobs_org_template_idx ON jobs (org_id, template_id) WHERE template_id IS NOT NULL;
+
 -- +goose Down
+DROP INDEX jobs_org_template_idx;
 ALTER TABLE shared_repos DROP COLUMN origin_org_id;
