@@ -66,7 +66,9 @@ type Scope struct {
 //     otherwise do, never widen it (tokenRole, token_role.go). For a cookie
 //     session (no TokenScope), the effective role is just the membership
 //     role.
-//  7. tenancy.Allows(effective role, perm) — false → 403.
+//  7. tenancy.Allows(effective role, perm) — false → 403, unless the
+//     member holds perm as an extra permission and the credential carries
+//     extras (extraAllows, backlog 3.137a).
 func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Permission) (Scope, error) {
 	// The organization was already resolved, and the request's database
 	// scope bound to it, by orgScopeMiddleware; requireOrg authorizes
@@ -118,7 +120,14 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 		kind = ts.Kind
 	}
 	if !tenancy.Allows(role, perm) {
-		return Scope{}, huma.Error403Forbidden("insufficient role")
+		allowed, err := extraAllows(ctx, deps, ts, hasToken, org.ID, p.UserID, perm)
+		if err != nil {
+			slog.ErrorContext(ctx, "authorize extra permission", "err", err)
+			return Scope{}, huma.Error500InternalServerError("internal error")
+		}
+		if !allowed {
+			return Scope{}, huma.Error403Forbidden("insufficient role")
+		}
 	}
 	if hasToken && ts.Kind == auth.TokenKindAssistant {
 		// 8. An assistant token (spec 2026-11-16 assistant access) only
@@ -161,6 +170,32 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 	// no separate step to skip.
 	setAuditScope(ctx, &org.ID, p.UserID)
 	return Scope{OrgID: org.ID, UserID: p.UserID, Role: role, Org: org, TokenID: p.TokenID, TokenKind: kind, Areas: areas}, nil
+}
+
+// extraAllows reports whether the caller's extra permissions open perm
+// where the effective role refused it (backlog 3.137a, spec 2026-11-28
+// agent rollout link, goal 1). Only a permission on the allow-list is
+// looked up, so every other refusal costs no query, and an extra opens
+// exactly the permission it names.
+func extraAllows(ctx context.Context, deps Deps, ts auth.TokenScope, hasToken bool, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
+	if !tenancy.Grantable(perm) || !extrasApply(ts, hasToken) {
+		return false, nil
+	}
+	return deps.Tenancy.HasExtraPermission(ctx, orgID, userID, perm)
+}
+
+// extrasApply reports whether the request's credential carries the
+// member's extra permissions (owner decision 5 of the rollout spec): a
+// signed-in session and a personal API token do, whatever the personal
+// token's grant cap, since the cap narrows the role and the extras are the
+// member's own. An organization token and any assistant token, organization
+// or personal, never do; neither does a personal token of a kind this
+// release does not know.
+func extrasApply(ts auth.TokenScope, hasToken bool) bool {
+	if !hasToken {
+		return true
+	}
+	return ts.Personal && ts.Kind == auth.TokenKindAPI
 }
 
 // requireOrgAny is requireOrg for a route that any one of perms opens: the
