@@ -1,6 +1,7 @@
 /**
  * The members page (list, invite dialog, open invitations), the member
- * page (role and removal) and the page an invitation link opens. The page title is
+ * page (role, extra permissions and removal) and the page an invitation
+ * link opens. The page title is
  * `settings.tabs.members`. `roles` are the labels of the role pickers; the
  * role names themselves (viewer, operator, admin, owner) are what the API
  * speaks.
@@ -74,6 +75,25 @@ export const enMembers = {
     removeHint: 'Removing the member ends their access to this organization. The account itself stays.',
     removeButton: 'Remove from organization',
     readOnly: 'Only owners and admins can change roles or remove members.',
+  },
+  /** Extra permissions a member holds on top of their role. `permissions`
+   * has one entry per permission the server lets a member hold this way. */
+  extras: {
+    title: 'Extra permissions',
+    description:
+      'Permissions this member has on top of their role. They apply when the member is signed in and to their personal tokens, not to organization or assistant tokens.',
+    save: 'Save permissions',
+    saved: 'Extra permissions saved',
+    failed: 'failed to save extra permissions',
+    none: 'None',
+    readOnly: 'Only owners and admins can change extra permissions.',
+    marker: (names: string) => `Extra permissions: ${names}`,
+    permissions: {
+      'devices.approve': {
+        label: 'Approve devices',
+        help: 'Approve or reject devices that wait after connecting through a rollout link. Operators, admins and owners can already do this through their role.',
+      },
+    },
   },
   pending: {
     title: 'Invitations',

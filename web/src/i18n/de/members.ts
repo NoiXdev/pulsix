@@ -71,6 +71,23 @@ export const deMembers: Messages['members'] = {
     removeButton: 'Aus der Organisation entfernen',
     readOnly: 'Nur Inhaber und Admins können Rollen ändern oder Mitglieder entfernen.',
   },
+  extras: {
+    title: 'Zusätzliche Berechtigungen',
+    description:
+      'Berechtigungen, die dieses Mitglied zusätzlich zu seiner Rolle hat. Sie gelten, wenn das Mitglied angemeldet ist, und für seine persönlichen Tokens, nicht für Organisations- oder Assistenten-Tokens.',
+    save: 'Berechtigungen speichern',
+    saved: 'Zusätzliche Berechtigungen gespeichert',
+    failed: 'Zusätzliche Berechtigungen konnten nicht gespeichert werden',
+    none: 'Keine',
+    readOnly: 'Nur Inhaber und Admins können zusätzliche Berechtigungen ändern.',
+    marker: (names: string) => `Zusätzliche Berechtigungen: ${names}`,
+    permissions: {
+      'devices.approve': {
+        label: 'Geräte freigeben',
+        help: 'Geräte freigeben oder ablehnen, die nach dem Verbinden über einen Rollout-Link warten. Operatoren, Admins und Inhaber können das bereits über ihre Rolle.',
+      },
+    },
+  },
   pending: {
     title: 'Einladungen',
     invitedBy: 'Eingeladen von',

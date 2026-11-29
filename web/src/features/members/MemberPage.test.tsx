@@ -250,6 +250,106 @@ describe('MemberPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Sara K.' })).toBeInTheDocument();
   });
 
+  it('shows the extra permissions as checkboxes and saves the new set', async () => {
+    const user = userEvent.setup();
+    let sent: unknown;
+    render(
+      { role: 'admin', instanceAdmin: false },
+      {
+        'PUT /api/v1/orgs/acme/members/u2/extra-permissions': (req: MockRequest) => {
+          sent = req.body;
+          return { extra_permissions: ['devices.approve'] };
+        },
+      },
+    );
+
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    const approve = within(extras).getByRole('checkbox', { name: 'Approve devices' });
+    expect(approve).not.toBeChecked();
+    expect(within(extras).getByRole('button', { name: 'Save permissions' })).toBeDisabled();
+    await user.click(approve);
+    await user.click(within(extras).getByRole('button', { name: 'Save permissions' }));
+
+    expect(await screen.findByText('Extra permissions saved')).toBeInTheDocument();
+    expect(sent).toEqual({ extra_permissions: ['devices.approve'] });
+  });
+
+  it('removes an extra permission the member holds', async () => {
+    const user = userEvent.setup();
+    let sent: unknown;
+    const held = {
+      members: [MEMBERS.members[0], { ...MEMBERS.members[1], extra_permissions: ['devices.approve'] }],
+    };
+    render(
+      { role: 'admin', instanceAdmin: false },
+      {
+        'GET /api/v1/orgs/acme/members': held,
+        'PUT /api/v1/orgs/acme/members/u2/extra-permissions': (req: MockRequest) => {
+          sent = req.body;
+          return { extra_permissions: [] };
+        },
+      },
+    );
+
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    const approve = within(extras).getByRole('checkbox', { name: 'Approve devices' });
+    expect(approve).toBeChecked();
+    await user.click(approve);
+    await user.click(within(extras).getByRole('button', { name: 'Save permissions' }));
+
+    expect(await screen.findByText('Extra permissions saved')).toBeInTheDocument();
+    expect(sent).toEqual({ extra_permissions: [] });
+  });
+
+  it('shows the server\'s reason when saving extra permissions is refused', async () => {
+    const user = userEvent.setup();
+    render(
+      { role: 'admin', instanceAdmin: false },
+      {
+        'PUT /api/v1/orgs/acme/members/u2/extra-permissions': () =>
+          new Response(JSON.stringify({ detail: 'not a member of this organization' }), { status: 404 }),
+      },
+    );
+
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    await user.click(within(extras).getByRole('checkbox', { name: 'Approve devices' }));
+    await user.click(within(extras).getByRole('button', { name: 'Save permissions' }));
+    expect(await screen.findByText('not a member of this organization')).toBeInTheDocument();
+  });
+
+  it('shows a viewer the extra permissions without controls', async () => {
+    const held = {
+      members: [MEMBERS.members[0], { ...MEMBERS.members[1], extra_permissions: ['devices.approve'] }],
+    };
+    render({ role: 'viewer', instanceAdmin: false }, { 'GET /api/v1/orgs/acme/members': held });
+
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    expect(within(extras).getByText('Approve devices')).toBeInTheDocument();
+    expect(within(extras).queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(within(extras).getByText('Only owners and admins can change extra permissions.')).toBeInTheDocument();
+  });
+
+  it('says so when a read-only member has no extra permissions', async () => {
+    render({ role: 'viewer', instanceAdmin: false });
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    expect(within(extras).getByText('None')).toBeInTheDocument();
+  });
+
+  it('names the extra permissions in German', async () => {
+    render({ role: 'admin', instanceAdmin: false }, {}, 'de');
+    const extras = await screen.findByRole('region', { name: 'Zusätzliche Berechtigungen' });
+    expect(within(extras).getByRole('checkbox', { name: 'Geräte freigeben' })).toBeInTheDocument();
+  });
+
+  it('asks before leaving with an unsaved extra permissions draft', async () => {
+    const user = userEvent.setup();
+    const { router } = render({ role: 'admin', instanceAdmin: false });
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    await user.click(within(extras).getByRole('checkbox', { name: 'Approve devices' }));
+    void router.navigate({ to: '/o/$org/settings/members', params: { org: 'acme' } });
+    expect(await declineConfirm(user)).toBe('Leave this page? Your unsaved changes will be lost.');
+  });
+
   it('says the member does not exist when the id is not in this organization', async () => {
     mockApi({
       'GET /api/v1/auth/me': ADMIN,

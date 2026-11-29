@@ -20,6 +20,11 @@ describe('may', () => {
     expect(may('admin', 'checks.write')).toBe(true);
   });
 
+  it('gives approving devices the bar of hosts.write', () => {
+    expect(may('viewer', 'devices.approve')).toBe(false);
+    expect(may('operator', 'devices.approve')).toBe(true);
+  });
+
   it('lets operators handle alerts but not viewers', () => {
     expect(may('operator', 'alerts.handle')).toBe(true);
     expect(may('viewer', 'alerts.handle')).toBe(false);

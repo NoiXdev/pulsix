@@ -49,6 +49,16 @@ function setup(opts: { locale?: 'de'; initial?: string; role?: string; members?:
 }
 
 describe('MembersPage list', () => {
+  it('marks a member who holds extra permissions next to the role', async () => {
+    setup({ members: [member('ada', { extra_permissions: ['devices.approve'] }), member('bob', { extra_permissions: [] })] });
+    await screen.findByText('ada@acme.io');
+    const rows = Array.from(document.querySelectorAll('[data-list-row]')) as HTMLElement[];
+    const ada = rows.find((r) => r.textContent?.includes('ada@acme.io'))!;
+    const bob = rows.find((r) => r.textContent?.includes('bob@acme.io'))!;
+    expect(within(ada).getByLabelText('Extra permissions: Approve devices')).toBeInTheDocument();
+    expect(within(bob).queryByLabelText(/Extra permissions/)).not.toBeInTheDocument();
+  });
+
   it('sorts by member in the browser, m9 before m10, with the sort in the URL', async () => {
     const user = userEvent.setup();
     const router = setup();

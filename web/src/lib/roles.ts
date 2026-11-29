@@ -24,6 +24,7 @@ export type UiPermission =
   | 'workers.write'
   | 'agents.read'
   | 'agents.write'
+  | 'devices.approve'
   | 'checks.read'
   | 'checks.write'
   | 'channels.read'
@@ -59,6 +60,10 @@ const MINIMUM_ROLE: Record<UiPermission, Role> = {
   // revokes them.
   'agents.read': 'viewer',
   'agents.write': 'operator',
+  // Approving devices that wait after a rollout link (backlog 3.137) sits
+  // at hosts.write's bar. A member below it can hold it as an extra
+  // permission, which this role-only mirror does not see.
+  'devices.approve': 'operator',
   // Monitoring checks (v0.3b-1) mirror agents: what is measured on a host
   // is part of operating it, so a viewer reads the definitions, groups and
   // graphs and an operator edits them.
