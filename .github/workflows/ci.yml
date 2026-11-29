@@ -120,6 +120,8 @@ jobs:
           go test -count=1 ./internal/agentdist/...
           # The release workflow attaches these to the release with this script; it only runs on a tag, so its fake-gh test runs here.
           scripts/release-agent-assets-test.sh
+          # Signing and notarizing the macOS agents (backlog 3.48) needs a Mac and Apple credentials; its fake-tool test runs here.
+          scripts/macos-sign-agents-test.sh
           # The assistant connect script (personal tokens per organization, --org) against a fake claude and curl.
           scripts/assistant-mcp-test.sh
 
