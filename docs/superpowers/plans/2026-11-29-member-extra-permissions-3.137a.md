@@ -27,13 +27,13 @@
 
 ## Review Focus
 - An org token or an assistant token of a member who holds the extra must stay refused: `TestRequireOrgExtras/org_token`, `/assistant_org_token`, `/personal_assistant_token`.
-- An extra must not open a different permission: `TestRequireOrgExtras/extra_does_not_open_hosts.write`, `TestAllowsWithExtras`.
+- An extra must not open a different permission: `TestRequireOrgExtras/extra_does_not_open_hosts.write` and `/extra_does_not_open_agents.write`, `TestHasExtraPermissionOnlyAsksForGrantable`.
 - Removing a member must take the extras with it, and rejoining must not revive them: `TestSQLStoreExtrasCascadeWithMembership`.
 - An admin must not grant an extra above their own role (future-proofing): `TestSetExtraPermissionsRefusesAboveActorRole`.
 - A non-interactive caller cannot set extras: `TestSetMemberExtrasRequiresInteractiveSession`.
 
 ## Tasks
-1. **tenancy: permission, allow-list, decision.** `roles.go`: `PermDevicesApprove = "devices.approve"` → operator. `extras.go`: `GrantableExtras()`, `Grantable(p)`, `AllowsWithExtras(role, extras, perm)`. Tests: `TestGrantableExtras`, `TestAllowsWithExtras`, `TestNoAreaGrantsAGrantableExtra`, `TestGrantableExtrasAreInTheMatrix`, and the matrix row in `roles_test.go`.
+1. **tenancy: permission, allow-list, decision.** `roles.go`: `PermDevicesApprove = "devices.approve"` → operator. `extras.go`: `GrantableExtras()`, `Grantable(p)`. Tests: `TestGrantableExtras`, `TestNoAreaGrantsAGrantableExtra`, `TestGrantableExtrasAreInTheMatrix`, and the matrix row in `roles_test.go`.
 2. **Migration 00150, queries, store.** `org_member_permissions` with RLS and FK. Queries: `ReplaceMemberPermissions` (diff rows), `HasMemberPermission`, and `ListMembers` with `extra_permissions`. Store methods `ReplaceExtraPermissions`, `HasExtraPermission`; `Member.ExtraPermissions`. Backup fixture row. Tests: `TestSQLStoreExtraPermissions`, `TestSQLStoreExtrasCascadeWithMembership`, and the backup round trip.
 3. **Service.** `SetExtraPermissions(ctx, orgID, actorRole, target, perms) (granted, revoked, now []Permission, err)` and `HasExtraPermission`. Tests are table-driven with the fake store: unknown permission → `ErrInvalidInput`; not a member → `ErrNotFound`; above the actor's role → `ErrForbidden`; dedupe.
 4. **requireOrg.** `extrasApply(ts, hasToken)`; consult `deps.Tenancy.HasExtraPermission` when the role refused. Tests: `TestExtrasApply` (pure), and `TestRequireOrgExtras` (an internal test on the test database, with tokens resolved through `auth.BearerMiddleware`).

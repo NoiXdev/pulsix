@@ -14,14 +14,3 @@ func GrantableExtras() []Permission { return slices.Clone(grantableExtras) }
 
 // Grantable reports whether p may be held as an extra permission.
 func Grantable(p Permission) bool { return slices.Contains(grantableExtras, p) }
-
-// AllowsWithExtras reports whether role, or one of extras, allows perm. An
-// extra satisfies exactly the permission it names, and only while that
-// permission is grantable: it never implies another permission, the way a
-// role does.
-func AllowsWithExtras(role Role, extras []Permission, perm Permission) bool {
-	if Allows(role, perm) {
-		return true
-	}
-	return Grantable(perm) && slices.Contains(extras, perm)
-}

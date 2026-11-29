@@ -33,34 +33,6 @@ func TestGrantableExtrasAreInTheMatrix(t *testing.T) {
 	}
 }
 
-func TestAllowsWithExtras(t *testing.T) {
-	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
-	cases := []struct {
-		name   string
-		role   tenancy.Role
-		extras []tenancy.Permission
-		perm   tenancy.Permission
-		want   bool
-	}{
-		{"role alone", tenancy.RoleOperator, nil, tenancy.PermDevicesApprove, true},
-		{"viewer without extra", tenancy.RoleViewer, nil, tenancy.PermDevicesApprove, false},
-		{"viewer with extra", tenancy.RoleViewer, approve, tenancy.PermDevicesApprove, true},
-		{"extra opens only its own permission", tenancy.RoleViewer, approve, tenancy.PermHostsWrite, false},
-		{"extra does not open agents.write", tenancy.RoleViewer, approve, tenancy.PermAgentsWrite, false},
-		{"role still answers the rest", tenancy.RoleViewer, approve, tenancy.PermHostsRead, true},
-		{"a non-grantable stored extra grants nothing", tenancy.RoleViewer, []tenancy.Permission{tenancy.PermMembersManage}, tenancy.PermMembersManage, false},
-		{"unknown role with extra", tenancy.Role("bogus"), approve, tenancy.PermDevicesApprove, true},
-		{"empty role without extra", "", nil, tenancy.PermDevicesApprove, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := tenancy.AllowsWithExtras(c.role, c.extras, c.perm); got != c.want {
-				t.Fatalf("AllowsWithExtras(%q, %v, %q) = %v, want %v", c.role, c.extras, c.perm, got, c.want)
-			}
-		})
-	}
-}
-
 // TestNoAreaGrantsAGrantableExtra pins owner decision 5 of the rollout
 // spec: an assistant token never reaches an extra, not even through an area.
 func TestNoAreaGrantsAGrantableExtra(t *testing.T) {
