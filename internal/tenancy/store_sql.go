@@ -166,6 +166,7 @@ func (s *SQLStore) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, 
 		out[i] = Member{
 			UserID: r.UserID, Email: r.Email, DisplayName: r.DisplayName, Role: Role(r.Role),
 			DisabledAt: fromPgTimestamptz(r.DisabledAt), CreatedAt: r.CreatedAt,
+			ExtraPermissions: toPermissions(r.ExtraPermissions),
 		}
 	}
 	return out, nil

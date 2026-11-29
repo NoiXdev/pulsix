@@ -1,0 +1,126 @@
+package tenancy_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/tenancy"
+)
+
+// extrasFixture is an organization with an owner and a viewer member.
+func extrasFixture(t *testing.T) (*tenancy.SQLStore, *gen.Queries, uuid.UUID, uuid.UUID) {
+	t.Helper()
+	d := testdb.Open(t)
+	ctx := context.Background()
+	q := gen.New(d.Pool())
+	store := tenancy.NewSQLStore(d)
+	org := tenancy.Org{ID: uuid.Must(uuid.NewV7()), Slug: "acme", Name: "Acme"}
+	if err := store.CreateOrg(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	owner := seedUser(t, q, "owner@example.test")
+	viewer := seedUser(t, q, "viewer@example.test")
+	if err := store.AddMembership(ctx, org.ID, owner, tenancy.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMembership(ctx, org.ID, viewer, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	return store, q, org.ID, viewer
+}
+
+func TestSQLStoreExtraPermissions(t *testing.T) {
+	store, _, org, viewer := extrasFixture(t)
+	ctx := db.WithOrgScope(context.Background(), org)
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+
+	granted, revoked, err := store.ReplaceExtraPermissions(ctx, org, viewer, approve)
+	if err != nil || !slices.Equal(granted, approve) || len(revoked) != 0 {
+		t.Fatalf("grant: granted %v, revoked %v, err %v", granted, revoked, err)
+	}
+	granted, revoked, err = store.ReplaceExtraPermissions(ctx, org, viewer, approve)
+	if err != nil || len(granted) != 0 || len(revoked) != 0 {
+		t.Fatalf("grant again: granted %v, revoked %v, err %v; want no change", granted, revoked, err)
+	}
+	has, err := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove)
+	if err != nil || !has {
+		t.Fatalf("HasExtraPermission = %v, %v; want true", has, err)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermHostsWrite); has {
+		t.Fatal("HasExtraPermission(hosts.write) = true without a row")
+	}
+	list, err := store.ListExtraPermissions(ctx, org, viewer)
+	if err != nil || !slices.Equal(list, approve) {
+		t.Fatalf("ListExtraPermissions = %v, %v", list, err)
+	}
+	members, err := store.ListMembers(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members {
+		want := []tenancy.Permission{}
+		if m.UserID == viewer {
+			want = approve
+		}
+		if !slices.Equal(m.ExtraPermissions, want) {
+			t.Errorf("ListMembers: %s has %v, want %v", m.Email, m.ExtraPermissions, want)
+		}
+	}
+
+	granted, revoked, err = store.ReplaceExtraPermissions(ctx, org, viewer, nil)
+	if err != nil || len(granted) != 0 || !slices.Equal(revoked, approve) {
+		t.Fatalf("revoke: granted %v, revoked %v, err %v", granted, revoked, err)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); has {
+		t.Fatal("HasExtraPermission after revoke = true")
+	}
+}
+
+func TestSQLStoreExtraPermissionsNeedAMembership(t *testing.T) {
+	store, q, org, _ := extrasFixture(t)
+	stranger := seedUser(t, q, "stranger@example.test")
+	ctx := db.WithOrgScope(context.Background(), org)
+	_, _, err := store.ReplaceExtraPermissions(ctx, org, stranger, []tenancy.Permission{tenancy.PermDevicesApprove})
+	if !errors.Is(err, tenancy.ErrNotFound) {
+		t.Fatalf("extra for a non-member: %v, want ErrNotFound", err)
+	}
+}
+
+// TestSQLStoreExtrasCascadeWithMembership: removing a member removes their
+// extras, and rejoining does not revive them (spec security notes).
+func TestSQLStoreExtrasCascadeWithMembership(t *testing.T) {
+	store, _, org, viewer := extrasFixture(t)
+	ctx := db.WithOrgScope(context.Background(), org)
+	if _, _, err := store.ReplaceExtraPermissions(ctx, org, viewer, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteMembership(ctx, org, viewer); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddMembership(ctx, org, viewer, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); err != nil || has {
+		t.Fatalf("extra after leaving and rejoining = %v, %v; want gone", has, err)
+	}
+}
+
+// TestSQLStoreExtrasAreIsolatedPerOrgByRLS: inside another organization's
+// scope a member's extras are invisible, whatever the query asks for.
+func TestSQLStoreExtrasAreIsolatedPerOrgByRLS(t *testing.T) {
+	store, _, org, viewer := extrasFixture(t)
+	if _, _, err := store.ReplaceExtraPermissions(db.WithOrgScope(context.Background(), org), org, viewer, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
+	}
+	other := db.WithOrgScope(context.Background(), uuid.Must(uuid.NewV7()))
+	if has, err := store.HasExtraPermission(other, org, viewer, tenancy.PermDevicesApprove); err != nil || has {
+		t.Fatalf("extra seen from another organization's scope = %v, %v", has, err)
+	}
+}

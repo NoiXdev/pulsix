@@ -103,6 +103,9 @@ type Member struct {
 	Role        Role
 	DisabledAt  *time.Time
 	CreatedAt   time.Time
+	// ExtraPermissions are the member's extra permissions on top of Role
+	// (backlog 3.137a), in name order; never nil.
+	ExtraPermissions []Permission
 }
 
 // User is the tenancy-service view of a user row — just enough to drive
@@ -152,6 +155,13 @@ type Store interface {
 	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error
 	DeleteMembership(ctx context.Context, orgID, userID uuid.UUID) error
 	CountOwners(ctx context.Context, orgID uuid.UUID) (int, error)
+	// ReplaceExtraPermissions makes perms userID's whole set of extra
+	// permissions in orgID and reports what it granted and revoked, both
+	// computed by the write itself. ErrNotFound when userID is not a
+	// member.
+	ReplaceExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, perms []Permission) (granted, revoked []Permission, err error)
+	ListExtraPermissions(ctx context.Context, orgID, userID uuid.UUID) ([]Permission, error)
+	HasExtraPermission(ctx context.Context, orgID, userID uuid.UUID, perm Permission) (bool, error)
 	ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	CreateUser(ctx context.Context, u User) error
@@ -350,5 +360,12 @@ func (s *Service) MembershipOf(ctx context.Context, orgID, userID uuid.UUID) (Ro
 
 // ListMembers lists every member of orgID.
 func (s *Service) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error) {
-	return s.store.ListMembers(ctx, orgID)
+	members, err := s.store.ListMembers(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range members {
+		members[i].ExtraPermissions = grantableOnly(members[i].ExtraPermissions)
+	}
+	return members, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -32,6 +33,9 @@ type fakeStore struct {
 	// instanceAdmins marks users as instance administrators, for
 	// DisableUser's last-active-administrator guard.
 	instanceAdmins map[uuid.UUID]bool
+	// extras are the members' extra permissions (service_extras_test.go);
+	// DeleteMembership drops them like the table's cascade.
+	extras map[[2]uuid.UUID][]tenancy.Permission
 
 	// failNext, when set, makes the named method's next call return this
 	// error instead of doing its normal thing — used to exercise a
@@ -219,6 +223,7 @@ func (f *fakeStore) DeleteMembership(_ context.Context, orgID, userID uuid.UUID)
 		return tenancy.ErrNotFound
 	}
 	delete(f.memberships, key)
+	delete(f.extras, key)
 	return nil
 }
 
@@ -260,7 +265,8 @@ func (f *fakeStore) ListMembers(_ context.Context, orgID uuid.UUID) ([]tenancy.M
 			continue
 		}
 		u := f.users[key[1]]
-		m := tenancy.Member{UserID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Role: role}
+		m := tenancy.Member{UserID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Role: role,
+			ExtraPermissions: slices.Clone(f.extras[key])}
 		if at, ok := f.disabledAt[u.ID]; ok {
 			m.DisabledAt = &at
 		}
