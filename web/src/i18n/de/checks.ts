@@ -666,7 +666,7 @@ export const deChecks: Messages['checks'] = {
     perVantage: 'Jeden Prüfpunkt einzeln beurteilen',
     perVantageHint:
       'Jeder Prüfpunkt wird nach seinen eigenen Ergebnissen beurteilt und öffnet einen eigenen Alarm, der den Standort nennt. ' +
-      'Der Zustand des Hosts bleibt der des zusammengefassten Ergebnisses. Zeitfenster sind hier nicht möglich; nutzen Sie stattdessen „Für“.',
+      'Der Zustand des Hosts bleibt der des zusammengefassten Ergebnisses. Zeitfenster wie avg(…, 5m) lesen den eigenen Verlauf jedes Prüfpunkts.',
     vantage: 'Prüfpunkt',
     vantageAll: 'Jeder Prüfpunkt',
     vantageServer: 'Pulsix-Server',

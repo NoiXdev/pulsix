@@ -116,6 +116,34 @@ describe('RuleDialog per probing point', () => {
     expect(put.vantage).toBe('h9');
   });
 
+  // Backlog 3.140: a per-vantage rule may use time windows, which read the
+  // probing point's own history; the dialog neither refuses nor drops them.
+  it('saves a windowed expression on a per-vantage rule', async () => {
+    const user = userEvent.setup();
+    let put: Record<string, unknown> = {};
+    let validated: Record<string, unknown> = {};
+    mockApi({
+      'POST /api/v1/orgs/acme/rules/validate': (req: MockRequest) => (
+        (validated = req.body as Record<string, unknown>), { ok: true, form_ready: false, source: 'avg(http.response_ms, 5m) > 500' }
+      ),
+      'PUT /api/v1/orgs/acme/rules/r3': (req: MockRequest) => ((put = req.body as Record<string, unknown>), { rule: { id: 'r3' } }),
+    });
+    renderDialog({
+      id: 'r3', name: 'Slow on average', enabled: true, origin: 'user', scope: 'org', per_vantage: true,
+      check_key: 'http', metric: 'http.response_ms', severity: 'warn', mode: 'expression',
+      expression: 'avg(http.response_ms, 5m) > 500', source: 'avg(http.response_ms, 5m) > 500',
+      for_seconds: 0, created_at: '', updated_at: '',
+    });
+
+    expect(screen.getByText(/own history/)).toBeInTheDocument();
+    expect(screen.queryByText(/not available/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled());
+    expect(validated.per_vantage).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put.per_vantage).toBe(true));
+    expect(put.expression).toBe('avg(http.response_ms, 5m) > 500');
+  });
+
   // Fix round 1, finding 7: only agents that can probe are offered.
   it('offers only the agents that probe other hosts', async () => {
     const user = userEvent.setup();

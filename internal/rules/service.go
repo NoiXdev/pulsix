@@ -271,7 +271,7 @@ func (s *Service) buildRule(in RuleInput) (Rule, int, error) {
 			return Rule{}, p, wrapped
 		}
 	}
-	if err := validateVantage(in, entry.CheckKey, trigger, clear); err != nil {
+	if err := validateVantage(in, entry.CheckKey); err != nil {
 		return Rule{}, 0, err
 	}
 
