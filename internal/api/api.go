@@ -24,6 +24,7 @@ import (
 	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/auth"
+	"github.com/noixdev/pulsix/internal/browserpush"
 	"github.com/noixdev/pulsix/internal/calendar"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/clientip"
@@ -78,8 +79,13 @@ type Deps struct {
 	Inbox       *personalnotify.Inbox
 	// PersonalMails is the person's own e-mail log (backlog 4.44b).
 	PersonalMails *personalnotify.MailLog
-	Passkeys      *auth.Passkeys
-	Tokens        *auth.Tokens
+	// Push is the person's browsers for browser push (backlog 4.44c); nil
+	// while push is off (PULSIX_PUSH=off or unusable keys): the routes
+	// say so and refuse. PersonalPushes is the person's own push log.
+	Push           *browserpush.Service
+	PersonalPushes *personalnotify.PushLog
+	Passkeys       *auth.Passkeys
+	Tokens         *auth.Tokens
 	// PersonalTokens is personal tokens (backlog 3.100): what one may do in
 	// one organization (its grant's cap and the grant's use), the owner's
 	// management of them and an organization's view of their grants.
@@ -693,7 +699,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerSMTPSettingsRoutes(hapi, deps)               // /admin/settings/smtp... — instance admin, session only
 	registerLocaleRoutes(hapi, deps)                     // PUT /auth/me/locale — the user's own GUI language
 	registerPreferencesRoutes(hapi, deps)                // /auth/me/preferences — the user's own appearance settings, session only
-	registerPersonalNotifyRoutes(hapi, deps)             // /auth/me/notification-settings, /auth/me/notifications…, /auth/me/notification-mails — the person's own, session only
+	registerPersonalNotifyRoutes(hapi, deps)             // /auth/me/notification-settings, /auth/me/notifications…, /auth/me/notification-mails, /auth/me/push… — the person's own, session only
 	registerPersonalTokenRoutes(hapi, deps)              // /auth/me/tokens — the user's own personal tokens, session only
 	registerPasswordRoutes(hapi, deps)                   // POST /auth/password — the user's own password
 	registerPasswordResetRoutes(hapi, deps)              // /auth/password/{reset-available,forgot,reset} — public

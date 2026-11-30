@@ -63,6 +63,11 @@ type Config struct {
 	// prove it exactly as before. The manager warns at start while it is
 	// on, and the GUI shows a strip saying so to everyone.
 	MFAOptional bool
+	// Push is browser push (PULSIX_PUSH: on by default; off, 0 or false
+	// turns it off for the installation, backlog 4.44c R13): the push
+	// column, the browsers card and the push routes are gone and nothing
+	// is pushed.
+	Push bool
 	// RetestInterval is the connection re-test scheduler's pass period
 	// (PULSIX_RETEST_INTERVAL, a Go duration; the default 1h). The daily
 	// re-test's 24 h window is a plan constant, not configuration.
@@ -258,6 +263,21 @@ func Load(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("PULSIX_MFA_OPTIONAL %q is not a boolean: %v", raw, err)
 		}
 		cfg.MFAOptional = b
+	}
+	cfg.Push = true
+	if raw := getenv("PULSIX_PUSH"); raw != "" {
+		switch strings.ToLower(raw) {
+		case "on":
+			cfg.Push = true
+		case "off":
+			cfg.Push = false
+		default:
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				return cfg, fmt.Errorf("PULSIX_PUSH %q is neither on nor off: %v", raw, err)
+			}
+			cfg.Push = b
+		}
 	}
 	cfg.RetestInterval = DefaultRetestInterval
 	if raw := getenv("PULSIX_RETEST_INTERVAL"); raw != "" {

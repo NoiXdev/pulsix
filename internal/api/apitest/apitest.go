@@ -34,6 +34,7 @@ import (
 	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/auth"
 	"github.com/noixdev/pulsix/internal/backup"
+	"github.com/noixdev/pulsix/internal/browserpush"
 	"github.com/noixdev/pulsix/internal/ca"
 	"github.com/noixdev/pulsix/internal/calendar"
 	"github.com/noixdev/pulsix/internal/chain"
@@ -81,6 +82,7 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
 	"github.com/noixdev/pulsix/internal/virt"
+	"github.com/noixdev/pulsix/internal/webpush"
 	"github.com/noixdev/pulsix/internal/workers"
 )
 
@@ -164,6 +166,8 @@ type Server struct {
 	Q        *gen.Queries
 	Sessions *auth.Sessions
 	Mail     *Mailer
+	// BrowserPush answers for the browsers' push services (backlog 4.44c).
+	BrowserPush *PushFake
 	// Queue is the job queue itself, for the tests that drive Claim /
 	// Finish / AppendEvent directly (the claim-driven flows the API
 	// cannot reach): fixture-only, exactly like Q.
@@ -347,6 +351,50 @@ func (c countingHostStore) ListHostsByIDs(ctx context.Context, orgID uuid.UUID, 
 }
 
 // Option customizes a Server's Deps before its httptest.Server starts.
+// PushFake stands in for every browser's push service: it records the
+// messages and answers with Err (nil: delivered).
+type PushFake struct {
+	mu   sync.Mutex
+	Err  error
+	sent []webpush.Message
+}
+
+// Send implements browserpush.Pusher.
+func (p *PushFake) Send(_ context.Context, _ webpush.Subscription, m webpush.Message) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.Err != nil {
+		return p.Err
+	}
+	p.sent = append(p.sent, m)
+	return nil
+}
+
+// SetErr sets the answer of every later send.
+func (p *PushFake) SetErr(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.Err = err
+}
+
+// Sent is every message delivered so far.
+func (p *PushFake) Sent() []webpush.Message {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]webpush.Message(nil), p.sent...)
+}
+
+// WithPushOff wires the server as PULSIX_PUSH=off does: no push column,
+// no browsers (backlog 4.44c R13).
+func WithPushOff() Option {
+	return func(s *Server) {
+		s.Deps.Push = nil
+		prefs := notifyprefs.NewService(notifyprefs.NewSQLStore(s.DB), notifyprefs.KindInApp, notifyprefs.KindEmail)
+		prefs.SetReadiness(notifyprefs.KindEmail, notifyprefs.ReadinessFunc(s.Mail.Configured))
+		s.Deps.NotifyPrefs = prefs
+	}
+}
+
 type Option func(*Server)
 
 // WithSecureCookies sets Deps.Secure, so tests can exercise the Secure
@@ -863,22 +911,33 @@ func New(t *testing.T, opts ...Option) *Server {
 	hostsSvc.SetWaitingDevices(rollout.NewSQLStore(d))
 	// The e-mail column is ready while the fake mailer says the instance
 	// has outgoing mail (s.Mail.SetConfigured, backlog 4.44b).
-	notifyPrefs := notifyprefs.NewService(notifyprefs.NewSQLStore(d), notifyprefs.KindInApp, notifyprefs.KindEmail)
+	notifyPrefs := notifyprefs.NewService(notifyprefs.NewSQLStore(d), notifyprefs.KindInApp, notifyprefs.KindEmail, notifyprefs.KindPush)
 	notifyPrefs.SetReadiness(notifyprefs.KindEmail, notifyprefs.ReadinessFunc(s.Mail.Configured))
+	// Browser push (backlog 4.44c) as app.Build wires it, with the push
+	// services faked (s.Push): no test reaches a real one.
+	pushKeys, err := browserpush.EnsureKeys(context.Background(), browserpush.NewSQLStore(d), crypto.NewBox(testMasterKey), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BrowserPush = &PushFake{}
+	pushSvc := browserpush.NewService(browserpush.NewSQLStore(d), browserpush.NewSender(s.BrowserPush, browserpush.NewSQLStore(d), nil),
+		pushKeys.PublicKey(), publicURL, nil)
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
-		Tokens:        auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
-		Enrolment:     auth.NewEnrolment(totp, passkeys, s.Sessions, d),
-		ScreenLock:    screenlock.NewService(screenlock.NewSQLStore(appQ)),
-		Preferences:   preferences.NewService(preferences.NewSQLStore(appQ)),
-		NotifyPrefs:   notifyPrefs,
-		Inbox:         personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),
-		PersonalMails: personalnotify.NewMailLog(personalnotify.NewSQLStore(d)),
-		Tenancy:       tenancySvc,
-		Accounts:      accounts.NewService(accounts.NewSQLStore(d), s.Mail, publicURL, time.Now, rand.Reader),
-		Audit:         auditRec,
-		ClientIP:      clientip.New(nil),
-		Setup:         setupSvc,
+		Tokens:         auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
+		Enrolment:      auth.NewEnrolment(totp, passkeys, s.Sessions, d),
+		ScreenLock:     screenlock.NewService(screenlock.NewSQLStore(appQ)),
+		Preferences:    preferences.NewService(preferences.NewSQLStore(appQ)),
+		NotifyPrefs:    notifyPrefs,
+		Inbox:          personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),
+		PersonalMails:  personalnotify.NewMailLog(personalnotify.NewSQLStore(d)),
+		Push:           pushSvc,
+		PersonalPushes: personalnotify.NewPushLog(personalnotify.NewSQLStore(d)),
+		Tenancy:        tenancySvc,
+		Accounts:       accounts.NewService(accounts.NewSQLStore(d), s.Mail, publicURL, time.Now, rand.Reader),
+		Audit:          auditRec,
+		ClientIP:       clientip.New(nil),
+		Setup:          setupSvc,
 		// Wired to the same setup.Service, so POST /admin/settings/smtp/test
 		// exercises whatever a test actually stored through
 		// PUT /admin/settings/smtp — no separate fake needed, since the

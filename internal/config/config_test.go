@@ -802,3 +802,39 @@ func TestProbeWriteMethods(t *testing.T) {
 		})
 	}
 }
+
+// TestPush: PULSIX_PUSH turns browser push off for the installation
+// (backlog 4.44c R13). It is on by default and takes on/off as well as
+// the booleans; an unreadable value fails start-up naming it.
+func TestPush(t *testing.T) {
+	for _, tc := range []struct {
+		raw     string
+		want    bool
+		wantErr bool
+	}{
+		{raw: "", want: true}, {raw: "on", want: true}, {raw: "1", want: true}, {raw: "true", want: true},
+		{raw: "off", want: false}, {raw: "OFF", want: false}, {raw: "0", want: false}, {raw: "false", want: false},
+		{raw: "maybe", wantErr: true},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			cfg, err := config.Load(env(map[string]string{
+				"PULSIX_DATABASE_URL": "postgres://u:p@db/pulsix",
+				"PULSIX_MASTER_KEY":   strings.Repeat("ab", 32),
+				"PULSIX_PUBLIC_URL":   "https://pulsix.example.test",
+				"PULSIX_PUSH":         tc.raw,
+			}))
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "PULSIX_PUSH") {
+					t.Fatalf("PULSIX_PUSH=%q: %v, want an error naming it", tc.raw, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Push != tc.want {
+				t.Errorf("Push = %v, want %v", cfg.Push, tc.want)
+			}
+		})
+	}
+}
