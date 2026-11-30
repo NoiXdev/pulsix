@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 func renderReal(t *testing.T) string {
@@ -72,10 +75,27 @@ func TestInstallScriptKnowsDarwin(t *testing.T) {
 		`PULSIX_OS="darwin"`,
 		"$BASE_URL/agents/bin/$PULSIX_OS/$PULSIX_ARCH",
 		"unsupported system",
+		// The root-only directory a root agent searches for helpers
+		// (backlog 7.125), made root:wheel 0755 on every install.
+		// Its parent is the binary's directory (3.137c), checked the same way.
+		`HELPER_DIR="` + rootpath.DarwinHelperDir + `"`,
+		`BIN_DIR="` + path.Dir(rootpath.DarwinHelperDir) + `"`,
+		// Both through make_root_dir, which refuses a planted link before
+		// any chown or chmod (fix round 2, N2).
+		`make_root_dir "$BIN_DIR" || die`,
+		`make_root_dir "$HELPER_DIR" || die`,
+		`chown -h root:wheel "$1"`,
+		// The uninstall keeps an administrator's copies: the helper
+		// directory and the binary's directory go only when empty.
+		`remove_empty_dir "$HELPER_DIR"`,
+		`remove_empty_dir "$BIN_DIR"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the rendered installer must contain %q", want)
 		}
+	}
+	if strings.Contains(out, "\tremove_path \"$BIN_DIR\"\n") {
+		t.Error("the uninstall must not remove the binary's directory with the helpers an administrator copied into it")
 	}
 }
 
@@ -179,6 +199,9 @@ func TestInstallScriptUninstallShape(t *testing.T) {
 		`launchctl bootout "system/$LAUNCHD_LABEL"`,
 		`wait_for_launchd_job_gone "nothing was removed"`,
 		`remove_path "$PLIST_PATH"`,
+		`remove_path "$BIN_DIR/pulsix-agent"`,
+		`remove_empty_dir "$HELPER_DIR"`,
+		`remove_empty_dir "$BIN_DIR"`,
 	)
 	// Its timeout says, like Linux's, that nothing was removed; the
 	// upgrade's keeps its own wording.
@@ -285,5 +308,43 @@ func TestInstallScriptUninstallUsageErrors(t *testing.T) {
 				t.Errorf("the usage must name --uninstall [--keep-data]:\n%s", out)
 			}
 		})
+	}
+}
+
+// TestRemoveEmptyDirKeepsContents runs the installer's remove_empty_dir:
+// an empty directory goes, one holding an administrator's copy stays, and
+// a link to a directory is left alone (backlog 7.125).
+func TestRemoveEmptyDirKeepsContents(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	fn := shellFunction(t, renderReal(t), "remove_empty_dir")
+	dir := t.TempDir()
+	empty, full, link := filepath.Join(dir, "empty"), filepath.Join(dir, "full"), filepath.Join(dir, "link")
+	for _, d := range []string{empty, full} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(full, "smartctl"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(empty, link); err != nil {
+		t.Fatal(err)
+	}
+	script := fn + "\n}\nremove_empty_dir \"$1\"; remove_empty_dir \"$2\"; remove_empty_dir \"$3\"\n"
+	// The link is tried first, while its target still exists.
+	if out, err := exec.Command(sh, "-c", script, "sh", link, full, empty).CombinedOutput(); err != nil {
+		t.Fatalf("sh: %v: %s", err, out)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link was removed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(full, "smartctl")); err != nil {
+		t.Errorf("the administrator's copy is gone: %v", err)
+	}
+	if _, err := os.Stat(empty); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the empty directory stayed: %v", err)
 	}
 }

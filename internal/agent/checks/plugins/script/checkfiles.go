@@ -49,8 +49,9 @@ func (p *scriptPlugin) checkFilesWithin(ctx context.Context, argv, names []strin
 	}
 }
 
-// checkFiles checks the program, then every argument that names a file
-// by an absolute path (fileArgument), and returns why the first one that
+// checkFiles checks the program, as root its #! interpreters
+// (checkInterpreters), then every argument that names a file by an
+// absolute path (fileArgument), and returns why the first one that
 // does not pass fails, or "" when all pass. An argument that names no
 // regular file passes once the directories on its way did (errNotFile):
 // a script missing now cannot appear there before the run. Nothing is
@@ -81,6 +82,11 @@ func (p *scriptPlugin) checkFilesNamed(argv, names []string) (refusal string) {
 			return prog + ": " + errNotFile.Error()
 		}
 		return prog + ": " + textUncheckedProgram
+	}
+	if p.interpreters {
+		if refusal := p.checkInterpreters(argv, names); refusal != "" {
+			return refusal
+		}
 	}
 	for i, arg := range argv[1:] {
 		placeholder := ""

@@ -13,6 +13,10 @@ scripts="$(cd "$(dirname "$0")" && pwd)"
 . "$scripts/pathcheck.sh"
 label="dev.noix.pulsix-agent"
 bin_dir="/Library/PulsixAgent"
+# Helpers the root agent runs (smartctl, the ZFS programs) may be copied
+# here when the Mac has none in a root-only place; the agent looks here
+# first (backlog 7.125). What an administrator put there is kept.
+helper_dir="$bin_dir/bin"
 legacy_bin="/usr/local/bin/pulsix-agent"
 data_dir="/Library/Application Support/Pulsix"
 log_dir="/Library/Logs/Pulsix"
@@ -27,11 +31,12 @@ else
 	arch="amd64"
 fi
 
-mkdir -p "$bin_dir"
-chown root:wheel "$bin_dir"
-chmod 755 "$bin_dir"
-if ! root_only_path "$bin_dir"; then
-	echo "pulsix-agent: $bin_dir is not owned by root all the way down; not installing a root daemon below it" >&2
+if ! make_root_dir "$bin_dir"; then
+	echo "pulsix-agent: $bin_dir is not a root-only directory; not installing a root daemon below it" >&2
+	exit 1
+fi
+if ! make_root_dir "$helper_dir"; then
+	echo "pulsix-agent: $helper_dir is not a root-only directory; not leaving a helper directory the root agent searches" >&2
 	exit 1
 fi
 install -m 0755 -o root -g wheel "$scripts/pulsix-agent-darwin-$arch" "$bin_dir/pulsix-agent"

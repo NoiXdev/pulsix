@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # pathcheck.sh — sourced by the package's postinstall (backlog 3.137c,
-# review finding 4). install.sh carries the same function, and
-# scripts/root-path-test.sh keeps the two identical.
+# review finding 4). install.sh carries the same functions, and
+# scripts/root-path-test.sh keeps them identical.
 #
 # root_only_path <dir> [<uid>]: every component from <dir> up to / is a
 # real directory (no symbolic link) owned by root, or by <uid> when given
@@ -38,4 +38,25 @@ root_only_path() {
 		[ "$rop_path" != / ] || return 0
 		rop_path="$(dirname "$rop_path")"
 	done
+}
+
+# make_root_dir <dir>: make <dir> a root:wheel 0755 directory that passes
+# root_only_path (backlog 7.125). A symbolic link at <dir> is refused
+# before anything changes, and <dir>'s parent must pass root_only_path
+# first, so nobody but root can swap a link in before the chown and
+# chmod.
+make_root_dir() {
+	if [ -L "$1" ]; then
+		echo "$1 is a symbolic link" >&2
+		return 1
+	fi
+	root_only_path "$(dirname "$1")" || return 1
+	mkdir -p "$1" || return 1
+	if [ -L "$1" ] || [ ! -d "$1" ]; then
+		echo "$1 is not a real directory" >&2
+		return 1
+	fi
+	chown -h root:wheel "$1" || return 1
+	chmod 755 "$1" || return 1
+	root_only_path "$1"
 }

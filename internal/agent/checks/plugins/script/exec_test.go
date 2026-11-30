@@ -109,7 +109,7 @@ func TestExecRunnerBuildsTheEnvironment(t *testing.T) {
 	// Windows keeps per-drive working directories as "=C:=C:\..." entries
 	// a process may add for itself; they are no inherited variable.
 	got = slices.DeleteFunc(got, func(kv string) bool { return strings.HasPrefix(kv, "=") })
-	want := commandEnv(runtime.GOOS, os.LookupEnv)
+	want := commandEnv(runtime.GOOS, os.LookupEnv, nil)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -302,7 +302,7 @@ func TestInflight(t *testing.T) {
 func TestCommandEnv(t *testing.T) {
 	unix := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
 	for _, goos := range []string{"linux", "darwin", "freebsd"} {
-		got := commandEnv(goos, func(string) (string, bool) { return "x", true })
+		got := commandEnv(goos, func(string) (string, bool) { return "x", true }, nil)
 		if !slices.Equal(got, unix) {
 			t.Errorf("%s: %q, want %q", goos, got, unix)
 		}
@@ -320,7 +320,7 @@ func TestCommandEnv(t *testing.T) {
 		`TEMP=C:\Windows\TEMP`, `TMP=C:\Windows\TEMP`,
 		`PATH=C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0`,
 	}
-	if got := commandEnv("windows", lookup); !slices.Equal(got, want) {
+	if got := commandEnv("windows", lookup, nil); !slices.Equal(got, want) {
 		t.Errorf("windows:\ngot  %q\nwant %q", got, want)
 	}
 	delete(vars, "TEMP")
@@ -330,10 +330,10 @@ func TestCommandEnv(t *testing.T) {
 		`ComSpec=C:\Windows\system32\cmd.exe`, "PATHEXT=.COM;.EXE;.BAT", `TMP=C:\Windows\TEMP`,
 		`PATH=C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0`,
 	}
-	if got := commandEnv("windows", lookup); !slices.Equal(got, want) {
+	if got := commandEnv("windows", lookup, nil); !slices.Equal(got, want) {
 		t.Errorf("windows without SystemRoot and TEMP:\ngot  %q\nwant %q", got, want)
 	}
-	if got := commandEnv("windows", func(string) (string, bool) { return "", false }); got == nil || len(got) != 0 {
+	if got := commandEnv("windows", func(string) (string, bool) { return "", false }, nil); got == nil || len(got) != 0 {
 		t.Errorf("windows with nothing set: %#v, want an empty, non-nil environment", got)
 	}
 }

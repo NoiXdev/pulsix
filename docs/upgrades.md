@@ -1888,6 +1888,63 @@ file turned the page on.
   notifies nothing more except its resolve, which reaches only those who were told. The
   organization's channels, routes and rotations are unchanged. No e-mail or browser
   notification is sent by this release.
+- **Security: an agent running as root only runs helper programs in root-only locations
+  (backlog 7.125, no migration, no protocol or agent.yaml change):** before it starts
+  `smartctl`, `zpool`/`zfs`, `pvesh`, `launchctl`, a script check's `#!` interpreter or the
+  command `env` runs for a script, a root agent checks that the file, every directory on its
+  way and every link target is owned by root, writable by neither group nor others
+  (whatever the group, so a `root:admin 775` directory fails too) and not on a file system a
+  user mounted (Linux FUSE; on macOS any mount "mounted by" a user: a share, a disk image, a
+  macFUSE or FSKit file system). An agent that does not run as root, and every Windows
+  agent, behaves as before. The `agent_binary_root_only` fact (3.137c) uses the same check
+  (`internal/agent/rootpath`): a link on the way to the binary is followed and judged
+  rather than refused, and a binary on a user's mount fails it.
+  - **Linux:** distribution packages are unaffected (`/usr/sbin`, `/usr/bin` and a normal
+    `/usr/local` are `root:root 755`). On a Debian system installed from an older release,
+    `/usr/local` and its `bin`/`sbin` may still be `root:staff 2775` (group-writable): there
+    a source-built `smartctl`, `zpool` or `zfs` in `/usr/local/sbin` is refused, and script
+    checks no longer get `/usr/local/{sbin,bin}` on their PATH. Members of `staff` could
+    replace those files, so this is intended; tighten the directories with
+    `sudo chmod g-w /usr/local /usr/local/bin /usr/local/sbin` or install the tools from
+    packages.
+  - **Macs with Homebrew's `smartctl`:** `/opt/homebrew` (Apple silicon) and, on Intel Macs
+    with Homebrew, `/usr/local/bin` and `/usr/local/sbin` belong to the user who installed
+    Homebrew, so the SMART check stops running that `smartctl` and reports, for example,
+    `smartctl at /opt/homebrew/sbin/smartctl is not safe to run as root (/opt/homebrew is owned by uid 501, not by root); install it in a root-owned location`
+    instead of readings. The agent now looks first in its own root-only helper directory,
+    `/Library/PulsixAgent/bin`, next to the agent binary in `/Library/PulsixAgent` (3.137c).
+    The install command and the macOS package of this release create it `root:wheel 0755`
+    and refuse to go on unless it is root's all the way from `/` (a symbolic link at
+    `/Library/PulsixAgent` or its `bin` is refused before anything is changed); re-running either on an
+    older install creates it (or by hand:
+    `sudo install -d -o root -g wheel -m 755 /Library/PulsixAgent/bin`). Uninstalling
+    removes the agent binary but keeps `/Library/PulsixAgent/bin`, and with it
+    `/Library/PulsixAgent`, while it holds anything an administrator copied there; an
+    empty one is removed.
+    Copy smartctl there, from a shell of the user who owns Homebrew:
+    `p="$(brew --prefix)/sbin/smartctl"; [ -e "$p" ] || p="$(brew --prefix)/bin/smartctl"; src="$(readlink -f "$p")"`,
+    check with `otool -L "$src"` that it links only libraries under `/usr/lib` and
+    `/System` (a Homebrew library would be loaded from the user-owned prefix), then
+    `sudo install -o root -g wheel -m 755 "$src" /Library/PulsixAgent/bin/smartctl`.
+    Repeat after a Homebrew upgrade of smartmontools. The copy still reads its drive
+    database (`drivedb.h`) from the Homebrew prefix, which its user can change: that is
+    parser input, not code, but MacPorts (`sudo port install smartmontools`, root-owned
+    `/opt/local`, now searched too) is the clean route. The same directory serves the ZFS
+    programs. There is no agent.yaml setting for a helper path.
+  - **Script checks as root:** on a Mac the PATH a script gets is only
+    `/usr/bin:/bin:/usr/sbin:/sbin` (the directories macOS itself protects; `/usr/local` is
+    left out whoever owns it); on other systems the root-only directories of
+    `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. A root-only directory says
+    nothing about the files in it (a root-owned `/usr/local/bin` may hold a link into an
+    application a user owns), so the command `env` runs, from `#!/usr/bin/env <name>` or a
+    command starting with `env <name>`, is looked up on that PATH and checked like an
+    interpreter; env options (`-S`, `-i`, `-P` …) and a `PATH=` assignment are refused. A
+    user-owned `#!` interpreter (`#!/opt/homebrew/bin/bash`) is refused with
+    `<script>: interpreter <path>: <reason>`. What a script's own body runs by name is not
+    checked and stays the script author's responsibility (the script itself is root's): call
+    other programs by absolute paths in system locations.
+  - **ZFS:** a program found only in an unsafe place is reported as an error rather than as
+    "no ZFS".
 - **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
   2.147, owner decision, no migration):** once an escalation step of a route has reached a
   channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
@@ -3142,7 +3199,7 @@ does not know it ignores it.
   install command: this agent runs from a location other users can change" for each
   one that does not. Copying a new binary over `/usr/local/bin/pulsix-agent` by hand
   no longer reaches a daemon set up this way; scripts or monitoring that call that
-  path on a Mac need the new one. Uninstalling removes both places. Linux keeps
+  path on a Mac need the new one. Uninstalling removes both binaries; `/Library/PulsixAgent` itself goes only when no helper an administrator copied into its `bin` directory is left (backlog 7.125). Linux keeps
   `/usr/local/bin`.
 - **Linux** is unchanged: no `--pairing` in the systemd unit, the install command as
   before.

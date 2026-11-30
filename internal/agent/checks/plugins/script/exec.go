@@ -43,6 +43,8 @@ type execRunner struct {
 	// noKill makes the context's end not kill the process (tests: a
 	// process the kill does not stop).
 	noKill bool
+	// safeDir vets the PATH's directories (commandEnv); nil keeps them all.
+	safeDir func(string) error
 }
 
 func newExecRunner() execRunner { return execRunner{busy: newInflight()} }
@@ -71,7 +73,7 @@ func (r execRunner) Run(ctx context.Context, argv []string) (runResult, error) {
 	// The file run is the path the command gives, the one the checker
 	// passed, and the process sees it as its name.
 	cmd := exec.CommandContext(ctx, path, argv[1:]...)
-	cmd.Env = commandEnv(runtime.GOOS, os.LookupEnv)
+	cmd.Env = commandEnv(runtime.GOOS, os.LookupEnv, r.safeDir)
 	cmd.Dir = dir
 	cmd.Stdout = out
 	cmd.WaitDelay = waitDelay
