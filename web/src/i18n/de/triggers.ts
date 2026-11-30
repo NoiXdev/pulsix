@@ -29,6 +29,11 @@ export const deTriggers: Messages['triggers'] = {
   allowedSources: 'Erlaubte Quellen:',
   anySource: 'beliebige Quelle',
   rate: (count: number, per: string, action: string) => `${count} pro ${per} · ${action}, wenn ein Lauf aktiv ist`,
+  notifications: {
+    title: 'Benachrichtigungen für die Läufe dieses Triggers',
+    none: 'Keine Benachrichtigungen — die Läufe dieses Triggers erscheinen nur im Aktivitätsprotokoll.',
+    hint: 'Kanäle, die informiert werden, wenn ein Lauf dieses Triggers oder einer seiner Folgeläufe endet, auch die Folgeläufe einer Wiederholung eines solchen Laufs (die Wiederholung selbst folgt ihrer Vorlage). Probeläufe benachrichtigen niemanden.',
+  },
   rateAction: {
     skip: 'überspringen',
     queue: 'einreihen',

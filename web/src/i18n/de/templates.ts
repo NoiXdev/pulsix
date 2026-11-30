@@ -265,6 +265,11 @@ export const deTemplates: Messages['templates'] = {
       edit: 'Bearbeiten',
       readOnly: 'Die gespeicherten Einstellungen. Zum Ändern auf Bearbeiten klicken.',
       noAccess: 'Die gespeicherten Einstellungen. Ändern erfordert die Berechtigung für Vorlagen.',
+      notifications: {
+        title: 'Benachrichtigungen für manuelle Läufe',
+        none: 'Keine Benachrichtigungen — manuelle Läufe erscheinen nur im Aktivitätsprotokoll.',
+        hint: 'Kanäle, die informiert werden, wenn ein von Hand oder durch eine genehmigte Laufanfrage gestarteter Lauf dieser Vorlage endet, Wiederholungen eingeschlossen, und wenn ein Folgelauf eines solchen Laufs endet. Die Folgeläufe einer Wiederholung behalten die Benachrichtigungen des wiederholten Laufs. Geplante und per Webhook gestartete Läufe folgen den Benachrichtigungen ihres Zeitplans oder Triggers; Probeläufe benachrichtigen niemanden.',
+      },
     },
     schedules: {
       title: 'Zeitpläne',

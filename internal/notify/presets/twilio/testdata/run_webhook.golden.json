@@ -1,0 +1,16 @@
+[
+  {
+    "content_type": "application/x-www-form-urlencoded",
+    "header": [
+      [
+        "Authorization",
+        "Basic QUMwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjp0b2swMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiYw=="
+      ]
+    ],
+    "form": {
+      "Body": "deploy on push: failed\nTrigger: deploy on push\nTemplate: patch-all\nHosts: 12 (ok 10, changed 9, failed 1), no result 1\nStarted: 2026-11-27T08:25:48Z\nDuration: 4m12s\nhttps://pulsix.example/o/acme/runs/00000000-0000-7000-8000-000000000005",
+      "From": "+15005550006",
+      "To": "+4915112345678"
+    }
+  }
+]

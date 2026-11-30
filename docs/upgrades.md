@@ -1552,6 +1552,25 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+Notification rules for webhook-triggered and manual runs (backlog 2.72) add migration 00151 and no
+proto change. 00151 adds two org-scoped tables in `schedule_notifications`' merged shape,
+`trigger_notifications` (composite foreign key to `job_triggers`) and `template_notifications`
+(composite foreign key to `job_templates`), each with a composite foreign key to
+`notification_channels`, all cascading, a CHECK that limits `events` to `failure`, `change` and
+`success`, and the row-level security pair. Nothing is backfilled: after the upgrade no trigger or
+template has rules, so no run that did not notify before notifies now. A backup carries both tables.
+The delivery `event_kind` CHECK is unchanged (messages are `run.finished`). API additions, all
+additive: `GET`/`PUT /api/v1/orgs/{org}/triggers/{id}/notifications` and
+`…/job-templates/{id}/notifications` (read: the owner's read permission; replace: its write
+permission and `channels.read`); `run.finished` events gain a `trigger` section and `run.trigger`
+(`schedule`, `webhook` or `manual`), which a body template reads as `trigger.id`, `trigger.name` and
+`run.trigger`; a scheduled run's default JSON body gains `"trigger": "schedule"` in `run`.
+**Skew:** an older manager still running during a rolling upgrade does not read the new tables, so a
+webhook or manual run that it finishes notifies nobody, and an older dispatcher that claims a new
+event renders a trigger's or a manual run's message with an empty name in its title. Stop every
+manager before the new version starts, as for the other notification changes. A downgrade in place
+keeps working; the tables are harmless to an older manager.
+
 The webhook trigger sender preset `custom` (backlog 2.151) adds migration 00152 and no proto
 change: the `job_triggers_preset_check` CHECK is dropped and re-added with `custom` (widen-only;
 every stored row passes, the re-added CHECK scans the small trigger table once) and a column
@@ -2887,6 +2906,57 @@ expired (the old flow enrolled it again with the token it was given). An expired
 certificate needs a re-run with a new token; a revoked agent keeps a locally valid
 certificate and never uses a token, so it needs an uninstall without `--keep-data` and
 a fresh install, as before.
+
+## Signed and notarized macOS agents (no migration)
+
+Backlog 3.48 (macOS half) changes how a release is built, not the manager or the
+agent. From the first release cut with it, the `darwin/amd64` and `darwin/arm64` agent
+binaries are signed with the NoiXdev Developer ID (hardened runtime, secure timestamp)
+and notarized by Apple. The manager image embeds those signed files and serves them at
+`/agents/bin/darwin/<arch>`, and the release page carries the same files. Their
+`.sha256` are the checksums of the signed bytes, so they differ from an unsigned build
+of the same source. The agent code is unchanged. There is no migration and no version
+skew: an older manager or agent is unaffected. The Linux and Windows binaries are not
+touched (Windows signing is still open).
+
+- **Existing Macs** keep running the binary they have. The next agent upgrade (roll
+  order step 3) installs the signed one. Nothing else changes, and the identity in the
+  data folder survives as before.
+- **Gatekeeper:** a copy downloaded in a browser now opens without a warning. Copies
+  fetched by `install.sh` or `curl` were never quarantined and behave as before. A bare
+  binary cannot carry a stapled ticket, so macOS checks the notarization online the
+  first time a quarantined copy starts. A Mac without internet access can still ask
+  for confirmation.
+- **Older releases** keep their unsigned macOS binaries. Nothing is re-signed after
+  the fact: the image of each release embeds its own bytes.
+- **Release operators:** the release workflow now needs five secrets. NoiXdev keeps them
+  as **organization secrets** shared with this repository (owner decision 2026-11-30);
+  only the signing job, which runs in the `release` environment, references them. Such
+  secrets reach every workflow of the repository, so write access to the repository is
+  what protects the Developer ID key; an installation that wants a tighter boundary
+  stores them as environment secrets of `release` instead (the names stay the same).
+  - `MACOS_CERTIFICATE`: the `.p12` holding the Developer ID Application (and
+    Installer) identity, **base64-encoded**.
+  - `MACOS_CERTIFICATE_PASSWORD`: its password.
+  - `APPLE_API_KEY`: the App Store Connect API key file (`.p8`), **base64-encoded**.
+  - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`: its key ID and issuer ID, as plain text.
+
+  Only the `sign-darwin-agents` job reads them, and it runs in that environment. A live
+  release without them fails before anything is pushed. A dry run without them builds
+  unsigned binaries as before. A manual backfill of a signed release
+  (`release-agents.yml`) needs the release run's id as `prebuilt_run_id`. The signed
+  artifact is kept for 90 days.
+- **What the image build checks:** before a signed file replaces the binary the image
+  built, the set must be complete for every darwin target and made for the image's
+  `VERSION`. `machosigcheck` must also show that the file is exactly that binary plus
+  an embedded signature with the hardened runtime, not ad-hoc, with a CMS blob and the
+  NoiXdev team ID, and with code directory hashes over those bytes. The CMS signature
+  itself is left to Apple's Gatekeeper and notary service. A live `release-agents.yml`
+  run also refuses unsigned darwin files.
+- **Merge order:** the release wiring needs the shared workflow's `context_artifact`
+  input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`)
+  on its `main` first. Until then a release from this code fails at the start with an
+  unknown input.
 
 ## Downgrading
 

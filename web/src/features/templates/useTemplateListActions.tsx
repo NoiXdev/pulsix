@@ -17,6 +17,9 @@ export interface TemplateListActionsOptions {
   canCreateCredential: boolean;
   /** agents.write: switching a template's agent enrollment needs it. */
   canEnrolAgents: boolean;
+  /** channels.read: picking the channels a trigger's runs notify needs
+   * it, beside canWrite (backlog 2.72). */
+  canPickChannels?: boolean;
 }
 
 /**
@@ -70,6 +73,7 @@ export function useTemplateListActions(org: string, opts: TemplateListActionsOpt
             target={{ kind: 'template_run', id: dialog.template.id, name: dialog.template.name }}
             canWrite={opts.canWrite}
             canRun={opts.canRun}
+            canPickChannels={opts.canPickChannels}
             onClose={close}
           />
         )}

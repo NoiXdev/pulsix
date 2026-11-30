@@ -39,6 +39,11 @@ export const enTriggers = {
   allowedSources: 'Allowed sources:',
   anySource: 'any source',
   rate: (count: number, per: string, action: string) => `${count} per ${per} · ${action} if a run is active`,
+  notifications: {
+    title: "Notifications for this trigger's runs",
+    none: "No notifications — this trigger's runs appear in the activity feed only.",
+    hint: 'Channels told when a run this trigger started, or one of its follow-ups, finishes, including the follow-ups of a retry of such a run (the retry itself follows its template). Dry runs notify nobody.',
+  },
   rateAction: {
     skip: 'skip',
     queue: 'queue',

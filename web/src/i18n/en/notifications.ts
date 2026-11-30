@@ -315,4 +315,20 @@ export const enNotifications = {
     standIn: 'Stand-in',
     onCallNow: 'On call now',
   },
+  /** The notify-rule editor a schedule, a webhook trigger and a job
+   * template share (backlog 2.72). */
+  ruleEditor: {
+    channelsFailed: 'The channels could not be loaded, so these rules cannot be edited right now.',
+    noChannels: 'No channels yet — admins add them under Settings → Notifications.',
+    channel: 'Channel',
+    save: 'Save notifications',
+    saved: 'Notifications saved',
+    saveFailed: 'Saving notifications failed',
+    category: {
+      failure: 'on failure',
+      change: 'on change',
+      success: 'on success',
+      skipped: 'skipped / missed',
+    },
+  },
 };

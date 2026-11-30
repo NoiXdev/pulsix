@@ -746,6 +746,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerVirtRoutes(orgScoped, deps)               // /orgs/{org}/clusters…, GET /orgs/{org}/hosts/{id}/virtualization
 	registerMaintenanceRoutes(orgScoped, deps)        // /orgs/{org}/maintenance-windows...
 	registerScheduleNotifyRoutes(orgScoped, deps)     // /orgs/{org}/schedules/{id}/notifications
+	registerRunNotifyRoutes(orgScoped, deps)          // /orgs/{org}/{triggers,job-templates}/{id}/notifications
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
 	registerRunRequestNotifyRoutes(orgScoped, deps)   // /orgs/{org}/run-request-notifications
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
