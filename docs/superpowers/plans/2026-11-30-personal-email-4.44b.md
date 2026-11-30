@@ -31,13 +31,18 @@
 - **R11 Ownership.** The RLS org pair like every 4.44a table (plan 1 R3); the log query is keyed by the session's user, and no route takes another person's id. — Cost if wrong: a policy.
 
 ## Review Focus
-- No mail unless chosen; no mail while SMTP is not configured (`TestNoMailByDefault`, `TestNoMailWithoutSMTP`).
-- The same decisions as in app: muted held, acknowledged silent, resolve to the told only (`TestMailFollowsTheInAppDecisions`).
-- Told is recorded by a mail alone (`TestAMailAloneRecordsTold`).
-- Bursts: one summary, at most one mail per minute per key (`TestMailBurstFoldsIntoOnePendingSummary`, `TestWriteMailsTable`).
+- No mail unless chosen; no mail while SMTP is not configured (`TestNoMailByDefault`, `TestEmailIsOffByDefault`, `TestNoMailWithoutSMTP`, `TestAKindThatIsNotReadyIsShownButCannotBeTurnedOn`, API `TestNotificationEmailColumn`).
+- The same decisions as in app: muted held, acknowledged silent, resolve to the told only; told recorded by a mail alone (`TestMailFollowsTheInAppDecisions`).
+- Bursts: one summary, at most one mail per minute per key; a claimed summary takes nothing more; devices never fold (`TestMailBurstFoldsIntoOnePendingSummary`).
 - Retries, failure and the permission re-check (`TestMailDispatcherRetriesThenFails`, `TestMailDispatcherSkipsWhoMayNoLongerSee`, `TestMailDispatcherFailsAtOnceWithoutSMTP`).
-- No values or details in a mail; EN/DE; footer link (`TestRenderMail`).
-- The log is the person's own (`TestNotificationMailsAreThePersonsOwn`, API).
+- No values or details in a mail; EN/DE; footer link; a link cannot leave the organization (`TestRenderMail`, `TestMailDispatcherSends`).
+- The log is the person's own and carries no server error text (`TestMailLogIsThePersonsOwn`, API `TestNotificationMailsAreThePersonsOwn`).
+
+## Notes from the build
+- R5 detail: the window is measured from the newest mail's due time, capped at now, so a mail waiting in its retry backoff does not push a burst's summary behind it.
+- R6 detail: only the person's own write (`SetCell`) refuses on for a kind that is not ready; the org and installation default writers are plan 4's and unchanged.
+- The mails' German follows the account notices' formal address ("Sie"); the SPA's informal one is unchanged.
+- `apitest` wires the e-mail column with the fake mailer's `Configured` as readiness (`s.Mail.SetConfigured`).
 
 ## Task 1: schema
 `internal/db/migrations/00157_personal_notify_mails.sql`, `internal/db/queries/personal_notify_mails.sql`, sqlc, `internal/backup/fixture_test.go`. Commit `feat(db): the personal mail queue and log`.
