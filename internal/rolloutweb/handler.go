@@ -66,10 +66,6 @@ type Installers interface {
 // for Apple silicon and Intel alike (3.137c R11).
 const macArch = "universal"
 
-// PairingPage is where an unenrolled agent takes a pasted connect string
-// (3.137c R4): its loopback page, on the device itself.
-const PairingPage = "http://127.0.0.1:8742/pair"
-
 // Rate limits per client address (plan R7).
 const (
 	PageLimit   = 60
@@ -229,8 +225,6 @@ type view struct {
 	AgentHref   template.URL
 	// Mac is whether the signed macOS package exists.
 	Mac bool
-	// PairingPage is the agent's loopback pairing page.
-	PairingPage string
 }
 
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, v view) {
@@ -289,7 +283,6 @@ func (h *handler) serveConnect(w http.ResponseWriter, r *http.Request) {
 		// The scheme is the agent's own; html/template would otherwise
 		// refuse it as unsafe. Every value inside is query-escaped.
 		AgentURL: c.AgentURL, AgentHref: template.URL(c.AgentURL), //nolint:gosec // built by rollout.AgentURL, escaped
-		PairingPage: PairingPage,
 	})
 }
 

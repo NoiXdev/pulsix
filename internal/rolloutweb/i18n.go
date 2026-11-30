@@ -80,7 +80,6 @@ type texts struct {
 	OpenAgentBody      string
 	FallbackTitle      string
 	FallbackBody       string
-	PairingPageLink    string
 	Copy               string
 	Copied             string
 	CodeValid          string
@@ -112,14 +111,13 @@ var catalogue = map[lang]texts{
 		ConnectButton:      "Connect this device",
 		ConnectTitle:       "Connect this device to %s",
 		OpenAgent:          "Open the agent",
-		OpenAgentBody:      "Your browser asks whether it may open the agent. Allow it, then confirm in the agent's window.",
+		OpenAgentBody:      "Your browser asks whether it may open Pulsix Agent. Allow it, then confirm on the page that opens.",
 		FallbackTitle:      "Nothing happened?",
-		FallbackBody:       "Copy this connect string and paste it into the agent's pairing page on this computer:",
-		PairingPageLink:    "open the pairing page",
+		FallbackBody:       "Copy this connect string. Then open the Pulsix Agent app in the Applications folder of this computer and paste the string into the page it opens.",
 		Copy:               "Copy",
 		Copied:             "Copied",
 		CodeValid:          "This connection is valid for 10 minutes and works once. If it expires, start again.",
-		Confirm:            "The agent shows the name above and asks you to confirm. Nothing connects without your yes.",
+		Confirm:            "That page shows the name above and asks you to confirm. Nothing connects without your yes.",
 		Back:               "Start again",
 	},
 	langDE: {
@@ -145,14 +143,13 @@ var catalogue = map[lang]texts{
 		ConnectButton:      "Dieses Gerät verbinden",
 		ConnectTitle:       "Dieses Gerät mit %s verbinden",
 		OpenAgent:          "Agent öffnen",
-		OpenAgentBody:      "Dein Browser fragt, ob er den Agent öffnen darf. Erlaube es und bestätige dann im Fenster des Agents.",
+		OpenAgentBody:      "Dein Browser fragt, ob er Pulsix Agent öffnen darf. Erlaube es und bestätige dann auf der Seite, die sich öffnet.",
 		FallbackTitle:      "Nichts passiert?",
-		FallbackBody:       "Kopiere diese Verbindungszeichenfolge und füge sie auf der Kopplungsseite des Agents auf diesem Computer ein:",
-		PairingPageLink:    "Kopplungsseite öffnen",
+		FallbackBody:       "Kopiere diese Verbindungszeichenfolge. Öffne dann die App „Pulsix Agent“ im Ordner „Programme“ dieses Computers und füge sie auf der Seite ein, die sich öffnet.",
 		Copy:               "Kopieren",
 		Copied:             "Kopiert",
 		CodeValid:          "Diese Verbindung gilt 10 Minuten und funktioniert einmal. Ist sie abgelaufen, fang neu an.",
-		Confirm:            "Der Agent zeigt den Namen oben an und fragt dich. Ohne dein Ja wird nichts verbunden.",
+		Confirm:            "Diese Seite zeigt den Namen oben an und fragt dich. Ohne dein Ja wird nichts verbunden.",
 		Back:               "Neu anfangen",
 	},
 }

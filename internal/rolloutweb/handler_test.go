@@ -396,12 +396,25 @@ func TestPanicLogCarriesNoLinkToken(t *testing.T) {
 	}
 }
 
-// TestConnectPageNamesThePairingPage: the connect string's fallback says
-// where to paste it, the agent's loopback pairing page (3.137c R16).
-func TestConnectPageNamesThePairingPage(t *testing.T) {
+// TestConnectPageDescribesTheFlow: the confirmation happens on a page the
+// agent opens in the browser, and the fallback goes through the Pulsix
+// Agent app, which opens that page for the person at the device (review
+// findings 1 and 8). The rollout page cannot know the agent's port, so it
+// links none.
+func TestConnectPageDescribesTheFlow(t *testing.T) {
 	h := newHandler(&fakeService{}, nil)
-	body := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "").Body.String()
-	if !strings.Contains(body, `href="http://127.0.0.1:8742/pair"`) {
-		t.Fatalf("connect page:\n%s", body)
+	for lang, want := range map[string][]string{
+		"en": {"confirm on the page that opens", "Pulsix Agent app"},
+		"de": {"bestätige dann auf der Seite, die sich öffnet", "App „Pulsix Agent“"},
+	} {
+		body := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "", "Accept-Language", lang).Body.String()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Fatalf("%s connect page lacks %q:\n%s", lang, w, body)
+			}
+		}
+		if strings.Contains(body, "127.0.0.1") || strings.Contains(body, "window") || strings.Contains(body, "Fenster") {
+			t.Fatalf("%s connect page:\n%s", lang, body)
+		}
 	}
 }
