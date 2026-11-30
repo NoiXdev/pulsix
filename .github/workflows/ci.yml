@@ -20,7 +20,7 @@ jobs:
     # dereferenced to their commit); since 2026-11-09 Dependabot keeps the
     # pins current (.github/dependabot.yml) and this table with them:
     #   actions/checkout v7.0.1         3d3c42e5aac5ba805825da76410c181273ba90b1
-    #   actions/setup-go v7.0.0         b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+    #   actions/setup-go v7.1.0         d8cbb8045d7f43706b9177cceb36c1f91a6644d5
     #   actions/setup-node v7.1.0       949feb2413d6458794dcd2491c4babbbce0c15c1
     #   actions/setup-python v7.1.0     6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
     #   actions/upload-artifact v7.0.2  cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -39,10 +39,10 @@ jobs:
         # to fail the gate. That drop was 1.27.2 counting statements correctly
         # where 1.27.1 had inflated them (backlog 1.36); the harnesses are now
         # out of the gate and the rest meet their floors under the honest
-        # count, so CI runs 1.27.3 — the same patch the images pin by digest.
+        # count, so CI runs 1.27.4 — the same patch the images pin by digest.
         # CI floating while they do not is what let the two drift apart, and
         # what made a green run locally mean nothing about a red one here.
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       # Backlog 2.59: pre-existing deviations (five files from v0.2b) never
       # failed CI. `gofmt -l` listing anything fails here. This runs ahead of
       # golangci-lint, which since backlog 3.25 also carries gofmt, so the
@@ -160,7 +160,7 @@ jobs:
       # Pinned like the go job (see its pin table).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       # -race needs cgo, which uses the runner's preinstalled MinGW gcc.
       - name: Agent unit tests
         run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/...
@@ -217,7 +217,7 @@ jobs:
       # Pinned like the go job (see its pin table).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       # internal/agentdist/machosig too: its test signing real Go builds
       # with the real codesign runs only on a Mac (backlog 3.48).
       - name: Agent unit tests
@@ -267,7 +267,7 @@ jobs:
       # Pinned like the go job (see its pin table).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       # The binary for the runner's own arch under the name the manager
       # serves it by, with its checksum, the way scripts/agent-binaries.sh
       # writes them.
@@ -367,7 +367,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
       - run: npm ci
@@ -403,7 +403,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
       - run: npm ci
@@ -451,7 +451,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       # The same runtime deploy/worker/Dockerfile builds: Python 3.13,
       # ansible-core 2.21.4 + ansible-runner 2.4.3 installed into the
       # interpreter's own site-packages, and sshpass next to the runner's
@@ -538,7 +538,7 @@ jobs:
   #   steps:
   #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   #     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-  #       with: { go-version: "1.27.3" }
+  #       with: { go-version: "1.27.4" }
   #     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
   #       with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
   #     - run: npm ci
@@ -597,7 +597,7 @@ jobs:
       # and proves nothing, which is how a shipped image that could not
       # run a single playbook stayed green.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: { go-version: "1.27.3" }
+        with: { go-version: "1.27.4" }
       - name: Run the playbook uid boundary against the worker image
         env:
           PULSIX_E2E_WORKER_IMAGE: noixdev/pulsix-worker:${{ github.sha }}

@@ -25,7 +25,7 @@
 # Base image pins were the newest stable tags on their registries as of
 # 2026-09-15, pinned by tag *and* digest (the same policy the manager
 # image follows):
-#   - golang:1.27.3-alpine — matches go.mod's `go 1.27` (same digest as the
+#   - golang:1.27.4-alpine — matches go.mod's `go 1.27` (same digest as the
 #     manager image's build stage; moved off 1.27.1 with backlog 1.36)
 #   - python:3.13-slim — Debian trixie slim, multi-arch index digest
 
