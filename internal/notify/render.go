@@ -60,10 +60,11 @@ func sampleEvent() Event {
 		Org:        OrgRef{ID: id, Slug: "example", Name: "Example"},
 		Categories: []Category{CategoryFailure, CategoryChange},
 		Schedule:   &NamedRef{ID: id, Name: "Nightly OS patching"},
+		Trigger:    &NamedRef{ID: id, Name: "deploy on push"},
 		Template:   &NamedRef{ID: id, Name: "patch-all"},
 		FollowUpOf: &NamedRef{ID: id, Name: "backup-all"},
 		Run: &RunSummary{
-			ID: id, Result: "failed", Hosts: 12, HostsOK: 11, HostsChanged: 9, HostsFailed: 1,
+			ID: id, Result: "failed", Trigger: "schedule", Hosts: 12, HostsOK: 11, HostsChanged: 9, HostsFailed: 1,
 			StartedAt: &started, FinishedAt: &finished, DurationSeconds: 252,
 		},
 		Decision: &DecisionSummary{Outcome: "skipped_maintenance", Reason: "every targeted host is in a maintenance window", DueAt: started},
@@ -125,11 +126,12 @@ func renderEmail(ev Event) (subject, body string) {
 		if ev.Run != nil {
 			result = ev.Run.Result
 		}
-		subject = fmt.Sprintf("[Pulsix] %s: %s", name(ev.Schedule), result)
+		subject = fmt.Sprintf("[Pulsix] %s: %s", ev.title(), result)
 		if ev.Run != nil && ev.Run.HostsChanged > 0 && result == "succeeded" {
 			subject += " with changes"
 		}
 		line("Schedule", name(ev.Schedule))
+		line("Trigger", name(ev.Trigger))
 		line("Template", name(ev.Template))
 		followUp()
 		if r := ev.Run; r != nil {

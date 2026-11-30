@@ -130,13 +130,14 @@ func composeRun(m *Message, ev Event, name func(*NamedRef) string, add func(labe
 	if ev.Run != nil {
 		result = ev.Run.Result
 	}
-	m.Title, m.Level = name(ev.Schedule)+": "+result, LevelCrit
+	m.Title, m.Level = ev.title()+": "+result, LevelCrit
 	if result == "succeeded" {
 		m.Level = LevelOK
 		if ev.Run != nil && ev.Run.HostsChanged > 0 {
 			m.Title += " with changes"
 		}
 	}
+	add("Trigger", name(ev.Trigger), "")
 	add("Template", name(ev.Template), "")
 	add("Follow-up of", name(ev.FollowUpOf), "")
 	r := ev.Run

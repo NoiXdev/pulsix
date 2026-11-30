@@ -106,6 +106,19 @@ func TestComposeRunAndSchedule(t *testing.T) {
 	}
 }
 
+// TestComposeRunTitleFallsBack (backlog 2.72): a run without a schedule
+// is titled by its trigger, and one started by hand by its template.
+func TestComposeRunTitleFallsBack(t *testing.T) {
+	m := notify.Compose(notifytest.RunOfATrigger())
+	if m.Title != "deploy on push: failed" || len(m.Lines) == 0 || m.Lines[0] != (notify.Line{Label: "Trigger", Text: "deploy on push"}) {
+		t.Fatalf("trigger run = %+v", m)
+	}
+	m = notify.Compose(notifytest.ManualRun())
+	if m.Title != "patch-all: succeeded" || m.Lines[0] != (notify.Line{Label: "Template", Text: "patch-all"}) {
+		t.Fatalf("manual run = %+v", m)
+	}
+}
+
 func TestComposeDigestSingulars(t *testing.T) {
 	m := notify.Compose(notifytest.Digest())
 	if m.Title != "Weekly schedule digest for Acme" {

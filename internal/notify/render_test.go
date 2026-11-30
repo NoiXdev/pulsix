@@ -799,3 +799,35 @@ func TestRenderFollowUpOfLine(t *testing.T) {
 		t.Fatalf("follow_up_of is not omitted: %s", js)
 	}
 }
+
+// TestRenderRunOfATriggerAndAManualRun (backlog 2.72): the e-mail is
+// titled by the trigger, else the template; the trigger has its own line,
+// section and placeholders, and run.trigger says how the run started.
+func TestRenderRunOfATriggerAndAManualRun(t *testing.T) {
+	ev := sampleEvent()
+	ev.Schedule = nil
+	ev.Trigger = &NamedRef{ID: ev.Template.ID, Name: "deploy on push"}
+	ev.Run.Trigger = "webhook"
+	subject, body := renderEmail(ev)
+	if subject != "[Pulsix] deploy on push: failed" || !strings.Contains(body, "Trigger:   deploy on push\n") || strings.Contains(body, "Schedule:") {
+		t.Fatalf("trigger email = %q\n%s", subject, body)
+	}
+	got, err := renderWebhookBody("{{ trigger.name }}|{{ trigger.id }}|{{ run.trigger }}", ev)
+	if err != nil || string(got) != "deploy on push|"+ev.Template.ID.String()+"|webhook" {
+		t.Fatalf("placeholders = %q, %v", got, err)
+	}
+	js, err := renderWebhookBody("", ev)
+	if err != nil || !strings.Contains(string(js), `"trigger":{"id":`) || !strings.Contains(string(js), `"trigger":"webhook"`) {
+		t.Fatalf("webhook json = %s, %v", js, err)
+	}
+	ev.Trigger, ev.Run.Trigger = nil, "manual"
+	if subject, _ = renderEmail(ev); subject != "[Pulsix] patch-all: failed" {
+		t.Fatalf("manual subject = %q", subject)
+	}
+	if js, _ = renderWebhookBody("", ev); strings.Contains(string(js), `"trigger":{`) {
+		t.Fatalf("an absent trigger is not omitted: %s", js)
+	}
+	if got, err := renderWebhookBody("[{{ trigger.name }}]", ev); err != nil || string(got) != "[]" {
+		t.Fatalf("absent trigger placeholder = %q, %v", got, err)
+	}
+}

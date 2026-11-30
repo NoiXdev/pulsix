@@ -224,6 +224,11 @@ var placeholderFields = map[string]func(Event) (any, bool){
 	},
 	"schedule.name": func(ev Event) (any, bool) { return refField(ev.Schedule, func(r NamedRef) any { return r.Name }) },
 
+	"trigger.id": func(ev Event) (any, bool) {
+		return refField(ev.Trigger, func(r NamedRef) any { return r.ID.String() })
+	},
+	"trigger.name": func(ev Event) (any, bool) { return refField(ev.Trigger, func(r NamedRef) any { return r.Name }) },
+
 	"template.id": func(ev Event) (any, bool) {
 		return refField(ev.Template, func(r NamedRef) any { return r.ID.String() })
 	},
@@ -236,6 +241,12 @@ var placeholderFields = map[string]func(Event) (any, bool){
 
 	"run.id":     func(ev Event) (any, bool) { return runField(ev.Run, func(r RunSummary) any { return r.ID.String() }) },
 	"run.result": func(ev Event) (any, bool) { return runField(ev.Run, func(r RunSummary) any { return r.Result }) },
+	"run.trigger": func(ev Event) (any, bool) {
+		if ev.Run == nil || ev.Run.Trigger == "" {
+			return nil, false
+		}
+		return ev.Run.Trigger, true
+	},
 	"run.url": func(ev Event) (any, bool) {
 		if ev.Run == nil {
 			return nil, false
@@ -427,6 +438,9 @@ func sampleEventForKind(kind EventKind) Event {
 	if kind != EventRunRequestWaiting && kind != EventRunRequestClosed {
 		ev.Request = nil
 	}
+	if kind != EventRunFinished {
+		ev.Trigger = nil
+	}
 	switch kind {
 	case EventRunFinished:
 		ev.Decision, ev.Digest, ev.Alerts = nil, nil, nil
@@ -472,6 +486,9 @@ func hostileSampleEventForKind(kind EventKind) Event {
 	if ev.Schedule != nil {
 		ev.Schedule.Name = hostile
 	}
+	if ev.Trigger != nil {
+		ev.Trigger.Name = hostile
+	}
 	if ev.Template != nil {
 		ev.Template.Name = hostile
 	}
@@ -479,7 +496,7 @@ func hostileSampleEventForKind(kind EventKind) Event {
 		ev.FollowUpOf.Name = hostile
 	}
 	if ev.Run != nil {
-		ev.Run.Result = hostile
+		ev.Run.Result, ev.Run.Trigger = hostile, hostile
 	}
 	if ev.Decision != nil {
 		ev.Decision.Outcome, ev.Decision.Reason = hostile, hostile

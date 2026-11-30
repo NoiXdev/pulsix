@@ -67,7 +67,10 @@ type Event struct {
 	Org        OrgRef     `json:"org"`
 	Categories []Category `json:"categories,omitempty"`
 	Schedule   *NamedRef  `json:"schedule,omitempty"`
-	Template   *NamedRef  `json:"template,omitempty"`
+	// Trigger is the webhook trigger that started a run (or its chain's
+	// root run) whose message its rules sent (backlog 2.72).
+	Trigger  *NamedRef `json:"trigger,omitempty"`
+	Template *NamedRef `json:"template,omitempty"`
 	// FollowUpOf is set on the events of a chained run: Template is then the
 	// follow-up template and FollowUpOf the template of the run that started
 	// it. Schedule is the chain's root schedule.
@@ -122,12 +125,16 @@ type NamedRef struct {
 // RunSummary is a finished run group: its result (succeeded, failed,
 // cancelled), host counts from the stored per-host results, and timing.
 type RunSummary struct {
-	ID           uuid.UUID `json:"id"`
-	Result       string    `json:"result"`
-	Hosts        int       `json:"hosts"`
-	HostsOK      int       `json:"hosts_ok"`
-	HostsChanged int       `json:"hosts_changed"`
-	HostsFailed  int       `json:"hosts_failed"`
+	ID     uuid.UUID `json:"id"`
+	Result string    `json:"result"`
+	// Trigger says how the run, or its chain's root run, was started and
+	// so whose rules sent the message (backlog 2.72): schedule, webhook or
+	// manual.
+	Trigger      string `json:"trigger,omitempty"`
+	Hosts        int    `json:"hosts"`
+	HostsOK      int    `json:"hosts_ok"`
+	HostsChanged int    `json:"hosts_changed"`
+	HostsFailed  int    `json:"hosts_failed"`
 	// HostsNoResult counts targeted hosts the run reached no per-host
 	// verdict on, because the job covering them ended without a recap
 	// (backlog 2.81). They are excluded from HostsOK rather than counted
@@ -232,6 +239,18 @@ type AlertItem struct {
 	// latest. Absent when there is none. Part of it can come from the
 	// monitored site, so the text renderings defuse it (agentText).
 	Detail string `json:"detail,omitempty"`
+}
+
+// title names what a run message is about in its title: the schedule,
+// else the webhook trigger, else the template (a run started by hand,
+// backlog 2.72).
+func (ev Event) title() string {
+	for _, r := range []*NamedRef{ev.Schedule, ev.Trigger, ev.Template} {
+		if r != nil && r.Name != "" {
+			return r.Name
+		}
+	}
+	return ""
 }
 
 // runCategories maps a finished run group to the categories it belongs
