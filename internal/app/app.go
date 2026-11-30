@@ -42,6 +42,7 @@ import (
 	"github.com/noixdev/pulsix/internal/crypto"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/grpcsrv"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/inventory"
@@ -840,14 +841,15 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		// out are the ones embedded at build time — nil in a build made
 		// without `make agent-binaries`, which the route reports.
 		PublicURL: cfg.PublicURL, AgentBinaries: agentdist.Files(),
-		Notify:      notifySvc,
-		Maintenance: maintenanceSvc,
-		Calendar:    calendar.NewService(schedulesSvc, jobsSvc, maintenanceSvc, time.Now),
-		Alerts:      alertsSvc,
-		AlertRoutes: alertRoutesSvc,
-		Oncall:      oncallSvc,
-		Rollout:     rolloutSvc,
-		RolloutWeb:  rolloutOnMain,
+		Notify:       notifySvc,
+		Maintenance:  maintenanceSvc,
+		Calendar:     calendar.NewService(schedulesSvc, jobsSvc, maintenanceSvc, time.Now),
+		Alerts:       alertsSvc,
+		AlertRoutes:  alertRoutesSvc,
+		Oncall:       oncallSvc,
+		Rollout:      rolloutSvc,
+		RolloutWeb:   rolloutOnMain,
+		DeviceNotify: devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
 	})
 	if err != nil {
 		lockDB.Close()
@@ -940,7 +942,12 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	requestNotifier := requestnotify.NewNotifier(requestnotify.NewSQLStore(appDB), runRequestsSvc, outbox, oncallStore, cfg.PublicURL, time.Now, slog.Default())
 	runRequestsSvc.SetNotifier(requestNotifier)
 	requestNotifyStop := startLoop(func(ctx context.Context) { requestNotifier.Run(ctx, requestnotify.DefaultInterval) })
-	runRequestStop := func() { requestNotifyStop(); runRequestSweepStop() }
+	// The device notifier (backlog 3.137b): announces devices a rollout
+	// link enrolled that wait for approval, batched, and the all-clear once
+	// none waits; one per manager, SKIP LOCKED on each organization's state.
+	deviceNotifier := devicenotify.NewNotifier(devicenotify.NewSQLStore(appDB), outbox, oncallStore, cfg.PublicURL, time.Now, slog.Default())
+	deviceNotifyStop := startLoop(func(ctx context.Context) { deviceNotifier.Run(ctx, devicenotify.DefaultInterval) })
+	runRequestStop := func() { deviceNotifyStop(); requestNotifyStop(); runRequestSweepStop() }
 
 	// The notification dispatcher (spec §5): one per manager; the claim's
 	// SKIP LOCKED and lease make several safe. Stopped in Close and on

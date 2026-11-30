@@ -1,0 +1,15 @@
+[
+  {
+    "path": "/",
+    "json": {
+      "topic": "pulsix-alerts",
+      "title": "No devices wait for approval in Acme any more",
+      "message": "No devices wait for approval in Acme any more",
+      "priority": 2,
+      "tags": [
+        "white_check_mark"
+      ],
+      "click": "https://pulsix.example/o/acme/agents?tab=waiting"
+    }
+  }
+]

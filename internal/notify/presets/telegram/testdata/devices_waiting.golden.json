@@ -1,0 +1,8 @@
+{
+  "chat_id": "-1001234567890",
+  "text": "🟡 <b>3 devices wait for approval in Acme</b>\n\n<b>Waiting:</b> 3\n<b>New:</b> 2\n\n<a href=\"https://pulsix.example/o/acme/agents?tab=waiting\">Open in Pulsix</a>",
+  "parse_mode": "HTML",
+  "link_preview_options": {
+    "is_disabled": true
+  }
+}

@@ -45,6 +45,8 @@ func Cases() []Case {
 		{"test", Test()},
 		{"request_waiting", RequestWaiting()},
 		{"request_approved", RequestApproved()},
+		{"devices_waiting", DevicesWaiting()},
+		{"devices_cleared", DevicesCleared()},
 	}
 }
 
@@ -187,6 +189,23 @@ func RequestApproved() notify.Event {
 	ev := RequestWaiting()
 	ev.Kind = notify.EventRunRequestClosed
 	ev.Request.Status, ev.Request.DecidedBy = "approved", "Alice Admin"
+	return ev
+}
+
+// DevicesWaiting is three devices a rollout link enrolled waiting for
+// approval, two of them new since the last message (backlog 3.137b).
+func DevicesWaiting() notify.Event {
+	return notify.Event{
+		Kind: notify.EventDevicesWaiting, At: At, Org: org(),
+		Devices: &notify.DevicesSummary{Waiting: 3, New: 2},
+		URL:     Base + "/agents?tab=waiting",
+	}
+}
+
+// DevicesCleared is the follow-up once no device waits any more.
+func DevicesCleared() notify.Event {
+	ev := DevicesWaiting()
+	ev.Kind, ev.Devices = notify.EventDevicesCleared, &notify.DevicesSummary{}
 	return ev
 }
 

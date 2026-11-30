@@ -1,0 +1,283 @@
+package devicenotify_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/alertroutes"
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/devicenotify"
+	"github.com/noixdev/pulsix/internal/notify"
+	"github.com/noixdev/pulsix/internal/oncall"
+)
+
+var bg = context.Background()
+
+type world struct {
+	d          *db.DB
+	org, zone  uuid.UUID
+	link       uuid.UUID
+	ctx        context.Context
+	chA, chB   uuid.UUID
+	settings   *devicenotify.Service
+	notifier   *devicenotify.Notifier
+	store      *devicenotify.SQLStore
+	outbox     *notify.Outbox
+	mu         sync.Mutex
+	now        time.Time
+	hostSerial int
+}
+
+func (w *world) clock() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.now
+}
+
+func (w *world) advance(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.now = w.now.Add(d)
+}
+
+func newWorld(t *testing.T, slug string) *world {
+	t.Helper()
+	d := testdb.Open(t)
+	q := gen.New(d.Pool())
+	org, err := q.CreateOrganization(bg, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: slug, Name: "Org " + slug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{d: d, org: org.ID, ctx: db.WithOrgScope(bg, org.ID), now: time.Now(), zone: uuid.Must(uuid.NewV7()), link: uuid.Must(uuid.NewV7())}
+	if _, err := d.Pool().Exec(bg, `INSERT INTO zones (id, org_id, slug, name) VALUES ($1, $2, 'default', 'Default')`, w.zone, w.org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool().Exec(bg, `INSERT INTO rollout_links (id, org_id, name, display_name, zone_id, max_devices, expires_at)
+		VALUES ($1, $2, 'staff', 'Staff', $3, 100, now() + interval '1 day')`, w.link, w.org, w.zone); err != nil {
+		t.Fatal(err)
+	}
+	channels := notify.NewSQLStore(d)
+	cfg, _ := json.Marshal(notify.EmailConfig{Recipients: []string{"ops@example.test"}})
+	for i, id := range []*uuid.UUID{&w.chA, &w.chB} {
+		c, err := channels.CreateChannel(w.ctx, notify.Channel{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Kind: notify.KindEmail, Name: []string{"alpha", "bravo"}[i], Enabled: true, Config: cfg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*id = c.ID
+	}
+	w.store = devicenotify.NewSQLStore(d)
+	w.settings = devicenotify.NewService(w.store)
+	w.outbox = notify.NewOutbox(d, "https://pulsix.example.test", time.Now, rand.Reader, nil)
+	w.notifier = w.newNotifier()
+	return w
+}
+
+func (w *world) newNotifier() *devicenotify.Notifier {
+	return devicenotify.NewNotifier(w.store, w.outbox, oncall.NewSQLStore(w.d), "https://pulsix.example.test", w.clock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+}
+
+// device adds a waiting device of the link.
+func (w *world) device(t *testing.T) uuid.UUID {
+	t.Helper()
+	w.hostSerial++
+	id := uuid.Must(uuid.NewV7())
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO hosts (id, org_id, zone_id, name, kind) VALUES ($1, $2, $3, $4, 'client')`,
+		id, w.org, w.zone, "pc-"+uuid.NewString()[:8]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO rollout_devices (org_id, host_id, link_id) VALUES ($1, $2, $3)`, w.org, id, w.link); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (w *world) approve(t *testing.T, host uuid.UUID) {
+	t.Helper()
+	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_devices SET approved_at = now() WHERE host_id = $1`, host); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) tick(t *testing.T) {
+	t.Helper()
+	if err := w.notifier.Tick(bg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type delivery struct {
+	channel uuid.UUID
+	key     string
+	kind    string
+	ev      notify.Event
+	due     time.Time
+}
+
+func (w *world) deliveries(t *testing.T) []delivery {
+	t.Helper()
+	rows, err := w.d.Pool().Query(bg, `SELECT channel_id, event_key, event_kind, payload, next_attempt_at FROM notification_deliveries WHERE org_id = $1 ORDER BY created_at, event_key, channel_id`, w.org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []delivery
+	for rows.Next() {
+		var d delivery
+		var payload []byte
+		if err := rows.Scan(&d.channel, &d.key, &d.kind, &payload, &d.due); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(payload, &d.ev); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func TestSQLSettingsRoundTrip(t *testing.T) {
+	w := newWorld(t, "dn-settings")
+	win := &alertroutes.Window{Cron: "0 7 * * 1-5", Duration: 11 * time.Hour, Timezone: "Europe/Berlin"}
+	s, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}, Window: win})
+	if err != nil || len(s.Channels) != 1 || s.Channels[0].Name != "alpha" || s.Window == nil || s.Window.Duration != 11*time.Hour {
+		t.Fatalf("set = %+v, %v", s, err)
+	}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{uuid.Must(uuid.NewV7())}}); err == nil {
+		t.Fatal("unknown channel stored")
+	}
+}
+
+func TestDeviceNotifierBatches(t *testing.T) {
+	w := newWorld(t, "dn-batch")
+	w.device(t)
+	// No setting: the devices are counted and nobody is told.
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 0 {
+		t.Fatalf("deliveries without a setting: %+v", got)
+	}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA, w.chB}}); err != nil {
+		t.Fatal(err)
+	}
+	w.device(t)
+	w.device(t)
+	w.tick(t)
+	got := w.deliveries(t)
+	if len(got) != 2 || got[0].kind != "devices.waiting" || got[0].ev.Devices == nil || got[0].ev.Devices.Waiting != 3 || got[0].ev.Devices.New != 2 ||
+		got[0].ev.URL != "https://pulsix.example.test/o/dn-batch/agents#waiting" {
+		t.Fatalf("first announcement = %+v", got)
+	}
+	// Another device within the batch interval waits for the next message.
+	w.device(t)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 2 {
+		t.Fatalf("announced within the batch interval: %+v", got)
+	}
+	w.advance(devicenotify.BatchInterval)
+	w.tick(t)
+	got = w.deliveries(t)
+	if len(got) != 4 || got[2].ev.Devices.Waiting != 4 || got[2].ev.Devices.New != 1 || got[2].key == got[0].key {
+		t.Fatalf("second announcement = %+v", got)
+	}
+	// Nothing new: nothing more.
+	w.advance(devicenotify.BatchInterval)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 4 {
+		t.Fatalf("repeated: %+v", got)
+	}
+}
+
+func TestDeviceNotifierFollowsUpWhenEmpty(t *testing.T) {
+	w := newWorld(t, "dn-clear")
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := w.device(t), w.device(t)
+	w.tick(t)
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1`, w.org); err != nil {
+		t.Fatal(err)
+	}
+	w.approve(t, a)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 1 {
+		t.Fatalf("follow-up while one still waits: %+v", got)
+	}
+	// Rejecting deletes the host, which takes its waiting entry along.
+	if _, err := w.d.Pool().Exec(bg, `DELETE FROM hosts WHERE id = $1`, b); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t)
+	got := w.deliveries(t)
+	if len(got) != 2 || got[1].kind != "devices.cleared" || got[1].channel != w.chA {
+		t.Fatalf("follow-up = %+v", got)
+	}
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 2 {
+		t.Fatalf("second follow-up: %+v", got)
+	}
+}
+
+func TestDeviceNotifierWithdrawsAHeldAnnouncement(t *testing.T) {
+	w := newWorld(t, "dn-held")
+	// A window that opened an hour from now: shut at the announcement.
+	opens := w.clock().Add(time.Hour).UTC()
+	win := &alertroutes.Window{Cron: cronAt(opens), Duration: time.Hour, Timezone: "UTC"}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}, Window: win}); err != nil {
+		t.Fatal(err)
+	}
+	host := w.device(t)
+	w.tick(t)
+	got := w.deliveries(t)
+	if len(got) != 1 || got[0].due.Before(opens.Add(-time.Minute)) {
+		t.Fatalf("held announcement = %+v (opens %v)", got, opens)
+	}
+	w.approve(t, host)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 0 {
+		t.Fatalf("after the list emptied: %+v, want the held announcement withdrawn and no follow-up", got)
+	}
+}
+
+// cronAt is a daily cron firing at t's minute and hour (UTC).
+func cronAt(t time.Time) string {
+	return itoa(t.Minute()) + " " + itoa(t.Hour()) + " * * *"
+}
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return string(rune('0'+n/10)) + string(rune('0'+n%10))
+}
+
+func TestSQLDeviceNotifyTwoManagers(t *testing.T) {
+	w := newWorld(t, "dn-two")
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	w.device(t)
+	other := w.newNotifier()
+	var wg sync.WaitGroup
+	for _, n := range []*devicenotify.Notifier{w.notifier, other} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := n.Tick(bg); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := w.deliveries(t); len(got) != 1 {
+		t.Fatalf("two managers announced %d times", len(got))
+	}
+}

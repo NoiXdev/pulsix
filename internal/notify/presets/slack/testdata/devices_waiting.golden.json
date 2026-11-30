@@ -1,0 +1,39 @@
+{
+  "text": "3 devices wait for approval in Acme",
+  "attachments": [
+    {
+      "color": "#FBBF24",
+      "blocks": [
+        {
+          "type": "section",
+          "text": {
+            "type": "mrkdwn",
+            "text": "*Waiting:* 3\n*New:* 2"
+          }
+        },
+        {
+          "type": "context",
+          "elements": [
+            {
+              "type": "mrkdwn",
+              "text": "Pulsix · Acme"
+            }
+          ]
+        },
+        {
+          "type": "actions",
+          "elements": [
+            {
+              "type": "button",
+              "text": {
+                "type": "plain_text",
+                "text": "Open in Pulsix"
+              },
+              "url": "https://pulsix.example/o/acme/agents?tab=waiting"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

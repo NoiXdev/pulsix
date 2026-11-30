@@ -181,7 +181,7 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	if err != nil {
 		return fmt.Errorf("read the setting: %w", err)
 	}
-	if !s.reachesAnyone() {
+	if !s.ReachesAnyone() {
 		return nil
 	}
 	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
@@ -278,6 +278,14 @@ func (n *Notifier) close(ctx context.Context, ref Ref) error {
 // enabled channels plus the rotation's channel on call at that instant.
 // A rotation that cannot be read or names nobody adds nothing (logged).
 func (n *Notifier) channels(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, s Settings, at time.Time) []uuid.UUID {
+	return DeliveryChannels(ctx, n.log, n.rotations, tx, orgID, s, at)
+}
+
+// DeliveryChannels is where a message released at at goes under s: the
+// setting's enabled channels plus the rotation's channel on call at that
+// instant. A rotation that cannot be read or names nobody adds nothing
+// (logged). Device notifications (backlog 3.137b) use it too.
+func DeliveryChannels(ctx context.Context, log *slog.Logger, rotations Rotations, tx pgx.Tx, orgID uuid.UUID, s Settings, at time.Time) []uuid.UUID {
 	var out []uuid.UUID
 	for _, c := range s.Channels {
 		if c.Enabled {
@@ -287,7 +295,7 @@ func (n *Notifier) channels(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, s S
 	if s.Rotation == nil {
 		return out
 	}
-	rot, exc, err := n.rotations.Resolve(ctx, tx, orgID, s.Rotation.ID)
+	rot, exc, err := rotations.Resolve(ctx, tx, orgID, s.Rotation.ID)
 	if err == nil {
 		var ch uuid.UUID
 		if ch, err = oncall.ChannelAt(rot, exc, at); err == nil {
@@ -297,7 +305,7 @@ func (n *Notifier) channels(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, s S
 			return out
 		}
 	}
-	n.log.WarnContext(ctx, "run request notification: the rotation names nobody, its channel is left out",
+	log.WarnContext(ctx, "notification: the rotation names nobody, its channel is left out",
 		"org", orgID, "rotation", s.Rotation.ID, "err", err)
 	return out
 }

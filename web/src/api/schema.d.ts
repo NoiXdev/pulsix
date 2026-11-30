@@ -1519,6 +1519,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/device-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org device notifications */
+        get: operations["get-api-v1-orgs-by-org-device-notifications"];
+        /** Put API v1 orgs by org device notifications */
+        put: operations["updateDeviceNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/fleet": {
         parameters: {
             query?: never;
@@ -5630,6 +5648,29 @@ export interface components {
             /** Format: int64 */
             templates: number;
         };
+        DeviceNotifyBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/DeviceNotifyBody.json
+             */
+            readonly $schema?: string;
+            /** @description The channels told when devices enrolled through a rollout link wait for approval */
+            channels: string[] | null;
+            /** @description An on-call rotation whose current channel is told as well */
+            rotation_id?: string;
+            /** @description A delivery window; absent means messages go out at any time */
+            window?: components["schemas"]["AlertRouteWindowDTO"];
+        };
+        DeviceNotifyOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/DeviceNotifyOutputBody.json
+             */
+            readonly $schema?: string;
+            notifications: components["schemas"]["RunRequestNotifyDTO"];
+        };
         DiscoveredPlaybookDTO: {
             /** @description The playbook was not read */
             failed: boolean;
@@ -7476,7 +7517,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             /** @enum {string} */
-            event_kind: "run.finished" | "schedule.skipped" | "schedule.failed" | "digest.weekly" | "test" | "alert.batch" | "run_request.waiting" | "run_request.closed";
+            event_kind: "run.finished" | "schedule.skipped" | "schedule.failed" | "digest.weekly" | "test" | "alert.batch" | "run_request.waiting" | "run_request.closed" | "devices.waiting" | "devices.cleared";
             id: string;
             last_error?: string;
             /**
@@ -14814,6 +14855,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RotationStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-device-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceNotifyOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateDeviceNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceNotifyBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceNotifyOutputBody"];
                 };
             };
             /** @description Error */

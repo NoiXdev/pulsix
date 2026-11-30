@@ -90,7 +90,8 @@ func sampleEvent() Event {
 			ID: id, Kind: "run", Status: "pending", RequestedBy: "claude-laptop", ViaToken: true,
 			Hosts: &sampleRequestHosts, ExpiresAt: finished.Add(time.Hour), DecidedBy: "Alice Admin",
 		},
-		URL: "https://pulsix.example/o/example/runs/" + id.String(),
+		Devices: &DevicesSummary{Waiting: 3, New: 2},
+		URL:     "https://pulsix.example/o/example/runs/" + id.String(),
 	}
 }
 
@@ -212,6 +213,11 @@ func renderEmail(ev Event) (subject, body string) {
 				label = "Requested" // the column is ten wide
 			}
 			line(label, oneLine(f[1]))
+		}
+	case EventDevicesWaiting, EventDevicesCleared:
+		subject = "[Pulsix] " + oneLine(devicesTitle(ev))
+		for _, f := range devicesFields(ev) {
+			line(f[0], oneLine(f[1]))
 		}
 	default:
 		subject = fmt.Sprintf("[Pulsix] Test notification from %s", ev.Org.Name)

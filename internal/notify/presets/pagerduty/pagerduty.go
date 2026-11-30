@@ -136,6 +136,12 @@ func (preset) Render(ev notify.Event, t notify.Target) ([]notify.Request, error)
 		body, err := marshal(event{RoutingKey: key, EventAction: "resolve", DedupKey: dedupKey(ev)})
 		return []notify.Request{{Body: body}}, err
 	}
+	// The all-clear of waiting devices resolves the incident their
+	// announcements opened (backlog 3.137b).
+	if ev.Kind == notify.EventDevicesCleared {
+		body, err := marshal(event{RoutingKey: key, EventAction: "resolve", DedupKey: dedupKey(ev)})
+		return []notify.Request{{Body: body}}, err
+	}
 	m := notify.Compose(ev)
 	lines, omitted := detailLines(m)
 	p := payload{
@@ -241,6 +247,8 @@ func dedupKey(ev notify.Event) string {
 		return "pulsix:run:" + ev.Run.ID.String()
 	case ev.Request != nil:
 		return "pulsix:run-request:" + ev.Request.ID.String()
+	case ev.Devices != nil:
+		return "pulsix:devices-waiting:" + ev.Org.ID.String()
 	case ev.Schedule != nil && ev.Decision != nil:
 		return "pulsix:schedule:" + ev.Schedule.ID.String() + ":" + strconv.FormatInt(ev.Decision.DueAt.Unix(), 10)
 	}

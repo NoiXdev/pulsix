@@ -91,6 +91,9 @@ INSERT INTO rollout_links (id, org_id, name, display_name, zone_id, tags, needs_
 INSERT INTO rollout_pairings (id, org_id, link_id, code_hash, expires_at) VALUES ('00000000-0000-4000-8000-000000000a02', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000a01', '\x0f', now() + interval '10 minutes');
 INSERT INTO rollout_devices (org_id, host_id, link_id) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000a01');
 INSERT INTO agent_enrollments (id, org_id, zone_id, secret_hash, expires_at, rollout_link_id) VALUES ('00000000-0000-4000-8000-000000000a03', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000003', '\x10', now() + interval '15 minutes', '00000000-0000-4000-8000-000000000a01');
+INSERT INTO device_notify_settings (org_id, rotation_id, window_cron, window_duration_seconds, window_timezone) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000f', '0 7 * * 1-5', 54000, 'Europe/Berlin');
+INSERT INTO device_notify_channels (org_id, channel_id) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000d');
+INSERT INTO device_notify_state (org_id, seq, first_seq, open, announced_at) VALUES ('00000000-0000-4000-8000-000000000001', 2, 1, true, now());
 INSERT INTO alert_routes (id, org_id, name, scope, created_at, updated_at, rotation_id) VALUES ('00000000-0000-4000-8000-00000000000e', '00000000-0000-4000-8000-000000000001', 'all', 'org', now(), now(), '00000000-0000-4000-8000-00000000000f');
 INSERT INTO alert_route_channels (org_id, route_id, channel_id) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000e', '00000000-0000-4000-8000-00000000000d');
 INSERT INTO alert_route_events (org_id, route_id, kind) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000e', 'opened');

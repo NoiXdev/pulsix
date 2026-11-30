@@ -115,6 +115,11 @@ func Compose(ev Event) Message {
 		for _, f := range requestFields(ev) {
 			add(f[0], f[1], "")
 		}
+	case EventDevicesWaiting, EventDevicesCleared:
+		m.Title, m.Level = devicesTitle(ev), devicesLevel(ev)
+		for _, f := range devicesFields(ev) {
+			add(f[0], f[1], "")
+		}
 	case EventTest:
 		m.Title = "Test notification from " + ev.Org.Name
 		add("", "This is a test message from a Pulsix notification channel. It worked.", "")

@@ -414,6 +414,28 @@ type Credential struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 }
 
+type DeviceNotifyChannel struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+}
+
+type DeviceNotifySetting struct {
+	OrgID                 uuid.UUID   `json:"org_id"`
+	RotationID            pgtype.UUID `json:"rotation_id"`
+	WindowCron            *string     `json:"window_cron"`
+	WindowDurationSeconds *int32      `json:"window_duration_seconds"`
+	WindowTimezone        *string     `json:"window_timezone"`
+	UpdatedAt             time.Time   `json:"updated_at"`
+}
+
+type DeviceNotifyState struct {
+	OrgID       uuid.UUID          `json:"org_id"`
+	Seq         int32              `json:"seq"`
+	FirstSeq    int32              `json:"first_seq"`
+	Open        bool               `json:"open"`
+	AnnouncedAt pgtype.Timestamptz `json:"announced_at"`
+}
+
 type GitRepo struct {
 	ID                uuid.UUID          `json:"id"`
 	OrgID             uuid.UUID          `json:"org_id"`

@@ -20,6 +20,12 @@ import (
 // does: a broken window that delivers gets noticed, one that holds does
 // not.
 func releaseAt(ctx context.Context, log *slog.Logger, w *alertroutes.Window, now time.Time) time.Time {
+	return ReleaseAt(ctx, log, w, now)
+}
+
+// ReleaseAt is releaseAt for the device notifications (backlog 3.137b),
+// which hold their announcements the same way.
+func ReleaseAt(ctx context.Context, log *slog.Logger, w *alertroutes.Window, now time.Time) time.Time {
 	if w == nil {
 		return now
 	}
@@ -38,7 +44,7 @@ func releaseAt(ctx context.Context, log *slog.Logger, w *alertroutes.Window, now
 		}
 	}
 	if err != nil || next.IsZero() {
-		log.WarnContext(ctx, "run request notification: the delivery window cannot be evaluated, delivering at once",
+		log.WarnContext(ctx, "notification: the delivery window cannot be evaluated, delivering at once",
 			"cron", w.Cron, "timezone", w.Timezone, "err", err)
 		return now
 	}

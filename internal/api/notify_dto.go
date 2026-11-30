@@ -70,7 +70,7 @@ type NotifyChannelBody struct {
 
 type notifyDeliveryDTO struct {
 	ID            string     `json:"id"`
-	EventKind     string     `json:"event_kind" enum:"run.finished,schedule.skipped,schedule.failed,digest.weekly,test,alert.batch,run_request.waiting,run_request.closed"`
+	EventKind     string     `json:"event_kind" enum:"run.finished,schedule.skipped,schedule.failed,digest.weekly,test,alert.batch,run_request.waiting,run_request.closed,devices.waiting,devices.cleared"`
 	Status        string     `json:"status" enum:"pending,sent,failed"`
 	Attempts      int        `json:"attempts"`
 	NextAttemptAt *time.Time `json:"next_attempt_at,omitempty" doc:"Pending only: when the next attempt is due"`

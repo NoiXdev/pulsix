@@ -46,6 +46,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/inventory"
 	"github.com/noixdev/pulsix/internal/items"
@@ -910,6 +911,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		// notifier is not started here, like the other tickers.
 		RunRequestNotify: requestnotify.NewService(requestnotify.NewSQLStore(d)),
 		Rollout:          s.Rollout,
+		DeviceNotify:     devicenotify.NewService(devicenotify.NewSQLStore(d)),
 		RolloutWeb:       rolloutweb.New(rolloutweb.Deps{Service: s.Rollout, Audit: app.NewRolloutAuditor(auditRec)}),
 		Backups:          s.newBackups(),
 		// What an enrollment snippet names; tests that need the worker

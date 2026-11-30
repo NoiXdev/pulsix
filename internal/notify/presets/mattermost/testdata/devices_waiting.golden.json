@@ -1,0 +1,12 @@
+{
+  "attachments": [
+    {
+      "fallback": "3 devices wait for approval in Acme",
+      "color": "#FBBF24",
+      "title": "3 devices wait for approval in Acme",
+      "title_link": "https://pulsix.example/o/acme/agents?tab=waiting",
+      "text": "**Waiting:** 3\n**New:** 2",
+      "footer": "Pulsix · Acme"
+    }
+  ]
+}

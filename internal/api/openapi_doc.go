@@ -13,6 +13,7 @@ import (
 	"github.com/noixdev/pulsix/internal/assistant"
 	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/auth"
+	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/mail"
 	"github.com/noixdev/pulsix/internal/rollout"
@@ -54,20 +55,21 @@ func Document() ([]byte, error) {
 // comment for why nothing here ever needs to actually work.
 func stubDeps() Deps {
 	return Deps{
-		Sessions:    &auth.Sessions{},
-		Auth:        stubAuthService{},
-		TOTP:        &auth.TOTP{},
-		Passkeys:    &auth.Passkeys{},
-		Tokens:      &auth.Tokens{},
-		Tenancy:     &tenancy.Service{},
-		Accounts:    &accounts.Service{},
-		Audit:       &audit.Recorder{},
-		Setup:       &setup.Service{},
-		Hosts:       &hosts.Service{},
-		Mailer:      &mail.SMTP{},
-		Assistant:   &assistant.Service{},
-		RunRequests: &runrequests.Service{},
-		Rollout:     &rollout.Service{},
+		Sessions:     &auth.Sessions{},
+		Auth:         stubAuthService{},
+		TOTP:         &auth.TOTP{},
+		Passkeys:     &auth.Passkeys{},
+		Tokens:       &auth.Tokens{},
+		Tenancy:      &tenancy.Service{},
+		Accounts:     &accounts.Service{},
+		Audit:        &audit.Recorder{},
+		Setup:        &setup.Service{},
+		Hosts:        &hosts.Service{},
+		Mailer:       &mail.SMTP{},
+		Assistant:    &assistant.Service{},
+		RunRequests:  &runrequests.Service{},
+		Rollout:      &rollout.Service{},
+		DeviceNotify: &devicenotify.Service{},
 	}
 }
 

@@ -339,3 +339,27 @@ func TestRolloutPageOnTheMainListener(t *testing.T) {
 		t.Fatalf("dead %d / unknown %d differ:\n%s\n---\n%s", dead.StatusCode, unknown.StatusCode, deadBody, unknownBody)
 	}
 }
+
+func TestDeviceNotificationsRoutes(t *testing.T) {
+	f := newRunFixture(t, "dn-routes")
+	url := f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/device-notifications"
+	var got runRequestNotifyOut
+	decodeInto(t, requestJSON(t, f.operatorC, http.MethodGet, url, nil), &got)
+	if len(got.Notifications.Channels) != 0 {
+		t.Fatalf("default = %+v", got.Notifications)
+	}
+	ch := createWebhookChannel(t, f, "approvers")
+	body := map[string]any{"channels": []string{ch}}
+	if resp := requestJSON(t, f.operatorC, http.MethodPut, url, body); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("operator put = %d, want 403", resp.StatusCode)
+	}
+	decodeInto(t, requestJSON(t, f.adminC, http.MethodPut, url, body), &got)
+	if len(got.Notifications.Channels) != 1 || got.Notifications.Channels[0].Name != "approvers" {
+		t.Fatalf("stored = %+v", got.Notifications)
+	}
+	assertAuditEvent(t, f.s, f.adminC, f.orgSlug, "PUT updateDeviceNotifications", "channel", "")
+	resp := requestJSON(t, f.adminC, http.MethodPut, url, map[string]any{"channels": []string{uuid.Must(uuid.NewV7()).String()}})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(mustReadBody(t, resp), "device notification") {
+		t.Fatalf("unknown channel = %d", resp.StatusCode)
+	}
+}

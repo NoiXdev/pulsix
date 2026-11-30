@@ -28,6 +28,7 @@ import (
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/credentials"
+	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/inventory"
 	"github.com/noixdev/pulsix/internal/items"
@@ -286,6 +287,9 @@ type Deps struct {
 	// waiting devices and their approval. Optional: nil leaves the routes
 	// unregistered.
 	Rollout *rollout.Service
+	// DeviceNotify is the organization's setting for devices waiting for
+	// approval (backlog 3.137b); nil leaves its routes unregistered.
+	DeviceNotify *devicenotify.Service
 	// RolloutWeb is the rollout links' public handler (internal/rolloutweb),
 	// mounted under /rollout/ when the main listener serves it (no
 	// PULSIX_ROLLOUT_LISTEN, owner decision 2); nil leaves /rollout/ to
@@ -765,6 +769,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
 	registerRunRequestNotifyRoutes(orgScoped, deps)   // /orgs/{org}/run-request-notifications
 	registerRolloutRoutes(orgScoped, deps)            // /orgs/{org}/rollout, /orgs/{org}/rollout-links..., /orgs/{org}/rollout-devices...
+	registerDeviceNotifyRoutes(orgScoped, deps)       // /orgs/{org}/device-notifications
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
 	registerOrgSettingsRoutes(orgScoped, deps)        // /orgs/{org}/settings/jobs
 	registerAssistantSettingsRoutes(orgScoped, deps)  // /orgs/{org}/settings/assistant

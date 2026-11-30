@@ -1,0 +1,30 @@
+[
+  {
+    "json": {
+      "routing_key": "R0123456789abcdef0123456789abcde",
+      "event_action": "trigger",
+      "dedup_key": "pulsix:devices-waiting:00000000-0000-7000-8000-000000000001",
+      "payload": {
+        "summary": "3 devices wait for approval in Acme",
+        "source": "Acme",
+        "severity": "warning",
+        "timestamp": "2026-11-27T08:30:00Z",
+        "group": "Acme",
+        "custom_details": {
+          "lines": [
+            "Waiting: 3",
+            "New: 2"
+          ]
+        }
+      },
+      "client": "Pulsix",
+      "client_url": "https://pulsix.example/o/acme/agents?tab=waiting",
+      "links": [
+        {
+          "href": "https://pulsix.example/o/acme/agents?tab=waiting",
+          "text": "Open in Pulsix"
+        }
+      ]
+    }
+  }
+]

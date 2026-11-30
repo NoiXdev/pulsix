@@ -49,9 +49,9 @@ type Settings struct {
 	Window   *alertroutes.Window
 }
 
-// reachesAnyone reports whether the setting names an enabled channel or a
+// ReachesAnyone reports whether the setting names an enabled channel or a
 // rotation, i.e. whether an announcement could reach anyone.
-func (s Settings) reachesAnyone() bool {
+func (s Settings) ReachesAnyone() bool {
 	if s.Rotation != nil {
 		return true
 	}
@@ -94,11 +94,25 @@ func (s *Service) Get(ctx context.Context, orgID uuid.UUID) (Settings, error) {
 // Set validates and stores the setting and returns it as stored. Repeated
 // channel ids count once; the window follows an alert route's rules.
 func (s *Service) Set(ctx context.Context, orgID uuid.UUID, in Input) (Settings, error) {
+	in, problem := Normalize(in)
+	if problem != "" {
+		return Settings{}, fmt.Errorf("%w: %s", ErrInvalidInput, problem)
+	}
+	if err := s.store.PutSettings(ctx, orgID, in); err != nil {
+		return Settings{}, err
+	}
+	return s.store.GetSettings(ctx, orgID)
+}
+
+// Normalize checks a setting the way Set does and drops repeated channel
+// ids; problem is empty when it can be stored. Device notifications
+// (internal/devicenotify, backlog 3.137b) share the rules.
+func Normalize(in Input) (out Input, problem string) {
 	seen := make(map[uuid.UUID]bool, len(in.Channels))
 	channels := make([]uuid.UUID, 0, len(in.Channels))
 	for _, ch := range in.Channels {
 		if ch == uuid.Nil {
-			return Settings{}, fmt.Errorf("%w: a channel id is empty", ErrInvalidInput)
+			return Input{}, "a channel id is empty"
 		}
 		if !seen[ch] {
 			seen[ch] = true
@@ -106,19 +120,16 @@ func (s *Service) Set(ctx context.Context, orgID uuid.UUID, in Input) (Settings,
 		}
 	}
 	if len(channels) > MaxChannels {
-		return Settings{}, fmt.Errorf("%w: at most %d channels", ErrInvalidInput, MaxChannels)
+		return Input{}, fmt.Sprintf("at most %d channels", MaxChannels)
 	}
 	if in.RotationID != nil && *in.RotationID == uuid.Nil {
-		return Settings{}, fmt.Errorf("%w: the rotation id is empty", ErrInvalidInput)
+		return Input{}, "the rotation id is empty"
 	}
 	if in.Window != nil {
 		if err := in.Window.Validate(); err != nil {
-			return Settings{}, fmt.Errorf("%w: %s", ErrInvalidInput, strings.TrimPrefix(err.Error(), alertroutes.ErrInvalidInput.Error()+": "))
+			return Input{}, strings.TrimPrefix(err.Error(), alertroutes.ErrInvalidInput.Error()+": ")
 		}
 	}
 	in.Channels = channels
-	if err := s.store.PutSettings(ctx, orgID, in); err != nil {
-		return Settings{}, err
-	}
-	return s.store.GetSettings(ctx, orgID)
+	return in, ""
 }

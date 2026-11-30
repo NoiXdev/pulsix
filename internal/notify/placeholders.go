@@ -353,6 +353,20 @@ var placeholderFields = map[string]func(Event) (any, bool){
 	"request.decided_by": func(ev Event) (any, bool) {
 		return requestField(ev.Request, func(r RequestSummary) (any, bool) { return r.DecidedBy, r.DecidedBy != "" })
 	},
+
+	// Devices waiting for approval (backlog 3.137b): counts only.
+	"devices.waiting": func(ev Event) (any, bool) {
+		if ev.Devices == nil {
+			return nil, false
+		}
+		return ev.Devices.Waiting, true
+	},
+	"devices.new": func(ev Event) (any, bool) {
+		if ev.Devices == nil {
+			return nil, false
+		}
+		return ev.Devices.New, true
+	},
 }
 
 // formatTime writes an instant as RFC 3339 in UTC: the right default for
@@ -415,7 +429,8 @@ func alertField(a *AlertBatch, get func(AlertBatch) any) (any, bool) {
 // exactly as long as it took a route to name a templated channel.
 func sampleEventKinds() []EventKind {
 	return []EventKind{EventRunFinished, EventScheduleSkipped, EventScheduleFailed,
-		EventDigest, EventAlertBatch, EventTest, EventRunRequestWaiting, EventRunRequestClosed}
+		EventDigest, EventAlertBatch, EventTest, EventRunRequestWaiting, EventRunRequestClosed,
+		EventDevicesWaiting, EventDevicesCleared}
 }
 
 // sampleEventForKind is sampleEvent() cut down to the sections a real
@@ -426,6 +441,9 @@ func sampleEventForKind(kind EventKind) Event {
 	ev.Kind = kind
 	if kind != EventRunRequestWaiting && kind != EventRunRequestClosed {
 		ev.Request = nil
+	}
+	if kind != EventDevicesWaiting && kind != EventDevicesCleared {
+		ev.Devices = nil
 	}
 	switch kind {
 	case EventRunFinished:
@@ -457,6 +475,13 @@ func sampleEventForKind(kind EventKind) Event {
 			r.Status = "approved"
 		}
 		ev.Request = &r
+	case EventDevicesWaiting, EventDevicesCleared:
+		// The devicenotify message counts and links, nothing else.
+		ev.Schedule, ev.Template, ev.FollowUpOf, ev.Run, ev.Decision, ev.Digest, ev.Alerts = nil, nil, nil, nil, nil, nil, nil
+		ev.Categories = nil
+		if kind == EventDevicesCleared {
+			ev.Devices = &DevicesSummary{}
+		}
 	}
 	return ev
 }

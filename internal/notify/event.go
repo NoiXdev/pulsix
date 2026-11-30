@@ -48,6 +48,11 @@ const (
 	// announced: approved, rejected or expired (backlog 2.117).
 	EventRunRequestWaiting EventKind = "run_request.waiting"
 	EventRunRequestClosed  EventKind = "run_request.closed"
+	// EventDevicesWaiting announces devices a rollout link enrolled that
+	// wait for approval, EventDevicesCleared that none waits any more once
+	// they were announced (backlog 3.137b).
+	EventDevicesWaiting EventKind = "devices.waiting"
+	EventDevicesCleared EventKind = "devices.cleared"
 )
 
 // Event is the fixed structure every message is rendered from — the
@@ -70,6 +75,7 @@ type Event struct {
 	Digest     *DigestSummary   `json:"digest,omitempty"`
 	Alerts     *AlertBatch      `json:"alerts,omitempty"`
 	Request    *RequestSummary  `json:"request,omitempty"`
+	Devices    *DevicesSummary  `json:"devices,omitempty"`
 	URL        string           `json:"url,omitempty"`
 }
 
@@ -97,6 +103,14 @@ type RequestSummary struct {
 	// DecidedBy is the deciding person's display name on an approval or
 	// rejection; empty otherwise.
 	DecidedBy string `json:"decided_by,omitempty"`
+}
+
+// DevicesSummary is how many devices wait for approval (backlog 3.137b):
+// all of them, and those not counted in an earlier message. Never a
+// device's or a person's name; the link (Event.URL) leads to the list.
+type DevicesSummary struct {
+	Waiting int `json:"waiting"`
+	New     int `json:"new"`
 }
 
 // OrgRef names the organization a message is about.
