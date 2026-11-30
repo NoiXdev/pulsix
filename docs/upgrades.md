@@ -2846,12 +2846,28 @@ touched (Windows signing is still open).
   for confirmation.
 - **Older releases** keep their unsigned macOS binaries. Nothing is re-signed after
   the fact: the image of each release embeds its own bytes.
-- **Release operators:** the release workflow now needs the organization secrets
-  `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_API_KEY`,
-  `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`. A live release without them fails before
-  anything is pushed. A dry run without them builds unsigned binaries as before. A
-  manual backfill of a signed release (`release-agents.yml`) needs the release run's
-  id as `prebuilt_run_id`. The signed artifact is kept for 90 days.
+- **Release operators:** the release workflow now needs five secrets, stored as
+  **environment secrets of the repository's `release` environment**. Organization or
+  repository secrets would reach every workflow on every branch, so anyone who can push
+  a workflow could read the Developer ID key.
+  - `MACOS_CERTIFICATE`: the `.p12` holding the Developer ID Application (and
+    Installer) identity, **base64-encoded**.
+  - `MACOS_CERTIFICATE_PASSWORD`: its password.
+  - `APPLE_API_KEY`: the App Store Connect API key file (`.p8`), **base64-encoded**.
+  - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`: its key ID and issuer ID, as plain text.
+
+  Only the `sign-darwin-agents` job reads them, and it runs in that environment. A live
+  release without them fails before anything is pushed. A dry run without them builds
+  unsigned binaries as before. A manual backfill of a signed release
+  (`release-agents.yml`) needs the release run's id as `prebuilt_run_id`. The signed
+  artifact is kept for 90 days.
+- **What the image build checks:** before a signed file replaces the binary the image
+  built, the set must be complete for every darwin target and made for the image's
+  `VERSION`. `machosigcheck` must also show that the file is exactly that binary plus
+  an embedded signature with the hardened runtime, not ad-hoc, with a CMS blob and the
+  NoiXdev team ID, and with code directory hashes over those bytes. The CMS signature
+  itself is left to Apple's Gatekeeper and notary service. A live `release-agents.yml`
+  run also refuses unsigned darwin files.
 - **Merge order:** the release wiring needs the shared workflow's `context_artifact`
   input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`)
   on its `main` first. Until then a release from this code fails at the start with an

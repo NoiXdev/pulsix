@@ -43,9 +43,30 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 - **R11 Shared workflow input: `context_artifact` + `context_artifact_path`.** An artifact of the same run is downloaded into the build context before either image is built. The path must be relative, must match `[A-Za-z0-9_][A-Za-z0-9._-]*` per segment, and must not exist in the checkout. It goes into `.git/info/exclude`, so the release commit's `git add -A` never takes the files, whichever later step fails. All three new steps are skipped when the input is empty, so other callers see no change. Uses `actions/download-artifact` v8.0.2, whose digest check fails on mismatch by default. — Cost if wrong: one more input to change in a shared workflow.
 - **R12 The tag is predicted** in `darwin-agents` with `compute-version@main`, from the same commit, version file and inputs as the shared job. — A wrong prediction cannot ship: the image's swap check sees a file signed from other bytes and fails before the push. — Cost if wrong: a failed release run, nothing published.
 - **R13 Unsigned darwin binaries are built on Linux**, not on the Mac. `release-agents.yml` already proves an ubuntu-runner build equals the image's alpine build, so the swap check does not depend on cross-host reproducibility. — Cost if wrong: one extra job and artifact.
-- **R14 `scripts/agent-prebuilt.sh <prebuilt> <dist>`** swaps `<name>` in when `<name>.sha256` matches its bytes and `<name>.unsigned.sha256` equals the hash of `dist/<name>`. It validates everything before replacing anything and rewrites `dist/<name>.sha256`. A missing prebuilt dir is a no-op, for local and CI image builds; an empty one fails. It is generic over `<os>-<arch>`, so Windows signing can reuse it. — Cost if wrong: none; it fails closed.
+- **R14 `scripts/agent-prebuilt.sh` (superseded by R18):** the first version checked only recorded checksums, which proves nothing about the bytes. See R18 to R20.
 - **R15 `release-agents.yml` runs the tag's own `agent-prebuilt.sh`** (the one its image ran) on the downloaded artifact, before the build-info checks and the unchanged proof. A backfill of a signed release takes `prebuilt_run_id`, which needs `actions: read`. — Cost if wrong: a backfill without the run id fails the proof for darwin, before attaching anything.
 - **R16 Signing job modes:** live runs the script without flags (credentials required, so a release never ships unsigned silently); a dry run uses `--skip-without-credentials` (forks pass unsigned, the org's dry run signs for real). It runs in the `release` environment because it holds secrets. The `.p8` is removed in an `always()` step. — Cost if wrong: an extra notarization per dry run.
+
+- **R17 Secrets are `release` environment secrets** (fix round 1, review finding 1). As organization secrets they reach every workflow on every branch, so anyone able to push a workflow could read the Developer ID key. The names stay the same, so the workflow works with either. Only `sign-darwin-agents`, which runs under `environment: release`, references them. Moving them is a settings change the owner makes himself. — Cost if wrong: the key stays exposed until the owner moves it.
+- **R18 A structural Mach-O check in Go, `internal/agentdist/machosig` plus `cmd/machosigcheck`** (finding 2). It verifies the strongest thing feasible without Apple's tools:
+  - the signed file has `LC_CODE_SIGNATURE` as its last load command, and its blob ends the file and `__LINKEDIT`;
+  - with the signature removed (that load command zeroed and subtracted from the header, the blob and up to 15 zero bytes of alignment padding cut off, and the `__LINKEDIT` sizes masked), the file is **exactly** the image's own build with its linker signature removed the same way;
+  - every code directory (SHA-256 or SHA-1) hashes exactly those bytes page by page, with `codeLimit` at the blob;
+  - policy: hardened runtime; not ad-hoc and not linker-signed; a non-empty CMS blob wrapper; team `5V8ZCK434F`.
+
+  The CMS signature and its certificate chain are not verified; Gatekeeper and the notary service do that. The check therefore binds the code Apple notarized to the bytes built here. Tests:
+  - real fixtures: C binaries for arm64 (linker-signed) and amd64 (unsigned), signed ad-hoc with the real `codesign`;
+  - synthesized Developer ID-shaped signatures for the policy paths;
+  - a test that signs real Go builds with `codesign` on a Mac (run in CI's agent-macos job).
+
+  Verified by hand on 20 MB agent builds signed ad-hoc, both on macOS and inside the alpine build image. — Cost if wrong: a future `codesign` that rewrites more of the header fails the release loudly, and the check needs widening.
+- **R19 The team ID is a constant in `agent-prebuilt.sh`**, `5V8ZCK434F`: the team of the certificate macSCP already signs with. It comes from the same organization secret. — Cost if wrong: the first signed release fails in the image build; change one constant.
+- **R20 Completeness and signedness** (finding 3):
+  - when a prebuilt directory exists, every darwin binary of the dist needs a signed counterpart, and only darwin files may be prebuilt;
+  - `--require-signed` refuses a file identical to the build. A live `release-agents.yml` run passes it.
+  - The image build cannot tell a dry run from a live one (it gets only `VERSION`), so the gate before the push is the sign job itself, which requires the credentials outside a dry run.
+- **R21 The predicted tag travels as `release-tag` in the artifact** (finding 4). `agent-prebuilt.sh --tag` compares it with the build's `VERSION` and names both on a mismatch. `darwin-agents` also writes the predicted tag to the step summary.
+- **R22 `notarytool submit --wait --timeout 45m`**, well below the job's 60 minutes (finding 5). On any failure with a submission id, the script prints `notarytool log <id>` fetched with the same key.
 
 ## Review Focus
 - A live run without credentials fails before touching a file (`missing_credentials`).
@@ -55,7 +76,7 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 - The notarized zip holds the signed bytes (`sign_ok`), and the new `.sha256` matches the signed file.
 - Identity: none or two fail, one is used by hash (`identity_none`, `identity_two`, `sign_ok`).
 - Dry run and skip-without-credentials change nothing and call no Apple tool.
-- A signed file is embedded only if it was signed from exactly the image's own build (`signed_from_another_build`, `all_or_nothing`); local builds without a prebuilt dir are unchanged (`no_prebuilt_dir`).
+- A signed file is embedded only if it is exactly the image's own build plus a signature (`TestVerifyRefusesOtherCode`, `TestVerifyRefusesAStaleCodeDirectory`, `TestVerifyRealCodesignOnGoBuilds`), with the release policy (`TestVerifyReleasePolicy`). The set must be complete and made for this tag (`incomplete_set`, `tag_mismatch`), and a live run refuses unsigned files (`unsigned_when_required`). Local builds without a prebuilt dir are unchanged (`no_prebuilt_dir`).
 - The shared workflow with an empty `context_artifact` behaves exactly as before (all new steps `if:`-gated; review the diff).
 - The downloaded files never reach the release commit (`.git/info/exclude`, checked by `git check-ignore` in the workflow).
 
@@ -78,3 +99,7 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 
 ## Task 6: Docs
 - Backlog 3.48 with the merge order (stays planned for Windows), `docs/upgrades.md` section, this plan. Commit `docs: backlog 3.48 macOS signing wired into the release`.
+
+## Task 7: Fix round 1 (review 2026-11-30)
+- `internal/agentdist/machosig` with fixtures and `internal/agentdist/cmd/machosigcheck` (R18). Then `agent-prebuilt.sh` with `--checker`, `--tag`, `--require-signed`, completeness and darwin only (R19 to R21); new test cases (finding 7). Then `macos-sign-agents.sh` with `--timeout 45m` and the notary log (R22).
+- Workflows: `release-tag` in the artifact, the predicted tag in the step summary, `machosigcheck` in `release-agents.yml`, secrets comments (R17). CI runs machosig on the Mac. Docs.
