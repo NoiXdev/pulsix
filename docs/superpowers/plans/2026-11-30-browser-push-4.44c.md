@@ -79,3 +79,29 @@ Backlog 4.44c, 4.44 note, `docs/upgrades.md`, compose `.env.example`/README. Com
 - The push payload format (`webpush.Notification`) lives beside the protocol, so the dispatcher and the test send one shape the worker reads.
 - `apitest` wires push on by default with `Server.BrowserPush` (a fake push service; `Server.Push` was taken by the agent push recorder) and `WithPushOff()` for the 4.44a/4.44d tests that pin the column hidden.
 - The SPA binds its browser's subscription on every organization page load (`features/push/PushBinding`, beside the version watcher) and on the Notifications page; it sends nothing when the browser holds no subscription.
+
+## Fix round 1 (review of 2026-11-30)
+- **R20 (F1) No endpoint in errors:** `webpush.Send` drops the URL a `*url.Error` carries and keeps the push host and the cause, so no log line, stored `last_error` or answer names an endpoint. Pinned by `TestSendErrorsNeverCarryTheEndpoint` (unreachable, blocked, redirect, bad URL) and `TestPushFailuresNeverStoreOrLogTheEndpoint` (dispatcher: stored error and log).
+- **R21 (F2, coordinator's ruling) Only the browsers' push services.**
+  - **Hosts:** endpoints must be https on port 443 at `fcm.googleapis.com`, `*.push.apple.com`, `updates.push.services.mozilla.com` or `*.notify.windows.com`, plus `PULSIX_PUSH_EXTRA_HOSTS`. This is checked at registration and again before every send (`Sender.OnlyTo`).
+  - **Rate limit:** turning a browser on and the test are each limited to 10 per minute per person per manager (`ErrRateLimited`, 429).
+  - **Notice:** the "cannot reach" notice is the person's own. It is stamped per browser (`push_subscriptions.last_unreachable_at`) and shown while that stamp is newer than the browser's last delivery. The installation stamps are gone, so 00159, still unreleased, is edited rather than amended.
+  - Pinned by `TestHostsAllow`, `TestSenderSendsOnlyToPushServices`, `TestRateLimit`, `TestRegisterRefuses`, `TestSenderRecordsOutcomes` and the API's `TestPushLimitsAndThePersonsOwnNotice`.
+  - — Cost if wrong: an installation behind its own push service sets `PULSIX_PUSH_EXTRA_HOSTS`.
+- **R22 (F3) The worker opens only its own origin:** the URL is resolved against `self.location.origin`, and anything whose `.origin` differs opens the app's root, including `//host`, `/\host`, other hosts, `javascript:` and non-strings. Pinned by `pushWorker.test.ts`, which runs the worker file itself against a fake worker global.
+- **R23 (F4) A policy refusal reads "this address is not allowed":** it is `ErrRejected`, never `ErrUnreachable`, so neither the test result nor the notice reports it as unreachable. A redirect is a rejection too. Pinned by `TestSenderTreatsAPolicyRefusalAsRejected`.
+- **R24 (F5, coordinator's ruling) Possession of the keys:**
+  - An endpoint already stored is refreshed or taken over only when the presented `p256dh` and `auth` equal the stored ones (constant-time compare). Otherwise the answer is `ErrKeysMismatch` (409) and nothing changes.
+  - The confirmation on load sends the keys too: it binds or drops a row only on a match.
+  - Pinned by `TestRegisterTakesTheBrowserOver`, `TestConfirmDropsAnotherPersonsBrowser` and `TestPushRoutesAreThePersonsOwn`.
+- **R25 (F6) Concurrent registration:**
+  - The insert is `ON CONFLICT DO NOTHING` with a row count. When a concurrent insert of the same endpoint committed first, the transaction runs once more and finds that row, locked, with the key rule. A second loss answers `ErrConflict` (409).
+  - Pinned by `TestConcurrentRegistrationsEndWithOneBrowser`: exactly one row, and its owner was told it succeeded.
+- **R26 (F7) Unconfirmed browsers go:** `push_subscriptions.confirmed_at` is set by a turn-on and by every confirmation on load. The personal reaper removes a browser not confirmed for 30 days (`BrowserConfirmKeep`), together with its queued pushes. Pinned by `TestReaperDropsUnconfirmedBrowsers`.
+- **R27 (F8, coordinator's ruling) A pair that does not open is replaced:**
+  - `EnsureKeys` logs an error, generates a new pair and replaces the stored one only while it is still the old one (`UPDATE … WHERE public_key = old`). In the same transaction it deletes every subscription, since browsers are bound to the old public key. People turn push on again.
+  - The CA's sealed key is opened earlier at start, so a manager with a wrong master key fails before it could replace anything.
+  - Documented in `docs/upgrades.md` and the compose README. Pinned by `TestEnsureReplacesAKeyThatDoesNotOpen`.
+- **R28 (F9) Padding:** the record plaintext is padded with zeros after the delimiter to the next multiple of 256 bytes, never beyond one record. The RFC vectors run without padding. Pinned by `TestPaddingHidesTheLength`.
+- **R29 (F10) `aud` is the origin:** lower-case scheme and host, with the port only when it is not the scheme's default. Pinned by `TestAudienceIsTheOrigin`.
+- **R30 (F11) No confirmation while push is off:** `PushBinding` reads the push status only when the browser holds a subscription, and confirms only when push is enabled. Pinned by `PushBinding.test.tsx`. Whether iPhone and iPad home-screen apps deliver with the narrow worker scope is open and needs a real-device check (backlog row).
