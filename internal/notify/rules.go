@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -38,7 +39,8 @@ type ChannelRef struct {
 	Kind Kind
 }
 
-// RuleStore persists schedule rules (org-scoped).
+// RuleStore persists the rule sets of schedules, webhook triggers and job
+// templates (org-scoped). The owner's existence is the caller's check.
 type RuleStore interface {
 	ScheduleRules(ctx context.Context, orgID, scheduleID uuid.UUID) ([]ChannelRule, error)
 	ReplaceScheduleRules(ctx context.Context, orgID, scheduleID uuid.UUID, rules []ChannelRule) error
@@ -48,6 +50,13 @@ type RuleStore interface {
 	// have several). OrgScheduleCategories (the Service method) unions
 	// these per schedule; the store stays a plain read.
 	OrgScheduleCategories(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID][][]string, error)
+	// TriggerRules and ReplaceTriggerRules are a webhook trigger's rules,
+	// TemplateRules and ReplaceTemplateRules a job template's (backlog
+	// 2.72), in the same merged per-channel shape.
+	TriggerRules(ctx context.Context, orgID, triggerID uuid.UUID) ([]ChannelRule, error)
+	ReplaceTriggerRules(ctx context.Context, orgID, triggerID uuid.UUID, rules []ChannelRule) error
+	TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]ChannelRule, error)
+	ReplaceTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []ChannelRule) error
 }
 
 const maxRules = 16
@@ -63,15 +72,21 @@ const maxRuleChannels = 20
 
 // mergeRules folds per-category rules into one entry per channel, in the
 // order channels first appear; categories are kept in canonical order.
-func mergeRules(rules []Rule) ([]ChannelRule, error) {
+// allowed is the owner's set of categories: every one for a schedule,
+// RunCategories for a trigger or a template.
+func mergeRules(allowed []Category, rules []Rule) ([]ChannelRule, error) {
 	if len(rules) > maxRules {
 		return nil, fmt.Errorf("%w: at most %d rules", ErrInvalidInput, maxRules)
 	}
 	byChannel := map[uuid.UUID]map[Category]bool{}
 	var order []uuid.UUID
 	for _, r := range rules {
-		if _, ok := ParseCategory(string(r.On)); !ok {
-			return nil, fmt.Errorf("%w: a rule's on must be failure, change, success or skipped", ErrInvalidInput)
+		if !slices.Contains(allowed, r.On) {
+			names := make([]string, len(allowed))
+			for i, c := range allowed {
+				names[i] = string(c)
+			}
+			return nil, fmt.Errorf("%w: a rule's on must be one of %s", ErrInvalidInput, strings.Join(names, ", "))
 		}
 		if len(r.Channels) == 0 {
 			return nil, fmt.Errorf("%w: the %s rule names no channel", ErrInvalidInput, r.On)
@@ -164,7 +179,7 @@ func (s *Service) OrgScheduleCategories(ctx context.Context, orgID uuid.UUID) (m
 // SetScheduleRules replaces a schedule's rules and returns them as
 // stored. An unknown channel is ErrInvalidInput.
 func (s *Service) SetScheduleRules(ctx context.Context, orgID, scheduleID uuid.UUID, rules []Rule) ([]RuleView, error) {
-	merged, err := mergeRules(rules)
+	merged, err := mergeRules(Categories(), rules)
 	if err != nil {
 		return nil, err
 	}
@@ -172,4 +187,52 @@ func (s *Service) SetScheduleRules(ctx context.Context, orgID, scheduleID uuid.U
 		return nil, err
 	}
 	return s.ScheduleRules(ctx, orgID, scheduleID)
+}
+
+// TriggerRules reads a webhook trigger's rules (backlog 2.72). The caller
+// has checked the trigger exists and may be read.
+func (s *Service) TriggerRules(ctx context.Context, orgID, triggerID uuid.UUID) ([]RuleView, error) {
+	stored, err := s.d.Rules.TriggerRules(ctx, orgID, triggerID)
+	if err != nil {
+		return nil, err
+	}
+	return splitRules(stored), nil
+}
+
+// SetTriggerRules replaces a webhook trigger's rules, which cover the runs
+// it starts, and returns them as stored. Only RunCategories are accepted;
+// an unknown channel is ErrInvalidInput.
+func (s *Service) SetTriggerRules(ctx context.Context, orgID, triggerID uuid.UUID, rules []Rule) ([]RuleView, error) {
+	merged, err := mergeRules(RunCategories(), rules)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.d.Rules.ReplaceTriggerRules(ctx, orgID, triggerID, merged); err != nil {
+		return nil, err
+	}
+	return s.TriggerRules(ctx, orgID, triggerID)
+}
+
+// TemplateRules reads a job template's rules for its manual runs (backlog
+// 2.72). The caller has checked the template exists and may be read.
+func (s *Service) TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]RuleView, error) {
+	stored, err := s.d.Rules.TemplateRules(ctx, orgID, templateID)
+	if err != nil {
+		return nil, err
+	}
+	return splitRules(stored), nil
+}
+
+// SetTemplateRules replaces a job template's rules for its manual runs and
+// returns them as stored. Only RunCategories are accepted; an unknown
+// channel is ErrInvalidInput.
+func (s *Service) SetTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []Rule) ([]RuleView, error) {
+	merged, err := mergeRules(RunCategories(), rules)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.d.Rules.ReplaceTemplateRules(ctx, orgID, templateID, merged); err != nil {
+		return nil, err
+	}
+	return s.TemplateRules(ctx, orgID, templateID)
 }

@@ -23,6 +23,13 @@ func Categories() []Category {
 	return []Category{CategoryFailure, CategoryChange, CategorySuccess, CategorySkipped}
 }
 
+// RunCategories lists the categories a webhook trigger's or a job
+// template's rules take (backlog 2.72): a run's outcome. skipped is a
+// schedule decision's and has no meaning there.
+func RunCategories() []Category {
+	return []Category{CategoryFailure, CategoryChange, CategorySuccess}
+}
+
 // ParseCategory accepts exactly the four category names.
 func ParseCategory(s string) (Category, bool) {
 	for _, c := range Categories() {
