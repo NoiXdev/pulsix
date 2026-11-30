@@ -5,7 +5,10 @@
 # (machosigcheck, here a fake that records its arguments) accepts each
 # file as this build plus a signature. Anything off fails before a single
 # file is replaced; a dist without a prebuilt directory is left alone
-# unless signed files are required.
+# unless signed files are required. The macOS package (backlog 3.137c)
+# goes into the installers directory only when it matches its checksum
+# and the package check (pkgcheck, a fake here too) accepts it as the
+# signed package of exactly these agents; an unsigned one is left out.
 #
 # Usage: scripts/agent-prebuilt-test.sh
 
@@ -30,6 +33,15 @@ FAKE
 chmod +x "$checker"
 export FAKE_LOG="$work/checker.log"
 
+pkg_checker="$work/pkgcheck"
+cat > "$pkg_checker" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$FAKE_PKG_LOG"
+exit "${FAKE_PKG_STATUS:-0}"
+FAKE
+chmod +x "$pkg_checker"
+export FAKE_PKG_LOG="$work/pkgcheck.log"
+
 tag=v1.2.0-rc.1
 team=5V8ZCK434F
 
@@ -40,10 +52,28 @@ bad() {
 }
 
 setup() {
-	rm -rf "$work/dist" "$work/prebuilt"
+	rm -rf "$work/dist" "$work/prebuilt" "$work/installers"
 	mkdir "$work/dist"
 	: > "$FAKE_LOG"
-	unset FAKE_CHECK_FAIL
+	: > "$FAKE_PKG_LOG"
+	unset FAKE_CHECK_FAIL FAKE_PKG_STATUS
+}
+
+pkg=pulsix-agent-darwin-universal.pkg
+
+# prebuilt_pkg <bytes>: the package and its checksum in the prebuilt dir.
+prebuilt_pkg() {
+	printf '%s' "$1" > "$work/prebuilt/$pkg"
+	(cd "$work/prebuilt" && printf '%s  %s\n' "$(sha256_of "$pkg")" "$pkg" > "$pkg.sha256")
+}
+
+# with_pkg_set: both agents signed, plus the package.
+with_pkg_set() {
+	dist_pair "$arm" "arm build"
+	dist_pair "$intel" "intel build"
+	prebuilt "$arm" "arm build+signature" "arm build"
+	prebuilt "$intel" "intel build+signature" "intel build"
+	prebuilt_pkg "the package"
 }
 
 dist_pair() { # <name> <bytes>: the dist's own build
@@ -340,8 +370,83 @@ want_ok
 [ "$(cat "$work/dist/$intel")" = "intel build+signature" ] || bad "did not embed $intel"
 [ "$(wc -l < "$FAKE_LOG")" -eq 2 ] || bad "expected two Mach-O checks: $(cat "$FAKE_LOG")"
 
+case_name=pkg_apply
+setup
+with_pkg_set
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_ok
+[ "$(cat "$work/installers/$pkg")" = "the package" ] || bad "did not embed the package"
+[ "$(cat "$work/installers/$pkg.sha256")" = "$(sha256_of "$work/installers/$pkg")  $pkg" ] || bad "the package's checksum is wrong"
+# Checked against the signed agents that end up in the dist.
+[ "$(cat "$FAKE_PKG_LOG")" = "-team $team -require-signed $work/prebuilt/$pkg $work/prebuilt/$intel $work/prebuilt/$arm" ] ||
+	bad "the package check was not run as expected: $(cat "$FAKE_PKG_LOG")"
+[ "$(cat "$work/dist/$arm")" = "arm build+signature" ] || bad "did not embed $arm"
+
+case_name=pkg_unsigned_not_embedded
+setup
+with_pkg_set
+export FAKE_PKG_STATUS=3
+run_script --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_ok
+want_message "not embedding it"
+[ ! -e "$work/installers/$pkg" ] || bad "embedded an unsigned package"
+[ "$(cat "$FAKE_PKG_LOG")" = "-team $team $work/prebuilt/$pkg $work/prebuilt/$intel $work/prebuilt/$arm" ] ||
+	bad "the package check was not run as expected: $(cat "$FAKE_PKG_LOG")"
+
+case_name=pkg_refused
+setup
+with_pkg_set
+export FAKE_PKG_STATUS=1
+before="$(snapshot)"
+run_script --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_fail
+want_message "is not the signed package of these agents"
+want_untouched
+[ ! -e "$work/installers" ] || bad "created the installers directory"
+
+case_name=pkg_checksum_mismatch
+setup
+with_pkg_set
+printf 'x' >> "$work/prebuilt/$pkg"
+run_script --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_fail
+want_message "$pkg does not match its .sha256"
+[ ! -s "$FAKE_PKG_LOG" ] || bad "checked a package with a wrong checksum"
+
+case_name=pkg_orphan_checksum
+setup
+with_pkg_set
+rm "$work/prebuilt/$pkg"
+run_script --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_fail
+want_message "has no package next to it"
+
+case_name=pkg_without_installers
+setup
+with_pkg_set
+run_script
+want_fail
+want_message "no --installers directory"
+
+case_name=pkg_required_but_missing
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_fail
+want_message "a signed package is required"
+
+case_name=pkg_absent_is_fine
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+run_script --pkg-checker "$pkg_checker" --installers "$work/installers"
+want_ok
+[ ! -e "$work/installers" ] || bad "created an installers directory without a package"
+
 case_name=usage
-for args in "" "--checker $checker --tag $tag onlyone" "--tag $tag a b" "--checker $checker a b" "--bogus a b"; do
+for args in "" "--checker $checker --tag $tag onlyone" "--tag $tag a b" "--checker $checker a b" "--bogus a b" \
+	"--checker $checker --tag $tag --installers x a b" "--checker $checker --tag $tag --pkg-checker x a b"; do
 	status=0
 	# shellcheck disable=SC2086 # the argument list is split on purpose
 	out="$("$script" $args 2>&1)" || status=$?

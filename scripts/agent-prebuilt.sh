@@ -33,13 +33,28 @@
 #     over exactly those bytes. It does not verify the CMS signature
 #     itself; Gatekeeper and the notary service do that.
 #
+# The macOS package (backlog 3.137c) may ride along:
+#
+#   pulsix-agent-darwin-universal.pkg          the signed, notarized package
+#   pulsix-agent-darwin-universal.pkg.sha256   "<hash>  <name>" of it
+#
+# With --installers <dir> and --pkg-checker <pkgcheck>, it is copied into
+# <dir> only when it matches its .sha256 and pkgcheck
+# (internal/agentdist/pkgcheck) proves its scripts carry exactly the darwin
+# agents that end up in the dist, and that it is signed with a Developer ID
+# Installer certificate of the NoiXdev team. An unsigned package (a dry
+# run without credentials) is never embedded: no unsigned installer
+# reaches end users. With --require-signed and --installers the package
+# is required. A package without --installers is an error.
+#
 # A prebuilt file identical to the dist's build is what a dry run without
 # signing credentials hands over; it changes nothing and is accepted
 # unless --require-signed (a live release) is given. No prebuilt
 # directory is a no-op for a local or CI image build, and an error with
 # --require-signed.
 #
-# Usage: scripts/agent-prebuilt.sh [--require-signed] --checker <machosigcheck> --tag <tag> <prebuilt-dir> <dist-dir>
+# Usage: scripts/agent-prebuilt.sh [--require-signed] --checker <machosigcheck>
+#          [--pkg-checker <pkgcheck> --installers <dir>] --tag <tag> <prebuilt-dir> <dist-dir>
 # POSIX sh: this runs in the manager image's build stage (busybox ash).
 set -eu
 
@@ -48,7 +63,7 @@ set -eu
 team="5V8ZCK434F"
 
 usage() {
-	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> --tag <tag> <prebuilt-dir> <dist-dir>" >&2
+	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> [--pkg-checker <pkgcheck> --installers <dir>] --tag <tag> <prebuilt-dir> <dist-dir>" >&2
 	exit 2
 }
 
@@ -59,6 +74,8 @@ die() {
 
 require_signed=""
 checker=""
+pkg_checker=""
+installers=""
 tag=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -73,14 +90,27 @@ while [ "$#" -gt 0 ]; do
 		tag="$2"
 		shift
 		;;
+	--pkg-checker)
+		[ "$#" -ge 2 ] || usage
+		pkg_checker="$2"
+		shift
+		;;
+	--installers)
+		[ "$#" -ge 2 ] || usage
+		installers="$2"
+		shift
+		;;
 	-*) usage ;;
 	*) break ;;
 	esac
 	shift
 done
 [ "$#" -eq 2 ] && [ -n "$checker" ] && [ -n "$tag" ] || usage
+# Both or neither: a package is only ever embedded after its check.
+[ -z "$pkg_checker" ] && [ -z "$installers" ] || { [ -n "$pkg_checker" ] && [ -n "$installers" ]; } || usage
 prebuilt="$1"
 dist="$2"
+pkg="pulsix-agent-darwin-universal.pkg"
 
 if [ ! -e "$prebuilt" ]; then
 	[ -z "$require_signed" ] || die "no $prebuilt, but signed macOS agents are required"
@@ -117,6 +147,7 @@ for path in "$prebuilt"/*; do
 	[ -e "$path" ] || continue
 	name="${path##*/}"
 	[ "$name" != release-tag ] || continue
+	case "$name" in "$pkg" | "$pkg.sha256") continue ;; esac
 	if ! printf '%s\n' "$name" | grep -Eq '^pulsix-agent-darwin-[a-z0-9]+((\.unsigned)?\.sha256)?$'; then
 		die "unexpected file in $prebuilt: $name"
 	fi
@@ -155,6 +186,32 @@ for name in $names; do
 		die "$name is not this build plus a valid signature"
 done
 
+# The package, checked against the agents about to be embedded (the
+# signed prebuilt files, complete by the check above) before anything is
+# replaced.
+embed_pkg=""
+if [ -e "$prebuilt/$pkg" ] || [ -e "$prebuilt/$pkg.sha256" ]; then
+	[ -n "$installers" ] || die "$prebuilt carries $pkg, but no --installers directory was given"
+	[ -f "$prebuilt/$pkg" ] || die "$pkg.sha256 has no package next to it"
+	[ -f "$prebuilt/$pkg.sha256" ] || die "$pkg has no .sha256 next to it"
+	[ "$(recorded "$prebuilt/$pkg.sha256")" = "$(hash_of "$prebuilt/$pkg")" ] ||
+		die "$pkg does not match its .sha256"
+	agents=""
+	for name in $names; do
+		agents="$agents $prebuilt/$name"
+	done
+	pkg_status=0
+	# shellcheck disable=SC2086 # the flag is empty or one word; names have no spaces
+	"$pkg_checker" -team "$team" ${require_signed:+-require-signed} "$prebuilt/$pkg" $agents || pkg_status=$?
+	case "$pkg_status" in
+	0) embed_pkg=1 ;;
+	3) echo "agent-prebuilt: $pkg is not signed (no signing credentials); not embedding it" ;;
+	*) die "$pkg is not the signed package of these agents" ;;
+	esac
+elif [ -n "$installers" ] && [ -n "$require_signed" ]; then
+	die "no $pkg in $prebuilt, but a signed package is required"
+fi
+
 for name in $names; do
 	cmp -s "$prebuilt/$name" "$dist/$name" && continue
 	cp "$prebuilt/$name" "$dist/$name"
@@ -162,3 +219,11 @@ for name in $names; do
 	(cd "$dist" && $sha256 "$name" > "$name.sha256")
 	echo "agent-prebuilt: embedded the signed $name"
 done
+
+if [ -n "$embed_pkg" ]; then
+	mkdir -p "$installers"
+	cp "$prebuilt/$pkg" "$installers/$pkg"
+	chmod 0644 "$installers/$pkg"
+	(cd "$installers" && $sha256 "$pkg" > "$pkg.sha256")
+	echo "agent-prebuilt: embedded the signed $pkg"
+fi
