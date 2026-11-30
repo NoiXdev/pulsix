@@ -61,6 +61,8 @@ import (
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/repos"
 	"github.com/noixdev/pulsix/internal/requestnotify"
+	"github.com/noixdev/pulsix/internal/rollout"
+	"github.com/noixdev/pulsix/internal/rolloutweb"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedule"
@@ -98,7 +100,11 @@ type App struct {
 	Handler    http.Handler
 	GRPC       *grpc.Server
 	GRPCListen string
-	db         *db.DB
+	// RolloutHandler serves the rollout links' public routes on the
+	// separate listener (cfg.RolloutListen, backlog 3.137b); nil when that
+	// listener is not set and the main Handler serves them.
+	RolloutHandler http.Handler
+	db             *db.DB
 	// locks is the pool the advisory lockers hold their sessions on, apart
 	// from db so a held lock never takes a connection its own work needs
 	// (backlog 3.92). Close closes it after every loop has stopped.
@@ -656,6 +662,23 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		appDB.Close()
 		return nil, fmt.Errorf("build agent service: %w", err)
 	}
+	// Rollout links (backlog 3.137b): a link's pairing exchange mints its
+	// token through the agent registry, whose claim hands the token back
+	// to the link; a rejection cuts the device's agent streams.
+	rolloutSvc := rollout.NewService(rollout.NewSQLStore(appDB), agentsSvc, caInst, NewRolloutHosts(hostsSvc),
+		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != ""},
+		cfg.MasterKey, rollout.WithStreams(agentStreams))
+	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
+	rolloutWeb := rolloutweb.New(rolloutweb.Deps{
+		Service: rolloutSvc, Audit: rolloutAuditor{systemAuditor{auditRec}}, Binaries: agentdist.Files(),
+		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),
+	})
+	// Without its own listener the main one serves the rollout routes
+	// (owner decision 2); with it, only that listener does.
+	var rolloutOnMain, rolloutSeparate http.Handler = rolloutWeb, nil
+	if cfg.RolloutListen != "" {
+		rolloutOnMain, rolloutSeparate = nil, rolloutWeb
+	}
 
 	// Notifications (spec §5): every outbound request goes through the
 	// outbound client, which refuses internal destinations unless
@@ -823,6 +846,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Alerts:      alertsSvc,
 		AlertRoutes: alertRoutesSvc,
 		Oncall:      oncallSvc,
+		Rollout:     rolloutSvc,
+		RolloutWeb:  rolloutOnMain,
 	})
 	if err != nil {
 		lockDB.Close()
@@ -1068,7 +1093,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	backupTickerStop := startLoop(backup.NewTicker(backupsSvc, backup.DefaultTick).Run)
 
 	return &App{
-		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, db: appDB, locks: lockDB,
+		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, RolloutHandler: rolloutSeparate, db: appDB, locks: lockDB,
 		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
 		items: itemsSvc, backups: backupsSvc, stopBackupTicker: backupTickerStop, background: accountsSvc,
 	}, nil

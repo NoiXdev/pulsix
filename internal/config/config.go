@@ -144,6 +144,21 @@ type Config struct {
 	// checks could otherwise send writes into every network the manager
 	// reaches past ProbeDenyCIDRs.
 	ProbeWriteMethods bool
+	// RolloutListen is the separate listener for the rollout links' public
+	// routes (PULSIX_ROLLOUT_LISTEN, e.g. ":8445"; backlog 3.137b). Empty,
+	// the default, lets the main listener serve them (owner decision 2);
+	// set, the main listener does not, and this one serves nothing else.
+	RolloutListen string
+	// RolloutPublicURL is PULSIX_ROLLOUT_PUBLIC_URL, the base URL rollout
+	// links are built with; empty falls back to PublicURL (RolloutBaseURL).
+	RolloutPublicURL string
+	// RolloutTLSCert and RolloutTLSKey are the certificate and key files
+	// the rollout listener terminates TLS with (PULSIX_ROLLOUT_TLS_CERT,
+	// PULSIX_ROLLOUT_TLS_KEY; both or neither, only with RolloutListen).
+	// Without them the listener speaks plain HTTP for a reverse proxy that
+	// terminates TLS in front of it.
+	RolloutTLSCert string
+	RolloutTLSKey  string
 	// Version is the manager's build version, exposed on /healthz. It is
 	// not read from the environment: Load leaves it at its zero value, and
 	// cmd/manager/main.go sets it directly from the package-level `version`
@@ -202,6 +217,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	cfg.PublicURL = getenv("PULSIX_PUBLIC_URL")
 	if err := validatePublicURL(cfg.PublicURL); err != nil {
+		return cfg, err
+	}
+	if err := loadRollout(&cfg, getenv); err != nil {
 		return cfg, err
 	}
 	cfg.StatusDomain = getenv("PULSIX_STATUS_DOMAIN")
@@ -412,6 +430,73 @@ func fmtHours(d time.Duration) string {
 	return strconv.FormatInt(int64(d/time.Hour), 10) + "h"
 }
 
+// loadRollout reads the rollout listener's settings (backlog 3.137b, plan
+// R5 and R6). The rollout base URL is validated like PULSIX_PUBLIC_URL;
+// the separate listener refuses to start unless that URL is HTTPS (http
+// only on a loopback host): it hands out enrolment tokens and the CA
+// fingerprint.
+func loadRollout(cfg *Config, getenv func(string) string) error {
+	cfg.RolloutListen = getenv("PULSIX_ROLLOUT_LISTEN")
+	cfg.RolloutPublicURL = getenv("PULSIX_ROLLOUT_PUBLIC_URL")
+	if cfg.RolloutPublicURL != "" {
+		if err := validateURL("PULSIX_ROLLOUT_PUBLIC_URL", cfg.RolloutPublicURL); err != nil {
+			return err
+		}
+	}
+	cfg.RolloutTLSCert = getenv("PULSIX_ROLLOUT_TLS_CERT")
+	cfg.RolloutTLSKey = getenv("PULSIX_ROLLOUT_TLS_KEY")
+	if (cfg.RolloutTLSCert == "") != (cfg.RolloutTLSKey == "") {
+		return errors.New("PULSIX_ROLLOUT_TLS_CERT and PULSIX_ROLLOUT_TLS_KEY must be set together")
+	}
+	if cfg.RolloutListen == "" {
+		if cfg.RolloutTLSCert != "" {
+			return errors.New("PULSIX_ROLLOUT_TLS_CERT and PULSIX_ROLLOUT_TLS_KEY need PULSIX_ROLLOUT_LISTEN")
+		}
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(cfg.RolloutListen); err != nil {
+		return fmt.Errorf("PULSIX_ROLLOUT_LISTEN %q must be [host]:port", cfg.RolloutListen)
+	}
+	if cfg.RolloutListen == cfg.Listen {
+		return errors.New("PULSIX_ROLLOUT_LISTEN must differ from PULSIX_LISTEN")
+	}
+	if !secureBaseURL(cfg.RolloutBaseURL()) {
+		return errors.New("PULSIX_ROLLOUT_LISTEN needs an https:// address for the rollout links: set PULSIX_ROLLOUT_PUBLIC_URL (or PULSIX_PUBLIC_URL) to the https URL the listener is reached at")
+	}
+	return nil
+}
+
+// RolloutBaseURL is the base URL rollout links are built with:
+// PULSIX_ROLLOUT_PUBLIC_URL, else PULSIX_PUBLIC_URL, without a trailing
+// slash.
+func (c Config) RolloutBaseURL() string {
+	if c.RolloutPublicURL != "" {
+		return strings.TrimRight(c.RolloutPublicURL, "/")
+	}
+	return strings.TrimRight(c.PublicURL, "/")
+}
+
+// secureBaseURL reports whether raw is https, or http on a loopback host.
+// internal/rollout.SecureBaseURL judges the same way at run time; config
+// keeps its own copy so it stays free of the domain packages.
+func secureBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		if strings.EqualFold(u.Hostname(), "localhost") {
+			return true
+		}
+		addr, err := netip.ParseAddr(u.Hostname())
+		return err == nil && addr.IsLoopback()
+	}
+	return false
+}
+
 // validatePublicURL enforces the PULSIX_PUBLIC_URL rule. The value is
 // pasted into the agent install commands an administrator runs, so it is
 // held to a small safe alphabet: absolute lower-case http(s), a host, no
@@ -419,20 +504,23 @@ func fmtHours(d time.Duration) string {
 // [A-Za-z0-9._~:/%+=,-] plus the brackets of an IPv6 host literal. Errors
 // name the character and its position, never the value: a refused
 // user:pass@host must not put the password into the startup log.
-func validatePublicURL(raw string) error {
+func validatePublicURL(raw string) error { return validateURL("PULSIX_PUBLIC_URL", raw) }
+
+// validateURL is validatePublicURL's rule for the variable named name.
+func validateURL(name, raw string) error {
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
-		return errors.New("PULSIX_PUBLIC_URL must be an absolute URL starting with http:// or https:// (lower-case)")
+		return errors.New(name + " must be an absolute URL starting with http:// or https:// (lower-case)")
 	}
 	for i, r := range raw {
 		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' ||
 			strings.ContainsRune("._~:/%+=,-[]", r)) {
 			continue
 		}
-		return fmt.Errorf("PULSIX_PUBLIC_URL contains %q at byte %d, which is not allowed (only letters, digits and . _ ~ : / %% + = , - and [ ] around an IPv6 host)", r, i)
+		return fmt.Errorf("%s contains %q at byte %d, which is not allowed (only letters, digits and . _ ~ : / %% + = , - and [ ] around an IPv6 host)", name, r, i)
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
-		return errors.New("PULSIX_PUBLIC_URL must be an absolute URL with a host")
+		return errors.New(name + " must be an absolute URL with a host")
 	}
 	// Brackets belong to an IPv6 host literal only; curl would glob them
 	// in a path.
@@ -441,11 +529,11 @@ func validatePublicURL(raw string) error {
 		host, path, _ := strings.Cut(rest, "/")
 		bracketed := strings.HasPrefix(host, "[")
 		if strings.ContainsAny(path, "[]") || !bracketed {
-			return errors.New("PULSIX_PUBLIC_URL may use [ ] only around an IPv6 host")
+			return errors.New(name + " may use [ ] only around an IPv6 host")
 		}
 		addr, err := netip.ParseAddr(u.Hostname())
 		if err != nil || !addr.Is6() || !strings.HasPrefix(host, "["+u.Hostname()+"]") {
-			return errors.New("PULSIX_PUBLIC_URL may use [ ] only around an IPv6 host")
+			return errors.New(name + " may use [ ] only around an IPv6 host")
 		}
 	}
 	return nil

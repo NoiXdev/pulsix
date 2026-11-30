@@ -367,6 +367,26 @@ list every internal network those members must not reach there first.
 Turned off again, such checks are refused on save and stored ones read an
 error naming the variable instead of probing.
 
+### Rollout links
+
+A rollout link (Agents page) lets an organization's staff enrol their own
+Windows and Mac computers: the link opens a public page with the download and
+a "Connect this device" button. The links are built with
+`PULSIX_ROLLOUT_PUBLIC_URL`, else `PULSIX_PUBLIC_URL`, and that address must
+be `https` (plain `http` only on `localhost`); the agent endpoint
+(`PULSIX_GRPC_LISTEN`) must be on too.
+
+By default the web interface's port serves the rollout pages. To keep the web
+interface internal, set `PULSIX_ROLLOUT_LISTEN` (for example `:8445`): that
+port then serves the rollout pages, the downloads and the pairing calls and
+nothing else, and the web interface's port no longer serves them. Publish it
+in a `docker-compose.override.yml` (`ports: ["8445:8445"]` on `manager`),
+set `PULSIX_ROLLOUT_PUBLIC_URL` to the https address it is reached at, and
+either put a TLS-terminating proxy in front of it or set
+`PULSIX_ROLLOUT_TLS_CERT` and `PULSIX_ROLLOUT_TLS_KEY` to a certificate and
+key mounted into the container (a renewed file is picked up without a
+restart). The firewall then only needs that port and the agent port open.
+
 ## Commands
 
 The manager's commands (`backup`, `restore`, `worker add`) run in the

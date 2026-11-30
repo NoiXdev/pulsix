@@ -42,6 +42,7 @@ import (
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/repos"
 	"github.com/noixdev/pulsix/internal/requestnotify"
+	"github.com/noixdev/pulsix/internal/rollout"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedules"
@@ -281,6 +282,15 @@ type Deps struct {
 	// managerVersion defaults an empty value to "dev", so no caller needs
 	// to know about this field just to keep building a working Deps.
 	Version string
+	// Rollout is the rollout links' service (backlog 3.137b): links,
+	// waiting devices and their approval. Optional: nil leaves the routes
+	// unregistered.
+	Rollout *rollout.Service
+	// RolloutWeb is the rollout links' public handler (internal/rolloutweb),
+	// mounted under /rollout/ when the main listener serves it (no
+	// PULSIX_ROLLOUT_LISTEN, owner decision 2); nil leaves /rollout/ to
+	// the SPA fallback.
+	RolloutWeb http.Handler
 	// WaitSleep replaces the pause between two reads of a long-polled job or
 	// run request (wait=); nil sleeps for real. Tests drive the wait with it.
 	WaitSleep func(ctx context.Context, d time.Duration) error
@@ -544,6 +554,12 @@ func New(deps Deps) (http.Handler, error) {
 	// all. See agent_install.go.
 	if err := registerInstallRoutes(r, deps); err != nil {
 		return nil, err
+	}
+
+	// The rollout links' public routes (backlog 3.137b) when this listener
+	// serves them; they bring their own headers, limits and 404s.
+	if deps.RolloutWeb != nil {
+		r.Handle("/rollout/*", deps.RolloutWeb)
 	}
 
 	// The backup download streams a file, which huma cannot; it takes the

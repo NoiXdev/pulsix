@@ -8,10 +8,13 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net/netip"
 
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/agents"
+	"github.com/noixdev/pulsix/internal/grpcsrv"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
@@ -72,4 +75,19 @@ func (e rolloutEnroller) EnrolDevice(ctx context.Context, orgID, linkID uuid.UUI
 		return uuid.Nil, "", agents.RolloutDevice{}, err
 	}
 	return d.HostID, d.Name, agents.RolloutDevice{LinkID: linkID, LinkName: d.LinkName, Waiting: d.Waiting}, nil
+}
+
+// rolloutAuditor records a link's pairing exchange as the system event
+// rollout.pair (plan R16); a failure is logged, the exchange stands.
+type rolloutAuditor struct{ rec grpcsrv.SystemAuditor }
+
+// RecordPairing implements rolloutweb.Auditor.
+func (a rolloutAuditor) RecordPairing(ctx context.Context, orgID, linkID uuid.UUID, from netip.Addr) {
+	err := a.rec.Record(ctx, grpcsrv.SystemEvent{
+		Operation: "rollout.pair", ObjectType: "rollout_link", ObjectID: linkID.String(), OrgID: orgID.String(),
+		Summary: "a device exchanged a pairing code of the rollout link for an enrolment token from " + from.String(),
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "audit rollout pairing", "link_id", linkID, "err", err)
+	}
 }

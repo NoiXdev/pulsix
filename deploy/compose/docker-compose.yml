@@ -76,6 +76,13 @@ x-manager-base: &manager-base
     # could otherwise send writes to every network the manager reaches
     # outside PULSIX_PROBE_DENY_CIDRS.
     PULSIX_PROBE_WRITE_METHODS: "${PULSIX_PROBE_WRITE_METHODS:-false}"
+    # Rollout links' own port (off by default: the web interface's port
+    # serves them) and the https address the links are built with; see
+    # README, "Rollout links".
+    PULSIX_ROLLOUT_LISTEN: "${PULSIX_ROLLOUT_LISTEN:-}"
+    PULSIX_ROLLOUT_PUBLIC_URL: "${PULSIX_ROLLOUT_PUBLIC_URL:-}"
+    PULSIX_ROLLOUT_TLS_CERT: "${PULSIX_ROLLOUT_TLS_CERT:-}"
+    PULSIX_ROLLOUT_TLS_KEY: "${PULSIX_ROLLOUT_TLS_KEY:-}"
     # How long a quiet item, or a value an item stopped reporting, may stay
     # silent before it is forgotten (Go duration, at least 48h; 0 switches
     # the expiry off). Unset: 168h.

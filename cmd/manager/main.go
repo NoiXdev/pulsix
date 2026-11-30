@@ -30,6 +30,7 @@ import (
 
 	"github.com/noixdev/pulsix/internal/app"
 	"github.com/noixdev/pulsix/internal/config"
+	"github.com/noixdev/pulsix/internal/rolloutweb"
 	"github.com/noixdev/pulsix/internal/worker/supervisor"
 )
 
@@ -221,6 +222,15 @@ func serve(ctx context.Context, stop context.CancelFunc, cfg config.Config, a *a
 		defer func() { <-grpcStopped }()
 	}
 
+	if a.RolloutHandler != nil {
+		rolloutStopped, _, err := serveRollout(ctx, cfg, a.RolloutHandler)
+		if err != nil {
+			slog.Error("rollout listener failed to start", "addr", cfg.RolloutListen, "err", err)
+			return 1
+		}
+		defer func() { <-rolloutStopped }()
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           a.Handler,
@@ -233,6 +243,51 @@ func serve(ctx context.Context, stop context.CancelFunc, cfg config.Config, a *a
 		return 1
 	}
 	return 0
+}
+
+// serveRollout serves the rollout links' public routes on their own
+// listener (PULSIX_ROLLOUT_LISTEN, backlog 3.137b) until ctx is cancelled,
+// with TLS from PULSIX_ROLLOUT_TLS_CERT/_KEY when they are set (reloaded
+// when the files change) and plain HTTP behind a TLS-terminating proxy
+// otherwise. Like the gRPC listener it binds before the main server
+// starts, and a bind or certificate failure aborts the start. The channel
+// closes once the listener has drained.
+func serveRollout(ctx context.Context, cfg config.Config, h http.Handler) (<-chan struct{}, net.Addr, error) {
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	if cfg.RolloutTLSCert != "" {
+		certs, err := rolloutweb.NewCertReloader(cfg.RolloutTLSCert, cfg.RolloutTLSKey)
+		if err != nil {
+			return nil, nil, err
+		}
+		srv.TLSConfig = certs.TLSConfig()
+	}
+	lis, err := net.Listen("tcp", cfg.RolloutListen)
+	if err != nil {
+		return nil, nil, err
+	}
+	done := make(chan struct{})
+	go func() {
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Error("rollout listener shutdown failed", "err", err)
+		}
+		close(done)
+	}()
+	go func() {
+		slog.Info("pulsix-manager rollout listening", "addr", lis.Addr(), "tls", srv.TLSConfig != nil)
+		var err error
+		if srv.TLSConfig != nil {
+			err = srv.ServeTLS(lis, "", "")
+		} else {
+			err = srv.Serve(lis)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("rollout listener stopped", "err", err)
+		}
+	}()
+	return done, lis.Addr(), nil
 }
 
 // grpcShutdownTimeout bounds how long graceful gRPC stop waits for
