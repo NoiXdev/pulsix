@@ -12,7 +12,7 @@
 
 ## Global Constraints
 - Layers per `CLAUDE.md`; interfaces beside their users; clock and IDs injected; no package state.
-- Migration 00157, additive; RLS pair; backup fixture row; `internal/backup` tests.
+- Migration 00158, additive; RLS pair; backup fixture row; `internal/backup` tests.
 - Tests use a fake mailer, never SMTP. No exact time compares.
 - The resolver's precedence (`notifyprefs/resolve.go`) is consumed, never edited (plan 4 works there in parallel).
 - `go test -race -timeout 900s ./internal/{personalnotify,notifyprefs,notify,backup,db}/...`; `./internal/api/...` with `-timeout 1800s -run`.
@@ -46,14 +46,14 @@
 
 ## Fix round 1 (review of 2026-11-30)
 - **R12 (F1) The log follows current permissions.** `ListPersonalMails` takes the (organization, event) pairs the person's role or extras allow now (`allowedEvents`, the bell's filter, 4.44a R11); a skipped row never carries a subject (the SPA shows a neutral line). Pinned by `TestMailLogHidesWhatThePersonMayNoLongerSee` (a demoted operator).
-- **R13 (F2) The preference is resolved again before every attempt** (`MailPrefsResolver`: `notifyprefs.SQLStore.ForUser` and the host's monitoring groups through the pass's `GroupReader`); a mail no longer wanted ends `cancelled`. 00157, unreleased, gains `host_id` (a summary keeps its first notice's host) and the `cancelled` status. Turning a cell off now stops every mail not yet handed to the mail server, retries included. Pinned by `TestMailDispatcherDropsAMailTheCellNoLongerWants` (person and group layers, a retry).
+- **R13 (F2) The preference is resolved again before every attempt** (`MailPrefsResolver`: `notifyprefs.SQLStore.ForUser` and the host's monitoring groups through the pass's `GroupReader`); a mail no longer wanted ends `cancelled`. 00158, unreleased, gains `host_id` (a summary keeps its first notice's host) and the `cancelled` status. Turning a cell off now stops every mail not yet handed to the mail server, retries included. Pinned by `TestMailDispatcherDropsAMailTheCellNoLongerWants` (person and group layers, a retry).
 - **R14 (F3) Names are cleaned** (`unicode.IsControl` → space) before the plain-text body is written. Pinned by `TestRenderMailCannotForgeLines`.
 - **R15 (F4) An unreadable readiness shows the kind as not ready** in the document (logged), instead of a 500; `SetCell` still refuses on. Pinned by `TestAKindThatIsNotReadyIsShownButCannotBeTurnedOn`.
 - **F5** `TestMailBurstFoldsIntoOnePendingSummary` now sends a second device notice within the window and requires two single mails due now; it fails when `foldable` admits devices (checked).
 - **R16 (F6) While not ready only On is locked** in the SPA (`SegmentedOption.disabled`); off and inherit save. Pinned by the NotificationsPage Vitest case.
 
 ## Task 1: schema
-`internal/db/migrations/00157_personal_notify_mails.sql`, `internal/db/queries/personal_notify_mails.sql`, sqlc, `internal/backup/fixture_test.go`. Commit `feat(db): the personal mail queue and log`.
+`internal/db/migrations/00158_personal_notify_mails.sql`, `internal/db/queries/personal_notify_mails.sql`, sqlc, `internal/backup/fixture_test.go`. Commit `feat(db): the personal mail queue and log`.
 
 ## Task 2: readiness in notifyprefs
 `internal/notifyprefs/service.go` (`Readiness`, `SetReadiness`, `KindInfo.Ready`, `ErrNotReady`) + test. Commit `feat(notifyprefs): a delivery kind can be shown but not ready`.

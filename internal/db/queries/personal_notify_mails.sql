@@ -1,5 +1,5 @@
 -- Personal e-mail (backlog 4.44b): the personal mail queue and log
--- (personal_notify_mails, 00157).
+-- (personal_notify_mails, 00158).
 
 -- name: GrowPendingPersonalMails :many
 -- A burst's further notices join the key's pending summary while nobody

@@ -172,7 +172,7 @@ type GrowPendingPersonalMailsRow struct {
 }
 
 // Personal e-mail (backlog 4.44b): the personal mail queue and log
-// (personal_notify_mails, 00157).
+// (personal_notify_mails, 00158).
 // A burst's further notices join the key's pending summary while nobody
 // has claimed it (plan R5). A claim that commits first sets attempts and
 // the lease, so this finds nothing and the pass starts a new summary; a

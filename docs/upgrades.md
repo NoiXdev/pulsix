@@ -1687,7 +1687,7 @@ manager's loop does the personal work alone; during a rolling upgrade a run requ
 announced by an older manager's notifier has no personal notice, and a failed run finished by
 an older manager queues none. A downgrade in place leaves the tables unused.
 
-Personal notifications, plan 2 (backlog 4.44b: e-mail to the person) add migration 00157 and
+Personal notifications, plan 2 (backlog 4.44b: e-mail to the person) add migration 00158 and
 no proto change. It adds `personal_notify_mails` (one row per personal mail: the queue the mail
 dispatcher claims from and the person's own delivery log; RLS pair, membership cascade, in a
 backup). Nothing turns e-mail on: the installation default stays off, so nobody gets mail after
@@ -1892,7 +1892,7 @@ file turned the page on.
   notifies nothing more except its resolve, which reaches only those who were told. The
   organization's channels, routes and rotations are unchanged. No e-mail or browser
   notification is sent by this release.
-- **Personal e-mail can be turned on (backlog 4.44b, migration 00157):** My account >
+- **Personal e-mail can be turned on (backlog 4.44b, migration 00158):** My account >
   Notifications shows an E-mail column. It is off for everyone after the upgrade; a person who
   turns a cell on gets a short mail (names only, a link, and a footer link back to the
   settings) at the account's address, one summary a minute at most per organization and event
