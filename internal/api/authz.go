@@ -121,7 +121,7 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 		kind = ts.Kind
 	}
 	if !tenancy.Allows(role, perm) {
-		allowed, err := extraAllows(ctx, deps, extrasApply(ts, hasToken, member, role), org.ID, p.UserID, perm)
+		allowed, err := extraAllows(ctx, deps, extrasApply(p.TokenID, ts, hasToken, member, role), org.ID, p.UserID, perm)
 		if err != nil {
 			slog.ErrorContext(ctx, "authorize extra permission", "err", err)
 			return Scope{}, huma.Error500InternalServerError("internal error")
@@ -194,10 +194,12 @@ func extraAllows(ctx context.Context, deps Deps, carries bool, orgID, userID uui
 // viewer for an operator member carries no extras (ruling R12). An
 // organization token and any assistant token, organization or personal,
 // never do; neither does a personal token of a kind this release does not
-// know.
-func extrasApply(ts auth.TokenScope, hasToken bool, member, effective tenancy.Role) bool {
+// know. A session is a principal with neither a token scope nor a token
+// id: a token id without a scope is a wiring bug and carries nothing
+// (review finding 5).
+func extrasApply(tokenID *uuid.UUID, ts auth.TokenScope, hasToken bool, member, effective tenancy.Role) bool {
 	if !hasToken {
-		return true
+		return tokenID == nil
 	}
 	return ts.Personal && ts.Kind == auth.TokenKindAPI && tenancy.Lower(member, effective) == member
 }

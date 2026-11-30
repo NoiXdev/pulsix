@@ -26,28 +26,33 @@ import (
 // member's own role, it carries no extras.
 func TestExtrasApply(t *testing.T) {
 	api, personal := auth.TokenScope{Kind: auth.TokenKindAPI}, auth.TokenScope{Kind: auth.TokenKindAPI, Personal: true}
+	tokenID := uuid.Must(uuid.NewV7())
 	cases := []struct {
 		name      string
+		tokenID   *uuid.UUID
 		ts        auth.TokenScope
 		hasToken  bool
 		member    tenancy.Role
 		effective tenancy.Role
 		want      bool
 	}{
-		{"session", auth.TokenScope{}, false, tenancy.RoleViewer, tenancy.RoleViewer, true},
-		{"organization api token", api, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
-		{"organization assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
-		{"personal api token at the member's role", personal, true, tenancy.RoleViewer, tenancy.RoleViewer, true},
-		{"personal api token capped above the role", personal, true, tenancy.RoleOperator, tenancy.RoleOperator, true},
-		{"personal api token capped below the role", personal, true, tenancy.RoleOperator, tenancy.RoleViewer, false},
-		{"personal api token of an owner capped at admin", personal, true, tenancy.RoleOwner, tenancy.RoleAdmin, false},
-		{"personal api token with an unknown cap", personal, true, tenancy.RoleViewer, tenancy.Role("bogus"), false},
-		{"personal assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
-		{"personal token of unknown kind", auth.TokenScope{Kind: "future", Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"session", nil, auth.TokenScope{}, false, tenancy.RoleViewer, tenancy.RoleViewer, true},
+		{"organization api token", &tokenID, api, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"organization assistant token", &tokenID, auth.TokenScope{Kind: auth.TokenKindAssistant}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"personal api token at the member's role", &tokenID, personal, true, tenancy.RoleViewer, tenancy.RoleViewer, true},
+		{"personal api token capped above the role", &tokenID, personal, true, tenancy.RoleOperator, tenancy.RoleOperator, true},
+		{"personal api token capped below the role", &tokenID, personal, true, tenancy.RoleOperator, tenancy.RoleViewer, false},
+		{"personal api token of an owner capped at admin", &tokenID, personal, true, tenancy.RoleOwner, tenancy.RoleAdmin, false},
+		{"personal api token with an unknown cap", &tokenID, personal, true, tenancy.RoleViewer, tenancy.Role("bogus"), false},
+		{"personal assistant token", &tokenID, auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"personal token of unknown kind", &tokenID, auth.TokenScope{Kind: "future", Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		// A principal with a token id but no token scope is a wiring bug:
+		// it never counts as a session (review finding 5).
+		{"token id without a token scope", &tokenID, auth.TokenScope{}, false, tenancy.RoleViewer, tenancy.RoleViewer, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := extrasApply(c.ts, c.hasToken, c.member, c.effective); got != c.want {
+			if got := extrasApply(c.tokenID, c.ts, c.hasToken, c.member, c.effective); got != c.want {
 				t.Fatalf("extrasApply = %v, want %v", got, c.want)
 			}
 		})
