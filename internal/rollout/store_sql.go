@@ -232,3 +232,9 @@ func (s *SQLStore) Approve(ctx context.Context, orgID, hostID uuid.UUID, by *uui
 	}
 	return nil
 }
+
+// IsWaiting reports whether hostID is a device waiting for approval
+// (hosts.WaitingDevices).
+func (s *SQLStore) IsWaiting(ctx context.Context, orgID, hostID uuid.UUID) (bool, error) {
+	return s.q.IsWaitingRolloutDevice(ctx, gen.IsWaitingRolloutDeviceParams{OrgID: orgID, HostID: hostID})
+}

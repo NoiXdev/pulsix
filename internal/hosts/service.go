@@ -369,6 +369,9 @@ type Service struct {
 	// watcher is handed an assistant's host that newly falls into run
 	// scopes (assistant_change.go); nil hands on nothing.
 	watcher assistantchange.Watcher
+	// waiting names the devices a rollout link enrolled that wait for
+	// approval (waiting.go); nil refuses nothing.
+	waiting WaitingDevices
 }
 
 // EvalDirtyMarker marks a host due for evaluation (backlog 3.57: a kind
@@ -570,6 +573,9 @@ func (s *Service) UpdateHostBy(ctx context.Context, orgID, id uuid.UUID, rev int
 	if _, err := s.store.GetZone(ctx, orgID, in.ZoneID); err != nil {
 		return Host{}, err
 	}
+	if err := s.guardWaitingUpdate(ctx, orgID, id, in); err != nil {
+		return Host{}, err
+	}
 	// The kind the update replaces, for the dirty mark below. Read before
 	// the write and outside its transaction: when the stored revision is
 	// rev, that row is exactly the one the revision-checked update
@@ -642,6 +648,11 @@ func (s *Service) SetCapabilities(ctx context.Context, orgID, id uuid.UUID, mana
 // making the host managed is handed to the watcher in the same transaction
 // (decision D7).
 func (s *Service) SetCapabilitiesBy(ctx context.Context, orgID, id uuid.UUID, managed, monitored *bool, actor assistantchange.Actor) (Host, error) {
+	if (managed != nil && *managed) || (monitored != nil && *monitored) {
+		if err := s.refuseWhileWaiting(ctx, orgID, id); err != nil {
+			return Host{}, err
+		}
+	}
 	if !s.watches(actor) || managed == nil || !*managed {
 		return s.store.PatchCapabilities(ctx, orgID, id, managed, monitored)
 	}

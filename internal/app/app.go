@@ -673,6 +673,9 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != "", Installers: false},
 		cfg.MasterKey, rollout.WithStreams(agentStreams))
 	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
+	// A waiting device's monitoring, management and kind change only by
+	// its approval (fix round 1, finding 4).
+	hostsSvc.SetWaitingDevices(rollout.NewSQLStore(appDB))
 	rolloutWeb := rolloutweb.New(rolloutweb.Deps{
 		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec),
 		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),

@@ -851,6 +851,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		s.Deps.RolloutWeb = rolloutweb.New(rolloutweb.Deps{Service: s.Rollout, Audit: app.NewRolloutAuditor(auditRec)})
 	}
 	s.Agents = agentsSvc
+	hostsSvc.SetWaitingDevices(rollout.NewSQLStore(d))
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
 		Tokens:      auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),

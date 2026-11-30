@@ -394,3 +394,37 @@ func TestRolloutUnavailableWithoutAnInstaller(t *testing.T) {
 		t.Fatalf("create = %d %s", resp.StatusCode, body)
 	}
 }
+
+// TestWaitingDeviceCapabilitiesRefused: while a device waits for approval,
+// no capability edit turns its monitoring or management on, neither a
+// person's nor an organization token's; approving it does (fix round 1,
+// finding 4).
+func TestWaitingDeviceCapabilitiesRefused(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-caps")
+	_, link := f.createLink(t, f.operatorC, nil)
+	host := f.enrol(t, link.ID, "mac")
+	capURL := f.url("/hosts/" + host.String() + "/capabilities")
+	for _, body := range []map[string]any{{"monitored": true}, {"managed": true}} {
+		resp := requestJSON(t, f.operatorC, http.MethodPatch, capURL, body)
+		if text := mustReadBody(t, resp); resp.StatusCode != http.StatusConflict || !strings.Contains(text, "waits for approval") {
+			t.Fatalf("PATCH %v = %d %s", body, resp.StatusCode, text)
+		}
+	}
+	plain, _, err := f.s.Deps.Tokens.Create(context.Background(), f.admin, f.org, "ci", string(tenancy.RoleOwner), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp := f.s.Patch(t, plain, "/api/v1/orgs/"+f.slug+"/hosts/"+host.String()+"/capabilities", "", map[string]any{"monitored": true}); resp.Code != http.StatusConflict {
+		t.Fatalf("org token PATCH = %d %s", resp.Code, resp.Body)
+	}
+	// Turning them off stays allowed, and approval turns monitoring on.
+	if resp := requestJSON(t, f.operatorC, http.MethodPatch, capURL, map[string]any{"managed": false}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH off = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	if resp := requestJSON(t, f.operatorC, http.MethodPost, f.url("/rollout-devices/"+host.String()+"/approve"), nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("approve = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	if resp := requestJSON(t, f.operatorC, http.MethodPatch, capURL, map[string]any{"managed": true}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH after approval = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+}

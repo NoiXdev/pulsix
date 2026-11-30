@@ -128,3 +128,11 @@ JOIN hosts h ON h.org_id = d.org_id AND h.id = d.host_id
 JOIN rollout_links l ON l.org_id = d.org_id AND l.id = d.link_id
 WHERE d.org_id = sqlc.arg(org_id) AND d.host_id = sqlc.arg(host_id) AND d.approved_at IS NULL
 FOR UPDATE OF d;
+
+-- name: IsWaitingRolloutDevice :one
+-- Whether the host is a device waiting for approval: the hosts service
+-- refuses its capability edits while it is (fix round 1, finding 4).
+SELECT EXISTS (
+  SELECT 1 FROM rollout_devices
+  WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND approved_at IS NULL
+)::boolean AS waiting;

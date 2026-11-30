@@ -355,6 +355,27 @@ func (q *Queries) InsertRolloutDevice(ctx context.Context, arg InsertRolloutDevi
 	return err
 }
 
+const isWaitingRolloutDevice = `-- name: IsWaitingRolloutDevice :one
+SELECT EXISTS (
+  SELECT 1 FROM rollout_devices
+  WHERE org_id = $1 AND host_id = $2 AND approved_at IS NULL
+)::boolean AS waiting
+`
+
+type IsWaitingRolloutDeviceParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	HostID uuid.UUID `json:"host_id"`
+}
+
+// Whether the host is a device waiting for approval: the hosts service
+// refuses its capability edits while it is (fix round 1, finding 4).
+func (q *Queries) IsWaitingRolloutDevice(ctx context.Context, arg IsWaitingRolloutDeviceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isWaitingRolloutDevice, arg.OrgID, arg.HostID)
+	var waiting bool
+	err := row.Scan(&waiting)
+	return waiting, err
+}
+
 const listRolloutLinks = `-- name: ListRolloutLinks :many
 SELECT l.id, l.org_id, l.name, l.display_name, l.zone_id, l.tags, l.needs_approval, l.allow_probing, l.max_devices, l.devices_enrolled, l.expires_at, l.revoked_at, l.revoked_by, l.created_by, l.created_at, z.name AS zone_name,
        (SELECT count(*) FROM rollout_devices d
