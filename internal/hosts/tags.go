@@ -80,6 +80,11 @@ type ValueCount struct {
 // otherwise reach the store as two rows for the same (host_id, key,
 // 'manual') primary key and fail as a generic unique-constraint error
 // instead of a clear 400).
+// ValidateTags applies the manual tag rules validateTags enforces, for a
+// caller that stores tags to give hosts later (a rollout link's, backlog
+// 3.137b).
+func ValidateTags(tags []Tag) error { return validateTags(tags) }
+
 func validateTags(tags []Tag) error {
 	if len(tags) > MaxManualTags {
 		return fmt.Errorf("%w: at most %d manual tags per host, got %d", ErrInvalidInput, MaxManualTags, len(tags))
