@@ -1700,6 +1700,31 @@ audited as `updateNotificationDefault`) and `GET`/`PUT /api/v1/admin/settings/no
 never reads the table under an organization's scope. A downgrade in place leaves the policy
 harmless.
 
+Personal notifications, plan 3 (backlog 4.44c: browser push) add migration 00159 and no proto
+change. It adds `push_installation` (one row: the installation's push key pair, the private key
+sealed with the master key, and the push services' reachability stamps), `push_subscriptions`
+(the person's browsers; no organization, so row-level security hides every row from an
+organization's scope) and `personal_notify_pushes` (the per-browser push queue and the person's
+push log; RLS pair, membership and browser cascades); all three are in a backup. The first
+manager to start after the upgrade creates the key pair (`INSERT … ON CONFLICT DO NOTHING`, then
+every manager reads the stored pair back). A backup restored under another master key leaves the
+pair unopenable: push stays off on that manager (logged) until the pair is removed and every
+person turns their browsers on again. The session revocation queries (`RevokeSession`,
+`RevokeUserSessionsExcept`, `RevokeSessionsForUser`) now also delete the matching browser
+subscriptions in the same statement, and a session renewal moves them to the new session.
+`PULSIX_PUSH` (default `on`; `off`, `0` or `false` turns browser push off for the installation)
+is new. A new loop on every manager sends due pushes every 5 s through the outbound client, with
+private ranges refused for push endpoints unless `PULSIX_NOTIFY_ALLOW_CIDRS` lists them. API
+additions (session only, unaudited): `GET /api/v1/auth/me/push`, `POST
+/api/v1/auth/me/push/browsers`, `POST …/push/browsers/confirm`, `DELETE …/push/browsers/{id}`,
+`POST …/push/test`, `GET /api/v1/auth/me/notification-pushes`; the settings documents (the
+person's and both defaults pages) gain the `push` column as available. The SPA adds
+`/push-worker.js` (a service worker scoped to `/push-worker/`, which controls no page) and
+`/manifest.json`. **Skew:** an older manager ignores the tables: it neither queues nor sends
+pushes and does not remove browsers when it ends sessions, so during a rolling upgrade a sign-out
+handled by an older manager leaves that browser subscribed until the person removes it or signs
+in and out on a newer one. A downgrade in place leaves the tables unused.
+
 Personal notifications, plan 2 (backlog 4.44b: e-mail to the person) add migration 00158 and
 no proto change. It adds `personal_notify_mails` (one row per personal mail: the queue the mail
 dispatcher claims from and the person's own delivery log; RLS pair, membership cascade, in a
@@ -1962,6 +1987,13 @@ file turned the page on.
     other programs by absolute paths in system locations.
   - **ZFS:** a program found only in an unsafe place is reported as an error rather than as
     "no ZFS".
+- **Browser notifications can be turned on (backlog 4.44c, migration 00159):** My account >
+  Notifications shows a Browser column and a Browser notifications card. Nothing reaches anyone
+  until a person turns a browser on; from then on that browser gets run requests, devices and
+  critical alerts by default (the installation's existing defaults). It needs HTTPS and, on
+  iPhone and iPad, Pulsix added to the home screen; the manager needs outgoing HTTPS to the
+  browsers' push services, and the card says so when it cannot reach them. Signing out removes
+  that browser's notifications. Set `PULSIX_PUSH=off` on installations without internet access.
 - **Personal e-mail can be turned on (backlog 4.44b, migration 00158):** My account >
   Notifications shows an E-mail column. It is off for everyone after the upgrade; a person who
   turns a cell on gets a short mail (names only, a link, and a footer link back to the

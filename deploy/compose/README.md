@@ -256,6 +256,26 @@ The manager logs a warning at startup whenever it is on. Further limits:
   lingers as a defunct process. Add `--init` if you start the manager
   image with a plain `docker run` and turn the embedded worker on.
 
+## Browser notifications
+
+People can turn on system notifications per browser under My account >
+Notifications (backlog 4.44c). The manager then sends each notification to
+the browser vendor's push service over HTTPS, end-to-end encrypted, with
+names only (organization, host or cluster, check) and a link. It needs:
+
+- `PULSIX_PUBLIC_URL` on HTTPS: browsers offer push only to secure pages.
+- Outgoing HTTPS from the manager to the internet. Push endpoints in
+  private, loopback or link-local ranges are refused unless
+  `PULSIX_NOTIFY_ALLOW_CIDRS` lists them. When the manager cannot reach a
+  push service, the settings say so.
+
+The push key pair is created at the first start, sealed with
+`PULSIX_MASTER_KEY` and kept in backups; restore a backup with the same
+master key, or every person has to turn notifications on again.
+`PULSIX_PUSH=off` (default `on`) turns browser notifications off for the
+whole installation: the column and the browsers card disappear and nothing
+is sent.
+
 ## Optional second factor (demo and test instances only)
 
 `PULSIX_MFA_OPTIONAL=1` (or `true`; off by default) makes the second factor

@@ -71,3 +71,11 @@
 
 ## Task 7: docs
 Backlog 4.44c, 4.44 note, `docs/upgrades.md`, compose `.env.example`/README. Commit `docs: backlog 4.44c done`.
+
+## Notes from the build
+- R4 detail: the endpoint must be `https`; the migration's CHECK holds the same rule, so no other row can reach the dispatcher.
+- R6 detail: the revocation queries delete with a data-modifying CTE (`WITH browsers AS (DELETE …) UPDATE sessions …`), so every caller — logout, the screen lock, the account actions, deactivation — is covered without a code change of its own; only the renewal (`auth.Sessions.Replace`) moves rows in Go.
+- R9 detail: a destination the outbound policy refuses, or a redirect, is `webpush.ErrRejected` (the subscription's fault), never the push services' reachability.
+- The push payload format (`webpush.Notification`) lives beside the protocol, so the dispatcher and the test send one shape the worker reads.
+- `apitest` wires push on by default with `Server.BrowserPush` (a fake push service; `Server.Push` was taken by the agent push recorder) and `WithPushOff()` for the 4.44a/4.44d tests that pin the column hidden.
+- The SPA binds its browser's subscription on every organization page load (`features/push/PushBinding`, beside the version watcher) and on the Notifications page; it sends nothing when the browser holds no subscription.
