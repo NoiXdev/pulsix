@@ -30,6 +30,8 @@ type fakeService struct {
 	pairings  int
 	exchanged bool
 	fail      error
+	// serverName is what the pairing answers name as the certificate name.
+	serverName string
 }
 
 const goodToken = "good-token"
@@ -60,7 +62,7 @@ func (f *fakeService) Preview(_ context.Context, code string) (rollout.PairingIn
 		return rollout.PairingInfo{}, rollout.ErrRefused
 	}
 	return rollout.PairingInfo{DisplayName: "Example", ManagerHost: "r.example", AgentAddress: "a.example:8444",
-		CAFingerprint: "abcd", ProbingAllowed: true, ExpiresAt: time.Date(2026, 11, 30, 12, 10, 0, 0, time.UTC)}, nil
+		CAFingerprint: "abcd", ServerName: f.serverName, ProbingAllowed: true, ExpiresAt: time.Date(2026, 11, 30, 12, 10, 0, 0, time.UTC)}, nil
 }
 
 func (f *fakeService) Exchange(ctx context.Context, code string) (rollout.Exchanged, uuid.UUID, uuid.UUID, error) {
@@ -179,6 +181,22 @@ func TestPairingCalls(t *testing.T) {
 	}
 	if audit.calls != 1 {
 		t.Fatalf("audited %d exchanges", audit.calls)
+	}
+	if _, ok := info["server_name"]; ok {
+		t.Fatalf("preview names a server without one: %v", info)
+	}
+}
+
+// TestPairingCallsNameTheServer: the certificate name rides along when the
+// manager has one apart from the agent address (plan 3.137c R10).
+func TestPairingCallsNameTheServer(t *testing.T) {
+	h := newHandler(&fakeService{serverName: "grpc.internal.example"}, nil)
+	for _, path := range []string{"/rollout/v1/pairing/preview", "/rollout/v1/pairing/exchange"} {
+		rec := do(t, h, "POST", path, `{"code":"pxp1_code"}`)
+		var info map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || info["server_name"] != "grpc.internal.example" {
+			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body.String())
+		}
 	}
 }
 

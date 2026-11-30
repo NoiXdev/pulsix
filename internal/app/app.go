@@ -670,7 +670,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		// No signed installer ships yet (plan 4), so rollout reports
 		// itself unavailable and no link can be handed out (fix round 1,
 		// finding 2: no unsigned file is ever offered to end users).
-		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != "", Installers: false},
+		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, ServerName: cfg.CAListenHost(), Separate: cfg.RolloutListen != "", Installers: false},
 		cfg.MasterKey, rollout.WithStreams(agentStreams))
 	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
 	// A waiting device's monitoring, management and kind change only by

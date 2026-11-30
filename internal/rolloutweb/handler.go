@@ -354,6 +354,7 @@ type pairingInfo struct {
 	ManagerHost    string    `json:"manager_host"`
 	AgentAddress   string    `json:"agent_address"`
 	CAFingerprint  string    `json:"ca_fingerprint"`
+	ServerName     string    `json:"server_name,omitempty"`
 	ProbingAllowed bool      `json:"probing_allowed"`
 	ExpiresAt      time.Time `json:"expires_at"`
 }
@@ -371,7 +372,7 @@ type apiError struct {
 func infoOf(p rollout.PairingInfo) pairingInfo {
 	return pairingInfo{
 		DisplayName: p.DisplayName, ManagerHost: p.ManagerHost, AgentAddress: p.AgentAddress,
-		CAFingerprint: p.CAFingerprint, ProbingAllowed: p.ProbingAllowed, ExpiresAt: p.ExpiresAt.UTC(),
+		CAFingerprint: p.CAFingerprint, ServerName: p.ServerName, ProbingAllowed: p.ProbingAllowed, ExpiresAt: p.ExpiresAt.UTC(),
 	}
 }
 

@@ -232,3 +232,26 @@ func TestLinkState(t *testing.T) {
 		}
 	}
 }
+
+// TestInfoNamesTheServerCertificate: the pairing answers carry the gRPC
+// certificate's name only when it differs from the agent address's host
+// (plan 3.137c R10), the way the install command passes it.
+func TestInfoNamesTheServerCertificate(t *testing.T) {
+	for _, tc := range []struct {
+		name, serverName, want string
+	}{
+		{"none configured", "", ""},
+		{"same as the address", "agents.example", ""},
+		{"same, other case", "Agents.Example", ""},
+		{"differs", "grpc.internal.example", "grpc.internal.example"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := availableEndpoint()
+			e.ServerName = tc.serverName
+			s := NewService(nil, nil, fixedPin{}, nil, e, [32]byte{1})
+			if got := s.info(Pairing{DisplayName: "Acme"}).ServerName; got != tc.want {
+				t.Fatalf("ServerName = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
