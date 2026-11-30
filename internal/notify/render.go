@@ -50,7 +50,8 @@ func renderWebhookBody(tmpl string, ev Event) ([]byte, error) {
 
 // sampleEvent fills every section with example values: templates are
 // validated against it (per-kind cut-downs in placeholders.go) and "Send
-// test" sends it (as kind test).
+// test" sends it (as kind test). Its run is a scheduled one: a run names
+// one origin, so the webhook and manual runs are sampleRunOrigins' own.
 func sampleEvent() Event {
 	started := time.Date(2026, 9, 22, 1, 0, 0, 0, time.UTC)
 	finished := started.Add(4*time.Minute + 12*time.Second)
@@ -60,7 +61,6 @@ func sampleEvent() Event {
 		Org:        OrgRef{ID: id, Slug: "example", Name: "Example"},
 		Categories: []Category{CategoryFailure, CategoryChange},
 		Schedule:   &NamedRef{ID: id, Name: "Nightly OS patching"},
-		Trigger:    &NamedRef{ID: id, Name: "deploy on push"},
 		Template:   &NamedRef{ID: id, Name: "patch-all"},
 		FollowUpOf: &NamedRef{ID: id, Name: "backup-all"},
 		Run: &RunSummary{

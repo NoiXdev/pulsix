@@ -831,3 +831,39 @@ func TestRenderRunOfATriggerAndAManualRun(t *testing.T) {
 		t.Fatalf("absent trigger placeholder = %q, %v", got, err)
 	}
 }
+
+// TestSampleRunEventsCarryOneOrigin (fix round 1, finding 5): no real
+// run.finished names both a schedule and a trigger, so neither does a
+// sample. The base sample is a scheduled run; validation also renders a
+// webhook run and a manual run, so a template that only breaks when a
+// trigger is present is still refused at save time.
+func TestSampleRunEventsCarryOneOrigin(t *testing.T) {
+	base := sampleEvent()
+	if base.Schedule == nil || base.Trigger != nil || base.Run.Trigger != "schedule" {
+		t.Fatalf("base sample = schedule %v, trigger %v, run.trigger %q", base.Schedule, base.Trigger, base.Run.Trigger)
+	}
+	origins := map[string]bool{}
+	for _, ev := range sampleRunOrigins() {
+		if ev.Kind != EventRunFinished || (ev.Schedule != nil && ev.Trigger != nil) {
+			t.Fatalf("sample %+v names two origins", ev)
+		}
+		want := "manual"
+		if ev.Schedule != nil {
+			want = "schedule"
+		} else if ev.Trigger != nil {
+			want = "webhook"
+		}
+		if ev.Run.Trigger != want {
+			t.Fatalf("sample run.trigger %q, want %q", ev.Run.Trigger, want)
+		}
+		origins[want] = true
+	}
+	if len(origins) != 3 {
+		t.Fatalf("origins = %v, want schedule, webhook and manual", origins)
+	}
+	// Valid JSON only while trigger.name renders empty: the webhook
+	// sample must catch it.
+	if err := checkBodyTemplate(`{"a": 1{{ trigger.name }}}`, true); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("a template broken by a trigger's name = %v, want ErrInvalidInput", err)
+	}
+}

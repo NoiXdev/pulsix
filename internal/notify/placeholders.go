@@ -189,18 +189,51 @@ func checkBodyTemplate(tmpl string, jsonContentType bool) error {
 		}
 		return nil
 	}
-	for _, kind := range sampleEventKinds() {
-		for _, ev := range []Event{sampleEventForKind(kind), hostileSampleEventForKind(kind)} {
-			body, err := renderParts(parts, ev)
-			if err != nil {
-				return fmt.Errorf("%w: %v", ErrInvalidInput, err)
-			}
-			if !json.Valid(body) {
-				return fmt.Errorf("%w: the rendered body is not valid JSON for a %s event", ErrInvalidInput, kind)
-			}
+	for _, ev := range validationSamples() {
+		body, err := renderParts(parts, ev)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+		if !json.Valid(body) {
+			return fmt.Errorf("%w: the rendered body is not valid JSON for a %s event", ErrInvalidInput, ev.Kind)
 		}
 	}
 	return nil
+}
+
+// validationSamples is every event a JSON body template is rendered
+// against at save time: each kind's sample and its hostile variant, and
+// for run.finished one of each origin (sampleRunOrigins).
+func validationSamples() []Event {
+	var out []Event
+	for _, kind := range sampleEventKinds() {
+		if kind == EventRunFinished {
+			// Two calls: hostileOf writes through the sections' pointers,
+			// so the plain samples must not share them.
+			out = append(out, sampleRunOrigins()...)
+			for _, ev := range sampleRunOrigins() {
+				out = append(out, hostileOf(ev))
+			}
+			continue
+		}
+		out = append(out, sampleEventForKind(kind), hostileSampleEventForKind(kind))
+	}
+	return out
+}
+
+// sampleRunOrigins is the run.finished sample once per origin (backlog
+// 2.72): a scheduled run (the base sample), a webhook trigger's run and a
+// run started by hand. No real event names both a schedule and a trigger.
+func sampleRunOrigins() []Event {
+	scheduled := sampleEventForKind(EventRunFinished)
+	hook := sampleEventForKind(EventRunFinished)
+	hook.Schedule = nil
+	hook.Trigger = &NamedRef{ID: hook.Template.ID, Name: "deploy on push"}
+	hook.Run.Trigger = "webhook"
+	manual := sampleEventForKind(EventRunFinished)
+	manual.Schedule = nil
+	manual.Run.Trigger = "manual"
+	return []Event{scheduled, hook, manual}
 }
 
 // placeholderFields is the fixed, documented allowlist a body template's
@@ -438,9 +471,6 @@ func sampleEventForKind(kind EventKind) Event {
 	if kind != EventRunRequestWaiting && kind != EventRunRequestClosed {
 		ev.Request = nil
 	}
-	if kind != EventRunFinished {
-		ev.Trigger = nil
-	}
 	switch kind {
 	case EventRunFinished:
 		ev.Decision, ev.Digest, ev.Alerts = nil, nil, nil
@@ -480,8 +510,14 @@ func sampleEventForKind(kind EventKind) Event {
 // non-ASCII character — the save-time JSON check's defence against a
 // future escaping bug (review Minor 1).
 func hostileSampleEventForKind(kind EventKind) Event {
+	return hostileOf(sampleEventForKind(kind))
+}
+
+// hostileOf is ev with every text field replaced by the hostile string.
+// It writes through ev's section pointers, so ev must not share them with
+// an event still in use (every sample constructor returns fresh ones).
+func hostileOf(ev Event) Event {
 	const hostile = "h\"o\\stile\ntext ☃"
-	ev := sampleEventForKind(kind)
 	ev.Org.Name = hostile
 	if ev.Schedule != nil {
 		ev.Schedule.Name = hostile
