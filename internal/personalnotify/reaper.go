@@ -11,7 +11,8 @@ import (
 
 // The reaper (plan R15): in-app items older than Retention since their
 // last activity, ledger rows past the alert pass's lookback, told rows of
-// long-closed alerts and queue rows nobody consumed. Same shape as
+// long-closed alerts, queue rows nobody consumed and finished personal
+// mails older than Retention (4.44b R9). Same shape as
 // tenancy.InviteReaper: an injected interval, clock and advisory lock.
 const (
 	// DefaultReaperInterval is one sweep per hour.
@@ -102,6 +103,9 @@ func (r *Reaper) Sweep(ctx context.Context) error {
 	}
 	if _, err := r.q.ReapPersonalQueue(ctx, now.Add(-queueKeep)); err != nil {
 		return fmt.Errorf("reap the queue: %w", err)
+	}
+	if _, err := r.q.ReapPersonalMails(ctx, now.Add(-Retention)); err != nil {
+		return fmt.Errorf("reap the mail log: %w", err)
 	}
 	return nil
 }

@@ -35,6 +35,11 @@ func retryDelay(attempt int) time.Duration {
 	return d
 }
 
+// RetryDelay is the backoff after failed attempt n, exported for the
+// personal mail dispatcher, which follows the outbox's retry rules
+// (backlog 4.44b, R2).
+func RetryDelay(attempt int) time.Duration { return retryDelay(attempt) }
+
 // Claimed is one leased delivery with its channel.
 type Claimed struct {
 	Delivery Delivery

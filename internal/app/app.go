@@ -787,11 +787,15 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// the job's pinned commit with the one the approval stored.
 	jobsQueue.SetClaimGuard(runRequestsSvc)
 	WireChangeReviews(appDB, templatesSvc, reposSvc, playbooksSvc, inventorySvc, hostsSvc, sshSvc, schedulesSvc, triggersSvc, auditRec)
-	// The personal notification matrix (backlog 4.44a): only the in-app
-	// column is delivered so far. The installation defaults are written at
-	// start where missing (not by the migration, which a restore would
-	// collide with); a failure leaves the built-in defaults, equal to them.
-	notifyPrefsSvc := notifyprefs.NewService(notifyprefs.NewSQLStore(appDB), notifyprefs.KindInApp)
+	// The personal notification matrix (backlog 4.44a): the in-app and
+	// e-mail columns are delivered (4.44b); e-mail is ready only while the
+	// installation's mail settings — the invitations' — are configured.
+	// The installation defaults are written at start where missing (not by
+	// the migration, which a restore would collide with); a failure leaves
+	// the built-in defaults, equal to them.
+	notifyPrefsSvc := notifyprefs.NewService(notifyprefs.NewSQLStore(appDB), notifyprefs.KindInApp, notifyprefs.KindEmail)
+	personalMailReady := notifyprefs.ReadinessFunc(mailer.Configured)
+	notifyPrefsSvc.SetReadiness(notifyprefs.KindEmail, personalMailReady)
 	if err := notifyPrefsSvc.SeedInstallation(ctx); err != nil {
 		slog.ErrorContext(ctx, "seed the personal notification defaults", "err", err)
 	}
@@ -974,12 +978,18 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	personalAlerts := alerts.NewSQLStore(appDB)
 	personalAlerts.SetMonitoringGroups(NewAlertRouteGroups(checksSvc))
 	personalNotifier := personalnotify.NewNotifier(appDB, personalAlerts, NewPersonalGroups(checksSvc), time.Now, nil, slog.Default())
+	personalNotifier.SetMail(personalMailReady)
 	personalStop := startLoop(func(ctx context.Context) { personalNotifier.Run(ctx, personalnotify.DefaultInterval) })
+	// Personal e-mail (4.44b): the queued mails go out through the
+	// invitations' mailer with the outbox's retry rules.
+	personalMailer := personalnotify.NewMailDispatcher(personalnotify.NewMailSQLStore(appDB), mailer, cfg.PublicURL, slog.Default())
+	personalMailStop := startLoop(func(ctx context.Context) { personalMailer.Run(ctx, personalnotify.DefaultMailInterval) })
 	personalReaperStop := startLoop(personalnotify.NewReaper(gen.New(appDB), schedule.NewAdvisoryLocker(lockDB.Pool(), personalnotify.AdvisoryKeyReaper), 0, time.Now, slog.Default()).Run)
 	// One stop for the request, device and personal notification loops,
 	// called in Close and on every early return below.
 	runRequestStop := func() {
 		personalReaperStop()
+		personalMailStop()
 		personalStop()
 		deviceNotifyStop()
 		requestNotifyStop()
