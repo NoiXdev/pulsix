@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -27,8 +28,23 @@ import (
 // grpcDialer is the production Dialer. extra carries test dial options
 // (the bufconn harness routes the transport through memory).
 type grpcDialer struct {
+	mu    sync.Mutex
 	cfg   Config
 	extra []grpc.DialOption
+}
+
+// SetEndpoint points later dials at a paired manager (backlog 3.137c).
+func (d *grpcDialer) SetEndpoint(addr, serverName string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cfg.ManagerAddr, d.cfg.ServerName = addr, serverName
+}
+
+// config is the dialer's configuration as it stands.
+func (d *grpcDialer) config() Config {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cfg
 }
 
 // NewDialer builds the production dialer for cfg.
@@ -36,7 +52,7 @@ func NewDialer(cfg Config) Dialer { return &grpcDialer{cfg: cfg} }
 
 // DialEnroll dials pinned to the token's CA fingerprint.
 func (d *grpcDialer) DialEnroll(_ context.Context, tok enrolltoken.Token) (EnrollClient, error) {
-	serverName, err := serverNameOf(d.cfg)
+	serverName, err := serverNameOf(d.config())
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +63,8 @@ func (d *grpcDialer) DialEnroll(_ context.Context, tok enrolltoken.Token) (Enrol
 // DialAgent dials mTLS with the enrolled identity and the persisted CA
 // chain as the trust root.
 func (d *grpcDialer) DialAgent(_ context.Context, id *Identity) (AgentClient, error) {
-	caPEM, err := os.ReadFile(filepath.Join(d.cfg.DataDir, caFileName))
+	cfg := d.config()
+	caPEM, err := os.ReadFile(filepath.Join(cfg.DataDir, caFileName))
 	if err != nil {
 		return nil, fmt.Errorf("read CA chain file: %w", err)
 	}
@@ -55,7 +72,7 @@ func (d *grpcDialer) DialAgent(_ context.Context, id *Identity) (AgentClient, er
 	if !pool.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("CA chain file %s contains no PEM certificate", caFileName)
 	}
-	serverName, err := serverNameOf(d.cfg)
+	serverName, err := serverNameOf(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -78,9 +95,10 @@ func (d *grpcDialer) dial(tlsCfg *tls.Config) (*grpcAgentClient, error) {
 	opts := append([]grpc.DialOption{
 		grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)),
 	}, d.extra...)
-	conn, err := grpc.NewClient("passthrough:///"+d.cfg.ManagerAddr, opts...)
+	addr := d.config().ManagerAddr
+	conn, err := grpc.NewClient("passthrough:///"+addr, opts...)
 	if err != nil {
-		return nil, fmt.Errorf("new gRPC client for %s: %w", d.cfg.ManagerAddr, err)
+		return nil, fmt.Errorf("new gRPC client for %s: %w", addr, err)
 	}
 	return &grpcAgentClient{client: agentpb.NewAgentServiceClient(conn), conn: conn}, nil
 }

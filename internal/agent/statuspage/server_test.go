@@ -388,3 +388,23 @@ func TestControllerReportsTheRequestedModeWhileStarting(t *testing.T) {
 	}
 	c.settle()
 }
+
+// TestControllerLoopbackURL: the pairing hand-off names the page by the
+// address loopback reaches (backlog 3.137c).
+func TestControllerLoopbackURL(t *testing.T) {
+	c, _ := newTestController(t, nil)
+	if c.LoopbackURL() != "" {
+		t.Fatal("a URL while off")
+	}
+	c.Apply(Config{Listen: "127.0.0.1:0"}, "")
+	c.settle()
+	if got, want := c.LoopbackURL(), "http://"+c.Addr(); got != want {
+		t.Fatalf("loopback = %q, want %q", got, want)
+	}
+	c.Apply(Config{Listen: "0.0.0.0:0", Token: testToken, Network: true}, "")
+	c.settle()
+	_, port, _ := net.SplitHostPort(c.Addr())
+	if got := c.LoopbackURL(); got != "https://127.0.0.1:"+port {
+		t.Fatalf("every interface = %q", got)
+	}
+}

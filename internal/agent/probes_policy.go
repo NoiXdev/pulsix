@@ -34,10 +34,19 @@ func probePolicyOf(set secrets.Set, state secrets.State) (enabled bool, deny []n
 // held.
 func (l *Loop) applyProbePolicy(set secrets.Set, state secrets.State) {
 	enabled, deny := probePolicyOf(set, state)
+	// A device paired through a rollout link probes only when its user
+	// said yes to it (owner decision 1 of 3.137); the manager cannot
+	// switch that on.
+	noConsent := l.probeConsentRefused()
+	if noConsent {
+		enabled = false
+	}
 	if !l.probes.SetPolicy(enabled, deny) {
 		return
 	}
 	switch {
+	case noConsent:
+		l.log.Info("probing for other hosts is off: it was not agreed to when this device was connected")
 	case enabled:
 		l.log.Info("probing for other hosts is on", "path", l.secrets.Path(), "denied_ranges", len(deny))
 	case state == secrets.StateOK:

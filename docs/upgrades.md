@@ -1843,7 +1843,9 @@ file turned the page on.
   (whatever the group, so a `root:admin 775` directory fails too) and not on a file system a
   user mounted (Linux FUSE; on macOS any mount "mounted by" a user: a share, a disk image, a
   macFUSE or FSKit file system). An agent that does not run as root, and every Windows
-  agent, behaves as before.
+  agent, behaves as before. The `agent_binary_root_only` fact (3.137c) uses the same check
+  (`internal/agent/rootpath`): a link on the way to the binary is followed and judged
+  rather than refused, and a binary on a user's mount fails it.
   - **Linux:** distribution packages are unaffected (`/usr/sbin`, `/usr/bin` and a normal
     `/usr/local` are `root:root 755`). On a Debian system installed from an older release,
     `/usr/local` and its `bin`/`sbin` may still be `root:staff 2775` (group-writable): there
@@ -1857,9 +1859,14 @@ file turned the page on.
     Homebrew, so the SMART check stops running that `smartctl` and reports, for example,
     `smartctl at /opt/homebrew/sbin/smartctl is not safe to run as root (/opt/homebrew is owned by uid 501, not by root); install it in a root-owned location`
     instead of readings. The agent now looks first in its own root-only helper directory,
-    `/Library/PulsixAgent/bin`, which the macOS installer of this release creates
-    `root:wheel 0755` (on an install made before, create it with
-    `sudo install -d -o root -g wheel -m 755 /Library/PulsixAgent /Library/PulsixAgent/bin`).
+    `/Library/PulsixAgent/bin`, next to the agent binary in `/Library/PulsixAgent` (3.137c).
+    The install command and the macOS package of this release create it `root:wheel 0755`
+    and refuse to go on unless it is root's all the way from `/`; re-running either on an
+    older install creates it (or by hand:
+    `sudo install -d -o root -g wheel -m 755 /Library/PulsixAgent/bin`). Uninstalling
+    removes the agent binary but keeps `/Library/PulsixAgent/bin`, and with it
+    `/Library/PulsixAgent`, while it holds anything an administrator copied there; an
+    empty one is removed.
     Copy smartctl there, from a shell of the user who owns Homebrew:
     `p="$(brew --prefix)/sbin/smartctl"; [ -e "$p" ] || p="$(brew --prefix)/bin/smartctl"; src="$(readlink -f "$p")"`,
     check with `otool -L "$src"` that it links only libraries under `/usr/lib` and
@@ -3080,6 +3087,78 @@ touched (Windows signing is still open).
   input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`)
   on its `main` first. Until then a release from this code fails at the start with an
   unknown input.
+
+## The unenrolled agent and the signed macOS package (no migration)
+
+Backlog 3.137c (plan 4 of the rollout spec) adds no migration and no proto change. The
+pairing answers of 3.137b gain one optional JSON field, `server_name`, sent only when the
+agent endpoint's certificate name differs from the agent address's host; an agent that
+does not know it ignores it.
+
+- **Rollout becomes available on macOS** with the first release whose image embeds the
+  signed package (`pulsix-agent-darwin-universal.pkg`): the Agents page lets people
+  create rollout links, and the rollout page offers one Mac download. A release built
+  without signing credentials (a dry run, a fork) embeds no package and keeps rollout
+  unavailable, as before. Windows still reads "not available yet".
+- **The launchd plist gains `--pairing`.** `install.sh` writes it together with an env
+  file that always names the manager, so agents installed by the script behave exactly
+  as before. The flag only matters when the env file names neither a manager nor a
+  token, which is how the package installs the agent. The plist and the binary come
+  from the same manager, so an older binary never meets the new plist; if you copy a
+  plist by hand, copy the matching binary too (an older binary refuses the unknown flag
+  and exits with code 2).
+- **A paired agent keeps `pairing.json`** in its data folder (manager address, the
+  certificate name when it differs, whether its user agreed to probing other hosts).
+  Removing the identity files makes it wait to be paired again, by the same server
+  only while `pairing.json` remains; removing only `pairing.json` from a connected
+  device stops it with a configuration error, because the identity no longer says
+  where to connect (`pair --forget` refuses to do that). **A paired agent whose certificate expired** (a notebook offline
+  longer than the certificate's lifetime) waits to be paired again after its next
+  restart, but only by a link of the server it was paired with (owner decision,
+  2026-11-30); its page names that organization. Any other link is refused with the
+  hint to run `sudo /Library/PulsixAgent/pulsix-agent pair --forget` on the Mac, which
+  removes the pairing record (root only, refused while the device is connected) after
+  which any link works. Devices paired before this release have no server fingerprint
+  in their record and take no link at all after their certificate lapses until that
+  command runs. A paired agent probes other hosts only with that recorded yes,
+  whatever the manager assigns.
+- **The pairing page** listens on `127.0.0.1:8742` only while an agent waits to be paired
+  (and two minutes after), unless `agent.yaml` has its own `status_page`, which then
+  carries it. It acts only for the session the Pulsix Agent app starts through the
+  hand-off socket `/var/run/pulsix-agent/pair.sock`, which admits root and the user
+  logged in at the screen; opened any other way it only says to open the app. An
+  enrolled agent refuses pairing, and the socket exists only while it waits. A paired
+  enrolment that cannot reach the agent endpoint gives up after ten minutes and says
+  so on the page.
+- **Security: move every Mac agent off `/usr/local/bin`.** On Macs where an admin user
+  owns `/usr/local/bin` (Homebrew on Intel), whoever can write that directory can swap
+  the binary the root daemon starts and so run code as root. From this release the
+  macOS agent lives in `/Library/PulsixAgent/pulsix-agent`, created `root:wheel 0755`;
+  `install.sh` and the package refuse to install when any directory from `/` down is
+  not root's or can be written by its group or others, and the launchd plist points
+  there. **Existing Macs stay exposed until you act:** re-run the install command on
+  each Mac (without a token it keeps the identity) or install the package; either
+  moves the binary, rewrites the plist, restarts the daemon and removes
+  `/usr/local/bin/pulsix-agent`, keeping the identity, the env file and the logs.
+  Upgraded Mac agents report whether their own binary passes this check (the
+  `agent_binary_root_only` fact), and the host page's agent card says "Re-run the
+  install command: this agent runs from a location other users can change" for each
+  one that does not. Copying a new binary over `/usr/local/bin/pulsix-agent` by hand
+  no longer reaches a daemon set up this way; scripts or monitoring that call that
+  path on a Mac need the new one. Uninstalling removes both binaries; `/Library/PulsixAgent` itself goes only when no helper an administrator copied into its `bin` directory is left (backlog 7.125). Linux keeps
+  `/usr/local/bin`.
+- **Linux** is unchanged: no `--pairing` in the systemd unit, the install command as
+  before.
+- **Release operators:** the `sign-darwin-agents` job now also builds the package
+  (`scripts/macos-build-pkg.sh`): it needs the **Developer ID Installer** identity in the
+  same `MACOS_CERTIFICATE` `.p12` (NoiXdev's has it), notarizes a second time and staples
+  the ticket, so the job may take up to 100 minutes. The package rides in the
+  `darwin-agents-signed` artifact, the image embeds it only after `pkgcheck` proved it
+  carries exactly the image's darwin agents and a Developer ID Installer signature of the
+  NoiXdev team, `release-agents.yml` proves the release asset is the image's copy and
+  attaches it with its `.sha256`. The manager image grows by about 16 MB. The package's
+  signature itself, its ticket and the app inside are verified by Apple (Installer,
+  Gatekeeper), not by the build.
 
 ## Downgrading
 

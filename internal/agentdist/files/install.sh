@@ -59,6 +59,10 @@ set -eu
 BASE_URL="{{.BaseURL}}"
 BIN_DIR="/usr/local/bin"
 SERVICE_NAME="pulsix-agent"
+# Where earlier versions put the macOS agent: /usr/local/bin can belong to
+# an admin user (Homebrew on Intel Macs), so the root daemon's binary
+# moved to a root-only path (backlog 3.137c, review finding 4).
+LEGACY_DARWIN_BIN="/usr/local/bin/pulsix-agent"
 
 PULSIX_TOKEN=""
 PULSIX_TOKEN_FILE=""
@@ -150,10 +154,15 @@ Darwin)
 	DATA_DIR="/Library/Application Support/Pulsix"
 	ENV_FILE="$DATA_DIR/agent.env"
 	LOG_DIR="/Library/Logs/Pulsix"
-	HELPER_PARENT="/Library/PulsixAgent"
-	HELPER_DIR="/Library/PulsixAgent/bin"
 	LAUNCHD_LABEL="dev.noix.pulsix-agent"
 	PLIST_PATH="/Library/LaunchDaemons/$LAUNCHD_LABEL.plist"
+	# Root-owned from / down, so no other user can swap the binary the
+	# root daemon starts (the macOS package uses the same path).
+	BIN_DIR="/Library/PulsixAgent"
+	# Helpers the root agent runs (smartctl, the ZFS programs) may be
+	# copied here when the Mac has none in a root-only place; the agent
+	# looks here first (backlog 7.125).
+	HELPER_DIR="/Library/PulsixAgent/bin"
 	;;
 *) die "unsupported system $SYSTEM (Linux, macOS and Windows have agents; on Windows use install.ps1)" ;;
 esac
@@ -187,6 +196,14 @@ wait_for_launchd_job_gone() {
 # carries a trailing slash, so a symlink is removed as the link, never
 # followed into its target.
 REMOVED=""
+# remove_empty_dir DIR: remove DIR if it is a real, empty directory.
+remove_empty_dir() {
+	if [ -d "$1" ] && [ ! -L "$1" ] && rmdir -- "$1" 2> /dev/null; then
+		echo "pulsix-agent: removed $1"
+		REMOVED=1
+	fi
+}
+
 remove_path() {
 	case "$1" in
 	/?*) ;;
@@ -230,7 +247,9 @@ uninstall_linux() {
 }
 
 # uninstall_darwin: unload the daemon and wait for it to go, then remove
-# the plist, the binary, the logs and the data directory.
+# the plist, the binary, the logs and the data directory. The helper
+# directory goes only when empty: what an administrator copied there
+# (smartctl) stays, and so does the agent's directory holding it.
 uninstall_darwin() {
 	if launchctl print "system/$LAUNCHD_LABEL" > /dev/null 2>&1; then
 		launchctl bootout "system/$LAUNCHD_LABEL" 2> /dev/null || true
@@ -240,6 +259,12 @@ uninstall_darwin() {
 	fi
 	remove_path "$PLIST_PATH"
 	remove_path "$BIN_DIR/pulsix-agent"
+	remove_empty_dir "$HELPER_DIR"
+	remove_empty_dir "$BIN_DIR"
+	if [ -d "$HELPER_DIR" ]; then
+		echo "pulsix-agent: kept $HELPER_DIR, which holds helpers an administrator put there"
+	fi
+	remove_path "$LEGACY_DARWIN_BIN"
 	remove_path "$LOG_DIR"
 	remove_data_dir
 }
@@ -271,6 +296,43 @@ read_token_file() {
 	*) die "token file $1 must be owned by root with mode 0600 or 0400 (found uid and mode $owner_mode)" ;;
 	esac
 	head -n1 "$1" | tr -d '[:space:]'
+}
+
+# root_only_path <dir> [<uid>]: every component from <dir> up to / is a
+# real directory owned by root (or <uid>, tests only) that neither its
+# group nor others may write. The same function as the macOS package's
+# deploy/agent/macos/pkg/pathcheck.sh; scripts/root-path-test.sh keeps the
+# two identical.
+root_only_path() {
+	rop_path="$1"
+	rop_uid="${2:-0}"
+	while :; do
+		if [ -L "$rop_path" ] || [ ! -d "$rop_path" ]; then
+			echo "$rop_path is not a real directory" >&2
+			return 1
+		fi
+		case "$(uname -s)" in
+		Darwin) rop_om="$(stat -f '%u %Lp' "$rop_path" 2> /dev/null)" || return 1 ;;
+		*) rop_om="$(stat -c '%u %a' "$rop_path" 2> /dev/null)" || return 1 ;;
+		esac
+		rop_owner="${rop_om% *}"
+		rop_mode="${rop_om#* }"
+		if [ "$rop_owner" != 0 ] && [ "$rop_owner" != "$rop_uid" ]; then
+			echo "$rop_path belongs to uid $rop_owner, not root" >&2
+			return 1
+		fi
+		rop_other="${rop_mode#"${rop_mode%?}"}"
+		rop_group="${rop_mode%?}"
+		rop_group="${rop_group#"${rop_group%?}"}"
+		case "$rop_group$rop_other" in
+		*[2367]*)
+			echo "$rop_path can be written by its group or others (mode $rop_mode)" >&2
+			return 1
+			;;
+		esac
+		[ "$rop_path" != / ] || return 0
+		rop_path="$(dirname "$rop_path")"
+	done
 }
 
 # read_token_tty: the token from the terminal, without echo. stdin is this
@@ -366,7 +428,20 @@ ACTUAL="$(sha256_of "$TMP/pulsix-agent")"
 
 # A new Apple silicon Mac has no /usr/local/bin.
 mkdir -p "$BIN_DIR"
+if [ "$SYSTEM" = Darwin ]; then
+	chown root:wheel "$BIN_DIR"
+	chmod 755 "$BIN_DIR"
+	root_only_path "$BIN_DIR" || die "$BIN_DIR is not owned by root all the way down; refusing to install the root agent below it"
+	mkdir -p "$HELPER_DIR"
+	chown root:wheel "$HELPER_DIR"
+	chmod 755 "$HELPER_DIR"
+	root_only_path "$HELPER_DIR" || die "$HELPER_DIR is not owned by root all the way down; refusing to leave a helper directory the root agent searches"
+fi
 install -m 0755 "$TMP/pulsix-agent" "$BIN_DIR/pulsix-agent"
+if [ "$SYSTEM" = Darwin ] && { [ -e "$LEGACY_DARWIN_BIN" ] || [ -L "$LEGACY_DARWIN_BIN" ]; }; then
+	rm -f -- "$LEGACY_DARWIN_BIN"
+	echo "pulsix-agent: removed the old binary $LEGACY_DARWIN_BIN"
+fi
 
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
@@ -418,15 +493,6 @@ Darwin)
 	mkdir -p "$LOG_DIR"
 	chown root:wheel "$LOG_DIR"
 	chmod 700 "$LOG_DIR"
-
-	# Helpers the agent runs as root (smartctl, the ZFS programs) may be
-	# copied here when the Mac has none in a root-only place: the agent
-	# looks here first and runs only what root alone can change, so the
-	# directory and its parent are root:wheel 0755 on every install. The
-	# uninstall leaves it, with whatever an administrator put in it.
-	mkdir -p "$HELPER_DIR"
-	chown root:wheel "$HELPER_PARENT" "$HELPER_DIR"
-	chmod 755 "$HELPER_PARENT" "$HELPER_DIR"
 
 	# The plist is written verbatim, like the systemd unit.
 	cat > "$PLIST_PATH" <<'PULSIX_PLIST_EOF'

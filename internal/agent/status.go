@@ -152,6 +152,7 @@ func (l *Loop) newStatusPage() *statuspage.Controller {
 		Log:     l.log,
 		Now:     l.now,
 		Listen:  l.statusPageListen,
+		Pairing: l.pairingPage(),
 	})
 }
 
@@ -167,7 +168,15 @@ func withStatusPageListen(fn func(ctx context.Context, network, addr string) (ne
 // applied asked for the page and as off when it did not (R15 of the
 // 3.132 plan). localMu is held.
 func (l *Loop) applyStatusPage(set secrets.Set, state secrets.State) {
+	// While the agent can be paired, the page serves the pairing page on
+	// loopback when the file asks for no page of its own, or is refused
+	// (plan 3.137c R4).
+	pairingDefault := statuspage.Config{Listen: pairingListen}
 	if state != secrets.StateOK && state != secrets.StateAbsent {
+		if l.pairingPageWanted() {
+			l.statusPage.Apply(pairingDefault, "")
+			return
+		}
 		problem := ""
 		if l.statusPage.Asked() {
 			problem = "the configuration file is refused"
@@ -176,6 +185,10 @@ func (l *Loop) applyStatusPage(set secrets.Set, state secrets.State) {
 		return
 	}
 	page, problem := set.StatusPage()
+	if page.Listen == "" && l.pairingPageWanted() {
+		l.statusPage.Apply(pairingDefault, "")
+		return
+	}
 	l.statusPage.Apply(statuspage.Config{
 		Listen: page.Listen, Token: page.Token, TLSCert: page.TLSCert, TLSKey: page.TLSKey, Network: page.Network,
 	}, problem)
@@ -219,7 +232,7 @@ func (l *Loop) Snapshot() statuspage.Snapshot {
 		GeneratedAt: l.now(),
 		Agent:       statuspage.Agent{Version: l.cfg.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, StartedAt: r.startedAt},
 		Connection: statuspage.Connection{
-			Manager: l.cfg.ManagerAddr, Connected: connected, LastContact: r.lastContact, LastHeartbeat: r.heartbeatAt,
+			Manager: l.managerAddr(), Connected: connected, LastContact: r.lastContact, LastHeartbeat: r.heartbeatAt,
 		},
 		Identity: statuspage.Identity{AgentName: l.cfg.AgentName, Hostname: hostname},
 		Facts:    statuspage.Facts{SentAt: r.factsAt, Values: r.facts},

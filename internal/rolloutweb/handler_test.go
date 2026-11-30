@@ -30,6 +30,8 @@ type fakeService struct {
 	pairings  int
 	exchanged bool
 	fail      error
+	// serverName is what the pairing answers name as the certificate name.
+	serverName string
 }
 
 const goodToken = "good-token"
@@ -60,7 +62,7 @@ func (f *fakeService) Preview(_ context.Context, code string) (rollout.PairingIn
 		return rollout.PairingInfo{}, rollout.ErrRefused
 	}
 	return rollout.PairingInfo{DisplayName: "Example", ManagerHost: "r.example", AgentAddress: "a.example:8444",
-		CAFingerprint: "abcd", ProbingAllowed: true, ExpiresAt: time.Date(2026, 11, 30, 12, 10, 0, 0, time.UTC)}, nil
+		CAFingerprint: "abcd", ServerName: f.serverName, ProbingAllowed: true, ExpiresAt: time.Date(2026, 11, 30, 12, 10, 0, 0, time.UTC)}, nil
 }
 
 func (f *fakeService) Exchange(ctx context.Context, code string) (rollout.Exchanged, uuid.UUID, uuid.UUID, error) {
@@ -81,13 +83,13 @@ func newHandler(svc Service, audit Auditor) http.Handler {
 	return New(Deps{Service: svc, Audit: audit})
 }
 
-// signedInstallers stands in for plan 4's signed packages: a macOS package
-// for Apple silicon only.
+// signedInstallers stands in for plan 4's signed package: one macOS
+// package for Apple silicon and Intel.
 type signedInstallers struct{}
 
 func (signedInstallers) Installer(goos, arch string) (Installer, bool) {
-	if goos == "darwin" && arch == "arm64" {
-		return Installer{Name: "pulsix-agent.pkg", Open: func() (fs.File, error) { return fstest.MapFS{"p": {Data: []byte("PKG")}}.Open("p") }}, true
+	if goos == "darwin" && arch == "universal" {
+		return Installer{Name: "pulsix-agent-darwin-universal.pkg", Open: func() (fs.File, error) { return fstest.MapFS{"p": {Data: []byte("PKG")}}.Open("p") }}, true
 	}
 	return Installer{}, false
 }
@@ -180,6 +182,22 @@ func TestPairingCalls(t *testing.T) {
 	if audit.calls != 1 {
 		t.Fatalf("audited %d exchanges", audit.calls)
 	}
+	if _, ok := info["server_name"]; ok {
+		t.Fatalf("preview names a server without one: %v", info)
+	}
+}
+
+// TestPairingCallsNameTheServer: the certificate name rides along when the
+// manager has one apart from the agent address (plan 3.137c R10).
+func TestPairingCallsNameTheServer(t *testing.T) {
+	h := newHandler(&fakeService{serverName: "grpc.internal.example"}, nil)
+	for _, path := range []string{"/rollout/v1/pairing/preview", "/rollout/v1/pairing/exchange"} {
+		rec := do(t, h, "POST", path, `{"code":"pxp1_code"}`)
+		var info map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || info["server_name"] != "grpc.internal.example" {
+			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
 }
 
 func TestPairingRefusalsLookTheSame(t *testing.T) {
@@ -208,7 +226,7 @@ func TestRolloutHandlerServesOnlyRollout(t *testing.T) {
 	if rec := do(t, h, "GET", "/rollout/v1/pairing/preview", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("GET on a pairing call = %d", rec.Code)
 	}
-	if rec := do(t, h, "GET", "/rollout/download/darwin/arm64", ""); rec.Code != http.StatusNotFound {
+	if rec := do(t, h, "GET", "/rollout/download/darwin/universal", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("download without a signed installer = %d", rec.Code)
 	}
 	if rec := do(t, h, "GET", "/rollout/assets/rollout.js", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "clipboard") {
@@ -284,7 +302,7 @@ func TestRolloutPageOffersNoUnsignedDownload(t *testing.T) {
 	if strings.Contains(body, "/rollout/download/") || strings.Contains(body, "Download") || !strings.Contains(body, "The installer for Mac is not available yet") {
 		t.Fatalf("page:\n%s", body)
 	}
-	for _, path := range []string{"/rollout/download/darwin/arm64", "/rollout/download/darwin/amd64", "/rollout/download/windows/amd64"} {
+	for _, path := range []string{"/rollout/download/darwin/universal", "/rollout/download/darwin/arm64", "/rollout/download/windows/amd64"} {
 		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("%s = %d", path, rec.Code)
 		}
@@ -296,15 +314,18 @@ func TestRolloutPageOffersNoUnsignedDownload(t *testing.T) {
 func TestRolloutPageOffersASignedInstaller(t *testing.T) {
 	h := New(Deps{Service: &fakeService{}, Installers: signedInstallers{}})
 	body := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)").Body.String()
-	if !strings.Contains(body, `href="/rollout/download/darwin/arm64"`) || strings.Contains(body, "/rollout/download/darwin/amd64") {
+	if !strings.Contains(body, `href="/rollout/download/darwin/universal"`) || !strings.Contains(body, "Download for Mac") ||
+		strings.Contains(body, "The installer for Mac is not available yet") || !strings.Contains(body, "The installer for Windows is not available yet") {
 		t.Fatalf("page:\n%s", body)
 	}
-	rec := do(t, h, "GET", "/rollout/download/darwin/arm64", "")
-	if rec.Code != 200 || rec.Body.String() != "PKG" || !strings.Contains(rec.Header().Get("Content-Disposition"), "pulsix-agent.pkg") {
+	rec := do(t, h, "GET", "/rollout/download/darwin/universal", "")
+	if rec.Code != 200 || rec.Body.String() != "PKG" || !strings.Contains(rec.Header().Get("Content-Disposition"), "pulsix-agent-darwin-universal.pkg") {
 		t.Fatalf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
 	}
-	if rec := do(t, h, "GET", "/rollout/download/darwin/amd64", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("unsigned arch = %d", rec.Code)
+	for _, path := range []string{"/rollout/download/darwin/arm64", "/rollout/download/darwin/amd64", "/rollout/download/windows/amd64"} {
+		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d", path, rec.Code)
+		}
 	}
 }
 
@@ -372,5 +393,28 @@ func TestPanicLogCarriesNoLinkToken(t *testing.T) {
 	}
 	if out := buf.String(); strings.Contains(out, "SECRET") || !strings.Contains(out, "/rollout/l/[redacted]") {
 		t.Fatalf("log = %q", out)
+	}
+}
+
+// TestConnectPageDescribesTheFlow: the confirmation happens on a page the
+// agent opens in the browser, and the fallback goes through the Pulsix
+// Agent app, which opens that page for the person at the device (review
+// findings 1 and 8). The rollout page cannot know the agent's port, so it
+// links none.
+func TestConnectPageDescribesTheFlow(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	for lang, want := range map[string][]string{
+		"en": {"confirm on the page that opens", "Pulsix Agent app"},
+		"de": {"bestätige dann auf der Seite, die sich öffnet", "App „Pulsix Agent“"},
+	} {
+		body := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "", "Accept-Language", lang).Body.String()
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Fatalf("%s connect page lacks %q:\n%s", lang, w, body)
+			}
+		}
+		if strings.Contains(body, "127.0.0.1") || strings.Contains(body, "window") || strings.Contains(body, "Fenster") {
+			t.Fatalf("%s connect page:\n%s", lang, body)
+		}
 	}
 }

@@ -455,3 +455,54 @@ func TestLanguageFromAcceptLanguage(t *testing.T) {
 		t.Fatal("German page not served")
 	}
 }
+
+// fakePairing stands in for the pairing page.
+type fakePairing struct{ active bool }
+
+func (f *fakePairing) Active() bool { return f.active }
+func (f *fakePairing) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.WriteString(w, "pairing:"+r.URL.Path)
+}
+
+// TestPairingMount: /pair goes to the pairing page whatever the page's
+// token, and / leads a loopback visitor there while the agent awaits
+// pairing (backlog 3.137c).
+func TestPairingMount(t *testing.T) {
+	clock := &fakeClock{now: t0}
+	p := &fakePairing{active: true}
+	h := newTestHandler(fullSnapshot(), testToken, clock).withPairing(p)
+	for _, path := range []string{"/pair", "/pair/confirm"} {
+		req := httptest.NewRequest("POST", path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Body.String() != "pairing:"+path {
+			t.Fatalf("%s = %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	root := func(remote, host string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.RemoteAddr, req.Host = remote, host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := root("127.0.0.1:5000", "127.0.0.1:8742"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/pair" {
+		t.Fatalf("loopback / = %d %v", rec.Code, rec.Header())
+	}
+	if rec := root("192.0.2.1:5000", "agent.example:8742"); rec.Code == http.StatusSeeOther && rec.Header().Get("Location") == "/pair" {
+		t.Fatal("a network visitor was sent to the pairing page")
+	}
+	p.active = false
+	if rec := root("127.0.0.1:5000", "127.0.0.1:8742"); rec.Header().Get("Location") == "/pair" {
+		t.Fatal("/ leads to pairing after enrolment")
+	}
+	// Without a pairing page, /pair is an ordinary 404.
+	plain := newTestHandler(fullSnapshot(), "", clock)
+	req := httptest.NewRequest("GET", "/pair", nil)
+	req.Host = "127.0.0.1:8742"
+	rec := httptest.NewRecorder()
+	plain.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("/pair without pairing = %d", rec.Code)
+	}
+}

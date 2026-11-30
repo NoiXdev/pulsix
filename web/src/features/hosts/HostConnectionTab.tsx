@@ -41,7 +41,7 @@ export function HostConnectionTab({
       ) : (
         <ManagementOffHint actions={actions} withAction />
       )}
-      <HostAgentCard org={org} hostId={host.id} hostName={host.name} zoneId={host.zone_id} canWrite={may(role, 'agents.write')} />
+      <HostAgentCard org={org} hostId={host.id} hostName={host.name} zoneId={host.zone_id} canWrite={may(role, 'agents.write')} facts={host.facts} />
       {host.managed && canWrite && <KeySnippetsCard onOpen={onKeySnippets} />}
     </Section>
   );

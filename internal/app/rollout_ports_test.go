@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/agentdist"
 	"github.com/noixdev/pulsix/internal/agents"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -109,5 +111,28 @@ func TestRolloutHandlersOnePublicDoor(t *testing.T) {
 	}
 	if main, sep := rolloutHandlers(":8445", h); main != nil || sep == nil {
 		t.Fatalf("with a listener: main %v separate %v", main, sep)
+	}
+}
+
+// TestRolloutInstallers: the embedded package is offered for macOS only,
+// and a build without one offers nothing (backlog 3.137c).
+func TestRolloutInstallers(t *testing.T) {
+	if NewRolloutInstallers(nil) != nil {
+		t.Fatal("a build without a package offers an installer")
+	}
+	p := NewRolloutInstallers(fstest.MapFS{agentdist.MacPackage: {Data: []byte("PKG")}})
+	inst, ok := p.Installer("darwin", "universal")
+	if !ok || inst.Name != agentdist.MacPackage {
+		t.Fatalf("mac = %+v, %v", inst, ok)
+	}
+	f, err := inst.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for _, sys := range [][2]string{{"darwin", "arm64"}, {"windows", "amd64"}, {"linux", "amd64"}} {
+		if _, ok := p.Installer(sys[0], sys[1]); ok {
+			t.Fatalf("%v offered", sys)
+		}
 	}
 }

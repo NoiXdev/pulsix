@@ -367,3 +367,31 @@ var (
 	_ facts.MemoryInfoer  = fixtureMem{}
 	_ facts.AddrsProvider = fixtureAddrs{}
 )
+
+// TestBinaryRootOnlyFact: the agent says whether its binary sits where
+// only root can change it (backlog 3.137c re-review): "true", "false", or
+// nothing when the check is not made (other systems) or fails to run.
+func TestBinaryRootOnlyFact(t *testing.T) {
+	for name, tc := range map[string]struct {
+		check func() (bool, error)
+		want  string
+		has   bool
+	}{
+		"root only":     {func() (bool, error) { return true, nil }, "true", true},
+		"others":        {func() (bool, error) { return false, nil }, "false", true},
+		"not checked":   {nil, "", false},
+		"check failing": {func() (bool, error) { return false, errors.New("no executable path") }, "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := &facts.Collector{Version: "v1", BinaryRootOnly: tc.check}
+			m, _ := c.Collect(context.Background())
+			got, ok := m[facts.KeyBinaryRootOnly]
+			if ok != tc.has || got != tc.want {
+				t.Fatalf("fact = %q, %v", got, ok)
+			}
+		})
+	}
+	if len(facts.KeyBinaryRootOnly) > facts.MaxKeyLen {
+		t.Fatal("key too long")
+	}
+}

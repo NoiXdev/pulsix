@@ -16,7 +16,7 @@ import { useRevokeAgentCommand } from '../agents/useRevokeAgentCommand.ts';
  * certificate expires — and, for an operator, the revoke action. A host
  * without an agent gets the enrolment hint instead: the read answers 404,
  * which is a state to render, not an error. */
-export function HostAgentCard({ org, hostId, hostName, zoneId, canWrite }: { org: string; hostId: string; hostName: string; zoneId?: string; canWrite: boolean }) {
+export function HostAgentCard({ org, hostId, hostName, zoneId, canWrite, facts }: { org: string; hostId: string; hostName: string; zoneId?: string; canWrite: boolean; facts?: Record<string, unknown> | null }) {
   const t = useT();
   const fmt = useFormat();
   const query = useHostAgent(org, hostId);
@@ -83,6 +83,13 @@ export function HostAgentCard({ org, hostId, hostName, zoneId, canWrite }: { org
             <span className="text-muted-foreground">{t.hosts.agent.probes}</span>
             <span className="text-right">{agent.probes_supported ? t.hosts.agent.probesOn : t.hosts.agent.probesOff}</span>
           </div>
+          {/* Backlog 3.137c: a Mac agent reports whether its own binary sits
+              where only root can change it; one still running from
+              /usr/local/bin (which an admin user can own) is not, until the
+              install command is run again. */}
+          {facts?.agent_binary_root_only === 'false' && (
+            <p role="alert" className="font-semibold text-[var(--px-warn)]">{t.hosts.agent.binaryUnsafe}</p>
+          )}
           {/* Backlog 3.132: whether the agent's local status page is on and
               where. Nothing for an agent that never reported it (too old,
               or no heartbeat yet); never the address, port or token. */}

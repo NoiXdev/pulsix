@@ -1,5 +1,9 @@
 // Package rootpath decides whether a helper program may run as root
-// (backlog 7.125). The agent runs as root on Linux and macOS and starts
+// (backlog 7.125), and whether the agent's own binary sits where only root
+// can change it (the agent_binary_root_only fact, backlog 3.137c; the
+// shell twin is root_only_path in deploy/install.sh and the macOS
+// package's pathcheck.sh, which refuses links outright because a shell
+// cannot judge them safely). The agent runs as root on Linux and macOS and starts
 // helpers (smartctl, zpool, pvesh, launchctl, a script check's interpreter
 // and whatever a script finds on its PATH). A helper is safe to run only
 // when nobody but root can change it: the file itself, every directory a

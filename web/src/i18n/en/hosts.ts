@@ -301,6 +301,7 @@ export const enHosts = {
     probes: 'Probes other hosts',
     probesOn: 'Yes',
     probesOff: 'No — turned off or refused in agent.yaml, or the agent is too old',
+    binaryUnsafe: 'Re-run the install command: this agent runs from a location other users can change.',
     statusPage: 'Status page',
     statusPageModes: {
       off: 'Off',

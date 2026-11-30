@@ -122,12 +122,49 @@ type Config struct {
 	ConfigInterval time.Duration
 	// Version is the agent's build version, set via ldflags after Load.
 	Version string
+	// Pairing is the --pairing flag (backlog 3.137c, plan R1): without a
+	// valid identity, a token or a manager address, the agent awaits
+	// pairing through its loopback page instead of stopping. The macOS
+	// package's daemon sets it.
+	Pairing bool
 }
 
 // Load parses and validates the given environment (os.Environ() in the
 // binary; explicit slices in tests). Unknown variables are ignored.
 func Load(env []string) (Config, error) {
 	return loadWith(env, os.Hostname, runtime.GOOS, os.Getenv("ProgramData"))
+}
+
+// LoadPairing is Load for an agent started with --pairing: the manager
+// address may be missing, since pairing supplies it, unless a token is
+// set, which is always for one manager.
+func LoadPairing(env []string) (Config, error) {
+	var addr, token string
+	for _, kv := range env {
+		k, v, _ := strings.Cut(kv, "=")
+		switch k {
+		case envManagerAddr:
+			addr = v
+		case envEnrollToken:
+			token = strings.TrimSpace(v)
+		}
+	}
+	if addr == "" && token != "" {
+		return Config{}, fmt.Errorf("%s is set without %s — an enrollment token needs the manager address it belongs to", envEnrollToken, envManagerAddr)
+	}
+	if addr == "" {
+		// A placeholder for the shared validation, cleared below.
+		env = append(append([]string(nil), env...), envManagerAddr+"=pairing.invalid:1")
+	}
+	cfg, err := Load(env)
+	if err != nil {
+		return cfg, err
+	}
+	if addr == "" {
+		cfg.ManagerAddr = ""
+	}
+	cfg.Pairing = true
+	return cfg, nil
 }
 
 // loadWith is Load with the system lookups injected: the hostname source,

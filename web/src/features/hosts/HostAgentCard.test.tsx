@@ -9,13 +9,13 @@ import { ConfirmProvider } from '../../ui/confirm.tsx';
 
 const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
 
-function renderCard(canWrite = true) {
+function renderCard(canWrite = true, facts?: Record<string, string>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <ConfirmProvider>
         <ToastProvider>
-          <HostAgentCard org="acme" hostId="h1" hostName="web-1" zoneId="z1" canWrite={canWrite} />
+          <HostAgentCard org="acme" hostId="h1" hostName="web-1" zoneId="z1" canWrite={canWrite} facts={facts} />
         </ToastProvider>
       </ConfirmProvider>
     </QueryClientProvider>,
@@ -376,6 +376,37 @@ describe('HostAgentCard', () => {
       renderCard();
       const text = await screen.findByText(/^Check results: 1,200, probe results for other hosts: 7 — since the agent started/);
       expect(text).toHaveAttribute('data-dropped');
+    });
+  });
+
+  // backlog 3.137c re-review: a Mac agent whose binary others can change.
+  describe('binary location', () => {
+    const online = () =>
+      mockApi({
+        'GET /api/v1/orgs/acme/hosts/h1/agent': {
+          agent: {
+            host_id: 'h1', host_name: 'web-1', agent_name: 'web-1', status: 'online',
+            last_seen: new Date().toISOString(), version: 'v0.3a', created_at: '',
+          },
+        },
+      });
+    const warning = 'Re-run the install command: this agent runs from a location other users can change.';
+
+    it('asks to re-run the install command when the agent reports an unsafe location', async () => {
+      online();
+      renderCard(true, { agent_binary_root_only: 'false' });
+      expect(await screen.findByText(warning)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a safe location', { agent_binary_root_only: 'true' }],
+      ['no report', {}],
+      ['no facts', undefined],
+    ])('says nothing for %s', async (_name, facts) => {
+      online();
+      renderCard(true, facts);
+      expect(await screen.findByText('online')).toBeInTheDocument();
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
     });
   });
 });

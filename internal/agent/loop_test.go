@@ -64,6 +64,8 @@ type loopTest struct {
 	// assertion still names the ladder's own rung; setJitter dials it up
 	// for the test that pins the jitter itself.
 	randVal float64
+	// pairingLoop is the loop a pairing test's hooks act on.
+	pairingLoop *Loop
 }
 
 func (lt *loopTest) setJitter(v float64) {

@@ -1,0 +1,9 @@
+Internal build artifact placeholder.
+
+The release puts the signed and notarized macOS package here
+(pulsix-agent-darwin-universal.pkg plus its .sha256) through
+scripts/agent-prebuilt.sh --installers, after internal/agentdist/pkgcheck
+proved it carries exactly the darwin agents this image embeds and is
+signed. The manager offers it on the rollout page. This placeholder keeps
+`go:embed all:installers` compilable without it; without the package,
+rollout reports itself unavailable.

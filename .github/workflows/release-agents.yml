@@ -30,6 +30,14 @@
 # 90 days). Without it the darwin binaries built here are unsigned, differ
 # from the image's, and the proof fails before anything is attached.
 #
+# The signed macOS package (backlog 3.137c) rides in the same artifact.
+# The tag's own agent-prebuilt.sh checks it with pkgcheck, as the image
+# build did (exactly these darwin agents, a Developer ID Installer
+# signature of the NoiXdev team; a live run requires it), the same proof
+# shows it is the file the image embeds, and it is attached next to the
+# agents. Tags cut before the package know nothing of it and are handled
+# as before.
+#
 # Recovery from "already on release ... with different bytes": when the
 # published asset is the broken one (a bad build, or an upload cut off
 # half-way), remove it with `gh release delete-asset <tag> <name>` and run
@@ -206,14 +214,26 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PREBUILT_RUN_ID: ${{ inputs.prebuilt_run_id }}
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/machosigcheck" ./internal/agentdist/cmd/machosigcheck
           require=""
           if [ "$DRY_RUN" != "true" ]; then
             require="--require-signed"
           fi
-          # shellcheck disable=SC2086 # empty or one flag
-          sh scripts/agent-prebuilt.sh $require --checker "$RUNNER_TEMP/machosigcheck" --tag "$TAG" \
+          # The macOS package, when the tag's script knows it (3.137c on).
+          # A release run (not a backfill by run id) also needs the
+          # package's certificate valid now, when the script knows that.
+          pkg=""
+          if grep -q -- '--installers' scripts/agent-prebuilt.sh; then
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/pkgcheck" ./internal/agentdist/cmd/pkgcheck
+            pkg="--pkg-checker $RUNNER_TEMP/pkgcheck --installers internal/agentdist/installers"
+            if [ -z "$PREBUILT_RUN_ID" ] && grep -q -- '--pkg-valid-now' scripts/agent-prebuilt.sh; then
+              pkg="$pkg --pkg-valid-now"
+            fi
+          fi
+          # shellcheck disable=SC2086 # empty or whole flags; no spaces in the paths
+          sh scripts/agent-prebuilt.sh $require --checker "$RUNNER_TEMP/machosigcheck" $pkg --tag "$TAG" \
             "$RUNNER_TEMP/prebuilt" internal/agentdist/dist
 
       # Proves the binaries were built the way the manager image builds its
@@ -289,6 +309,11 @@ jobs:
           docker cp "$id:/pulsix-manager" "$RUNNER_TEMP/pulsix-manager"
           docker rm "$id" >/dev/null
           cd internal/agentdist/dist
+          # The macOS package, when this release has one.
+          files=(pulsix-agent-*)
+          for f in ../installers/pulsix-agent-*; do
+            [ -e "$f" ] && files+=("$f")
+          done
           python3 -I -c '
           import sys
           with open(sys.argv[1], "rb") as f:
@@ -300,7 +325,7 @@ jobs:
                       print("::error::" + name + " differs from the copy the manager image embeds", file=sys.stderr)
                       missing += 1
           sys.exit(1 if missing else 0)
-          ' "$RUNNER_TEMP/pulsix-manager" pulsix-agent-*
+          ' "$RUNNER_TEMP/pulsix-manager" "${files[@]}"
 
       # The uploader comes from this workflow's own commit, not the tag:
       # tags cut before it existed do not contain it. Checked out after the
@@ -320,4 +345,9 @@ jobs:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: release-tools/scripts/release-agent-assets.sh "$TAG" internal/agentdist/dist
+        run: |
+          release-tools/scripts/release-agent-assets.sh "$TAG" internal/agentdist/dist
+          # The macOS package, when this release has one.
+          if ls internal/agentdist/installers/pulsix-agent-* > /dev/null 2>&1; then
+            release-tools/scripts/release-agent-assets.sh "$TAG" internal/agentdist/installers
+          fi
