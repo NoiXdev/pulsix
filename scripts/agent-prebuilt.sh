@@ -45,7 +45,9 @@
 # Installer certificate of the NoiXdev team. An unsigned package (a dry
 # run without credentials) is never embedded: no unsigned installer
 # reaches end users. With --require-signed and --installers the package
-# is required. A package without --installers is an error.
+# is required. A package without --installers is an error. With
+# --pkg-valid-now (a fresh release, not a backfill) the signing
+# certificate must also be valid now.
 #
 # A prebuilt file identical to the dist's build is what a dry run without
 # signing credentials hands over; it changes nothing and is accepted
@@ -54,7 +56,7 @@
 # --require-signed.
 #
 # Usage: scripts/agent-prebuilt.sh [--require-signed] --checker <machosigcheck>
-#          [--pkg-checker <pkgcheck> --installers <dir>] --tag <tag> <prebuilt-dir> <dist-dir>
+#          [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now]] --tag <tag> <prebuilt-dir> <dist-dir>
 # POSIX sh: this runs in the manager image's build stage (busybox ash).
 set -eu
 
@@ -63,7 +65,7 @@ set -eu
 team="5V8ZCK434F"
 
 usage() {
-	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> [--pkg-checker <pkgcheck> --installers <dir>] --tag <tag> <prebuilt-dir> <dist-dir>" >&2
+	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now]] --tag <tag> <prebuilt-dir> <dist-dir>" >&2
 	exit 2
 }
 
@@ -76,6 +78,7 @@ require_signed=""
 checker=""
 pkg_checker=""
 installers=""
+pkg_valid_now=""
 tag=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -100,6 +103,7 @@ while [ "$#" -gt 0 ]; do
 		installers="$2"
 		shift
 		;;
+	--pkg-valid-now) pkg_valid_now=1 ;;
 	-*) usage ;;
 	*) break ;;
 	esac
@@ -108,6 +112,7 @@ done
 [ "$#" -eq 2 ] && [ -n "$checker" ] && [ -n "$tag" ] || usage
 # Both or neither: a package is only ever embedded after its check.
 [ -z "$pkg_checker" ] && [ -z "$installers" ] || { [ -n "$pkg_checker" ] && [ -n "$installers" ]; } || usage
+[ -z "$pkg_valid_now" ] || [ -n "$pkg_checker" ] || usage
 prebuilt="$1"
 dist="$2"
 pkg="pulsix-agent-darwin-universal.pkg"
@@ -201,8 +206,8 @@ if [ -e "$prebuilt/$pkg" ] || [ -e "$prebuilt/$pkg.sha256" ]; then
 		agents="$agents $prebuilt/$name"
 	done
 	pkg_status=0
-	# shellcheck disable=SC2086 # the flag is empty or one word; names have no spaces
-	"$pkg_checker" -team "$team" ${require_signed:+-require-signed} "$prebuilt/$pkg" $agents || pkg_status=$?
+	# shellcheck disable=SC2086 # the flags are empty or one word; names have no spaces
+	"$pkg_checker" -team "$team" ${require_signed:+-require-signed} ${pkg_valid_now:+-valid-now} "$prebuilt/$pkg" $agents || pkg_status=$?
 	case "$pkg_status" in
 	0) embed_pkg=1 ;;
 	3) echo "agent-prebuilt: $pkg is not signed (no signing credentials); not embedding it" ;;

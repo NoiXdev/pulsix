@@ -4,7 +4,11 @@
 // release-agents.yml after the signed agents were swapped in. The checks
 // are internal/agentdist/pkgcheck's.
 //
-// Usage: pkgcheck -team ID [-require-signed] <package> <agent>...
+// Usage: pkgcheck -team ID [-require-signed] [-valid-now] <package> <agent>...
+//
+// -valid-now requires the signing certificate to be valid now (a fresh
+// release); without it the chain is judged as of the certificate's issue
+// (a backfill of an older release).
 //
 // Each <agent> is a file whose base name the package's scripts must carry
 // with exactly its bytes. Exit 0 when the package passes and is signed, 3
@@ -35,8 +39,9 @@ func run(args []string, out io.Writer) int {
 	var p pkgcheck.Policy
 	fs.StringVar(&p.Team, "team", "", "required Apple team of the Installer certificate")
 	fs.BoolVar(&p.RequireSigned, "require-signed", false, "refuse an unsigned package")
+	fs.BoolVar(&p.ValidNow, "valid-now", false, "require the signing certificate to be valid now")
 	usage := func() int {
-		_, _ = fmt.Fprintln(out, "usage: pkgcheck -team ID [-require-signed] <package> <agent>...")
+		_, _ = fmt.Fprintln(out, "usage: pkgcheck -team ID [-require-signed] [-valid-now] <package> <agent>...")
 		return 2
 	}
 	if err := fs.Parse(args); err != nil || fs.NArg() < 2 || p.Team == "" {

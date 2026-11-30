@@ -49,6 +49,7 @@ func TestRun(t *testing.T) {
 		{"no team", []string{signed, arm}, 2, "usage"},
 		{"no agent", []string{"-team", team, signed}, 2, "usage"},
 		{"bad flag", []string{"-bogus"}, 2, "usage"},
+		{"valid now, unsigned", []string{"-team", team, "-valid-now", unsigned, arm, intel}, exitUnsigned, "not signed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer

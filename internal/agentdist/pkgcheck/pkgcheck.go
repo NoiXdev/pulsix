@@ -72,6 +72,12 @@ type Policy struct {
 	RequireSigned bool
 	// Trust is what the signature must chain to; nil is AppleTrust.
 	Trust *Trust
+	// ValidNow requires the signing certificate and its chain to be
+	// valid now (a fresh release); otherwise they are judged as of the
+	// leaf's issue (a backfill of an older release).
+	ValidNow bool
+	// Now is the clock ValidNow reads; nil is time.Now.
+	Now func() time.Time
 }
 
 // Trust is a root pool and the only intermediates a chain may use.
@@ -114,6 +120,9 @@ func Verify(pkg []byte, agents map[string][]byte, p Policy) (signed bool, err er
 	if err != nil {
 		return false, err
 	}
+	if err := a.checkAllFiles(a.toc.Files, ""); err != nil {
+		return false, err
+	}
 	raw, err := a.file(ScriptsPath)
 	if err != nil {
 		return false, err
@@ -140,7 +149,14 @@ func Verify(pkg []byte, agents map[string][]byte, p Policy) (signed bool, err er
 	if trust == nil {
 		trust = AppleTrust()
 	}
-	signed, err = a.checkSignature(p.Team, trust)
+	at := time.Time{}
+	if p.ValidNow {
+		at = time.Now()
+		if p.Now != nil {
+			at = p.Now()
+		}
+	}
+	signed, err = a.checkSignature(p.Team, trust, at)
 	if err != nil {
 		return false, err
 	}
@@ -263,6 +279,40 @@ func (a *xar) slice(off, size int64) ([]byte, error) {
 	return a.heap[off : off+size], nil
 }
 
+// checkAllFiles checks every file's stored bytes against its archived
+// checksum, so a package damaged anywhere is refused (re-review).
+func (a *xar) checkAllFiles(files []xfile, dir string) error {
+	for _, f := range files {
+		p := dir + f.Name
+		if f.Data != nil {
+			if _, err := a.stored(p, f.Data); err != nil {
+				return err
+			}
+		}
+		if err := a.checkAllFiles(f.Files, p+"/"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stored is a file's stored bytes, checked against its archived checksum.
+func (a *xar) stored(p string, d *xdata) ([]byte, error) {
+	stored, err := a.slice(d.Offset, d.Length)
+	if err != nil {
+		return nil, err
+	}
+	h, err := hasher(d.Archived.Style)
+	if err != nil {
+		return nil, err
+	}
+	h.Write(stored)
+	if want, err := hex.DecodeString(strings.TrimSpace(d.Archived.Value)); err != nil || !bytes.Equal(h.Sum(nil), want) {
+		return nil, invalid("%s does not match its checksum", p)
+	}
+	return stored, nil
+}
+
 // file is one file's decoded contents by its path.
 func (a *xar) file(p string) ([]byte, error) {
 	files := a.toc.Files
@@ -286,17 +336,9 @@ func (a *xar) file(p string) ([]byte, error) {
 		return nil, invalid("%s is not a file", p)
 	}
 	d := f.Data
-	stored, err := a.slice(d.Offset, d.Length)
+	stored, err := a.stored(p, d)
 	if err != nil {
 		return nil, err
-	}
-	h, err := hasher(d.Archived.Style)
-	if err != nil {
-		return nil, err
-	}
-	h.Write(stored)
-	if want, err := hex.DecodeString(strings.TrimSpace(d.Archived.Value)); err != nil || !bytes.Equal(h.Sum(nil), want) {
-		return nil, invalid("%s does not match its checksum", p)
 	}
 	if d.Size < 0 || d.Size > maxScripts {
 		return nil, invalid("%s is too large", p)
@@ -388,6 +430,15 @@ func cpioEntry(b []byte) (name string, mode int64, data, rest []byte, err error)
 	return string(nameBytes[:len(nameBytes)-1]), mode, b[start : start+filesize], b[start+filesize:], nil
 }
 
+// verifyAt is when the chain is judged: at, or the leaf's issue when at
+// is zero.
+func verifyAt(leaf *x509.Certificate, at time.Time) time.Time {
+	if at.IsZero() {
+		return leaf.NotBefore.Add(time.Minute)
+	}
+	return at
+}
+
 // appleArc is Apple's OID arc; Developer ID certificates mark some of
 // their own extensions critical, which Go does not know.
 var appleArc = asn1.ObjectIdentifier{1, 2, 840, 113635}
@@ -396,7 +447,7 @@ var appleArc = asn1.ObjectIdentifier{1, 2, 840, 113635}
 // RSA signature verifies over the TOC checksum with the leaf's key, and
 // that the leaf is a Developer ID Installer certificate of team chaining
 // to trust.
-func (a *xar) checkSignature(team string, trust *Trust) (bool, error) {
+func (a *xar) checkSignature(team string, trust *Trust, at time.Time) (bool, error) {
 	s := a.toc.Signature
 	if s == nil {
 		return false, nil
@@ -443,7 +494,7 @@ func (a *xar) checkSignature(team string, trust *Trust) (bool, error) {
 	leaf.UnhandledCriticalExtensions = unknown
 	if _, err := leaf.Verify(x509.VerifyOptions{
 		Roots: trust.Roots, Intermediates: trust.Intermediates,
-		CurrentTime: leaf.NotBefore.Add(time.Minute), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+		CurrentTime: verifyAt(leaf, at), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 	}); err != nil {
 		return false, invalid("the signing certificate does not chain to a Developer ID authority: %v", err)
 	}

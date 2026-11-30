@@ -90,6 +90,9 @@ type Spec struct {
 	// Chain follows Cert in the KeyInfo (DER), as productbuild includes
 	// the intermediate and the root.
 	Chain [][]byte
+	// BreakDistributionSum corrupts the checksum of the Distribution
+	// file, which is not the Scripts.
+	BreakDistributionSum bool
 }
 
 func sum(b []byte, sha256sum bool) []byte {
@@ -137,6 +140,13 @@ func Build(s Spec) []byte {
 	if s.Zlib {
 		stored, encoding = zlibbed(s.Scripts), "application/x-gzip"
 	}
+	dist := []byte(`<installer-gui-script minSpecVersion="2"/>`)
+	distOff := heap.Len()
+	heap.Write(dist)
+	distSum := hex.EncodeToString(sum(dist, s.SHA256))
+	if s.BreakDistributionSum {
+		distSum = strings.Repeat("0", len(distSum))
+	}
 	off := heap.Len()
 	heap.Write(stored)
 	fileSum := hex.EncodeToString(sum(stored, s.SHA256))
@@ -144,11 +154,12 @@ func Build(s Spec) []byte {
 		fileSum = strings.Repeat("0", len(fileSum))
 	}
 	toc := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?><xar><toc><checksum style="%s"><offset>0</offset><size>%d</size></checksum>%s`+
-		`<file id="1"><name>Distribution</name><type>file</type></file>`+
+		`<file id="1"><data><length>%d</length><encoding style="application/octet-stream"/><offset>%d</offset><size>%d</size>`+
+		`<archived-checksum style="%s">%s</archived-checksum></data><name>Distribution</name><type>file</type></file>`+
 		`<file id="2"><name>pulsix-agent-component.pkg</name><type>directory</type>`+
 		`<file id="3"><data><length>%d</length><encoding style="%s"/><offset>%d</offset><size>%d</size>`+
 		`<archived-checksum style="%s">%s</archived-checksum></data><type>file</type><name>%s</name><name>%s</name></file></file></toc></xar>`,
-		style, sumLen, sig, len(stored), encoding, off, len(s.Scripts), style, fileSum, s.ScriptsName, s.ScriptsName)
+		style, sumLen, sig, len(dist), distOff, len(dist), style, distSum, len(stored), encoding, off, len(s.Scripts), style, fileSum, s.ScriptsName, s.ScriptsName)
 	ctoc := zlibbed([]byte(toc))
 	h := heap.Bytes()
 	tocSum := sum(ctoc, s.SHA256)
@@ -220,6 +231,14 @@ type Chain struct {
 // Developer ID names.
 func NewChain(t testing.TB, team, leafCN, intermediateCN string) Chain {
 	t.Helper()
+	from := time.Now().Add(-time.Hour)
+	return NewChainValid(t, team, leafCN, intermediateCN, from, from.Add(24*time.Hour))
+}
+
+// NewChainValid is NewChain with every certificate valid from notBefore to
+// notAfter.
+func NewChainValid(t testing.TB, team, leafCN, intermediateCN string, notBefore, notAfter time.Time) Chain {
+	t.Helper()
 	if leafCN == "" {
 		leafCN = "Developer ID Installer: Example (" + team + ")"
 	}
@@ -234,15 +253,14 @@ func NewChain(t testing.TB, team, leafCN, intermediateCN string) Chain {
 		return k
 	}
 	rootKey, interKey, leafKey := newKey(), newKey(), newKey()
-	notBefore := time.Now().Add(-time.Hour)
 	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test Root CA"},
-		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		NotBefore: notBefore, NotAfter: notAfter, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign}
 	inter := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: intermediateCN},
-		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		NotBefore: notBefore, NotAfter: notAfter, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign}
 	leaf := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: leafCN, OrganizationalUnit: []string{team}},
-		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
+		NotBefore: notBefore, NotAfter: notAfter, KeyUsage: x509.KeyUsageDigitalSignature,
 		ExtraExtensions: []pkix.Extension{{Id: []int{1, 2, 840, 113635, 100, 6, 1, 14}, Critical: true, Value: []byte{5, 0}}}}
 	sign := func(tmpl, parent *x509.Certificate, pub *rsa.PublicKey, key *rsa.PrivateKey) []byte {
 		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, key)

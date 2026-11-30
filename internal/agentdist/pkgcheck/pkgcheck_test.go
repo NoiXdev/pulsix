@@ -186,6 +186,36 @@ func TestVerifyRefuses(t *testing.T) {
 	}
 }
 
+// TestVerifyEveryFileChecksum: a damaged file anywhere in the package is
+// refused, not only in the Scripts (re-review).
+func TestVerifyEveryFileChecksum(t *testing.T) {
+	c := testChain(t)
+	s := c.Spec(scripts())
+	s.BreakDistributionSum = true
+	if _, err := Verify(pt.Build(s), testAgents, Policy{Team: team, Trust: trustOf(t, c)}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Verify = %v, want ErrInvalid", err)
+	}
+}
+
+// TestVerifyValidNow: a fresh release needs a certificate valid now; a
+// backfill judges it as of its issue (re-review).
+func TestVerifyValidNow(t *testing.T) {
+	from := time.Now().Add(-48 * time.Hour)
+	expired := pt.NewChainValid(t, team, "", "", from, from.Add(24*time.Hour))
+	pkg := pt.Build(expired.Spec(scripts()))
+	tr := trustOf(t, expired)
+	if signed, err := Verify(pkg, testAgents, Policy{Team: team, Trust: tr}); err != nil || !signed {
+		t.Fatalf("backfill = %v, %v", signed, err)
+	}
+	if _, err := Verify(pkg, testAgents, Policy{Team: team, Trust: tr, ValidNow: true}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("fresh release with an expired certificate = %v", err)
+	}
+	c := testChain(t)
+	if _, err := Verify(pt.Build(c.Spec(scripts())), testAgents, Policy{Team: team, Trust: trustOf(t, c), ValidNow: true}); err != nil {
+		t.Fatalf("fresh release = %v", err)
+	}
+}
+
 // FuzzVerify: no input makes the check panic or hang (review finding 6).
 func FuzzVerify(f *testing.F) {
 	c := pt.NewChain(f, team, "", "")

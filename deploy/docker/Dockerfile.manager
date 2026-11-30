@@ -84,13 +84,14 @@ RUN sh scripts/agent-binaries.sh "${VERSION}"
 # (backlog 3.137c): it lands in internal/agentdist/installers, which the
 # rollout page offers, only when pkgcheck proves its scripts carry exactly
 # the darwin agents embedded here and its signature names a Developer ID
-# Installer certificate of the NoiXdev team. An unsigned package (a dry
+# Installer certificate of the NoiXdev team, valid now (the image is built
+# for a fresh release). An unsigned package (a dry
 # run without credentials) is left out, so no unsigned installer is ever
 # offered and rollout stays unavailable.
 RUN CGO_ENABLED=0 go build -trimpath -o /tmp/machosigcheck ./internal/agentdist/cmd/machosigcheck && \
     CGO_ENABLED=0 go build -trimpath -o /tmp/pkgcheck ./internal/agentdist/cmd/pkgcheck && \
     sh scripts/agent-prebuilt.sh --checker /tmp/machosigcheck --tag "${VERSION}" \
-        --pkg-checker /tmp/pkgcheck --installers internal/agentdist/installers \
+        --pkg-checker /tmp/pkgcheck --installers internal/agentdist/installers --pkg-valid-now \
         internal/agentdist/prebuilt internal/agentdist/dist
 # CGO_ENABLED=0 for a fully static binary the distroless "static" base can
 # run with no libc. -trimpath removes this build's absolute source paths

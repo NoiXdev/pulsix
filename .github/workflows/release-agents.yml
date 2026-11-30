@@ -214,6 +214,7 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PREBUILT_RUN_ID: ${{ inputs.prebuilt_run_id }}
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/machosigcheck" ./internal/agentdist/cmd/machosigcheck
           require=""
@@ -221,10 +222,15 @@ jobs:
             require="--require-signed"
           fi
           # The macOS package, when the tag's script knows it (3.137c on).
+          # A release run (not a backfill by run id) also needs the
+          # package's certificate valid now, when the script knows that.
           pkg=""
           if grep -q -- '--installers' scripts/agent-prebuilt.sh; then
             CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/pkgcheck" ./internal/agentdist/cmd/pkgcheck
             pkg="--pkg-checker $RUNNER_TEMP/pkgcheck --installers internal/agentdist/installers"
+            if [ -z "$PREBUILT_RUN_ID" ] && grep -q -- '--pkg-valid-now' scripts/agent-prebuilt.sh; then
+              pkg="$pkg --pkg-valid-now"
+            fi
           fi
           # shellcheck disable=SC2086 # empty or whole flags; no spaces in the paths
           sh scripts/agent-prebuilt.sh $require --checker "$RUNNER_TEMP/machosigcheck" $pkg --tag "$TAG" \

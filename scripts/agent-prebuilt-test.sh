@@ -382,6 +382,14 @@ want_ok
 	bad "the package check was not run as expected: $(cat "$FAKE_PKG_LOG")"
 [ "$(cat "$work/dist/$arm")" = "arm build+signature" ] || bad "did not embed $arm"
 
+case_name=pkg_valid_now
+setup
+with_pkg_set
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers" --pkg-valid-now
+want_ok
+[ "$(cat "$FAKE_PKG_LOG")" = "-team $team -require-signed -valid-now $work/prebuilt/$pkg $work/prebuilt/$intel $work/prebuilt/$arm" ] ||
+	bad "the package check was not asked for a certificate valid now: $(cat "$FAKE_PKG_LOG")"
+
 case_name=pkg_unsigned_not_embedded
 setup
 with_pkg_set
@@ -446,7 +454,8 @@ want_ok
 
 case_name=usage
 for args in "" "--checker $checker --tag $tag onlyone" "--tag $tag a b" "--checker $checker a b" "--bogus a b" \
-	"--checker $checker --tag $tag --installers x a b" "--checker $checker --tag $tag --pkg-checker x a b"; do
+	"--checker $checker --tag $tag --installers x a b" "--checker $checker --tag $tag --pkg-checker x a b" \
+	"--checker $checker --tag $tag --pkg-valid-now a b"; do
 	status=0
 	# shellcheck disable=SC2086 # the argument list is split on purpose
 	out="$("$script" $args 2>&1)" || status=$?
