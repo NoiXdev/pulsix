@@ -90,6 +90,10 @@ describe('TemplateNotifications (backlog 2.72)', () => {
     renderIt(<TemplateNotifications org="acme" templateId="tp1" canWrite />);
     expect(await screen.findByText('Notifications for manual runs')).toBeInTheDocument();
     expect(screen.getByText(/Scheduled and webhook runs follow their schedule's or trigger's notifications/)).toBeInTheDocument();
+    // Fix round 1: the hint names every manual start, approved requests too,
+    // and says a retry's follow-ups keep the retried run's notifications.
+    expect(screen.getByText(/started by hand or by an approved run request/)).toBeInTheDocument();
+    expect(screen.getByText(/A retry's follow-ups keep the notifications of the run it retries/)).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'ops mail on change' }));
     await user.click(screen.getByRole('button', { name: 'Save notifications' }));
     await waitFor(() => expect(put).toEqual({ rules: [{ on: 'change', channels: ['c2'] }] }));
