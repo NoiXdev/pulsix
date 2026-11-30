@@ -249,11 +249,11 @@ func TestWhyNamesTheCause(t *testing.T) {
 }
 
 // TestPairPageNamesThePreviousConnection: an agent whose earlier pairing
-// lapsed (its certificate expired) says so before it is paired again
-// (review finding 10).
+// lapsed (its certificate expired) names it before it is paired again with
+// the same server (review finding 10, owner decision on R20).
 func TestPairPageNamesThePreviousConnection(t *testing.T) {
 	s, _ := newTestService(t, &fakePairer{info: acmeInfo(false)})
-	s.SetPrevious("Old \u202eCorp")
+	s.SetLock(func() *Lock { return &Lock{DisplayName: "Old \u202eCorp", CAFingerprint: testCA} })
 	if body := open(t, s, "").page(); !strings.Contains(body, "was connected to <bdi>Old Corp</bdi> before") {
 		t.Fatalf("paste form lacks the hint:\n%s", body)
 	}

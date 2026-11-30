@@ -13,7 +13,7 @@ func TestRecordRoundTrip(t *testing.T) {
 	if r, err := LoadRecord(dir); r != nil || err != nil {
 		t.Fatalf("absent = %v, %v", r, err)
 	}
-	want := Record{ManagerAddr: "agents.example:8444", ServerName: "grpc.example", Probing: true,
+	want := Record{ManagerAddr: "agents.example:8444", ServerName: "grpc.example", Probing: true, CAFingerprint: testCA,
 		DisplayName: "Acme", RolloutHost: "r.example", PairedAt: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
 	if err := SaveRecord(dir, want); err != nil {
 		t.Fatal(err)

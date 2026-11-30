@@ -50,6 +50,8 @@ type pageView struct {
 	Invalid bool
 	// Previous names a lapsed earlier pairing's organization.
 	Previous string
+	// Forget is the command that forgets it.
+	Forget string
 }
 
 var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
@@ -86,6 +88,8 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <h1>{{.T.Title}}</h1><p>{{.T.Expired}}</p><p><a href="/pair">{{.T.StartAgain}}</a></p>
 {{- else if eq .State "noaccess"}}
 <h1>{{.T.Title}}</h1><p>{{.T.NoAccess}}</p>
+{{- else if eq .State "elsewhere"}}
+<h1>{{.T.Title}}</h1><p class="warn">{{.T.ElsewherePre}}{{if .Previous}}<bdi>{{.Previous}}</bdi>{{else}}{{.T.AnotherOrg}}{{end}}{{.T.ElsewhereMid}}<code>{{.Forget}}</code>{{.T.ElsewherePost}}</p>
 {{- else if eq .State "used"}}
 <h1>{{.T.Title}}</h1><p>{{.T.Used}}</p>
 {{- else if eq .State "busy"}}
@@ -94,7 +98,7 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <h1>{{.T.Title}}</h1><p>{{.T.Enrolled}}</p>
 {{- end}}
 </div></main></body></html>
-{{define "previous"}}{{if .Previous}}<p class="warn">{{.T.PreviousPre}}<bdi>{{.Previous}}</bdi>{{.T.PreviousPost}}</p>{{end}}{{end}}
+{{define "previous"}}{{if and .Previous (ne .State "elsewhere")}}<p class="warn">{{.T.PreviousPre}}<bdi>{{.Previous}}</bdi>{{.T.PreviousPost}}</p>{{end}}{{end}}
 `))
 
 // Handler serves the pairing page (plan R4, R5, R18). It answers only a
@@ -204,6 +208,8 @@ func (s *Service) serveEntry(w http.ResponseWriter, r *http.Request) {
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
 	})
 	switch {
+	case errors.Is(err, ErrPairedElsewhere):
+		s.render(w, r, http.StatusConflict, pageView{State: "elsewhere"})
 	case errors.Is(err, ErrBusy):
 		s.render(w, r, http.StatusTooManyRequests, pageView{State: "busy"})
 	case err != nil:
@@ -269,6 +275,8 @@ func (s *Service) servePaste(w http.ResponseWriter, r *http.Request, cookie, bas
 		s.noSession(w, r)
 	case errors.Is(err, ErrSessionUsed):
 		s.render(w, r, http.StatusConflict, pageView{State: "used"})
+	case errors.Is(err, ErrPairedElsewhere):
+		s.render(w, r, http.StatusConflict, pageView{State: "elsewhere"})
 	case errors.Is(err, ErrInvalidLink):
 		s.render(w, r, http.StatusBadRequest, pageView{Base: base, State: "paste", Invalid: true})
 	case errors.Is(err, ErrEnrolled):
@@ -304,7 +312,10 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, v p
 	_, _ = rand.Read(nb[:])
 	v.Nonce = base64.RawURLEncoding.EncodeToString(nb[:])
 	v.T = textsFor(r)
-	v.Previous = s.Previous()
+	if lk := s.currentLock(); lk != nil {
+		v.Previous = lk.DisplayName
+	}
+	v.Forget = s.opts.ForgetCommand
 	var buf bytes.Buffer
 	if err := pageTmpl.Execute(&buf, v); err != nil {
 		s.opts.Log.Warn("the pairing page could not be rendered", "err", err)

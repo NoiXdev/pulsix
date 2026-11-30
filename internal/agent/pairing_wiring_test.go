@@ -487,20 +487,50 @@ func TestPairedEnrolmentCanBeCancelled(t *testing.T) {
 }
 
 // TestExpiredPairedAgentWaitsAgain: a paired agent whose certificate
-// expired waits to be paired again after a restart, and its page names
-// the organization it was connected to (review finding 10; plan R20).
+// expired waits to be paired again after a restart, but only by the server
+// it was paired with; once the record is forgotten, by any (owner decision
+// on R20, 2026-11-30).
 func TestExpiredPairedAgentWaitsAgain(t *testing.T) {
-	lt := pairingLoopTest(t)
-	lt.withExpiredIdentity()
-	if err := pairing.SaveRecord(lt.dir, pairing.Record{ManagerAddr: "paired.example:8444", DisplayName: "Old Corp"}); err != nil {
-		t.Fatal(err)
-	}
-	l := lt.newPairingLoop(&fakeRollout{})
-	cancel, done := runLoop(t, l)
-	defer stopLoop(t, cancel, done)
-	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() })
-	if l.managerAddr() != "" || l.pairing.Previous() != "Old Corp" {
-		t.Fatalf("manager %q, previous %q", l.managerAddr(), l.pairing.Previous())
+	for name, tc := range map[string]struct {
+		ca     string
+		accept bool
+	}{
+		"same server":               {strings.Repeat("ab", 32), true},
+		"other server":              {strings.Repeat("cd", 32), false},
+		"record from before the CA": {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lt := pairingLoopTest(t)
+			lt.withExpiredIdentity()
+			if err := pairing.SaveRecord(lt.dir, pairing.Record{ManagerAddr: "paired.example:8444", DisplayName: "Old Corp", CAFingerprint: tc.ca}); err != nil {
+				t.Fatal(err)
+			}
+			l := lt.newPairingLoop(newFakeRollout(newTestCA(t), false))
+			cancel, done := runLoop(t, l)
+			defer stopLoop(t, cancel, done)
+			waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() })
+			if l.managerAddr() != "" {
+				t.Fatalf("manager %q", l.managerAddr())
+			}
+			secret, err := l.pairing.Grant(pairingLink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, _, err := l.pairing.Redeem(secret)
+			if tc.accept != (err == nil) || (!tc.accept && !errors.Is(err, pairing.ErrPairedElsewhere)) {
+				t.Fatalf("Redeem = %v, accept %v", err, tc.accept)
+			}
+			if tc.accept {
+				return
+			}
+			// --forget removes the record: the next link is taken at once.
+			if err := os.Remove(filepath.Join(lt.dir, pairing.RecordFile)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := l.pairing.Submit(session, pairingLink); err != nil {
+				t.Fatalf("after forgetting = %v", err)
+			}
+		})
 	}
 }
 

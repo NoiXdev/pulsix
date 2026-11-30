@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -66,7 +67,7 @@ func (l *Loop) newPairing() {
 		l.handoffPath, l.handoffAllow = pairing.DefaultHandoffSocket, pairing.ConsoleUserOrRoot
 	}
 	l.pairing = pairing.New(l.pairer, pairing.Options{
-		Now: l.now, Log: l.log,
+		Now: l.now, Log: l.log, ForgetCommand: forgetCommand(),
 		PageURL: func() string { return l.statusPage.LoopbackURL() },
 	})
 }
@@ -109,7 +110,10 @@ func (l *Loop) restorePairing(id *Identity) error {
 	case err != nil && valid:
 		return fmt.Errorf("%w: %v", ErrSetupFailed, err)
 	case err != nil:
-		l.log.Warn("the pairing record is unreadable; the agent waits to be paired again", "err", err)
+		// Unreadable: strict, like a record without a CA (owner decision
+		// on R20): only pair --forget opens the device again.
+		l.log.Warn("the pairing record is unreadable; the device pairs again only after pair --forget", "err", err)
+		l.pairing.SetLock(l.lapsedLock)
 		return nil
 	case rec == nil && valid:
 		return fmt.Errorf("%w: an agent identity exists in %s but no manager address: set %s, or remove the identity files to pair again",
@@ -117,14 +121,39 @@ func (l *Loop) restorePairing(id *Identity) error {
 	case rec == nil:
 		return nil
 	case !valid:
-		// Its certificate lapsed: it waits to be paired again, and the
-		// page names where it was connected (plan R20).
-		l.log.Warn("this device's earlier connection has expired; it waits to be paired again", "previous", rec.DisplayName)
-		l.pairing.SetPrevious(rec.DisplayName)
+		// Its certificate lapsed: it waits to be paired again, by the
+		// server it was paired with only, until an administrator forgets
+		// the pairing (owner decision on R20, 2026-11-30).
+		l.log.Warn("this device's earlier connection has expired; it waits to be paired again by the same server",
+			"previous", rec.DisplayName, "same_ca_only", rec.CAFingerprint != "")
+		l.pairing.SetLock(l.lapsedLock)
 		return nil
 	}
 	l.usePairing(*rec)
 	return nil
+}
+
+// lapsedLock reads the lapsed pairing's lock from the record each time,
+// so pair --forget, which removes it, lifts the lock at once.
+func (l *Loop) lapsedLock() *pairing.Lock {
+	rec, err := pairing.LoadRecord(l.cfg.DataDir)
+	switch {
+	case err != nil:
+		return &pairing.Lock{}
+	case rec == nil:
+		return nil
+	}
+	return &pairing.Lock{DisplayName: rec.DisplayName, CAFingerprint: rec.CAFingerprint}
+}
+
+// forgetCommand is the command the page shows for forgetting a lapsed
+// pairing: this binary's own path, which a Mac does not have on PATH.
+func forgetCommand() string {
+	exe, err := os.Executable()
+	if err != nil || strings.ContainsAny(exe, " \t'\"") {
+		return "sudo pulsix-agent pair --forget"
+	}
+	return "sudo " + exe + " pair --forget"
 }
 
 // usePairing points the agent at a pairing's manager and applies its

@@ -86,6 +86,9 @@ type Options struct {
 	// ("http://127.0.0.1:8742"), "" while no page is served. The hand-off
 	// answers with it.
 	PageURL func() string
+	// ForgetCommand is what an administrator runs to forget a lapsed
+	// pairing, as the page shows it.
+	ForgetCommand string
 }
 
 type request struct {
@@ -117,9 +120,8 @@ type Service struct {
 	grants     map[string]grant
 	sessions   map[string]*session
 	grantTimes []time.Time
-	// previous names the organization an earlier, lapsed pairing
-	// connected to ("" for none).
-	previous string
+	// lockSrc reads a lapsed pairing's lock (SetLock).
+	lockSrc func() *Lock
 }
 
 // New builds the service, inactive until SetActive(true).
@@ -132,6 +134,9 @@ func New(p Pairer, opts Options) *Service {
 	}
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
+	}
+	if opts.ForgetCommand == "" {
+		opts.ForgetCommand = "sudo pulsix-agent pair --forget"
 	}
 	if opts.PageURL == nil {
 		opts.PageURL = func() string { return "" }
@@ -150,20 +155,42 @@ func (s *Service) SetActive(on bool) {
 	s.active = on
 }
 
-// SetPrevious names the organization a lapsed earlier pairing connected
-// this device to (its certificate expired); the page says so before the
-// device is paired again (plan R20).
-func (s *Service) SetPrevious(displayName string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.previous = CleanDisplayName(displayName)
+// Lock is what a lapsed earlier pairing left behind (owner decision on
+// R20, 2026-11-30): the organization's name and its server's CA. Only a
+// link of that CA is taken; a Lock without a CA (a record from before the
+// CA was kept, or an unreadable one) takes none until the record is
+// forgotten.
+type Lock struct {
+	DisplayName   string
+	CAFingerprint string
 }
 
-// Previous is what SetPrevious recorded.
-func (s *Service) Previous() string {
+// ErrPairedElsewhere: the device still belongs to the server it was
+// paired with, and the link names another.
+var ErrPairedElsewhere = errors.New("this device belongs to another server until its pairing is forgotten")
+
+// SetLock installs where the lapsed pairing is read from; src is asked on
+// every use, so removing the record (pair --forget) lifts it at once. A
+// nil src, or one that answers nil, means no lock.
+func (s *Service) SetLock(src func() *Lock) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.previous
+	s.lockSrc = src
+}
+
+// currentLock is the lock now, nil for none. It reads outside s.mu.
+func (s *Service) currentLock() *Lock {
+	s.mu.Lock()
+	src := s.lockSrc
+	s.mu.Unlock()
+	if src == nil {
+		return nil
+	}
+	lk := src()
+	if lk != nil {
+		lk.DisplayName = CleanDisplayName(lk.DisplayName)
+	}
+	return lk
 }
 
 // Active reports whether the agent awaits pairing.
@@ -187,6 +214,9 @@ func (s *Service) Submit(session, raw string) (string, error) {
 	l, err := ParseLink(raw)
 	if err != nil {
 		return "", err
+	}
+	if lk := s.currentLock(); lk != nil && (lk.CAFingerprint == "" || lk.CAFingerprint != l.CAFingerprint) {
+		return "", ErrPairedElsewhere
 	}
 	id, err := s.newID()
 	if err != nil {
@@ -335,6 +365,7 @@ func (s *Service) exchange(id string, l Link, asked Info) {
 		// link must still allow it (owner decision 1).
 		Probing:     asked.ProbingAllowed && ex.ProbingAllowed,
 		DisplayName: asked.DisplayName, RolloutHost: l.Host(), PairedAt: s.opts.Now(),
+		CAFingerprint: l.CAFingerprint,
 	}}
 	select {
 	case s.results <- res:

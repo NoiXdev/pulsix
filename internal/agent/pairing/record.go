@@ -20,12 +20,17 @@ const RecordFile = "pairing.json"
 // hosts (owner decision 1). Written before enrolment, so an identity never
 // exists without its manager address.
 type Record struct {
-	ManagerAddr string    `json:"manager_addr"`
-	ServerName  string    `json:"server_name,omitempty"`
-	Probing     bool      `json:"probing"`
-	DisplayName string    `json:"display_name"`
-	RolloutHost string    `json:"rollout_host"`
-	PairedAt    time.Time `json:"paired_at"`
+	ManagerAddr string `json:"manager_addr"`
+	ServerName  string `json:"server_name,omitempty"`
+	Probing     bool   `json:"probing"`
+	DisplayName string `json:"display_name"`
+	RolloutHost string `json:"rollout_host"`
+	// CAFingerprint is the paired server's CA (owner decision on R20): a
+	// device whose connection lapsed pairs again only with it. Records
+	// written before it was kept have none, and then pair again only
+	// after a local reset (pulsix-agent pair --forget).
+	CAFingerprint string    `json:"ca_fingerprint,omitempty"`
+	PairedAt      time.Time `json:"paired_at"`
 }
 
 // LoadRecord reads the record in dir; no file is (nil, nil).

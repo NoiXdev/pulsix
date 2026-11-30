@@ -39,6 +39,10 @@
 //	                   refused ("error <code>"). Without --stdin it opens the
 //	                   paste form. The URL-handler app runs it as the
 //	                   logged-in user.
+//	pulsix-agent pair --forget
+//	                   (root) remove the pairing record of a device whose
+//	                   connection lapsed, so it can be paired with another
+//	                   server (owner decision on R20).
 //
 // Exit codes: 2 on a configuration error (the operator must act — a bad
 // config value, a missing token where none is on disk, a refused
@@ -58,6 +62,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -105,6 +111,9 @@ func run(args, env []string) int {
 // file, load the env file, load the configuration, run the loop until ctx
 // ends and map the outcome to the exit code.
 func runWithContext(ctx context.Context, args, env []string) int {
+	if len(args) == 2 && args[0] == "pair" && args[1] == "--forget" {
+		return runForget(env, os.Geteuid(), os.Stdout, identityValid)
+	}
 	if len(args) > 0 && args[0] == "pair" {
 		return runPair(ctx, args[1:], os.Stdin, os.Stdout, pairing.DefaultHandoffSocket)
 	}
@@ -202,6 +211,51 @@ func runPair(ctx context.Context, args []string, stdin io.Reader, out io.Writer,
 	}
 	_, _ = fmt.Fprintln(out, "open", url)
 	return 0
+}
+
+// runForget is `pair --forget`: root removes the pairing record a lapsed
+// pairing left, after which the device takes any server's link (owner
+// decision on R20, 2026-11-30). A connected device keeps its record: it
+// would no longer know where to connect.
+func runForget(env []string, euid int, out io.Writer, connected func(dataDir string) bool) int {
+	if euid != 0 {
+		_, _ = fmt.Fprintln(out, "pulsix-agent: pair --forget must run as root (sudo)")
+		return 1
+	}
+	dir := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "PULSIX_DATA_DIR="); ok {
+			dir = v
+		}
+	}
+	if dir == "" {
+		dir = agent.DefaultDataDir(runtime.GOOS, os.Getenv("ProgramData"))
+	}
+	if connected(dir) {
+		_, _ = fmt.Fprintln(out, "pulsix-agent: this device is connected; pair --forget is for a device whose connection has expired")
+		return 1
+	}
+	rec, err := pairing.LoadRecord(dir)
+	name := "an unreadable record"
+	switch {
+	case err == nil && rec == nil:
+		_, _ = fmt.Fprintln(out, "pulsix-agent: nothing to forget; this device takes a link from any server")
+		return 0
+	case err == nil:
+		name = rec.DisplayName
+	}
+	if err := os.Remove(filepath.Join(dir, pairing.RecordFile)); err != nil {
+		_, _ = fmt.Fprintln(out, "pulsix-agent: remove the pairing record:", err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(out, "pulsix-agent: forgot the pairing with %s; this device now takes a link from any server\n", name)
+	return 0
+}
+
+// identityValid reports a valid agent identity in dir.
+func identityValid(dir string) bool {
+	id, err := agent.LoadIdentity(dir)
+	return err == nil && id.Valid(time.Now())
 }
 
 // logRingLines is how many log lines the status page shows.
