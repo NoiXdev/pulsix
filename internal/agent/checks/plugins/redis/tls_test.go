@@ -1,8 +1,11 @@
 package redis
 
 import (
+	"bufio"
 	"crypto/tls"
 	"crypto/x509"
+	"io"
+	"net"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -164,4 +167,77 @@ func TestTLSClientCertificate(t *testing.T) {
 		obs := collect(t, pl, map[string]string{"tls": "true", "tls_cert": cert, "tls_key": otherKey})
 		mustErr(t, obs, "redis.up", "redis: secret field `tls_key` does not match `tls_cert`")
 	})
+}
+
+// serveDropAfterHandshake starts a TLS server that completes each
+// handshake and then resets the connection without a word: what a client
+// sees on Windows when a TLS 1.3 server rejects its certificate, since the
+// reset discards the server's alert before the client reads it. With
+// partial set it instead reads the command, sends partial, ends its side
+// with close_notify and waits for the client to hang up, so nothing is
+// reset and the client reads every byte.
+func serveDropAfterHandshake(t *testing.T, cfg *tls.Config, partial string) *server {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &server{l: l}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer func() { _ = c.Close() }()
+				tc := tls.Server(c, cfg)
+				if partial == "" {
+					_ = tc.Handshake()
+					_ = c.(*net.TCPConn).SetLinger(0)
+					return
+				}
+				if s.readCommand(bufio.NewReader(tc)) != nil {
+					return
+				}
+				if _, err := io.WriteString(tc, partial); err != nil {
+					return
+				}
+				_ = tc.CloseWrite()
+				_, _ = io.Copy(io.Discard, tc)
+			}()
+		}
+	}()
+	return s
+}
+
+func TestTLSDropAfterTheHandshake(t *testing.T) {
+	p := newPKI(t)
+	tests := []struct {
+		name       string
+		maxVersion uint16
+		clientAuth tls.ClientAuthType
+		sent       string
+		want       string
+	}{
+		// TLS 1.3 sends the client's certificate after the client considers
+		// the handshake done: the server's verdict comes with the first reply.
+		{"TLS 1.3 after a certificate request", tls.VersionTLS13, tls.RequestClientCert, "", "TLS handshake failed"},
+		{"TLS 1.3 without a certificate request", tls.VersionTLS13, tls.NoClientCert, "", "connection failed"},
+		// Part of a reply: the server took the certificate.
+		{"TLS 1.3 after part of a reply", tls.VersionTLS13, tls.RequestClientCert, "$100\r\nused_memory", "connection failed"},
+		// TLS 1.2's server Finished already accepted the certificate.
+		{"TLS 1.2 after a certificate request", tls.VersionTLS12, tls.RequestClientCert, "", "connection failed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := p.serverConfig()
+			cfg.MaxVersion = tc.maxVersion
+			cfg.ClientAuth = tc.clientAuth
+			s := serveDropAfterHandshake(t, cfg, tc.sent)
+			pl, _ := newTestPlugin()
+			mustDown(t, collect(t, pl, fieldsFor(s, map[string]string{"tls": "true", "tls_ca": p.caPath})), tc.want)
+		})
+	}
 }

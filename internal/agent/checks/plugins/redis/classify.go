@@ -17,5 +17,8 @@ func classify(err error) string {
 	if errors.Is(err, errProtocol) {
 		return "unexpected server response"
 	}
+	if errors.Is(err, errCertRejected) {
+		return "TLS handshake failed"
+	}
 	return dbcheck.Classify(err)
 }
