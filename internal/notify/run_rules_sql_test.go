@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/notify"
 )
 
@@ -68,5 +69,181 @@ func TestReplaceRulesOnADeletedOwner(t *testing.T) {
 	}
 	if _, err := w.svc.SetTemplateRules(scoped, w.org, uuid.Must(uuid.NewV7()), rule); !errors.Is(err, notify.ErrNotFound) {
 		t.Fatalf("a missing template = %v, want ErrNotFound", err)
+	}
+}
+
+// runOwners extends the outbox world (schedule rules: failure → A and B,
+// change → B) with a trigger and two more channels: the template's rules
+// send failure and success to C (and failure to the disabled channel), the
+// trigger's send failure to D.
+type runOwners struct {
+	*outboxWorld
+	trigger, tmpl uuid.UUID
+	chC, chD      notify.Channel
+}
+
+func newRunOwners(t *testing.T, slug string) *runOwners {
+	t.Helper()
+	w := &runOwners{outboxWorld: newOutboxWorld(t, slug)}
+	w.trigger, w.tmpl = w.seedTrigger(t, "deploy hook"), w.rootTemplate(t)
+	w.chC, w.chD = seedChannel(t, w.d, w.org), seedChannel(t, w.d, w.org)
+	scoped := db.WithOrgScope(ctx, w.org)
+	if _, err := w.svc.SetTemplateRules(scoped, w.org, w.tmpl, []notify.Rule{
+		{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chC.ID, w.chDisabled.ID}},
+		{On: notify.CategorySuccess, Channels: []uuid.UUID{w.chC.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.SetTriggerRules(scoped, w.org, w.trigger, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chD.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func (w *runOwners) run(trigger string, ref *uuid.UUID, status jobs.Status, check bool) jobs.RunGroupResult {
+	first := uuid.Must(uuid.NewV7())
+	return jobs.RunGroupResult{
+		OrgID: w.org, GroupID: uuid.Must(uuid.NewV7()), FirstJobID: first, TemplateID: &w.tmpl, Trigger: trigger, TriggerRef: ref,
+		Status: status, Jobs: 1, Hosts: 2, HostsFailed: 1, CheckMode: check,
+	}
+}
+
+func channelsOf(got []queued) []uuid.UUID {
+	out := make([]uuid.UUID, len(got))
+	for i, q := range got {
+		out[i] = q.channel
+	}
+	return out
+}
+
+// queuedFor is what group's run.finished queued. Deliveries share the
+// fixed clock's created_at, so the world's queued() order is by channel,
+// not by insertion; selecting by event key keeps each run's own.
+func (w *runOwners) queuedFor(t *testing.T, group uuid.UUID) []queued {
+	t.Helper()
+	var out []queued
+	for _, q := range w.queued(t) {
+		if q.key == "run:"+group.String() {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// TestRunGroupFinishedPicksOneOwner (backlog 2.72, ruling R1): a run is
+// reported under exactly one rule set, chosen by how it started — a manual
+// run (a retry too) under its template's, a webhook run under its
+// trigger's, a scheduled run under its schedule's — never two at once.
+func TestRunGroupFinishedPicksOneOwner(t *testing.T) {
+	w := newRunOwners(t, "run-owners")
+
+	manual := w.run(jobs.TriggerManual, nil, jobs.StatusFailed, false)
+	w.finish(t, manual)
+	w.finish(t, manual) // a retried finish queues nothing new
+	got := w.queuedFor(t, manual.GroupID)
+	if len(got) != 1 || got[0].channel != w.chC.ID {
+		t.Fatalf("manual run queued %v, want C once", channelsOf(got))
+	}
+	ev := got[0].ev
+	if ev.Kind != notify.EventRunFinished || ev.Schedule != nil || ev.Trigger != nil || ev.Template == nil || ev.Template.Name != "patch-all" ||
+		ev.Run == nil || ev.Run.Trigger != "manual" || ev.URL != "https://pulsix.example.test/o/run-owners/runs/"+manual.FirstJobID.String() {
+		t.Fatalf("manual event = %+v", ev)
+	}
+
+	hook := w.run(jobs.TriggerWebhook, &w.trigger, jobs.StatusFailed, false)
+	w.finish(t, hook)
+	got = w.queuedFor(t, hook.GroupID)
+	if len(got) != 1 || got[0].channel != w.chD.ID {
+		t.Fatalf("webhook run queued %v, want D only", channelsOf(got))
+	}
+	if ev := got[0].ev; ev.Trigger == nil || ev.Trigger.ID != w.trigger || ev.Trigger.Name != "deploy hook" || ev.Schedule != nil ||
+		ev.Template.Name != "patch-all" || ev.Run.Trigger != "webhook" {
+		t.Fatalf("webhook event = %+v", ev)
+	}
+
+	sched := w.run(jobs.TriggerSchedule, &w.schedule, jobs.StatusFailed, false)
+	w.finish(t, sched)
+	got = w.queuedFor(t, sched.GroupID)
+	if len(got) != 2 {
+		t.Fatalf("scheduled run queued %v, want A and B only", channelsOf(got))
+	}
+	for _, q := range got {
+		if q.channel != w.chA.ID && q.channel != w.chB.ID {
+			t.Fatalf("scheduled run queued %v, want A and B only", channelsOf(got))
+		}
+	}
+	if ev := got[0].ev; ev.Schedule == nil || ev.Trigger != nil || ev.Run.Trigger != "schedule" {
+		t.Fatalf("scheduled event = %+v", ev)
+	}
+
+	// A success reaches the template's success channel; a webhook success
+	// reaches nobody (the trigger listens to failures only).
+	ok := w.run(jobs.TriggerManual, nil, jobs.StatusSucceeded, false)
+	w.finish(t, ok)
+	if got := w.queuedFor(t, ok.GroupID); len(got) != 1 || got[0].channel != w.chC.ID || got[0].ev.Run.Result != "succeeded" {
+		t.Fatalf("manual success queued %v, want C", channelsOf(got))
+	}
+	before := len(w.queued(t))
+	w.finish(t, w.run(jobs.TriggerWebhook, &w.trigger, jobs.StatusSucceeded, false))
+	// A manual group without a template (a connection test) and a webhook
+	// group without a trigger reference queue nothing.
+	noTemplate := w.run(jobs.TriggerManual, nil, jobs.StatusFailed, false)
+	noTemplate.TemplateID = nil
+	w.finish(t, noTemplate)
+	w.finish(t, w.run(jobs.TriggerWebhook, nil, jobs.StatusFailed, false))
+	if after := len(w.queued(t)); after != before {
+		t.Fatalf("queued %d more, want none", after-before)
+	}
+}
+
+// TestRunGroupFinishedIgnoresDryRunsOfEveryOwner (R3): a dry run notifies
+// nobody under a template's or a trigger's rules either.
+func TestRunGroupFinishedIgnoresDryRunsOfEveryOwner(t *testing.T) {
+	w := newRunOwners(t, "run-owners-dry")
+	w.finish(t, w.run(jobs.TriggerManual, nil, jobs.StatusFailed, true))
+	w.finish(t, w.run(jobs.TriggerWebhook, &w.trigger, jobs.StatusFailed, true))
+	if got := w.queued(t); len(got) != 0 {
+		t.Fatalf("dry runs queued %v", channelsOf(got))
+	}
+}
+
+// TestOutboxNotifiesChainedRunUnderRootTriggerAndTemplate (R5): a
+// follow-up reports under its chain root's owner — the trigger of a
+// webhook root, the root template of a manual one.
+func TestOutboxNotifiesChainedRunUnderRootTriggerAndTemplate(t *testing.T) {
+	w := newRunOwners(t, "run-owners-chain")
+	hookGroup, manualGroup := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	_, hookFollow, hookParent := w.seedFollowUp(t, "restart-services", "webhook", &w.trigger, w.tmpl, &hookGroup)
+	_, manualFollow, manualParent := w.seedFollowUp(t, "smoke-test", "manual", nil, w.tmpl, &manualGroup)
+
+	w.finish(t, w.chained(hookGroup, hookParent, hookFollow, jobs.StatusFailed))
+	got := w.queuedFor(t, hookGroup)
+	if len(got) != 1 || got[0].channel != w.chD.ID {
+		t.Fatalf("webhook chain queued %v, want D", channelsOf(got))
+	}
+	if ev := got[0].ev; ev.Trigger == nil || ev.Trigger.Name != "deploy hook" || ev.Template.ID != hookFollow || ev.Template.Name != "restart-services" ||
+		ev.FollowUpOf == nil || ev.FollowUpOf.Name != "patch-all" || ev.Run.Trigger != "webhook" || ev.Schedule != nil {
+		t.Fatalf("webhook chain event = %+v", ev)
+	}
+
+	w.finish(t, w.chained(manualGroup, manualParent, manualFollow, jobs.StatusFailed))
+	got = w.queuedFor(t, manualGroup)
+	if len(got) != 1 || got[0].channel != w.chC.ID {
+		t.Fatalf("manual chain queued %v, want C", channelsOf(got))
+	}
+	if ev := got[0].ev; ev.Trigger != nil || ev.Template.Name != "smoke-test" || ev.FollowUpOf == nil || ev.FollowUpOf.Name != "patch-all" || ev.Run.Trigger != "manual" {
+		t.Fatalf("manual chain event = %+v", ev)
+	}
+
+	// The root trigger deleted (its rules go with it): nothing.
+	if _, err := w.d.Pool().Exec(ctx, `DELETE FROM job_triggers WHERE id = $1`, w.trigger); err != nil {
+		t.Fatal(err)
+	}
+	group := uuid.Must(uuid.NewV7())
+	_, follow, parent := w.seedFollowUp(t, "late", "webhook", &w.trigger, w.tmpl, &group)
+	w.finish(t, w.chained(group, parent, follow, jobs.StatusFailed))
+	w.finish(t, w.run(jobs.TriggerWebhook, &w.trigger, jobs.StatusFailed, false))
+	if got := w.queued(t); len(got) != 2 {
+		t.Fatalf("a deleted trigger queued %d more", len(got)-2)
 	}
 }
