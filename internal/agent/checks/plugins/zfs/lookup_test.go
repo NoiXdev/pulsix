@@ -2,6 +2,7 @@ package zfs
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,7 +21,7 @@ func asRootLocator(found map[string]string) locator {
 		},
 		safe: func(p string) error {
 			if strings.HasPrefix(p, "/usr/local/") {
-				return &rootpath.UnsafeError{Path: "/usr/local/sbin", Reason: "is owned by uid 501, not by root"}
+				return &rootpath.UnsafeError{Path: "/usr/local/sbin", Reason: "owned by uid 501, not by root"}
 			}
 			return nil
 		},
@@ -49,5 +50,24 @@ func TestFindAsRootRefusesAnUnsafeProgram(t *testing.T) {
 	// Nothing found at all is still errNotFound.
 	if _, err := asRootLocator(nil).find("zpool"); !errors.Is(err, errNotFound) {
 		t.Fatalf("nothing found: %v", err)
+	}
+}
+
+// TestLocatorDarwinHelperDir: on a Mac the agent's helper directory is
+// tried first; elsewhere it is not asked.
+func TestLocatorDarwinHelperDir(t *testing.T) {
+	for goos, first := range map[string]string{"darwin": "/Library/PulsixAgent/bin/zpool", "linux": "/usr/sbin/zpool"} {
+		var asked []string
+		l := locator{goos: goos, lookPath: func(name string) (string, error) {
+			asked = append(asked, name)
+			return "", errors.New("not found")
+		}}
+		_, _ = l.find("zpool")
+		if len(asked) == 0 || asked[0] != first {
+			t.Errorf("%s: asked %q, want %s first", goos, asked, first)
+		}
+		if goos == "linux" && slices.Contains(asked, "/Library/PulsixAgent/bin/zpool") {
+			t.Errorf("linux asked the Mac helper directory: %q", asked)
+		}
 	}
 }

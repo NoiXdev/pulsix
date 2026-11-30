@@ -100,6 +100,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"slices"
 	"time"
 
@@ -141,7 +142,7 @@ type zfsPlugin struct {
 func New() checks.Plugin {
 	return zfsPlugin{
 		hasZFS: zfsLoaded,
-		run:    execRunner{find: locator{lookPath: exec.LookPath, safe: rootpath.ForProcess()}.find, busy: newInflight()},
+		run:    execRunner{find: locator{goos: runtime.GOOS, lookPath: exec.LookPath, safe: rootpath.ForProcess()}.find, busy: newInflight()},
 		now:    time.Now,
 		scrubs: newScrubMemory(),
 	}

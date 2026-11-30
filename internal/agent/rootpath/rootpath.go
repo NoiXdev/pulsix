@@ -27,6 +27,14 @@ import (
 	"os"
 )
 
+// DarwinHelperDir is the directory on a Mac where helpers a root agent
+// runs (smartctl, the ZFS programs) may be put when the system has none
+// in a root-only place (a Homebrew prefix belongs to its user). The
+// agent's installer makes it root:wheel 0755; the helpers' locators try
+// it first, and what is found there passes Check like any other
+// candidate.
+const DarwinHelperDir = "/Library/PulsixAgent/bin"
+
 // ErrUnsafe is what an UnsafeError matches (errors.Is).
 var ErrUnsafe = errors.New("not root-only")
 

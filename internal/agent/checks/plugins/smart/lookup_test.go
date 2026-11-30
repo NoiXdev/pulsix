@@ -17,7 +17,7 @@ func TestSmartctlCandidates(t *testing.T) {
 		want []string
 	}{
 		{"linux", nil, unix},
-		{"darwin", nil, unix},
+		{"darwin", nil, append([]string{"/Library/PulsixAgent/bin/smartctl"}, unix...)},
 		{"windows", nil, []string{`C:\Program Files\smartmontools\bin\smartctl.exe`}},
 		{"windows", map[string]string{"ProgramFiles": `C:\Program Files`}, []string{`C:\Program Files\smartmontools\bin\smartctl.exe`}},
 		{"windows", map[string]string{"ProgramFiles": `D:\Apps\`}, []string{`D:\Apps\smartmontools\bin\smartctl.exe`}},
@@ -114,7 +114,7 @@ func TestFindSmartctlAsRoot(t *testing.T) {
 	unsafe := func(p string) error {
 		for _, dir := range []string{"/opt/homebrew", "/usr/local/bin", "/home"} {
 			if strings.HasPrefix(p, dir+"/") {
-				return &rootpath.UnsafeError{Path: dir, Reason: "is owned by uid 501, not by root"}
+				return &rootpath.UnsafeError{Path: dir, Reason: "owned by uid 501, not by root"}
 			}
 		}
 		return nil
@@ -126,6 +126,7 @@ func TestFindSmartctlAsRoot(t *testing.T) {
 		want     string // a path, or the error's text
 		wantErr  bool
 	}{
+		{"the agent's helper directory first", "", []string{"/opt/homebrew/sbin/smartctl", "/Library/PulsixAgent/bin/smartctl"}, "/Library/PulsixAgent/bin/smartctl", false},
 		{"homebrew skipped for macports", "", []string{"/opt/homebrew/sbin/smartctl", "/opt/local/sbin/smartctl"}, "/opt/local/sbin/smartctl", false},
 		{"homebrew skipped for a safe PATH entry", "/usr/bin/smartctl", []string{"/opt/homebrew/bin/smartctl", "smartctl"}, "/usr/bin/smartctl", false},
 		{"safe standard location first as before", "", []string{"/usr/sbin/smartctl", "/opt/homebrew/bin/smartctl"}, "/usr/sbin/smartctl", false},

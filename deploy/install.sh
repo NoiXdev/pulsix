@@ -150,6 +150,8 @@ Darwin)
 	DATA_DIR="/Library/Application Support/Pulsix"
 	ENV_FILE="$DATA_DIR/agent.env"
 	LOG_DIR="/Library/Logs/Pulsix"
+	HELPER_PARENT="/Library/PulsixAgent"
+	HELPER_DIR="/Library/PulsixAgent/bin"
 	LAUNCHD_LABEL="dev.noix.pulsix-agent"
 	PLIST_PATH="/Library/LaunchDaemons/$LAUNCHD_LABEL.plist"
 	;;
@@ -416,6 +418,15 @@ Darwin)
 	mkdir -p "$LOG_DIR"
 	chown root:wheel "$LOG_DIR"
 	chmod 700 "$LOG_DIR"
+
+	# Helpers the agent runs as root (smartctl, the ZFS programs) may be
+	# copied here when the Mac has none in a root-only place: the agent
+	# looks here first and runs only what root alone can change, so the
+	# directory and its parent are root:wheel 0755 on every install. The
+	# uninstall leaves it, with whatever an administrator put in it.
+	mkdir -p "$HELPER_DIR"
+	chown root:wheel "$HELPER_PARENT" "$HELPER_DIR"
+	chmod 755 "$HELPER_PARENT" "$HELPER_DIR"
 
 	# The plist is written verbatim, like the systemd unit.
 	cat > "$PLIST_PATH" <<'PULSIX_PLIST_EOF'

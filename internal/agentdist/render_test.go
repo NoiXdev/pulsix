@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 func renderReal(t *testing.T) string {
@@ -72,6 +75,13 @@ func TestInstallScriptKnowsDarwin(t *testing.T) {
 		`PULSIX_OS="darwin"`,
 		"$BASE_URL/agents/bin/$PULSIX_OS/$PULSIX_ARCH",
 		"unsupported system",
+		// The root-only directory a root agent searches for helpers
+		// (backlog 7.125), made root:wheel 0755 on every install.
+		`HELPER_DIR="` + rootpath.DarwinHelperDir + `"`,
+		`HELPER_PARENT="` + path.Dir(rootpath.DarwinHelperDir) + `"`,
+		`mkdir -p "$HELPER_DIR"`,
+		`chown root:wheel "$HELPER_PARENT" "$HELPER_DIR"`,
+		`chmod 755 "$HELPER_PARENT" "$HELPER_DIR"`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the rendered installer must contain %q", want)

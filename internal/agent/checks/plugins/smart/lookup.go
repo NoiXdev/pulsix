@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 var errNotFound = errors.New("smartctl not found; install smartmontools")
@@ -27,7 +29,9 @@ type locator struct {
 }
 
 // candidates lists the standard install locations in the order they are
-// tried: the distribution packages (/usr/sbin), a source build
+// tried: on a Mac first the agent's own helper directory
+// (rootpath.DarwinHelperDir, root-only by the installer), then the
+// distribution packages (/usr/sbin), a source build
 // (/usr/local/sbin), Homebrew on Apple silicon and Intel Macs, MacPorts
 // (root-owned /opt/local, so a root agent on a Mac can use it), and on
 // Windows the installer's directory under %ProgramFiles%.
@@ -39,7 +43,11 @@ func (l locator) candidates() []string {
 		}
 		return []string{strings.TrimRight(pf, `\`) + `\smartmontools\bin\smartctl.exe`}
 	}
-	return []string{
+	var own []string
+	if l.goos == "darwin" {
+		own = []string{rootpath.DarwinHelperDir + "/smartctl"}
+	}
+	return append(own,
 		"/usr/sbin/smartctl",
 		"/usr/local/sbin/smartctl",
 		"/opt/homebrew/sbin/smartctl",
@@ -47,7 +55,7 @@ func (l locator) candidates() []string {
 		"/usr/local/bin/smartctl",
 		"/opt/local/sbin/smartctl",
 		"/opt/local/bin/smartctl",
-	}
+	)
 }
 
 // find returns the smartctl to run: the first standard location that holds
