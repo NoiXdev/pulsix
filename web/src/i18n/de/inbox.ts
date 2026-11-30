@@ -95,8 +95,13 @@ export const deInbox: Messages['inbox'] = {
         sent: 'Gesendet',
         failed: 'Fehlgeschlagen',
         skipped: 'Nicht gesendet',
+        cancelled: 'Abgebrochen',
       },
-      skippedHint: 'Nicht gesendet, weil du nicht mehr sehen kannst, worum es ging.',
+      hints: {
+        skipped: 'Nicht gesendet, weil du nicht mehr sehen kannst, worum es ging.',
+        cancelled: 'Nicht gesendet, weil du diese E-Mail ausgeschaltet hast, bevor sie verschickt wurde.',
+      },
+      hiddenSubject: 'Eine Benachrichtigung, die du nicht mehr sehen kannst',
     },
   },
 };

@@ -94,8 +94,13 @@ export const enInbox = {
         sent: 'Sent',
         failed: 'Failed',
         skipped: 'Not sent',
+        cancelled: 'Cancelled',
       } as Record<string, string>,
-      skippedHint: 'Not sent because you can no longer see what it was about.',
+      hints: {
+        skipped: 'Not sent because you can no longer see what it was about.',
+        cancelled: 'Not sent because you turned this e-mail off before it went.',
+      } as Record<string, string>,
+      hiddenSubject: 'A notification you can no longer see',
     },
   },
 };

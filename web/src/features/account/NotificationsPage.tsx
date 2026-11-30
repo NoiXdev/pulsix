@@ -29,7 +29,8 @@ const WHOLE_ORG = '';
  * comes from. Delivery kinds this installation does not deliver are not
  * shown (R4). A kind that cannot deliver right now — e-mail without the
  * installation's mail settings — is shown, says so and stays off (4.44b
- * R6); with e-mail delivered, the person's recent e-mails are listed below.
+ * R6): only "on" is locked, so a person can still turn a cell off or back
+ * to inherit (fix round 1, F6); with e-mail delivered, the person's recent e-mails are listed below.
  * Each change saves at once.
  */
 export function NotificationsPage() {
@@ -151,12 +152,12 @@ export function NotificationsPage() {
                             label={s.kinds[kind]}
                             accessibleLabel={`${s.kinds[kind]}: ${s.events[event as keyof typeof s.events]}`}
                             options={[
-                              { value: 'on', label: s.values.on },
+                              { value: 'on', label: s.values.on, disabled: notReady.has(kind) },
                               { value: 'off', label: s.values.off },
                               { value: 'inherit', label: s.values.inherit },
                             ]}
                             value={cell.value}
-                            disabled={setCell.isPending || notReady.has(kind)}
+                            disabled={setCell.isPending}
                             onChange={(v) => change(cell.event, kind, v)}
                           />
                         );

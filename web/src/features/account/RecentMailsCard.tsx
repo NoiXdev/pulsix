@@ -4,13 +4,15 @@ import { useNotificationMails } from '../../api/hooks/usePersonalNotifications.t
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
 
-const TONES: Record<string, Tone> = { pending: 'accent', sent: 'ok', failed: 'crit', skipped: 'unknown' };
+const TONES: Record<string, Tone> = { pending: 'accent', sent: 'ok', failed: 'crit', skipped: 'unknown', cancelled: 'unknown' };
 
 /**
  * RecentMailsCard is the person's own log of notification e-mails
  * (backlog 4.44b): when each was queued, its subject, its organization and
  * whether it went. It never shows why a send failed: the mail server's
- * reply is the administrator's business.
+ * reply is the administrator's business. A skipped mail has no subject
+ * (the person can no longer see what it was about, fix round 1, F1) and
+ * reads as a neutral line.
  */
 export function RecentMailsCard() {
   const t = useT();
@@ -34,10 +36,10 @@ export function RecentMailsCard() {
               <time dateTime={mail.created_at} className="w-36 shrink-0 text-muted-foreground tabular-nums">
                 {fmt.dateTime(mail.created_at, { dateStyle: 'short', timeStyle: 'short' })}
               </time>
-              <span className="min-w-0 flex-1 truncate" title={mail.subject}>
-                {mail.subject}
+              <span className="min-w-0 flex-1 truncate" title={mail.subject || undefined}>
+                {mail.subject || m.hiddenSubject}
               </span>
-              <span title={mail.status === 'skipped' ? m.skippedHint : undefined}>
+              <span title={m.hints[mail.status]}>
                 <Pill tone={TONES[mail.status] ?? 'unknown'}>{m.status[mail.status] ?? mail.status}</Pill>
               </span>
             </li>

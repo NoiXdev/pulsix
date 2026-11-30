@@ -4,6 +4,8 @@ import { cn } from '../lib/utils.ts';
 export interface SegmentedOption<T extends string> {
   value: T;
   label: string;
+  /** This one choice cannot be picked; the others still can. */
+  disabled?: boolean;
 }
 
 export interface SegmentedProps<T extends string> {
@@ -40,7 +42,15 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
                 checked ? 'bg-primary/15 font-semibold text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              <input type="radio" className="sr-only" name={name} value={o.value} checked={checked} onChange={() => onChange(o.value)} />
+              <input
+                type="radio"
+                className="sr-only"
+                name={name}
+                value={o.value}
+                checked={checked}
+                disabled={o.disabled}
+                onChange={() => onChange(o.value)}
+              />
               {o.label}
             </label>
           );
