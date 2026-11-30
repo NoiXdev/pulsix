@@ -9,7 +9,7 @@ import { type TriggerTarget, useCreateTrigger, useTestTrigger, useTriggers } fro
 import { Deliveries } from './Deliveries.tsx';
 import { SecretBox } from './SecretBox.tsx';
 import { TriggerForm } from './TriggerForm.tsx';
-import { presetLabel } from './presets.ts';
+import { authLabel, presetLabel } from './presets.ts';
 import { outcomeLabel } from './outcome.ts';
 import { useT } from '../../i18n/useT.ts';
 import { snippets } from './snippets.ts';
@@ -144,7 +144,11 @@ function TriggerCard({ org, target, trigger: t, canWrite, canRun, onSecret }: {
           <Copy size={13} />
         </Button>
       </div>
-      <p className="text-xs">{m.auth(presetLabel(t.preset, m.preset), t.signature_header)}</p>
+      <p className="text-xs">
+        {t.preset === 'custom'
+          ? m.authCustom(presetLabel(t.preset, m.preset), authLabel(t.auth, m.authMode), t.signature_header, t.signature_prefix ?? '')
+          : m.auth(presetLabel(t.preset, m.preset), t.signature_header)}
+      </p>
       {t.timestamp_header && <p className="text-xs">{m.replay(t.timestamp_header)}</p>}
       <div className="flex flex-wrap gap-1 text-xs">
         <span>{m.allowedSources}</span>

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { snippets } from './snippets.ts';
 import { en } from '../../i18n/en/index.ts';
@@ -26,5 +27,32 @@ describe('trigger snippets', () => {
     expect(s.gitlab).toContain('Secret token');
     expect(s.gitlab).toContain('<the trigger secret>');
     expect(snippets({ ...base, preset: 'github', auth: 'hmac', signature_header: 'X-Hub-Signature-256' }, en).github).toContain('application/json');
+  });
+
+  // The a3b hub's delivery, the vector internal/triggers pins
+  // (custom_preset_test.go, hubSig): the snippet signs "<ts>.<body>" and
+  // sends it after the configured prefix in the configured header.
+  it('signs a custom HMAC trigger with its own headers and prefix', () => {
+    const s = snippets(
+      { ...base, preset: 'custom', auth: 'hmac', signature_header: 'X-Hub-Signature-256', signature_prefix: 'sha256=', timestamp_header: 'X-Hub-Timestamp' },
+      en,
+    );
+    expect(s.curl).toContain(`printf '%s.%s' "$ts" "$body"`);
+    expect(s.curl).toContain('openssl dgst -sha256 -hmac "$SECRET"');
+    expect(s.curl).toContain('X-Hub-Timestamp: $ts');
+    expect(s.curl).toContain('X-Hub-Signature-256: sha256=$sig');
+    expect(s.curl).not.toContain('X-Pulsix');
+    const body = '{"etag":"W/\\"x\\"","generatedAt":"2026-11-30T10:00:00.000Z"}';
+    const sig = createHmac('sha256', 'hub-secret').update(`1796032800.${body}`).digest('hex');
+    expect(`sha256=${sig}`).toBe('sha256=8eb06763befd995619a252a08d42ce80d243b1588c433d41e23063a87ade614b');
+  });
+
+  it('uses no prefix for a custom trigger without one, and escapes one for the shell', () => {
+    const plain = snippets({ ...base, preset: 'custom', auth: 'hmac', signature_header: 'X-Signature' }, en);
+    expect(plain.curl).toContain('X-Signature: $sig');
+    const token = snippets({ ...base, preset: 'custom', auth: 'token', signature_header: 'Authorization', signature_prefix: 'Token ' }, en);
+    expect(token.curl).toContain('Authorization: Token $SECRET');
+    const odd = snippets({ ...base, preset: 'custom', auth: 'token', signature_header: 'X-Key', signature_prefix: '$(id)"`\\' }, en);
+    expect(odd.curl).toContain('X-Key: \\$(id)\\"\\`\\\\$SECRET');
   });
 });
