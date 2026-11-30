@@ -348,6 +348,9 @@ func settle(t *testing.T, s *Service, id string) View {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		v, ok := s.Get(owner(id), id)
+		if !ok && owner(id) == "" {
+			t.Fatalf("settle: request %s has no known session", id)
+		}
 		if !ok || v.Status != StatusPreviewing {
 			return v
 		}

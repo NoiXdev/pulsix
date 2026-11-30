@@ -59,7 +59,7 @@ func open(t *testing.T, s *Service, link string) *browser {
 	}
 	b.base = b.cookie.Path
 	if link != "" {
-		settle(t, s, s.SessionRequest(b.cookie.Value))
+		settle(t, s, b.request())
 	}
 	return b
 }
@@ -77,7 +77,15 @@ func (b *browser) do(method, target string, form url.Values, edit ...func(*http.
 
 func (b *browser) page() string { return b.do("GET", b.base, nil).Body.String() }
 
-func (b *browser) request() string { return b.s.SessionRequest(b.cookie.Value) }
+// request is the session's request, registered with its owner so settle
+// can read it.
+func (b *browser) request() string {
+	id := b.s.SessionRequest(b.cookie.Value)
+	if id != "" {
+		owners.Store(id, b.cookie.Value)
+	}
+	return id
+}
 
 func TestPairPageFlow(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(true)}
