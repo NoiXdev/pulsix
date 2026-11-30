@@ -43,6 +43,18 @@ func (f fixture) member(org, user uuid.UUID, role string) {
 	f.exec(`INSERT INTO org_memberships (org_id, user_id, role) VALUES ($1, $2, $3)`, org, user, role)
 }
 
+func (f fixture) zone(org uuid.UUID) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	f.exec(`INSERT INTO zones (id, org_id, slug, name) VALUES ($1, $2, 'default', 'default')`, id, org)
+	return id
+}
+
+func (f fixture) host(org, zone uuid.UUID, name string) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	f.exec(`INSERT INTO hosts (id, org_id, zone_id, name, address) VALUES ($1, $2, $3, $4, '10.0.0.1')`, id, org, zone, name)
+	return id
+}
+
 func (f fixture) count(sql string, args ...any) int {
 	f.t.Helper()
 	var n int

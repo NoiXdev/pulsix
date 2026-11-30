@@ -1,0 +1,108 @@
+package personalnotify
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/alerts"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
+	"github.com/noixdev/pulsix/internal/rules"
+	"github.com/noixdev/pulsix/internal/tenancy"
+)
+
+func TestDecide(t *testing.T) {
+	now := time.Now()
+	open := alerts.Alert{Severity: rules.StateCrit}
+	acked := alerts.Alert{Severity: rules.StateCrit, AckAt: &now}
+	closed := alerts.Alert{Severity: rules.StateCrit, ClosedAt: &now}
+	tests := []struct {
+		name  string
+		kind  alerts.EventKind
+		a     alerts.Alert
+		muted bool
+		want  verdict
+	}{
+		{"an opening announces", alerts.EventOpened, open, false, verdictAnnounce},
+		{"a severity rise announces", alerts.EventSeverityRaised, open, false, verdictAnnounce},
+		{"the end of a snooze announces", alerts.EventUnsnoozed, open, false, verdictAnnounce},
+		{"a muted alert waits", alerts.EventOpened, open, true, verdictHold},
+		{"an acknowledged alert says nothing further", alerts.EventSeverityRaised, acked, false, verdictDone},
+		{"an alert closed by now is not announced", alerts.EventOpened, closed, false, verdictDone},
+		{"a close resolves", alerts.EventClosed, closed, false, verdictResolve},
+		{"a close resolves through a mute", alerts.EventClosed, closed, true, verdictResolve},
+		{"a close of an acknowledged alert resolves", alerts.EventClosed, alerts.Alert{AckAt: &now, ClosedAt: &now}, false, verdictResolve},
+		{"an acknowledgement says nothing", alerts.EventAcknowledged, open, false, verdictDone},
+		{"a snooze says nothing", alerts.EventSnoozed, open, false, verdictDone},
+		{"an escalation says nothing", alerts.EventEscalated, open, false, verdictDone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := decide(tt.kind, tt.a, tt.muted); got != tt.want {
+				t.Fatalf("decide = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRowOf(t *testing.T) {
+	for s, want := range map[rules.State]notifyprefs.Event{
+		rules.StateCrit: notifyprefs.EventAlertCritical, rules.StateWarn: notifyprefs.EventAlertWarning, rules.StateUnknown: notifyprefs.EventAlertUnknown,
+	} {
+		if got := rowOf(s); got != want {
+			t.Errorf("rowOf(%s) = %s", s, got)
+		}
+	}
+}
+
+func TestAlertNoticeNamesNoDetail(t *testing.T) {
+	host, cluster, node := uuid.New(), uuid.New(), uuid.New()
+	a := alerts.AlertWithHost{Alert: alerts.Alert{ID: uuid.New(), Severity: rules.StateWarn, Detail: "disk 97% full: secret",
+		Subject: alerts.Subject{HostID: host, CheckKey: "disk", Item: "/var"}}, HostName: "web-1"}
+	n := alertNotice(a, notifyprefs.EventAlertWarning)
+	if n.Subject != (Subject{Host: "web-1", Check: "disk", Item: "/var", Severity: "warn"}) || n.Link != "alerts?host="+host.String() || n.HostID != host {
+		t.Fatalf("host notice = %+v", n)
+	}
+	c := alerts.AlertWithHost{Alert: alerts.Alert{ID: uuid.New(), Severity: rules.StateCrit,
+		Subject: alerts.Subject{ClusterID: cluster, CheckKey: "proxmox"}}, ClusterName: "pve", StandaloneHostID: node}
+	n = alertNotice(c, notifyprefs.EventAlertCritical)
+	if n.Subject.Host != "pve" || n.Link != "clusters/"+cluster.String() || n.HostID != node {
+		t.Fatalf("cluster notice = %+v", n)
+	}
+}
+
+// TestFanOutSkipsMembersWithoutThePermission: the role decides first,
+// then the told set, then the resolved in-app cell (plan R11).
+func TestFanOutSkipsMembersWithoutThePermission(t *testing.T) {
+	org := uuid.New()
+	viewer, op, ext, off := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	members := []member{
+		{user: viewer, role: tenancy.RoleViewer},
+		{user: op, role: tenancy.RoleOperator},
+		{user: ext, role: tenancy.RoleViewer, extras: []tenancy.Permission{tenancy.PermDevicesApprove}},
+		{user: off, role: tenancy.RoleOwner},
+	}
+	prefs := notifyprefs.NewPrefs([]notifyprefs.Rule{
+		{Layer: notifyprefs.LayerUser, UserID: off, Cell: notifyprefs.Cell{Event: notifyprefs.EventDeviceWaiting, Kind: notifyprefs.KindInApp}},
+		{Layer: notifyprefs.LayerUserOrg, UserID: viewer, OrgID: org, Cell: notifyprefs.Cell{Event: notifyprefs.EventAlertResolved, Kind: notifyprefs.KindInApp}, Enabled: true},
+		{Layer: notifyprefs.LayerUserOrg, UserID: op, OrgID: org, Cell: notifyprefs.Cell{Event: notifyprefs.EventAlertResolved, Kind: notifyprefs.KindInApp}, Enabled: true},
+	})
+	sorted := func(ids []uuid.UUID) []uuid.UUID {
+		slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+		return ids
+	}
+	got := fanOut(Notice{Event: notifyprefs.EventDeviceWaiting}, members, prefs, org, nil, nil)
+	if want := sorted([]uuid.UUID{op, ext}); !slices.Equal(sorted(got), want) {
+		t.Fatalf("devices to %v, want %v", got, want)
+	}
+	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting}, members, prefs, org, nil, nil)
+	if want := sorted([]uuid.UUID{op, off}); !slices.Equal(sorted(got), want) {
+		t.Fatalf("run requests to %v, want %v", got, want)
+	}
+	got = fanOut(Notice{Event: notifyprefs.EventAlertResolved}, members, prefs, org, nil, map[uuid.UUID]bool{viewer: true})
+	if !slices.Equal(got, []uuid.UUID{viewer}) {
+		t.Fatalf("resolved to %v, want only the told viewer", got)
+	}
+}

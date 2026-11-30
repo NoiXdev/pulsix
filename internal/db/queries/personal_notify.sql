@@ -79,7 +79,7 @@ ORDER BY m.user_id;
 SELECT q.org_id FROM personal_notify_queue q
 UNION
 SELECT ae.org_id FROM alert_events ae
-WHERE ae.recorded_at >= @since
+WHERE ae.recorded_at >= @since::timestamptz
   AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
                   WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
 UNION
@@ -92,7 +92,7 @@ LIMIT @lim;
 -- recorded_at so history written before migration 00156 is never read.
 SELECT ae.id AS event_id, ae.alert_id, ae.kind
 FROM alert_events ae
-WHERE ae.org_id = @org_id AND ae.recorded_at >= @since
+WHERE ae.org_id = @org_id AND ae.recorded_at >= @since::timestamptz
   AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
                   WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
 ORDER BY ae.recorded_at, ae.at, ae.id

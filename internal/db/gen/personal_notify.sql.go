@@ -833,7 +833,7 @@ const personalNotifyCandidates = `-- name: PersonalNotifyCandidates :many
 SELECT q.org_id FROM personal_notify_queue q
 UNION
 SELECT ae.org_id FROM alert_events ae
-WHERE ae.recorded_at >= $2
+WHERE ae.recorded_at >= $2::timestamptz
   AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
                   WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
 UNION
@@ -842,8 +842,8 @@ LIMIT $1
 `
 
 type PersonalNotifyCandidatesParams struct {
-	Lim   int32              `json:"lim"`
-	Since pgtype.Timestamptz `json:"since"`
+	Lim   int32     `json:"lim"`
+	Since time.Time `json:"since"`
 }
 
 // The organizations a pass looks at: queued notices, alert events of the
@@ -1020,7 +1020,7 @@ func (q *Queries) SeedPersonalNotifyInstallation(ctx context.Context, arg SeedPe
 const undecidedPersonalAlertEvents = `-- name: UndecidedPersonalAlertEvents :many
 SELECT ae.id AS event_id, ae.alert_id, ae.kind
 FROM alert_events ae
-WHERE ae.org_id = $1 AND ae.recorded_at >= $2
+WHERE ae.org_id = $1 AND ae.recorded_at >= $2::timestamptz
   AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
                   WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
 ORDER BY ae.recorded_at, ae.at, ae.id
@@ -1028,9 +1028,9 @@ LIMIT $3
 `
 
 type UndecidedPersonalAlertEventsParams struct {
-	OrgID uuid.UUID          `json:"org_id"`
-	Since pgtype.Timestamptz `json:"since"`
-	Lim   int32              `json:"lim"`
+	OrgID uuid.UUID `json:"org_id"`
+	Since time.Time `json:"since"`
+	Lim   int32     `json:"lim"`
 }
 
 type UndecidedPersonalAlertEventsRow struct {
