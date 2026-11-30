@@ -182,32 +182,70 @@ func resign(t *testing.T, signed []byte, flags uint32, team string, cms []byte) 
 // signature blob, where codesign aligns the blob with zeros.
 func resignPadded(t *testing.T, signed, pad []byte, flags uint32, team string, cms []byte) []byte {
 	t.Helper()
+	return craft(t, signed, sigSpec{pad: pad, cds: []cdSpec{{slot: csSlotCodeDirectory, flags: flags, team: team}}, cms: cms})
+}
+
+// cdSpec describes one code directory craft writes.
+type cdSpec struct {
+	slot        uint32
+	flags       uint32
+	team        string
+	codeLimit64 uint64
+}
+
+// sigEntry is a blob at a slot; aliasOf >= 0 makes it an index entry
+// pointing at the blob of an earlier entry instead.
+type sigEntry struct {
+	slot    uint32
+	blob    []byte
+	aliasOf int
+}
+
+// sigSpec describes a whole crafted signature.
+type sigSpec struct {
+	pad   []byte
+	cds   []cdSpec
+	extra []sigEntry // after the code directories, before the CMS blob
+	cms   []byte     // nil: none
+	// vmsize, when set, computes __LINKEDIT's vmsize from its filesize;
+	// otherwise it is rounded up to 16 KiB as codesign does.
+	vmsize func(filesize uint64) uint64
+}
+
+// craft replaces the signature of a signed fixture with one built from
+// spec, keeping the code and fixing up the header the way codesign does.
+func craft(t *testing.T, signed []byte, spec sigSpec) []byte {
+	t.Helper()
 	l, err := parse(signed)
 	if err != nil {
 		t.Fatal(err)
 	}
+	vmsize := spec.vmsize
+	if vmsize == nil {
+		vmsize = func(n uint64) uint64 { return (n + 16383) &^ 16383 }
+	}
 	// The blob's size does not depend on the hash values, so the header
 	// (LC_CODE_SIGNATURE size, __LINKEDIT sizes, all inside the hashed
 	// code) is fixed first and the hashes are taken over the result.
-	code := append(bytes.Clone(signed[:l.sigOff]), pad...)
-	blob := signatureBlob(code, flags, team, cms)
+	code := append(bytes.Clone(signed[:l.sigOff]), spec.pad...)
+	blob := signatureBlob(code, spec)
 	le := binary.LittleEndian
 	le.PutUint32(code[l.sigCmdOff+8:], uint32(len(code)))
 	le.PutUint32(code[l.sigCmdOff+12:], uint32(len(blob)))
 	fileoff := le.Uint64(code[l.linkeditOff+40:])
 	end := uint64(len(code)+len(blob)) - fileoff
 	le.PutUint64(code[l.linkeditOff+48:], end)
-	le.PutUint64(code[l.linkeditOff+32:], end)
-	return append(code, signatureBlob(code, flags, team, cms)...)
+	le.PutUint64(code[l.linkeditOff+32:], vmsize(end))
+	return append(code, signatureBlob(code, spec)...)
 }
 
-func signatureBlob(code []byte, flags uint32, team string, cms []byte) []byte {
+func codeDirectoryBlob(code []byte, spec cdSpec) []byte {
 	const pageShift = 12
 	page := 1 << pageShift
 	nCode := (len(code) + page - 1) / page
 
 	ident := []byte("dev.noix.test\x00")
-	teamBytes := append([]byte(team), 0)
+	teamBytes := append([]byte(spec.team), 0)
 	const cdHeader = 88 // version 0x20400 layout
 	identOff := cdHeader
 	teamOff := identOff + len(ident)
@@ -217,44 +255,169 @@ func signatureBlob(code []byte, flags uint32, team string, cms []byte) []byte {
 	be.PutUint32(cd[0:], csMagicCodeDirectory)
 	be.PutUint32(cd[4:], uint32(len(cd)))
 	be.PutUint32(cd[8:], 0x20400)
-	be.PutUint32(cd[12:], flags)
+	be.PutUint32(cd[12:], spec.flags)
 	be.PutUint32(cd[16:], uint32(hashOff))
 	be.PutUint32(cd[20:], uint32(identOff))
 	be.PutUint32(cd[28:], uint32(nCode))
 	be.PutUint32(cd[32:], uint32(len(code)))
 	cd[36], cd[37], cd[39] = sha256.Size, csHashTypeSHA256, pageShift
-	if team != "" {
+	if spec.team != "" {
 		be.PutUint32(cd[48:], uint32(teamOff))
 	}
+	be.PutUint64(cd[56:], spec.codeLimit64)
 	copy(cd[identOff:], ident)
 	copy(cd[teamOff:], teamBytes)
 	for i := range nCode {
 		sum := sha256.Sum256(code[i*page : min((i+1)*page, len(code))])
 		copy(cd[hashOff+i*sha256.Size:], sum[:])
 	}
+	return cd
+}
 
-	type entry struct {
-		slot uint32
-		blob []byte
+func signatureBlob(code []byte, spec sigSpec) []byte {
+	be := binary.BigEndian
+	var entries []sigEntry
+	for _, c := range spec.cds {
+		entries = append(entries, sigEntry{slot: c.slot, blob: codeDirectoryBlob(code, c), aliasOf: -1})
 	}
-	entries := []entry{{csSlotCodeDirectory, cd}}
-	if cms != nil {
-		w := make([]byte, 8+len(cms))
+	entries = append(entries, spec.extra...)
+	if spec.cms != nil {
+		w := make([]byte, 8+len(spec.cms))
 		be.PutUint32(w[0:], csMagicBlobWrapper)
 		be.PutUint32(w[4:], uint32(len(w)))
-		copy(w[8:], cms)
-		entries = append(entries, entry{csSlotSignature, w})
+		copy(w[8:], spec.cms)
+		entries = append(entries, sigEntry{slot: csSlotSignature, blob: w, aliasOf: -1})
 	}
 	sb := make([]byte, 12+8*len(entries))
 	be.PutUint32(sb[0:], csMagicEmbeddedSignature)
 	be.PutUint32(sb[8:], uint32(len(entries)))
+	offsets := make([]int, len(entries))
 	for i, e := range entries {
 		be.PutUint32(sb[12+8*i:], e.slot)
-		be.PutUint32(sb[16+8*i:], uint32(len(sb)))
-		sb = append(sb, e.blob...)
+		if e.aliasOf >= 0 {
+			offsets[i] = offsets[e.aliasOf]
+		} else {
+			offsets[i] = len(sb)
+			sb = append(sb, e.blob...)
+		}
+		be.PutUint32(sb[16+8*i:], uint32(offsets[i]))
 	}
 	be.PutUint32(sb[4:], uint32(len(sb)))
 	return sb
+}
+
+// entitlementsBlob is a blob with the given magic and a property list.
+func entitlementsBlob(magic uint32) []byte {
+	body := []byte("<plist><dict><key>com.apple.security.get-task-allow</key><true/></dict></plist>")
+	b := make([]byte, 8+len(body))
+	binary.BigEndian.PutUint32(b[0:], magic)
+	binary.BigEndian.PutUint32(b[4:], uint32(len(b)))
+	copy(b[8:], body)
+	return b
+}
+
+func TestVerifySignatureIndexRules(t *testing.T) {
+	base, unsigned := fixture(t, "hello-arm64.signed"), fixture(t, "hello-arm64")
+	opts := Options{TeamID: "TEAM123456"}
+	devID := cdSpec{slot: csSlotCodeDirectory, flags: csFlagRuntime, team: "TEAM123456"}
+	adhoc := cdSpec{slot: csSlotCodeDirectory, flags: csFlagRuntime | csFlagAdhoc}
+	alt := func(c cdSpec) cdSpec { c.slot = csSlotAlternateFirst; return c }
+	cms := []byte("cms")
+	for name, tc := range map[string]struct {
+		spec sigSpec
+		want error
+	}{
+		"developer ID with an alternate": {sigSpec{cds: []cdSpec{devID, alt(devID)}, cms: cms}, nil},
+		"duplicate slot 0, ad-hoc first then developer ID": {
+			sigSpec{cds: []cdSpec{adhoc, devID}, cms: cms}, ErrBadSignature,
+		},
+		"duplicate slot 0, both developer ID": {sigSpec{cds: []cdSpec{devID, devID}, cms: cms}, ErrBadSignature},
+		"duplicate CMS slot": {
+			sigSpec{cds: []cdSpec{devID}, extra: []sigEntry{{slot: csSlotSignature, blob: []byte{0xfa, 0xde, 0x0b, 0x01, 0, 0, 0, 9, 'x'}, aliasOf: -1}}, cms: cms},
+			ErrBadSignature,
+		},
+		"two slots share one code directory": {
+			sigSpec{cds: []cdSpec{devID}, extra: []sigEntry{{slot: csSlotAlternateFirst, aliasOf: 0}}, cms: cms},
+			ErrBadSignature,
+		},
+		"alternate is ad-hoc":       {sigSpec{cds: []cdSpec{devID, alt(adhoc)}, cms: cms}, ErrPolicy},
+		"alternate has other team":  {sigSpec{cds: []cdSpec{devID, alt(cdSpec{flags: csFlagRuntime, team: "OTHERTEAM1"})}, cms: cms}, ErrPolicy},
+		"alternate without runtime": {sigSpec{cds: []cdSpec{devID, alt(cdSpec{team: "TEAM123456"})}, cms: cms}, ErrPolicy},
+		"alternate linker-signed": {
+			sigSpec{cds: []cdSpec{devID, alt(cdSpec{flags: csFlagRuntime | csFlagLinkerSigned, team: "TEAM123456"})}, cms: cms},
+			ErrPolicy,
+		},
+		"only an alternate": {sigSpec{cds: []cdSpec{alt(devID)}, cms: cms}, ErrBadSignature},
+		"entitlements": {
+			sigSpec{cds: []cdSpec{devID}, extra: []sigEntry{{slot: 5, blob: entitlementsBlob(0xfade7171), aliasOf: -1}}, cms: cms},
+			ErrPolicy,
+		},
+		"DER entitlements": {
+			sigSpec{cds: []cdSpec{devID}, extra: []sigEntry{{slot: 7, blob: entitlementsBlob(0xfade7172), aliasOf: -1}}, cms: cms},
+			ErrPolicy,
+		},
+		"codeLimit64 set": {
+			sigSpec{cds: []cdSpec{{slot: csSlotCodeDirectory, flags: csFlagRuntime, team: "TEAM123456", codeLimit64: 1 << 32}}, cms: cms},
+			ErrBadSignature,
+		},
+		"vmsize equals filesize": {
+			sigSpec{cds: []cdSpec{devID}, cms: cms, vmsize: func(n uint64) uint64 { return n }},
+			ErrNotMachO,
+		},
+		"vmsize rounded to 4 KiB on arm64": {
+			sigSpec{cds: []cdSpec{devID}, cms: cms, vmsize: func(n uint64) uint64 { return (n + 4095) &^ 4095 }},
+			ErrNotMachO,
+		},
+		"vmsize a page too large": {
+			sigSpec{cds: []cdSpec{devID}, cms: cms, vmsize: func(n uint64) uint64 { return (n+16383)&^16383 + 16384 }},
+			ErrNotMachO,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := Verify(craft(t, base, tc.spec), unsigned, opts)
+			if tc.want == nil {
+				if err != nil {
+					t.Fatalf("Verify: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestVerifyLinkeditVMSizeOnIntel(t *testing.T) {
+	// x86_64 pages are 4 KiB; codesign rounds to 16 KiB. Both are accepted.
+	base, unsigned := fixture(t, "hello-amd64.signed"), fixture(t, "hello-amd64")
+	devID := []cdSpec{{slot: csSlotCodeDirectory, flags: csFlagRuntime, team: "TEAM123456"}}
+	for name, round := range map[string]uint64{"4 KiB": 4096, "16 KiB": 16384} {
+		signed := craft(t, base, sigSpec{cds: devID, cms: []byte("cms"), vmsize: func(n uint64) uint64 { return (n + round - 1) / round * round }})
+		if err := Verify(signed, unsigned, Options{TeamID: "TEAM123456"}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	odd := craft(t, base, sigSpec{cds: devID, cms: []byte("cms"), vmsize: func(n uint64) uint64 { return n + 1 }})
+	if err := Verify(odd, unsigned, Options{TeamID: "TEAM123456"}); !errors.Is(err, ErrNotMachO) {
+		t.Errorf("unrounded: got %v, want ErrNotMachO", err)
+	}
+}
+
+// TestVerifyHashesEachCodeDirectoryOnce bounds the work: an index of
+// many entries pointing at one code directory is refused, not hashed
+// over and over.
+func TestVerifyHashesEachCodeDirectoryOnce(t *testing.T) {
+	base, unsigned := fixture(t, "hello-arm64.signed"), fixture(t, "hello-arm64")
+	devID := cdSpec{slot: csSlotCodeDirectory, flags: csFlagRuntime, team: "TEAM123456"}
+	var extra []sigEntry
+	for i := range 5000 {
+		extra = append(extra, sigEntry{slot: csSlotAlternateFirst + uint32(i%5), aliasOf: 0})
+	}
+	signed := craft(t, base, sigSpec{cds: []cdSpec{devID}, extra: extra, cms: []byte("cms")})
+	if err := Verify(signed, unsigned, Options{TeamID: "TEAM123456"}); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("got %v, want ErrBadSignature", err)
+	}
 }
 
 func TestVerifyAcceptsADeveloperIDShapedSignature(t *testing.T) {
