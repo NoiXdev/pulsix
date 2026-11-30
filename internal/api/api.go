@@ -38,7 +38,9 @@ import (
 	"github.com/noixdev/pulsix/internal/mcp"
 	"github.com/noixdev/pulsix/internal/monitorsettings"
 	"github.com/noixdev/pulsix/internal/notify"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/oncall"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/playbooks"
 	"github.com/noixdev/pulsix/internal/preferences"
 	"github.com/noixdev/pulsix/internal/repos"
@@ -69,6 +71,11 @@ type Deps struct {
 	ScreenLock *screenlock.Service
 	// Preferences is the user's own appearance settings (backlog 3.97–3.100).
 	Preferences *preferences.Service
+	// NotifyPrefs is the personal notification matrix and Inbox the in-app
+	// notifications behind the bell (backlog 4.44a); both nil turns the
+	// routes off.
+	NotifyPrefs *notifyprefs.Service
+	Inbox       *personalnotify.Inbox
 	Passkeys    *auth.Passkeys
 	Tokens      *auth.Tokens
 	// PersonalTokens is personal tokens (backlog 3.100): what one may do in
@@ -684,6 +691,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerSMTPSettingsRoutes(hapi, deps)   // /admin/settings/smtp... — instance admin, session only
 	registerLocaleRoutes(hapi, deps)         // PUT /auth/me/locale — the user's own GUI language
 	registerPreferencesRoutes(hapi, deps)    // /auth/me/preferences — the user's own appearance settings, session only
+	registerPersonalNotifyRoutes(hapi, deps) // /auth/me/notification-settings, /auth/me/notifications… — the person's own, session only
 	registerPersonalTokenRoutes(hapi, deps)  // /auth/me/tokens — the user's own personal tokens, session only
 	registerPasswordRoutes(hapi, deps)       // POST /auth/password — the user's own password
 	registerPasswordResetRoutes(hapi, deps)  // /auth/password/{reset-available,forgot,reset} — public

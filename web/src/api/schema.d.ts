@@ -596,6 +596,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me notification settings */
+        get: operations["get-api-v1-auth-me-notification-settings"];
+        /** Put API v1 auth me notification settings */
+        put: operations["setNotificationSetting"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me notifications */
+        get: operations["get-api-v1-auth-me-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 auth me notifications read all */
+        post: operations["markAllNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/notifications/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me notifications unread */
+        get: operations["get-api-v1-auth-me-notifications-unread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 auth me notifications by ID read */
+        post: operations["markNotificationRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/preferences": {
         parameters: {
             query?: never;
@@ -6752,6 +6838,75 @@ export interface components {
             /** @description The host runs Proxmox VE and no proxmox check */
             proxmox_detected: boolean;
         };
+        InboxCountsBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/InboxCountsBody.json
+             */
+            readonly $schema?: string;
+            /** @description Other organizations with unread notifications */
+            others: components["schemas"]["InboxOtherDTO"][] | null;
+            /**
+             * Format: int64
+             * @description Unread notifications in this organization
+             */
+            unread: number;
+        };
+        InboxItemDTO: {
+            children?: components["schemas"]["InboxItemDTO"][] | null;
+            /**
+             * Format: int64
+             * @description How many notifications the entry stands for
+             */
+            count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /** Format: uuid */
+            id: string;
+            /** @description Relative to the organization's pages (/o/<slug>/) */
+            link: string;
+            read: boolean;
+            subject: components["schemas"]["InboxSubjectDTO"];
+            summary: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        InboxListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/InboxListOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["InboxItemDTO"][] | null;
+            /** @description Other organizations with unread notifications */
+            others: components["schemas"]["InboxOtherDTO"][] | null;
+            /**
+             * Format: int64
+             * @description Unread notifications in this organization
+             */
+            unread: number;
+        };
+        InboxOtherDTO: {
+            /** Format: int64 */
+            count: number;
+            name: string;
+            slug: string;
+        };
+        InboxSubjectDTO: {
+            check?: string;
+            /** Format: int64 */
+            devices?: number;
+            /** @description The alert's host, or its cluster */
+            host?: string;
+            item?: string;
+            request_kind?: string;
+            severity?: string;
+            template?: string;
+        };
         InventoryMemberDTO: {
             /** @description Keys of vars an assistant wrote: a run receives them as plain text (never templated) until a person changes the value or accepts it (POST …/accept) */
             assistant_keys: string[] | null;
@@ -7493,6 +7648,26 @@ export interface components {
             /** @enum {string} */
             notice: "sent" | "not_configured" | "failed" | "skipped";
         };
+        NotifyCellDTO: {
+            /** @description Whether this notification reaches the person in this scope */
+            effective: boolean;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /** @enum {string} */
+            kind: "in_app" | "email" | "push";
+            /**
+             * @description The layer the effective value comes from
+             * @enum {string}
+             */
+            source: "installation" | "org" | "user" | "user_org" | "user_group";
+            /** @description The monitoring group, when the source is user_group */
+            source_group_id?: string;
+            /**
+             * @description What this scope says; inherit takes the next layer's value
+             * @enum {string}
+             */
+            value: "on" | "off" | "inherit";
+        };
         NotifyChannelBody: {
             /**
              * Format: uri
@@ -7619,10 +7794,32 @@ export interface components {
             /** @description Plain addresses; every recipient gets the same message */
             recipients: string[] | null;
         };
+        NotifyGroupDTO: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: int64 */
+            priority: number;
+            scope: components["schemas"]["NotifyScopeDTO"];
+        };
         NotifyHeaderBody: {
             name: string;
             /** @description Omit on update to keep the stored value */
             value?: string;
+        };
+        NotifyKindDTO: {
+            available: boolean;
+            /** @enum {string} */
+            kind: "in_app" | "email" | "push";
+        };
+        NotifyOrgDTO: {
+            /** @description Monitoring groups, where the person reads alerts */
+            groups: components["schemas"]["NotifyGroupDTO"][] | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            scope: components["schemas"]["NotifyScopeDTO"];
+            slug: string;
         };
         NotifyRuleBody: {
             /** @description Channel ids */
@@ -7658,6 +7855,23 @@ export interface components {
              */
             readonly $schema?: string;
             rules: components["schemas"]["NotifyRuleDTO"][] | null;
+        };
+        NotifyScopeDTO: {
+            cells: components["schemas"]["NotifyCellDTO"][] | null;
+            /** @description The events offered in this scope, in display order */
+            events: string[] | null;
+        };
+        NotifySettingsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/NotifySettingsOutputBody.json
+             */
+            readonly $schema?: string;
+            kinds: components["schemas"]["NotifyKindDTO"][] | null;
+            orgs: components["schemas"]["NotifyOrgDTO"][] | null;
+            /** @description Across all organizations */
+            person: components["schemas"]["NotifyScopeDTO"];
         };
         NotifyTestOutputBody: {
             /**
@@ -9831,6 +10045,35 @@ export interface components {
              * @example https://example.com/schemas/SessionUpgradeOutputBody.json
              */
             readonly $schema?: string;
+        };
+        SetNotifyCellBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SetNotifyCellBody.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /**
+             * Format: uuid
+             * @description The monitoring group, for group
+             */
+            group_id?: string;
+            /** @enum {string} */
+            kind: "in_app" | "email" | "push";
+            /**
+             * Format: uuid
+             * @description The organization, for org and group
+             */
+            org_id?: string;
+            /**
+             * @description Across all organizations, one organization, or one monitoring group
+             * @enum {string}
+             */
+            scope: "person" | "org" | "group";
+            /** @enum {string} */
+            value: "on" | "off" | "inherit";
         };
         SetupCompleteInputBody: {
             /**
@@ -12475,6 +12718,197 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnLocaleOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-auth-me-notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifySettingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setNotificationSetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNotifyCellBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifySettingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-auth-me-notifications": {
+        parameters: {
+            query: {
+                /** @description The organization's slug */
+                org: string;
+                /** @description At most this many entries; 0 is the maximum */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    markAllNotificationsRead: {
+        parameters: {
+            query: {
+                /** @description The organization's slug */
+                org: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-auth-me-notifications-unread": {
+        parameters: {
+            query: {
+                /** @description The organization's slug */
+                org: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCountsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    markNotificationRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
                 };
             };
             /** @description Error */

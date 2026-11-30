@@ -13,6 +13,7 @@ import { enCommon } from './common.ts';
 import { enCredentials } from './credentials.ts';
 import { enFleet } from './fleet.ts';
 import { enHosts } from './hosts.ts';
+import { enInbox } from './inbox.ts';
 import { enInstance } from './instance.ts';
 import { enInventory } from './inventory.ts';
 import { enLanguage } from './language.ts';
@@ -70,6 +71,7 @@ export const en = {
   credentials: enCredentials,
   fleet: enFleet,
   hosts: enHosts,
+  inbox: enInbox,
   instance: enInstance,
   inventory: enInventory,
   language: enLanguage,

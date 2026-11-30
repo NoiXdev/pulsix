@@ -520,7 +520,7 @@ func (q *Queries) InsertAlertEvent(ctx context.Context, arg InsertAlertEventPara
 }
 
 const listAlertEvents = `-- name: ListAlertEvents :many
-SELECT id, org_id, alert_id, at, kind, actor_id, payload, detail FROM alert_events WHERE org_id = $1 AND alert_id = $2 ORDER BY at, id
+SELECT id, org_id, alert_id, at, kind, actor_id, payload, detail, recorded_at FROM alert_events WHERE org_id = $1 AND alert_id = $2 ORDER BY at, id
 `
 
 type ListAlertEventsParams struct {
@@ -551,6 +551,7 @@ func (q *Queries) ListAlertEvents(ctx context.Context, arg ListAlertEventsParams
 			&i.ActorID,
 			&i.Payload,
 			&i.Detail,
+			&i.RecordedAt,
 		); err != nil {
 			return nil, err
 		}

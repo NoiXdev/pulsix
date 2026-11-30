@@ -1656,6 +1656,37 @@ instance before the new version starts. A downgrade needs the usual restore; the
 column are harmless to an older manager, but a link's unused tokens would enrol as above, so
 revoke every link before downgrading in place.
 
+Personal notifications, plan 1 (backlog 4.44a: the matrix, its layers, the person's settings and
+the in-app bell, 1.12a) add migration 00156 and no proto change. It adds these tables:
+`personal_notify_prefs` (one row per stored cell, keyed by layer: installation, organization,
+person, person×organization, person×monitoring group), `personal_notify_items` (the bell's
+items), `personal_notify_alert_state` (the personal alert pass's ledger),
+`personal_notify_alert_told`, `personal_notify_alert_announced`, `personal_notify_queue` and
+`personal_notify_org_state`, each with the row-level security pair, and the one-row
+`personal_notify_cursor`;
+person×organization and person×group cells, items and told rows reference the membership and go
+when the person leaves the organization. It adds `alert_events.recorded_at` (NULL for every event
+written before the upgrade, `now()` for new ones), a catalogue-only change: the personal pass
+reads only events recorded in the last 24 hours (and, after its first tick, only those recorded
+since its cursor), so the history is never announced. Its two partial indexes on
+`alert_events.recorded_at` start empty, but building them reads `alert_events` once under a SHARE
+lock, which holds alert writes (the rule engine's alert lifecycle) for that scan, as 00079 did for
+`jobs`: on a large alert history expect the first start after the upgrade to take correspondingly
+longer, and upgrade outside a busy period. The installation
+defaults are not in the migration (a restore would collide with them) but written at manager
+start where missing: in app and push on for run requests, devices and critical alerts,
+everything else off, e-mail off throughout; a cell without a row resolves to the same built-in
+value. Every new table is in a backup. A new loop on every manager ticks every 15 s (one
+transaction per organization under an advisory lock), and a reaper (advisory key 8320) keeps
+items 30 days after their last activity. API additions, all session-only and unaudited:
+`GET`/`PUT /api/v1/auth/me/notification-settings`, `GET /api/v1/auth/me/notifications?org=`,
+`GET …/notifications/unread?org=`, `POST …/notifications/{id}/read` and
+`POST …/notifications/read-all?org=`. **Skew:** an older manager ignores the tables and the
+column (its inserts into `alert_events` get `recorded_at` from the default), and a newer
+manager's loop does the personal work alone; during a rolling upgrade a run request or device
+announced by an older manager's notifier has no personal notice, and a failed run finished by
+an older manager queues none. A downgrade in place leaves the tables unused.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -1835,6 +1866,15 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **The bell in the top bar works (backlog 4.44a, 1.12a, migration 00156):** after the upgrade
+  every member hears in app, by default, about run requests waiting for their approval (who may
+  approve), devices waiting for approval (who holds devices.approve) and critical alerts (who
+  reads alerts), for events from the upgrade on; warnings, unreachable hosts, resolves and failed
+  runs only when the person turns them on under My account > Notifications. Muted alerts never
+  notify; an alert whose mute ends while it is still open notifies then; an acknowledged alert
+  notifies nothing more except its resolve, which reaches only those who were told. The
+  organization's channels, routes and rotations are unchanged. No e-mail or browser
+  notification is sent by this release.
 - **Security: an agent running as root only runs helper programs in root-only locations
   (backlog 7.125, no migration, no protocol or agent.yaml change):** before it starts
   `smartctl`, `zpool`/`zfs`, `pvesh`, `launchctl`, a script check's `#!` interpreter or the

@@ -53,9 +53,11 @@ import (
 	"github.com/noixdev/pulsix/internal/monitorsettings"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/notify/presets"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/oncall"
 	"github.com/noixdev/pulsix/internal/orgsecrets"
 	"github.com/noixdev/pulsix/internal/outbound"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/personaltokens"
 	"github.com/noixdev/pulsix/internal/playbooks"
 	"github.com/noixdev/pulsix/internal/preferences"
@@ -785,8 +787,17 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// the job's pinned commit with the one the approval stored.
 	jobsQueue.SetClaimGuard(runRequestsSvc)
 	WireChangeReviews(appDB, templatesSvc, reposSvc, playbooksSvc, inventorySvc, hostsSvc, sshSvc, schedulesSvc, triggersSvc, auditRec)
+	// The personal notification matrix (backlog 4.44a): only the in-app
+	// column is delivered so far. The installation defaults are written at
+	// start where missing (not by the migration, which a restore would
+	// collide with); a failure leaves the built-in defaults, equal to them.
+	notifyPrefsSvc := notifyprefs.NewService(notifyprefs.NewSQLStore(appDB), notifyprefs.KindInApp)
+	if err := notifyPrefsSvc.SeedInstallation(ctx); err != nil {
+		slog.ErrorContext(ctx, "seed the personal notification defaults", "err", err)
+	}
 	handler, err := api.New(api.Deps{
 		Sessions: sessions, Auth: authSvc, TOTP: totp, Passkeys: passkeys, Tokens: tokens, Enrolment: enrolment, ScreenLock: screenlock.NewService(screenlock.NewSQLStore(q)), Preferences: preferences.NewService(preferences.NewSQLStore(q)),
+		NotifyPrefs: notifyPrefsSvc, Inbox: personalnotify.NewInbox(personalnotify.NewSQLStore(appDB), time.Now),
 		Tenancy: tenancySvc, Accounts: accountsSvc, PersonalTokens: personaltokens.NewService(personaltokens.NewSQLStore(appDB), tenancySvc, time.Now, personaltokens.WithSessionCheck(sessions)),
 		Audit: auditRec, ClientIP: clientip.New(cfg.TrustedProxies), Setup: setupSvc, Mailer: mailer, Hosts: hostsSvc, Secure: publicURLIsHTTPS(cfg.PublicURL),
 		Backups: backupsSvc,
@@ -919,7 +930,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// The chain sink resolves a finished run group's follow-ups next to the
 	// outbox, inside the same finishing transaction; the starter loop below
 	// launches the due ones.
-	jobsQueue.SetRunGroupSink(jobs.RunGroupSinks{outbox, chain.NewSink(chainStore, time.Now, slog.Default())})
+	// The personal notifications' queue (backlog 4.44a) takes a failed
+	// run group's notice in the same finishing transaction, beside them.
+	personalQueue := personalnotify.NewQueue(appDB)
+	jobsQueue.SetRunGroupSink(jobs.RunGroupSinks{outbox, chain.NewSink(chainStore, time.Now, slog.Default()), personalQueue})
 	dueStore := schedules.NewDueSQLStore(appDB, rand.Reader, slog.Default())
 	dueStore.SetOutbox(outbox)
 	tickerStop := startLoop(schedules.NewTicker(schedulesSvc, dueStore, cfg.ScheduleTick, o.scheduleNow, nil, slog.Default()).Run)
@@ -944,13 +958,33 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// SKIP LOCKED make several safe. A decision reports itself at once.
 	requestNotifier := requestnotify.NewNotifier(requestnotify.NewSQLStore(appDB), runRequestsSvc, outbox, oncallStore, cfg.PublicURL, time.Now, slog.Default())
 	runRequestsSvc.SetNotifier(requestNotifier)
+	requestNotifier.SetPersonal(personalQueue)
 	requestNotifyStop := startLoop(func(ctx context.Context) { requestNotifier.Run(ctx, requestnotify.DefaultInterval) })
 	// The device notifier (backlog 3.137b): announces devices a rollout
 	// link enrolled that wait for approval, batched, and the all-clear once
 	// none waits; one per manager, SKIP LOCKED on each organization's state.
 	deviceNotifier := devicenotify.NewNotifier(devicenotify.NewSQLStore(appDB), outbox, oncallStore, cfg.PublicURL, time.Now, slog.Default())
+	deviceNotifier.SetPersonal(personalQueue)
 	deviceNotifyStop := startLoop(func(ctx context.Context) { deviceNotifier.Run(ctx, devicenotify.DefaultInterval) })
-	runRequestStop := func() { deviceNotifyStop(); requestNotifyStop(); runRequestSweepStop() }
+	// The personal notifier (backlog 4.44a): every 15 s, per organization
+	// in one transaction under its advisory lock, it walks alert_events
+	// with its own ledger (the follower's mute gate, groups through
+	// checksSvc and its 3.19 cache), takes the queued notices and writes
+	// the in-app items. Its reaper keeps 30 days under its own key.
+	personalAlerts := alerts.NewSQLStore(appDB)
+	personalAlerts.SetMonitoringGroups(NewAlertRouteGroups(checksSvc))
+	personalNotifier := personalnotify.NewNotifier(appDB, personalAlerts, NewPersonalGroups(checksSvc), time.Now, nil, slog.Default())
+	personalStop := startLoop(func(ctx context.Context) { personalNotifier.Run(ctx, personalnotify.DefaultInterval) })
+	personalReaperStop := startLoop(personalnotify.NewReaper(gen.New(appDB), schedule.NewAdvisoryLocker(lockDB.Pool(), personalnotify.AdvisoryKeyReaper), 0, time.Now, slog.Default()).Run)
+	// One stop for the request, device and personal notification loops,
+	// called in Close and on every early return below.
+	runRequestStop := func() {
+		personalReaperStop()
+		personalStop()
+		deviceNotifyStop()
+		requestNotifyStop()
+		runRequestSweepStop()
+	}
 
 	// The notification dispatcher (spec §5): one per manager; the claim's
 	// SKIP LOCKED and lease make several safe. Stopped in Close and on

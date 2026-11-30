@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/notify"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/requestnotify"
 )
 
@@ -62,15 +64,28 @@ type NoticeStore interface {
 	OrgNames(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (slug, name string, err error)
 }
 
+// PersonalQueue takes the personal notice of newly waiting devices inside
+// the pass's transaction (personalnotify.Queue, backlog 4.44a); a failure
+// leaves the transaction usable.
+type PersonalQueue interface {
+	EnqueueTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, n personalnotify.Notice) error
+}
+
 // Notifier announces waiting devices and follows the announcements up.
 type Notifier struct {
 	store     NoticeStore
 	outbox    Outbox
 	rotations requestnotify.Rotations
+	personal  PersonalQueue
 	publicURL string
 	now       func() time.Time
 	log       *slog.Logger
 }
+
+// SetPersonal hands every announcement to the personal notifications too,
+// whatever the organization's channel setting says. They inherit this
+// notifier's batching: at once, then at most every BatchInterval.
+func (n *Notifier) SetPersonal(p PersonalQueue) { n.personal = p }
 
 // NewNotifier wires the notifier; nil now and log take defaults.
 func NewNotifier(store NoticeStore, outbox Outbox, rotations requestnotify.Rotations, publicURL string, now func() time.Time, log *slog.Logger) *Notifier {
@@ -157,6 +172,12 @@ func (n *Notifier) pass(ctx context.Context, org uuid.UUID) error {
 func (n *Notifier) announce(ctx context.Context, tx pgx.Tx, org uuid.UUID, st State, waiting, unannounced int, now time.Time) error {
 	if err := n.store.MarkAnnounced(ctx, tx, org); err != nil {
 		return err
+	}
+	if n.personal != nil {
+		nt := personalnotify.Notice{Event: notifyprefs.EventDeviceWaiting, Subject: personalnotify.Subject{Devices: unannounced}, Link: "agents#waiting"}
+		if err := n.personal.EnqueueTx(ctx, tx, org, nt); err != nil {
+			n.log.ErrorContext(ctx, "device notification: queue personal notice", "org", org, "err", err)
+		}
 	}
 	s, err := n.store.SettingsIn(ctx, tx, org)
 	if err != nil {

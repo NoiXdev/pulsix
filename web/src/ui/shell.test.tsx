@@ -21,7 +21,7 @@ const ORGS: ShellOrg[] = [
  * itself so the "active route" assertions reflect real client-side
  * routing (finding "Important 11": the router's own activeProps, not a
  * hand-set `active` prop the shell used to take). */
-function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?: string; onCreateOrg?: () => void; onLockSession?: () => void; version?: string; pendingRunRequests?: number; settingsNav?: ShellSettingsNav } = {}) {
+function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?: string; onCreateOrg?: () => void; onLockSession?: () => void; version?: string; pendingRunRequests?: number; settingsNav?: ShellSettingsNav; bell?: React.ReactNode } = {}) {
   const rootRoute = createRootRoute();
 
   function leaf(path: string) {
@@ -41,6 +41,7 @@ function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?
           version={opts.version}
           pendingRunRequests={opts.pendingRunRequests}
           settingsNav={opts.settingsNav}
+          bell={opts.bell}
         >
           <div>page content</div>
         </AppShell>
@@ -72,6 +73,17 @@ function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?
 }
 
 describe('AppShell', () => {
+  it('draws the bell it is given in the top bar, and none without (backlog 1.12a)', async () => {
+    renderShellAt('/o/acme/hosts', { bell: <button type="button">the bell</button> });
+    expect(await screen.findByRole('button', { name: 'the bell' })).toBeInTheDocument();
+  });
+
+  it('has no dead notifications button without a bell', async () => {
+    renderShellAt('/o/acme/hosts');
+    await screen.findByText('Tim R.');
+    expect(screen.queryByRole('button', { name: 'Notifications' })).toBeNull();
+  });
+
   it('has a lock button in the top bar that calls onLockSession', async () => {
     const onLockSession = vi.fn();
     renderShellAt('/o/acme/hosts', { onLockSession });
@@ -337,7 +349,7 @@ describe('AppShell nav grouping', () => {
       expect(root).toHaveClass('fixed', 'inset-0', 'overflow-hidden');
     });
 
-    it('shows exactly the five account pages in the account sidebar', async () => {
+    it('shows exactly the six account pages in the account sidebar', async () => {
       renderShellAt('/account/appearance', { settingsNav: accountNav });
 
       const nav = await screen.findByRole('navigation', { name: 'My account' });
@@ -348,6 +360,7 @@ describe('AppShell nav grouping', () => {
         'Back to Acme',
         'Security',
         'Appearance',
+        'Notifications',
         'Profile',
         'API tokens',
         'My activity',

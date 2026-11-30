@@ -1,0 +1,137 @@
+package notifyprefs
+
+import (
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/tenancy"
+)
+
+var (
+	alice = uuid.MustParse("00000000-0000-4000-8000-0000000000a1")
+	bob   = uuid.MustParse("00000000-0000-4000-8000-0000000000b0")
+	orgA  = uuid.MustParse("00000000-0000-4000-8000-00000000a000")
+	orgB  = uuid.MustParse("00000000-0000-4000-8000-00000000b000")
+	grpLo = uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	grpHi = uuid.MustParse("00000000-0000-4000-8000-000000000002")
+	grpH2 = uuid.MustParse("00000000-0000-4000-8000-000000000003")
+)
+
+func TestEffective(t *testing.T) {
+	crit := Cell{EventAlertCritical, KindInApp}
+	warn := Cell{EventAlertWarning, KindInApp}
+	mail := Cell{EventAlertCritical, KindEmail}
+	runs := Cell{EventRunFailed, KindInApp}
+	both := []GroupRef{{grpLo, 1}, {grpHi, 5}}
+	tied := []GroupRef{{grpHi, 5}, {grpH2, 5}}
+	tests := []struct {
+		name       string
+		rules      []Rule
+		user, org  uuid.UUID
+		groups     []GroupRef
+		cell       Cell
+		want       bool
+		wantSource Source
+	}{
+		{"built-in default without any row", nil, alice, orgA, nil, crit, true, Source{Layer: LayerInstallation}},
+		{"built-in e-mail is off", nil, alice, orgA, nil, mail, false, Source{Layer: LayerInstallation}},
+		{"installation row beats the built-in default",
+			[]Rule{{Layer: LayerInstallation, Cell: runs, Enabled: true}}, alice, orgA, nil, runs, true, Source{Layer: LayerInstallation}},
+		{"org default beats the installation",
+			[]Rule{{Layer: LayerInstallation, Cell: crit, Enabled: true}, {Layer: LayerOrg, OrgID: orgA, Cell: crit}},
+			alice, orgA, nil, crit, false, Source{Layer: LayerOrg}},
+		{"another org's default is not asked",
+			[]Rule{{Layer: LayerOrg, OrgID: orgB, Cell: crit}}, alice, orgA, nil, crit, true, Source{Layer: LayerInstallation}},
+		{"person beats the org default",
+			[]Rule{{Layer: LayerOrg, OrgID: orgA, Cell: warn, Enabled: true}, {Layer: LayerUser, UserID: alice, Cell: warn}},
+			alice, orgA, nil, warn, false, Source{Layer: LayerUser}},
+		{"another person's row is not asked",
+			[]Rule{{Layer: LayerUser, UserID: bob, Cell: crit}}, alice, orgA, nil, crit, true, Source{Layer: LayerInstallation}},
+		{"person×org beats the person",
+			[]Rule{{Layer: LayerUser, UserID: alice, Cell: warn}, {Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: warn, Enabled: true}},
+			alice, orgA, nil, warn, true, Source{Layer: LayerUserOrg}},
+		{"the all-organizations view skips the org layers",
+			[]Rule{{Layer: LayerOrg, OrgID: orgA, Cell: crit}, {Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: crit}},
+			alice, uuid.Nil, nil, crit, true, Source{Layer: LayerInstallation}},
+		{"person×group beats person×org",
+			[]Rule{{Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: crit}, {Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpLo, Cell: crit, Enabled: true}},
+			alice, orgA, both, crit, true, Source{Layer: LayerUserGroup, GroupID: grpLo}},
+		{"the higher-priority group wins",
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpLo, Cell: crit, Enabled: true},
+				{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: crit}},
+			alice, orgA, both, crit, false, Source{Layer: LayerUserGroup, GroupID: grpHi}},
+		{"a tie at the top priority goes to notify",
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: crit},
+				{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpH2, Cell: crit, Enabled: true}},
+			alice, orgA, tied, crit, true, Source{Layer: LayerUserGroup, GroupID: grpH2}},
+		{"a group the person said nothing about is silent",
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpLo, Cell: crit}, {Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: crit, Enabled: true}},
+			alice, orgA, []GroupRef{{grpHi, 5}}, crit, true, Source{Layer: LayerUserOrg}},
+		{"a group cell of the wrong event is silent",
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: warn, Enabled: true}},
+			alice, orgA, both, crit, true, Source{Layer: LayerInstallation}},
+		{"another person's group cell is silent",
+			[]Rule{{Layer: LayerUserGroup, UserID: bob, OrgID: orgA, GroupID: grpHi, Cell: crit}},
+			alice, orgA, both, crit, true, Source{Layer: LayerInstallation}},
+		{"groups do not apply to non-alert rows",
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: runs, Enabled: true}},
+			alice, orgA, both, runs, false, Source{Layer: LayerInstallation}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, src := NewPrefs(tt.rules).Effective(tt.user, tt.org, tt.groups, tt.cell)
+			if got != tt.want || src != tt.wantSource {
+				t.Fatalf("Effective = %v from %+v, want %v from %+v", got, src, tt.want, tt.wantSource)
+			}
+		})
+	}
+}
+
+func TestStored(t *testing.T) {
+	c := Cell{EventAlertWarning, KindInApp}
+	p := NewPrefs([]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: c, Enabled: true}})
+	if v, set := p.Stored(LayerUserGroup, alice, orgA, grpHi, c); !v || !set {
+		t.Fatalf("stored = %v, %v", v, set)
+	}
+	if _, set := p.Stored(LayerUserGroup, alice, orgA, grpLo, c); set {
+		t.Fatal("another group reads as set")
+	}
+	if _, set := p.Stored(LayerUser, alice, uuid.Nil, uuid.Nil, c); set {
+		t.Fatal("the person layer reads as set")
+	}
+}
+
+func TestDefaultsAreTheSpecs(t *testing.T) {
+	for _, e := range Events() {
+		for _, k := range Kinds() {
+			want := k != KindEmail && (e == EventRunRequestWaiting || e == EventDeviceWaiting || e == EventAlertCritical)
+			if got := Default(Cell{e, k}); got != want {
+				t.Errorf("Default(%s, %s) = %v, want %v", e, k, got, want)
+			}
+		}
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	tests := []struct {
+		e      Event
+		role   tenancy.Role
+		extras []tenancy.Permission
+		want   bool
+	}{
+		{EventRunRequestWaiting, tenancy.RoleOperator, nil, true},
+		{EventRunRequestWaiting, tenancy.RoleViewer, nil, false},
+		{EventDeviceWaiting, tenancy.RoleViewer, nil, false},
+		{EventDeviceWaiting, tenancy.RoleViewer, []tenancy.Permission{tenancy.PermDevicesApprove}, true},
+		{EventRunRequestWaiting, tenancy.RoleViewer, []tenancy.Permission{tenancy.PermJobsRun}, false},
+		{EventAlertCritical, tenancy.RoleViewer, nil, true},
+		{EventRunFailed, tenancy.RoleViewer, nil, true},
+		{EventAlertResolved, tenancy.Role("bogus"), nil, false},
+	}
+	for _, tt := range tests {
+		if got := Allowed(tt.e, tt.role, tt.extras); got != tt.want {
+			t.Errorf("Allowed(%s, %s, %v) = %v, want %v", tt.e, tt.role, tt.extras, got, tt.want)
+		}
+	}
+}
