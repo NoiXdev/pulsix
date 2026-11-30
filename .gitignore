@@ -1,4 +1,9 @@
 bin/
+# `go build ./cmd/<name>` without -o drops the binary in the repository
+# root; never commit it.
+/manager
+/agent
+/worker
 web/node_modules/
 /node_modules/
 web/dist/
