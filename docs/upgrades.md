@@ -1687,6 +1687,22 @@ manager's loop does the personal work alone; during a rolling upgrade a run requ
 announced by an older manager's notifier has no personal notice, and a failed run finished by
 an older manager queues none. A downgrade in place leaves the tables unused.
 
+Personal notifications, plan 2 (backlog 4.44b: e-mail to the person) add migration 00157 and
+no proto change. It adds `personal_notify_mails` (one row per personal mail: the queue the mail
+dispatcher claims from and the person's own delivery log; RLS pair, membership cascade, in a
+backup). Nothing turns e-mail on: the installation default stays off, so nobody gets mail after
+the upgrade without choosing it under My account > Notifications. A new loop on every manager
+claims due mails every 5 s (lease on the database clock, `FOR UPDATE SKIP LOCKED`) and sends them
+through the installation's mail settings (the ones invitations use), retried on the
+notification outbox's backoff up to 6 attempts; the reaper keeps the rows 30 days. The settings
+document gains `ready` per delivery kind (the e-mail column is ready only while outgoing mail is
+configured; `PUT` of `on` for a kind that is not ready is 422), and `GET
+/api/v1/auth/me/notification-mails` lists the person's own newest 50 mails (session only,
+unaudited). **Skew:** an older manager ignores the table: its personal pass queues no mail and it
+does not send queued ones, so during a rolling upgrade mails are queued and sent by the newer
+managers only. A downgrade in place leaves the table unused and the stored e-mail cells
+unread.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -1875,6 +1891,13 @@ file turned the page on.
   notifies nothing more except its resolve, which reaches only those who were told. The
   organization's channels, routes and rotations are unchanged. No e-mail or browser
   notification is sent by this release.
+- **Personal e-mail can be turned on (backlog 4.44b, migration 00157):** My account >
+  Notifications shows an E-mail column. It is off for everyone after the upgrade; a person who
+  turns a cell on gets a short mail (names only, a link, and a footer link back to the
+  settings) at the account's address, one summary a minute at most per organization and event
+  during a burst, and sees the last 50 under Recent e-mails. Without outgoing mail configured
+  the column says so and cannot be turned on. Check the installation's mail settings if people
+  report missing mail.
 - **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
   2.147, owner decision, no migration):** once an escalation step of a route has reached a
   channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
