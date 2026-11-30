@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -89,11 +90,11 @@ func (c *Client) Send(ctx context.Context, s Subscription, m Message) error {
 	}
 	auth, err := c.keys.header(s.Endpoint, c.sub, c.now())
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRejected, err)
+		return fmt.Errorf("%w: %w", ErrRejected, withoutURL(err))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrRejected, err)
+		return fmt.Errorf("%w: %w", ErrRejected, withoutURL(err))
 	}
 	req.Header.Set("Content-Encoding", "aes128gcm")
 	req.Header.Set("Content-Type", "application/octet-stream")
@@ -107,7 +108,7 @@ func (c *Client) Send(ctx context.Context, s Subscription, m Message) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return fmt.Errorf("%w: push service %s: %w", ErrUnreachable, req.URL.Hostname(), withoutURL(err))
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	_ = resp.Body.Close()
@@ -121,4 +122,16 @@ func (c *Client) Send(ctx context.Context, s Subscription, m Message) error {
 	default:
 		return fmt.Errorf("%w: status %d", ErrRejected, code)
 	}
+}
+
+// withoutURL drops the URL a *url.Error carries (fix round 1, F1): an
+// endpoint is a capability and never reaches a log, a stored error or an
+// answer. What failed (the operation and the cause) stays, and the error
+// chain below it too.
+func withoutURL(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("%s: %w", ue.Op, withoutURL(ue.Err))
+	}
+	return err
 }

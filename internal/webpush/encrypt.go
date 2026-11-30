@@ -29,6 +29,10 @@ const headerLen = 16 + 4 + 1 + 65
 // must accept (RFC 8030 §7.2).
 const MaxPayload = recordSize - headerLen - 1 - 16
 
+// padBucket is the step plaintexts are padded to (fix round 1, F9): the
+// push service sees the length of the bucket, not of the notification.
+const padBucket = 256
+
 // Encrypt seals plain for the browser whose subscription holds uaPublic
 // (the 65-byte uncompressed P-256 point, "p256dh") and authSecret (16
 // bytes, "auth"): a fresh key pair and salt from rnd, one record.
@@ -41,12 +45,19 @@ func Encrypt(plain, uaPublic, authSecret []byte, rnd io.Reader) ([]byte, error) 
 	if _, err := io.ReadFull(rnd, salt); err != nil {
 		return nil, fmt.Errorf("draw the salt: %w", err)
 	}
-	return encrypt(plain, uaPublic, authSecret, as, salt)
+	return encrypt(plain, uaPublic, authSecret, as, salt, padding(len(plain)))
 }
 
-// encrypt is Encrypt with the server's key and the salt given (RFC 8291
-// §3.3–3.4, the test vectors' inputs).
-func encrypt(plain, uaPublic, authSecret []byte, as *ecdh.PrivateKey, salt []byte) ([]byte, error) {
+// padding is how many zero bytes follow the delimiter so that the padded
+// record plaintext fills a multiple of padBucket, never beyond one record.
+func padding(n int) int {
+	padded := (n + 1 + padBucket - 1) / padBucket * padBucket
+	return min(padded, MaxPayload+1) - n - 1
+}
+
+// encrypt is Encrypt with the server's key, the salt and the padding
+// given (RFC 8291 §3.3–3.4; the test vectors use no padding).
+func encrypt(plain, uaPublic, authSecret []byte, as *ecdh.PrivateKey, salt []byte, pad int) ([]byte, error) {
 	if len(plain) > MaxPayload {
 		return nil, fmt.Errorf("payload of %d bytes exceeds %d", len(plain), MaxPayload)
 	}
@@ -68,8 +79,12 @@ func encrypt(plain, uaPublic, authSecret []byte, as *ecdh.PrivateKey, salt []byt
 	out = binary.BigEndian.AppendUint32(out, recordSize)
 	out = append(out, byte(len(asPublic)))
 	out = append(out, asPublic...)
-	// The last (and only) record ends with the delimiter 0x02, no padding.
-	return gcm.Seal(out, nonce, append(append([]byte(nil), plain...), 2), nil), nil
+	// The last (and only) record ends with the delimiter 0x02 and its
+	// padding zeros (RFC 8188 §2).
+	rec := make([]byte, len(plain)+1+pad)
+	copy(rec, plain)
+	rec[len(plain)] = 2
+	return gcm.Seal(out, nonce, rec, nil), nil
 }
 
 // Decrypt opens a message sealed by Encrypt with the browser's private key

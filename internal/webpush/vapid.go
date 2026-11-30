@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -58,15 +60,15 @@ func (k Keys) PublicKey() []byte {
 // §3): a JWT signed with ES256 whose audience is the push service's
 // origin, valid for tokenLifetime from now, naming sub as the contact.
 func (k Keys) header(endpoint, sub string, now time.Time) (string, error) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", fmt.Errorf("endpoint is not an absolute URL")
+	aud, err := audience(endpoint)
+	if err != nil {
+		return "", err
 	}
 	claims, err := json.Marshal(struct {
 		Aud string `json:"aud"`
 		Exp int64  `json:"exp"`
 		Sub string `json:"sub,omitempty"`
-	}{u.Scheme + "://" + u.Host, now.Add(tokenLifetime).Unix(), sub})
+	}{aud, now.Add(tokenLifetime).Unix(), sub})
 	if err != nil {
 		return "", err
 	}
@@ -81,4 +83,22 @@ func (k Keys) header(endpoint, sub string, now time.Time) (string, error) {
 	r.FillBytes(sig[:32])
 	s.FillBytes(sig[32:])
 	return "vapid t=" + signing + "." + enc.EncodeToString(sig) + ", k=" + enc.EncodeToString(k.PublicKey()), nil
+}
+
+// audience is the endpoint's origin as a browser serialises it (RFC 6454):
+// scheme and host in lower case, the port only when it is not the
+// scheme's default (fix round 1, F10). It never names the path.
+func audience(endpoint string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", errors.New("endpoint is not an absolute URL")
+	}
+	scheme, host, port := strings.ToLower(u.Scheme), strings.ToLower(u.Hostname()), u.Port()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if port == "" || (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		return scheme + "://" + host, nil
+	}
+	return scheme + "://" + host + ":" + port, nil
 }

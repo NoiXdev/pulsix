@@ -40,7 +40,7 @@ func TestEncryptMatchesRFC8291(t *testing.T) {
 	if !bytes.Equal(as.PublicKey().Bytes(), b64(t, rfcASPublic)) {
 		t.Fatal("the application server's public key does not match the RFC's")
 	}
-	got, err := encrypt([]byte(rfcPlaintext), b64(t, rfcUAPublic), b64(t, rfcAuth), as, b64(t, rfcSalt))
+	got, err := encrypt([]byte(rfcPlaintext), b64(t, rfcUAPublic), b64(t, rfcAuth), as, b64(t, rfcSalt), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
