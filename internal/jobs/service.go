@@ -1221,11 +1221,13 @@ func (s *Service) RetryFailedWith(ctx context.Context, orgID, id uuid.UUID, acto
 // retry of an unpinned job (an approved retry request passes the commit
 // its picture showed), and "" leaves it on the branch tip as before. Its
 // jobs store approved.EnrollHostIDs. overrides, when not nil, are the
-// retry's own (an approved run request's extra vars it repeats); a retry
-// never runs in check mode.
+// retry's own (an approved run request's extra vars it repeats). With
+// Check the retry is a dry run of the failed hosts (backlog 2.150): it
+// meets a manual dry run's rules (checkRunRequest) and copies no
+// follow-ups, since a dry run starts none.
 func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, actor *uuid.UUID, idempotencyKey string, group uuid.UUID, followUps *[]uuid.UUID, approved ApprovedRun, overrides *RunOverrides) ([]Job, error) {
-	if overrides.check() {
-		return nil, ErrDryRunNotRetryable
+	if err := checkRunRequest(RunRequest{Trigger: TriggerManual, Overrides: overrides}); err != nil {
+		return nil, err
 	}
 	j, retry, err := s.retryTarget(ctx, orgID, id)
 	if err != nil {
@@ -1239,7 +1241,7 @@ func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, acto
 	if err != nil {
 		return nil, err
 	}
-	if s.followUps != nil {
+	if s.followUps != nil && !overrides.check() {
 		if err := s.followUps.CopyFollowUps(ctx, orgID, j.RunGroupID, group, actor, followUps); err != nil {
 			return nil, fmt.Errorf("copy follow-ups: %w", err)
 		}

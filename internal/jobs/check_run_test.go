@@ -340,3 +340,37 @@ func dryRunEqual(a, b *jobs.DryRun) bool {
 	}
 	return a.Diff == b.Diff && a.Draft == b.Draft && slices.Equal(a.Tags, b.Tags) && (a.Tags == nil) == (b.Tags == nil)
 }
+
+// TestRetryFailedIntoChecksTheFailedHosts (backlog 2.150): a real run's
+// failed hosts can be retried as a dry run. The retry is a check-mode run
+// (its hosts are pinned through the real store in internal/api), copies no follow-ups (a dry run starts none);
+// a draft or diff without check is refused as for any run.
+func TestRetryFailedIntoChecksTheFailedHosts(t *testing.T) {
+	f := newChainFixture(t)
+	orig, actor := id7(), id7()
+	f.store.jobs[orig] = storedJob{j: jobs.Job{
+		ID: orig, OrgID: f.org, Kind: jobs.KindRun, Status: jobs.StatusFailed,
+		TemplateID: &f.tpl, HostIDs: []uuid.UUID{f.h1}, RunGroupID: id7(),
+		Stats: map[string]any{jobs.StatsFailedHosts: []any{f.h1.String()}},
+	}}
+	got, err := f.svc.RetryFailedInto(ctx, f.org, orig, &actor, "", id7(), nil, jobs.ApprovedRun{},
+		&jobs.RunOverrides{Check: true, Diff: true, ExtraVars: map[string]any{"v": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[0].CheckMode || got[0].DryRun == nil || !got[0].DryRun.Diff {
+		t.Fatalf("retry = %+v, want one check-mode job with diff", got)
+	}
+	if len(f.planner.copies) != 0 {
+		t.Fatalf("copies = %d, want none for a dry run", len(f.planner.copies))
+	}
+	draft := "- hosts: all\n"
+	for name, ov := range map[string]*jobs.RunOverrides{
+		"diff without check":  {Diff: true},
+		"draft without check": {Playbook: &draft},
+	} {
+		if _, err := f.svc.RetryFailedInto(ctx, f.org, orig, &actor, "", id7(), nil, jobs.ApprovedRun{}, ov); !errors.Is(err, jobs.ErrInvalidDryRun) {
+			t.Fatalf("%s: err = %v, want ErrInvalidDryRun", name, err)
+		}
+	}
+}
