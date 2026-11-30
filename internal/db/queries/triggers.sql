@@ -1,9 +1,9 @@
 -- name: CreateTrigger :one
 INSERT INTO job_triggers (id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header,
-                          timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by,
+                          signature_prefix, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by,
                           settle_seconds, max_wait_seconds)
 VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(kind), sqlc.narg(template_id), sqlc.narg(repo_id), sqlc.arg(name),
-        sqlc.arg(enabled), sqlc.arg(preset), sqlc.arg(auth), sqlc.arg(signature_header), sqlc.arg(timestamp_header),
+        sqlc.arg(enabled), sqlc.arg(preset), sqlc.arg(auth), sqlc.arg(signature_header), sqlc.arg(signature_prefix), sqlc.arg(timestamp_header),
         sqlc.arg(secret), sqlc.arg(allow_cidrs), sqlc.arg(mapping), sqlc.arg(on_active), sqlc.arg(rate_limit), sqlc.narg(created_by),
         sqlc.arg(settle_seconds), sqlc.narg(max_wait_seconds))
 RETURNING *;
@@ -25,7 +25,8 @@ ORDER BY name;
 
 -- name: UpdateTrigger :one
 UPDATE job_triggers SET name = sqlc.arg(name), enabled = sqlc.arg(enabled), preset = sqlc.arg(preset), auth = sqlc.arg(auth),
-  signature_header = sqlc.arg(signature_header), timestamp_header = sqlc.arg(timestamp_header),
+  signature_header = sqlc.arg(signature_header), signature_prefix = sqlc.arg(signature_prefix),
+  timestamp_header = sqlc.arg(timestamp_header),
   allow_cidrs = sqlc.arg(allow_cidrs), mapping = sqlc.arg(mapping), on_active = sqlc.arg(on_active),
   rate_limit = sqlc.arg(rate_limit), settle_seconds = sqlc.arg(settle_seconds), max_wait_seconds = sqlc.narg(max_wait_seconds),
   revision = revision + 1, updated_at = now(),

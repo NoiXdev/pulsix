@@ -687,6 +687,7 @@ type JobTrigger struct {
 	DisabledReason  *string        `json:"disabled_reason"`
 	SettleSeconds   int32          `json:"settle_seconds"`
 	MaxWaitSeconds  *int32         `json:"max_wait_seconds"`
+	SignaturePrefix string         `json:"signature_prefix"`
 }
 
 type MaintenanceWindow struct {
