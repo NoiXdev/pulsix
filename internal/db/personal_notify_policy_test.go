@@ -14,7 +14,7 @@ import (
 // organization, a session reads the installation defaults and its own
 // organization's rows, never another organization's or a person's rows
 // (which carry no organization either), and cannot write an installation
-// row (migration 00170, backlog 4.44d).
+// row (migration 00157, backlog 4.44d).
 func TestInstallationNotifyDefaultsAreReadableInEveryScope(t *testing.T) {
 	ctx := context.Background()
 	d := testdb.Open(t)

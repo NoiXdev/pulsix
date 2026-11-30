@@ -135,7 +135,7 @@ func (s *SQLStore) SeedInstallation(ctx context.Context, rules []Rule) error {
 // Defaults implements Store. It runs in the caller's scope: the
 // organization's page is read bound to the organization, where row-level
 // security admits that organization's rows and, through the read-only
-// installation policy (migration 00170), the installation rows, which
+// installation policy (migration 00157), the installation rows, which
 // carry no organization. The query names the two layers itself, which is
 // all that holds on the unscoped installation page.
 func (s *SQLStore) Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error) {

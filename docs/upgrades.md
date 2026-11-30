@@ -1688,7 +1688,7 @@ announced by an older manager's notifier has no personal notice, and a failed ru
 an older manager queues none. A downgrade in place leaves the tables unused.
 
 Personal notifications, plan 4 (backlog 4.44d: the organization and installation defaults pages)
-add migration 00170 and no proto change. It adds one read-only row-level security policy on
+add migration 00157 and no proto change. It adds one read-only row-level security policy on
 `personal_notify_prefs`, `installation_defaults_read` (`FOR SELECT USING (layer =
 'installation')`), so a session bound to an organization reads the installation defaults its own
 organization defaults inherit; writing them still needs an unscoped session, and person-layer rows
