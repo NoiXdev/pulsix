@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -27,6 +28,7 @@ type world struct {
 	org, host        uuid.UUID
 	viewer, operator uuid.UUID
 	alerts           int
+	clock            time.Time
 	groups           groupsFake
 	notifier         *Notifier
 	prefs            *notifyprefs.Service
@@ -41,7 +43,8 @@ func newWorld(t *testing.T, slug string) *world {
 	w.viewer, w.operator = f.user(slug+"-viewer@example.test"), f.user(slug+"-op@example.test")
 	f.member(w.org, w.viewer, "viewer")
 	f.member(w.org, w.operator, "operator")
-	w.notifier = NewNotifier(f.d, alerts.NewSQLStore(f.d), w.groups, nil, nil, nil)
+	w.clock = time.Now()
+	w.notifier = NewNotifier(f.d, alerts.NewSQLStore(f.d), w.groups, func() time.Time { return w.clock }, nil, nil)
 	w.prefs = notifyprefs.NewService(notifyprefs.NewSQLStore(f.d), notifyprefs.KindInApp)
 	w.inbox = NewInbox(NewSQLStore(f.d), nil)
 	return w
@@ -146,6 +149,12 @@ func TestPassHoldsAMutedAlertAndAnnouncesItWhenTheMuteEnds(t *testing.T) {
 		t.Fatalf("held rows = %d", n)
 	}
 	w.exec(`UPDATE alerts SET snoozed_until = now() - interval '1 minute' WHERE id = $1`, a)
+	// Held announcements are re-checked once a minute (HeldInterval).
+	w.pass(t)
+	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 0 {
+		t.Fatalf("re-checked within the interval: %d items", n)
+	}
+	w.clock = w.clock.Add(HeldInterval)
 	w.pass(t)
 	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 1 {
 		t.Fatalf("after the mute: %d items", n)

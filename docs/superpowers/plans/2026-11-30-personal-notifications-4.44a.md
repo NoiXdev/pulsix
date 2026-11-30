@@ -88,5 +88,6 @@
 - **R2 amended:** the seed moved from the migration to manager start after the backup round trip failed on it (see R2).
 - **R10 detail:** 3.137b's batching (at once, then at most every 15 min) applies while an announcement period is open, which needs a device channel setting; without one every device scan with new devices (at most every 10 s) queues one personal notice, and R12's burst summary folds them.
 - **R20 (new) The bell's list carries the counts too,** so opening it refreshes the badge without a second request; the unread route is the only poll.
+- **R16 amended:** held announcements are re-checked against their mutes at most once a minute per organization and manager (`HeldInterval`, the route follower's cadence), not every 15 s tick, so a maintenance window holding many alerts costs no more alert and window reads than the follower's own catch-up. A mute's end is announced within about a minute.
 - `ui/segmented.tsx` gained an optional `accessibleLabel`, so the per-row on/off/inherit groups have distinct accessible names while the visible legend stays the kind ("In app").
 - `api.Document`'s stub deps name the two new services, or the generated client would miss the routes.

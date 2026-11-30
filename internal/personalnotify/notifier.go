@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"runtime/debug"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,10 @@ const (
 	// lockPrefix namespaces the per-organization lock, as the route
 	// follower's does.
 	lockPrefix = "personalnotify:"
+	// HeldInterval is how often held announcements are re-checked against
+	// their mutes: the route follower's cadence, so a maintenance window
+	// holding many alerts costs no more reads than it does there.
+	HeldInterval = time.Minute
 )
 
 // AlertSource reads an alert and the windows muting it (alerts.SQLStore
@@ -52,6 +57,11 @@ type Notifier struct {
 	now    func() time.Time
 	newID  func() uuid.UUID
 	log    *slog.Logger
+
+	// heldMu guards heldAt: when each organization's held announcements
+	// were last re-checked by this manager.
+	heldMu sync.Mutex
+	heldAt map[uuid.UUID]time.Time
 }
 
 // NewNotifier wires the notifier; nil now, newID and log take defaults.
@@ -65,7 +75,7 @@ func NewNotifier(d *db.DB, src AlertSource, groups GroupReader, now func() time.
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Notifier{d: d, alerts: src, groups: groups, now: now, newID: newID, log: log}
+	return &Notifier{d: d, alerts: src, groups: groups, now: now, newID: newID, log: log, heldAt: map[uuid.UUID]time.Time{}}
 }
 
 // Run ticks every interval (DefaultInterval when zero) until ctx ends; a
@@ -157,6 +167,18 @@ func (n *Notifier) Pass(ctx context.Context, org uuid.UUID) error {
 	return nil
 }
 
+// heldDue reports whether org's held announcements are due for a re-check
+// at now, and if so counts this as the check.
+func (n *Notifier) heldDue(org uuid.UUID, now time.Time) bool {
+	n.heldMu.Lock()
+	defer n.heldMu.Unlock()
+	if last, ok := n.heldAt[org]; ok && now.Sub(last) < HeldInterval {
+		return false
+	}
+	n.heldAt[org] = now
+	return true
+}
+
 // pass is one organization's working state, cached for the pass (plan
 // R6: the host's groups are asked once per host).
 type pass struct {
@@ -186,9 +208,11 @@ func (p *pass) alertEvents(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read alert events: %w", err)
 	}
-	held, err := p.q.HeldPersonalAlertEvents(ctx, gen.HeldPersonalAlertEventsParams{OrgID: p.org, Lim: batch})
-	if err != nil {
-		return fmt.Errorf("read held announcements: %w", err)
+	var held []gen.HeldPersonalAlertEventsRow
+	if p.n.heldDue(p.org, p.now) {
+		if held, err = p.q.HeldPersonalAlertEvents(ctx, gen.HeldPersonalAlertEventsParams{OrgID: p.org, Lim: batch}); err != nil {
+			return fmt.Errorf("read held announcements: %w", err)
+		}
 	}
 	var evs []alertEvent
 	for _, r := range fwd {
