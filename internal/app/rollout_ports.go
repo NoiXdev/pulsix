@@ -8,12 +8,14 @@ package app
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/agentdist"
 	"github.com/noixdev/pulsix/internal/agents"
 	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/grpcsrv"
@@ -110,4 +112,26 @@ func rolloutHandlers(rolloutListen string, h http.Handler) (onMain, separate htt
 		return nil, h
 	}
 	return h, nil
+}
+
+// rolloutInstallers offers the signed macOS package the image embeds
+// (internal/agentdist, backlog 3.137c) to the rollout page.
+type rolloutInstallers struct{ fsys fs.FS }
+
+// NewRolloutInstallers builds the port over an installer directory; nil
+// (no package in this build) offers nothing.
+func NewRolloutInstallers(fsys fs.FS) rolloutweb.Installers {
+	if fsys == nil {
+		return nil
+	}
+	return rolloutInstallers{fsys: fsys}
+}
+
+// Installer implements rolloutweb.Installers: the one universal macOS
+// package; Windows waits for its signed installer (plan 5).
+func (p rolloutInstallers) Installer(goos, arch string) (rolloutweb.Installer, bool) {
+	if goos != "darwin" || arch != "universal" {
+		return rolloutweb.Installer{}, false
+	}
+	return rolloutweb.Installer{Name: agentdist.MacPackage, Open: func() (fs.File, error) { return p.fsys.Open(agentdist.MacPackage) }}, true
 }

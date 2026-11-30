@@ -6,7 +6,7 @@
 </section>
 <section>
 <h2>{{.T.FallbackTitle}}</h2>
-<p class="muted">{{.T.FallbackBody}}</p>
+<p class="muted">{{.T.FallbackBody}} <a href="{{.PairingPage}}">{{.T.PairingPageLink}}</a></p>
 <textarea id="connect-string" readonly aria-label="{{.T.FallbackTitle}}">{{.AgentURL}}</textarea>
 <p><button class="btn secondary" type="button" id="copy" data-copied="{{.T.Copied}}" hidden>{{.T.Copy}}</button></p>
 <p class="muted">{{.T.CodeValid}}</p>

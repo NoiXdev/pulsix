@@ -83,13 +83,13 @@ func newHandler(svc Service, audit Auditor) http.Handler {
 	return New(Deps{Service: svc, Audit: audit})
 }
 
-// signedInstallers stands in for plan 4's signed packages: a macOS package
-// for Apple silicon only.
+// signedInstallers stands in for plan 4's signed package: one macOS
+// package for Apple silicon and Intel.
 type signedInstallers struct{}
 
 func (signedInstallers) Installer(goos, arch string) (Installer, bool) {
-	if goos == "darwin" && arch == "arm64" {
-		return Installer{Name: "pulsix-agent.pkg", Open: func() (fs.File, error) { return fstest.MapFS{"p": {Data: []byte("PKG")}}.Open("p") }}, true
+	if goos == "darwin" && arch == "universal" {
+		return Installer{Name: "pulsix-agent-darwin-universal.pkg", Open: func() (fs.File, error) { return fstest.MapFS{"p": {Data: []byte("PKG")}}.Open("p") }}, true
 	}
 	return Installer{}, false
 }
@@ -226,7 +226,7 @@ func TestRolloutHandlerServesOnlyRollout(t *testing.T) {
 	if rec := do(t, h, "GET", "/rollout/v1/pairing/preview", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("GET on a pairing call = %d", rec.Code)
 	}
-	if rec := do(t, h, "GET", "/rollout/download/darwin/arm64", ""); rec.Code != http.StatusNotFound {
+	if rec := do(t, h, "GET", "/rollout/download/darwin/universal", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("download without a signed installer = %d", rec.Code)
 	}
 	if rec := do(t, h, "GET", "/rollout/assets/rollout.js", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "clipboard") {
@@ -302,7 +302,7 @@ func TestRolloutPageOffersNoUnsignedDownload(t *testing.T) {
 	if strings.Contains(body, "/rollout/download/") || strings.Contains(body, "Download") || !strings.Contains(body, "The installer for Mac is not available yet") {
 		t.Fatalf("page:\n%s", body)
 	}
-	for _, path := range []string{"/rollout/download/darwin/arm64", "/rollout/download/darwin/amd64", "/rollout/download/windows/amd64"} {
+	for _, path := range []string{"/rollout/download/darwin/universal", "/rollout/download/darwin/arm64", "/rollout/download/windows/amd64"} {
 		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
 			t.Errorf("%s = %d", path, rec.Code)
 		}
@@ -314,15 +314,18 @@ func TestRolloutPageOffersNoUnsignedDownload(t *testing.T) {
 func TestRolloutPageOffersASignedInstaller(t *testing.T) {
 	h := New(Deps{Service: &fakeService{}, Installers: signedInstallers{}})
 	body := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)").Body.String()
-	if !strings.Contains(body, `href="/rollout/download/darwin/arm64"`) || strings.Contains(body, "/rollout/download/darwin/amd64") {
+	if !strings.Contains(body, `href="/rollout/download/darwin/universal"`) || !strings.Contains(body, "Download for Mac") ||
+		strings.Contains(body, "The installer for Mac is not available yet") || !strings.Contains(body, "The installer for Windows is not available yet") {
 		t.Fatalf("page:\n%s", body)
 	}
-	rec := do(t, h, "GET", "/rollout/download/darwin/arm64", "")
-	if rec.Code != 200 || rec.Body.String() != "PKG" || !strings.Contains(rec.Header().Get("Content-Disposition"), "pulsix-agent.pkg") {
+	rec := do(t, h, "GET", "/rollout/download/darwin/universal", "")
+	if rec.Code != 200 || rec.Body.String() != "PKG" || !strings.Contains(rec.Header().Get("Content-Disposition"), "pulsix-agent-darwin-universal.pkg") {
 		t.Fatalf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
 	}
-	if rec := do(t, h, "GET", "/rollout/download/darwin/amd64", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("unsigned arch = %d", rec.Code)
+	for _, path := range []string{"/rollout/download/darwin/arm64", "/rollout/download/darwin/amd64", "/rollout/download/windows/amd64"} {
+		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s = %d", path, rec.Code)
+		}
 	}
 }
 
@@ -390,5 +393,15 @@ func TestPanicLogCarriesNoLinkToken(t *testing.T) {
 	}
 	if out := buf.String(); strings.Contains(out, "SECRET") || !strings.Contains(out, "/rollout/l/[redacted]") {
 		t.Fatalf("log = %q", out)
+	}
+}
+
+// TestConnectPageNamesThePairingPage: the connect string's fallback says
+// where to paste it, the agent's loopback pairing page (3.137c R16).
+func TestConnectPageNamesThePairingPage(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	body := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "").Body.String()
+	if !strings.Contains(body, `href="http://127.0.0.1:8742/pair"`) {
+		t.Fatalf("connect page:\n%s", body)
 	}
 }

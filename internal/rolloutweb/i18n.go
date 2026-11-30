@@ -64,8 +64,8 @@ type texts struct {
 	Intro              string
 	Step1              string
 	AdminRights        string
-	MacArm             string
-	MacIntel           string
+	MacDownload        string
+	MacNote            string
 	MacTitle           string
 	MacUnavailable     string
 	WindowsTitle       string
@@ -80,6 +80,7 @@ type texts struct {
 	OpenAgentBody      string
 	FallbackTitle      string
 	FallbackBody       string
+	PairingPageLink    string
 	Copy               string
 	Copied             string
 	CodeValid          string
@@ -98,8 +99,8 @@ var catalogue = map[lang]texts{
 		Intro:              "Two steps connect this computer: install the agent, then connect it.",
 		Step1:              "1. Install the agent",
 		AdminRights:        "You need administrator rights on this computer to install it.",
-		MacArm:             "Download for Mac (Apple silicon)",
-		MacIntel:           "Download for Mac (Intel)",
+		MacDownload:        "Download for Mac",
+		MacNote:            "One installer for Apple silicon and Intel Macs.",
 		MacTitle:           "macOS",
 		MacUnavailable:     "The installer for Mac is not available yet.",
 		WindowsTitle:       "Windows",
@@ -113,7 +114,8 @@ var catalogue = map[lang]texts{
 		OpenAgent:          "Open the agent",
 		OpenAgentBody:      "Your browser asks whether it may open the agent. Allow it, then confirm in the agent's window.",
 		FallbackTitle:      "Nothing happened?",
-		FallbackBody:       "Copy this connect string and paste it into the agent's pairing page.",
+		FallbackBody:       "Copy this connect string and paste it into the agent's pairing page on this computer:",
+		PairingPageLink:    "open the pairing page",
 		Copy:               "Copy",
 		Copied:             "Copied",
 		CodeValid:          "This connection is valid for 10 minutes and works once. If it expires, start again.",
@@ -130,8 +132,8 @@ var catalogue = map[lang]texts{
 		Intro:              "Zwei Schritte verbinden diesen Computer: Agent installieren, dann verbinden.",
 		Step1:              "1. Agent installieren",
 		AdminRights:        "Für die Installation brauchst du Administratorrechte auf diesem Computer.",
-		MacArm:             "Für Mac herunterladen (Apple Silicon)",
-		MacIntel:           "Für Mac herunterladen (Intel)",
+		MacDownload:        "Für Mac herunterladen",
+		MacNote:            "Ein Installationsprogramm für Macs mit Apple Silicon und Intel.",
 		MacTitle:           "macOS",
 		MacUnavailable:     "Das Installationsprogramm für Mac ist noch nicht verfügbar.",
 		WindowsTitle:       "Windows",
@@ -145,7 +147,8 @@ var catalogue = map[lang]texts{
 		OpenAgent:          "Agent öffnen",
 		OpenAgentBody:      "Dein Browser fragt, ob er den Agent öffnen darf. Erlaube es und bestätige dann im Fenster des Agents.",
 		FallbackTitle:      "Nichts passiert?",
-		FallbackBody:       "Kopiere diese Verbindungszeichenfolge und füge sie auf der Kopplungsseite des Agents ein.",
+		FallbackBody:       "Kopiere diese Verbindungszeichenfolge und füge sie auf der Kopplungsseite des Agents auf diesem Computer ein:",
+		PairingPageLink:    "Kopplungsseite öffnen",
 		Copy:               "Kopieren",
 		Copied:             "Kopiert",
 		CodeValid:          "Diese Verbindung gilt 10 Minuten und funktioniert einmal. Ist sie abgelaufen, fang neu an.",
