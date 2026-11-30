@@ -15,6 +15,7 @@ import {
   type SetNotifyCell,
 } from '../../api/hooks/usePersonalNotifications.ts';
 import { useT } from '../../i18n/useT.ts';
+import { RecentMailsCard } from './RecentMailsCard.tsx';
 
 const PERSON = 'person';
 const WHOLE_ORG = '';
@@ -26,7 +27,10 @@ const WHOLE_ORG = '';
  * monitoring groups — and sets each event per delivery kind to on, off or
  * inherit; every row shows the value in effect there and the layer it
  * comes from. Delivery kinds this installation does not deliver are not
- * shown (R4). Each change saves at once.
+ * shown (R4). A kind that cannot deliver right now — e-mail without the
+ * installation's mail settings — is shown, says so and stays off (4.44b
+ * R6); with e-mail delivered, the person's recent e-mails are listed below.
+ * Each change saves at once.
  */
 export function NotificationsPage() {
   const t = useT();
@@ -50,7 +54,9 @@ export function NotificationsPage() {
 
   const doc = settings.data;
   const orgs = doc.orgs ?? [];
-  const kinds = (doc.kinds ?? []).filter((k) => k.available).map((k) => k.kind);
+  const available = (doc.kinds ?? []).filter((k) => k.available);
+  const kinds = available.map((k) => k.kind);
+  const notReady = new Set<NotifyKind>(available.filter((k) => !k.ready).map((k) => k.kind));
   const org = orgs.find((o) => o.id === scope);
   const groups = org?.groups ?? [];
   const chosenGroup = groups.find((g) => g.id === group);
@@ -83,6 +89,11 @@ export function NotificationsPage() {
         <p className="text-[13px] text-muted-foreground">{s.noOrgs}</p>
       ) : (
         <>
+          {[...notReady].map((kind) => (
+            <p key={kind} role="note" className="rounded-md border border-border px-3 py-2 text-[13px] text-muted-foreground">
+              {s.notReady[kind]}
+            </p>
+          ))}
           <SettingsCard title={s.scopeTitle}>
             <SettingsRow label={s.scope} htmlFor="notify-scope">
               <div className="w-64">
@@ -124,7 +135,7 @@ export function NotificationsPage() {
                         {cells.map((c) => (
                           <span key={c.kind} className="block" data-testid={`effective-${event}-${c.kind}`}>
                             {kinds.length > 1 ? `${s.kinds[c.kind]}: ` : ''}
-                            {s.effective(c.effective, sourceLabel(c, org))}
+                            {notReady.has(c.kind) ? s.notReadyEffective : s.effective(c.effective, sourceLabel(c, org))}
                           </span>
                         ))}
                       </>
@@ -145,7 +156,7 @@ export function NotificationsPage() {
                               { value: 'inherit', label: s.values.inherit },
                             ]}
                             value={cell.value}
-                            disabled={setCell.isPending}
+                            disabled={setCell.isPending || notReady.has(kind)}
                             onChange={(v) => change(cell.event, kind, v)}
                           />
                         );
@@ -156,6 +167,7 @@ export function NotificationsPage() {
               })
             )}
           </SettingsCard>
+          {kinds.includes('email') && <RecentMailsCard />}
         </>
       )}
     </SettingsPage>

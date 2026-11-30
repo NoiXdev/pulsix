@@ -80,5 +80,22 @@ export const enInbox = {
     } as Record<string, string>,
     saveFailed: 'The setting could not be saved',
     loadFailed: 'Your notification settings could not be loaded. Reload the page to try again.',
+    notReady: {
+      email: 'E-mail is not set up on this installation, so no e-mail is sent. Ask an administrator to set up outgoing mail.',
+    } as Record<string, string>,
+    notReadyEffective: 'Off · not set up on this installation',
+    mails: {
+      title: 'Recent e-mails',
+      description: 'The notification e-mails sent to your account address, newest first.',
+      empty: 'No notification e-mails yet.',
+      loadFailed: 'Your recent e-mails could not be loaded.',
+      status: {
+        pending: 'Sending',
+        sent: 'Sent',
+        failed: 'Failed',
+        skipped: 'Not sent',
+      } as Record<string, string>,
+      skippedHint: 'Not sent because you can no longer see what it was about.',
+    },
   },
 };

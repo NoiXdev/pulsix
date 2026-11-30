@@ -19,9 +19,9 @@ const cell = (event: string, value: string, effective: boolean, source: string, 
 
 const DOC = {
   kinds: [
-    { kind: 'in_app', available: true },
-    { kind: 'email', available: false },
-    { kind: 'push', available: false },
+    { kind: 'in_app', available: true, ready: true },
+    { kind: 'email', available: false, ready: false },
+    { kind: 'push', available: false, ready: false },
   ],
   person: {
     events: ['alert_critical', 'alert_warning', 'run_failed'],
@@ -48,9 +48,32 @@ const DOC = {
   ],
 };
 
+/** MAIL_DOC offers the e-mail column (backlog 4.44b); ready says whether
+ * the installation's mail is set up. */
+const mailDoc = (ready: boolean) => ({
+  kinds: [
+    { kind: 'in_app', available: true, ready: true },
+    { kind: 'email', available: true, ready },
+    { kind: 'push', available: false, ready: false },
+  ],
+  person: {
+    events: ['alert_critical'],
+    cells: [cell('alert_critical', 'inherit', true, 'installation'), cell('alert_critical', 'inherit', false, 'installation', { kind: 'email' })],
+  },
+  orgs: [{ id: 'org-1', slug: 'acme', name: 'Acme', scope: { events: [], cells: [] }, groups: [] }],
+});
+
+const MAILS = {
+  mails: [
+    { id: 'm-1', org_name: 'Acme', event: 'alert_critical', subject: 'Critical: cpu on web-1 · Acme', status: 'sent', created_at: '2026-11-30T10:00:00Z' },
+    { id: 'm-2', org_name: 'Acme', event: 'run_failed', subject: 'Run failed: deploy · Acme', status: 'failed', created_at: '2026-11-30T09:00:00Z' },
+  ],
+};
+
 function setup(doc: unknown = DOC) {
   const puts: unknown[] = [];
   mockApi({
+    'GET /api/v1/auth/me/notification-mails': MAILS,
     'GET /api/v1/auth/me/notification-settings': doc,
     'PUT /api/v1/auth/me/notification-settings': (req: MockRequest) => {
       puts.push(req.body);
@@ -105,5 +128,29 @@ describe('NotificationsPage', () => {
   it('says so when the person has no organization', async () => {
     setup({ kinds: DOC.kinds, person: { events: [], cells: [] }, orgs: [] });
     expect(await screen.findByText(/You do not belong to an organization yet/)).toBeInTheDocument();
+  });
+
+  it('shows the e-mail column off and locked while e-mail is not set up', async () => {
+    setup(mailDoc(false));
+    expect(await screen.findByRole('note')).toHaveTextContent('E-mail is not set up on this installation');
+    const group = screen.getByRole('group', { name: 'E-mail: Alert opened or worse: critical' });
+    expect(group).toBeDisabled();
+    expect(screen.getByTestId('effective-alert_critical-email')).toHaveTextContent('Off · not set up on this installation');
+    expect(screen.getByRole('group', { name: 'In app: Alert opened or worse: critical' })).toBeEnabled();
+  });
+
+  it('saves an e-mail cell and lists the recent e-mails with their status', async () => {
+    const user = userEvent.setup();
+    const puts = setup(mailDoc(true));
+    const group = await screen.findByRole('group', { name: 'E-mail: Alert opened or worse: critical' });
+    expect(screen.queryByRole('note')).toBeNull();
+    await user.click(within(group).getByRole('radio', { name: 'On' }));
+    await waitFor(() => expect(puts).toEqual([{ scope: 'person', event: 'alert_critical', kind: 'email', value: 'on' }]));
+    const list = await screen.findByRole('list', { name: 'Recent e-mails' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Critical: cpu on web-1 · Acme');
+    expect(rows[0]).toHaveTextContent('Sent');
+    expect(rows[1]).toHaveTextContent('Failed');
   });
 });

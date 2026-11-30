@@ -81,5 +81,22 @@ export const deInbox: Messages['inbox'] = {
     },
     saveFailed: 'Die Einstellung konnte nicht gespeichert werden',
     loadFailed: 'Deine Benachrichtigungs-Einstellungen konnten nicht geladen werden. Lade die Seite neu, um es noch einmal zu versuchen.',
+    notReady: {
+      email: 'E-Mail ist auf dieser Installation nicht eingerichtet, daher werden keine E-Mails gesendet. Bitte eine Administratorin oder einen Administrator, den Mailversand einzurichten.',
+    },
+    notReadyEffective: 'Aus · auf dieser Installation nicht eingerichtet',
+    mails: {
+      title: 'Letzte E-Mails',
+      description: 'Die Benachrichtigungs-E-Mails an die Adresse deines Kontos, die neuesten zuerst.',
+      empty: 'Noch keine Benachrichtigungs-E-Mails.',
+      loadFailed: 'Deine letzten E-Mails konnten nicht geladen werden.',
+      status: {
+        pending: 'Wird gesendet',
+        sent: 'Gesendet',
+        failed: 'Fehlgeschlagen',
+        skipped: 'Nicht gesendet',
+      },
+      skippedHint: 'Nicht gesendet, weil du nicht mehr sehen kannst, worum es ging.',
+    },
   },
 };

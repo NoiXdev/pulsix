@@ -78,3 +78,15 @@ export function useSetNotificationCell() {
     onSuccess: (doc) => qc.setQueryData(settingsKey, doc),
   });
 }
+
+export type PersonalMail = components['schemas']['PersonalMailDTO'];
+
+/** useNotificationMails is the person's own log of notification e-mails
+ * (backlog 4.44b): time, subject and whether each went. */
+export function useNotificationMails(enabled: boolean) {
+  return useQuery({
+    queryKey: ['notification-mails'],
+    queryFn: () => unwrap(api.GET('/api/v1/auth/me/notification-mails')),
+    enabled,
+  });
+}
