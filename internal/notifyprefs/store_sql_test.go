@@ -340,3 +340,36 @@ func TestDefaultsDoNotOverrideThePerson(t *testing.T) {
 		t.Fatalf("person's cell under defaults: %v from %v", on, src)
 	}
 }
+
+// TestSQLDefaultsUnderAnOrgScope: the organization's page is read in a
+// request bound to the organization, where row-level security hides the
+// installation rows (no organization); the defaults still resolve over
+// them.
+func TestSQLDefaultsUnderAnOrgScope(t *testing.T) {
+	f, svc := setup(t)
+	org := f.org("dflt-scoped")
+	runs := notifyprefs.Cell{Event: notifyprefs.EventRunFailed, Kind: notifyprefs.KindInApp}
+	if _, err := svc.PutDefault(bg, uuid.Nil, runs, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	scoped := db.WithOrgScope(bg, org)
+	if _, err := svc.PutDefault(scoped, org, notifyprefs.Cell{Event: notifyprefs.EventAlertWarning, Kind: notifyprefs.KindInApp}, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	v, err := svc.Defaults(scoped, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range v.Cells {
+		switch c.Cell.Event {
+		case notifyprefs.EventRunFailed:
+			if c.Value != notifyprefs.ValueInherit || !c.Effective || c.Source.Layer != notifyprefs.LayerInstallation {
+				t.Fatalf("run_failed under the org scope = %+v", c)
+			}
+		case notifyprefs.EventAlertWarning:
+			if c.Value != notifyprefs.ValueOn || c.Source.Layer != notifyprefs.LayerOrg {
+				t.Fatalf("alert_warning under the org scope = %+v", c)
+			}
+		}
+	}
+}

@@ -688,15 +688,16 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	// under the org-scoped group: there is no org in either path, and no
 	// session or bearer credential is accepted.
 	registerHookRoutes(hapi, deps)
-	registerSMTPSettingsRoutes(hapi, deps)   // /admin/settings/smtp... — instance admin, session only
-	registerLocaleRoutes(hapi, deps)         // PUT /auth/me/locale — the user's own GUI language
-	registerPreferencesRoutes(hapi, deps)    // /auth/me/preferences — the user's own appearance settings, session only
-	registerPersonalNotifyRoutes(hapi, deps) // /auth/me/notification-settings, /auth/me/notifications… — the person's own, session only
-	registerPersonalTokenRoutes(hapi, deps)  // /auth/me/tokens — the user's own personal tokens, session only
-	registerPasswordRoutes(hapi, deps)       // POST /auth/password — the user's own password
-	registerPasswordResetRoutes(hapi, deps)  // /auth/password/{reset-available,forgot,reset} — public
-	registerLocaleSettingsRoutes(hapi, deps) // /admin/settings/locale — instance admin, session only
-	registerBackupRoutes(hapi, deps)         // /admin/backups... — instance admin, session only
+	registerSMTPSettingsRoutes(hapi, deps)               // /admin/settings/smtp... — instance admin, session only
+	registerLocaleRoutes(hapi, deps)                     // PUT /auth/me/locale — the user's own GUI language
+	registerPreferencesRoutes(hapi, deps)                // /auth/me/preferences — the user's own appearance settings, session only
+	registerPersonalNotifyRoutes(hapi, deps)             // /auth/me/notification-settings, /auth/me/notifications… — the person's own, session only
+	registerPersonalTokenRoutes(hapi, deps)              // /auth/me/tokens — the user's own personal tokens, session only
+	registerPasswordRoutes(hapi, deps)                   // POST /auth/password — the user's own password
+	registerPasswordResetRoutes(hapi, deps)              // /auth/password/{reset-available,forgot,reset} — public
+	registerLocaleSettingsRoutes(hapi, deps)             // /admin/settings/locale — instance admin, session only
+	registerBackupRoutes(hapi, deps)                     // /admin/backups... — instance admin, session only
+	registerInstallationNotifyDefaultsRoutes(hapi, deps) // /admin/settings/notification-defaults — instance admin, session only
 	// /admin/repos/definitions... — instance admin, session only (spec
 	// v0.2f decision 8: no org_id, no per-org access at all).
 	registerSharedRepoRoutes(hapi, deps)
@@ -782,6 +783,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
 	registerOrgSettingsRoutes(orgScoped, deps)        // /orgs/{org}/settings/jobs
 	registerAssistantSettingsRoutes(orgScoped, deps)  // /orgs/{org}/settings/assistant
+	registerOrgNotifyDefaultsRoutes(orgScoped, deps)  // /orgs/{org}/settings/notification-defaults
 	registerRunRequestRoutes(orgScoped, deps)         // /orgs/{org}/run-requests..., .../run-requests, .../retry-requests
 	registerScheduleRequestRoutes(orgScoped, deps)    // /orgs/{org}/schedule-requests, .../schedules/{id}/update-requests, .../resume-requests
 	registerTriggerRequestRoutes(orgScoped, deps)     // /orgs/{org}/trigger-requests, .../triggers/{id}/update-requests, .../rotate-requests
