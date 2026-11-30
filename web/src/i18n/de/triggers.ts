@@ -26,7 +26,7 @@ export const deTriggers: Messages['triggers'] = {
   notifications: {
     title: 'Benachrichtigungen für die Läufe dieses Triggers',
     none: 'Keine Benachrichtigungen — die Läufe dieses Triggers erscheinen nur im Aktivitätsprotokoll.',
-    hint: 'Kanäle, die informiert werden, wenn ein Lauf dieses Triggers oder einer seiner Folgeläufe endet. Probeläufe benachrichtigen niemanden.',
+    hint: 'Kanäle, die informiert werden, wenn ein Lauf dieses Triggers oder einer seiner Folgeläufe endet, auch die Folgeläufe einer Wiederholung eines solchen Laufs (die Wiederholung selbst folgt ihrer Vorlage). Probeläufe benachrichtigen niemanden.',
   },
   rateAction: {
     skip: 'überspringen',

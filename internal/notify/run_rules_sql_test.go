@@ -247,3 +247,33 @@ func TestOutboxNotifiesChainedRunUnderRootTriggerAndTemplate(t *testing.T) {
 		t.Fatalf("a deleted trigger queued %d more", len(got)-2)
 	}
 }
+
+// TestRetryFollowUpsKeepTheOriginalChainsRules (fix round 1, finding 1):
+// a retry is a manual run and reports under its template's rules, but the
+// follow-ups it copies keep the original chain's root — here the webhook
+// trigger — exactly as a retry of a scheduled run's follow-ups keeps the
+// schedule's. So the retry goes to C (template) and its follow-up to D
+// (trigger), never both to one owner.
+func TestRetryFollowUpsKeepTheOriginalChainsRules(t *testing.T) {
+	w := newRunOwners(t, "run-owners-retry")
+	retry := w.run(jobs.TriggerManual, nil, jobs.StatusSucceeded, false)
+	w.finish(t, retry)
+	if got := w.queuedFor(t, retry.GroupID); len(got) != 1 || got[0].channel != w.chC.ID || got[0].ev.Run.Trigger != "manual" {
+		t.Fatalf("retry queued %v, want C under the template", channelsOf(got))
+	}
+	// The row RetryFailedInto copies from the original webhook run: root
+	// webhook/T, parent group the retry's own group.
+	child := uuid.Must(uuid.NewV7())
+	rowID, follow, _ := w.seedFollowUp(t, "restart-services", "webhook", &w.trigger, w.tmpl, &child)
+	if _, err := w.d.Pool().Exec(ctx, `UPDATE run_follow_ups SET parent_group_id = $1 WHERE id = $2`, retry.GroupID, rowID); err != nil {
+		t.Fatal(err)
+	}
+	w.finish(t, w.chained(child, retry.GroupID, follow, jobs.StatusFailed))
+	got := w.queuedFor(t, child)
+	if len(got) != 1 || got[0].channel != w.chD.ID {
+		t.Fatalf("the retry's follow-up queued %v, want D under the original trigger", channelsOf(got))
+	}
+	if ev := got[0].ev; ev.Trigger == nil || ev.Trigger.ID != w.trigger || ev.Run.Trigger != "webhook" {
+		t.Fatalf("the retry's follow-up event = %+v", ev)
+	}
+}

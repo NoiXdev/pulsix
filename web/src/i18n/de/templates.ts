@@ -268,7 +268,7 @@ export const deTemplates: Messages['templates'] = {
       notifications: {
         title: 'Benachrichtigungen für manuelle Läufe',
         none: 'Keine Benachrichtigungen — manuelle Läufe erscheinen nur im Aktivitätsprotokoll.',
-        hint: 'Kanäle, die informiert werden, wenn ein von Hand gestarteter Lauf dieser Vorlage endet, Wiederholungen und Folgeläufe eingeschlossen. Geplante und per Webhook gestartete Läufe folgen den Benachrichtigungen ihres Zeitplans oder Triggers; Probeläufe benachrichtigen niemanden.',
+        hint: 'Kanäle, die informiert werden, wenn ein von Hand gestarteter Lauf dieser Vorlage endet, Wiederholungen eingeschlossen, und wenn ein Folgelauf eines solchen Laufs endet. Die Folgeläufe einer Wiederholung behalten die Benachrichtigungen des wiederholten Laufs. Geplante und per Webhook gestartete Läufe folgen den Benachrichtigungen ihres Zeitplans oder Triggers; Probeläufe benachrichtigen niemanden.',
       },
     },
     schedules: {
