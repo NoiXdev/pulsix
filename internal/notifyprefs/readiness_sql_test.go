@@ -59,9 +59,20 @@ func TestAKindThatIsNotReadyIsShownButCannotBeTurnedOn(t *testing.T) {
 	if err := svc.SetCell(bg, alice, person, crit, notifyprefs.ValueOn); err != nil {
 		t.Fatalf("on once ready: %v", err)
 	}
+	// Unreadable mail settings do not take the page down (fix round 1,
+	// F4): the kind reads as not ready, and on is refused.
 	ready.err = errors.New("settings unreadable")
-	if _, err := svc.Document(bg, alice); err == nil {
-		t.Fatal("a failing readiness read is not reported")
+	doc, err = svc.Document(bg, alice)
+	if err != nil {
+		t.Fatalf("an unreadable readiness fails the document: %v", err)
+	}
+	for _, k := range doc.Kinds {
+		if k.Kind == notifyprefs.KindEmail && k.Ready {
+			t.Fatal("e-mail ready with unreadable settings")
+		}
+	}
+	if err := svc.SetCell(bg, alice, person, crit, notifyprefs.ValueOn); err == nil {
+		t.Fatal("on taken with unreadable settings")
 	}
 }
 
