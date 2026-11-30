@@ -200,7 +200,8 @@ func (q *SQLQueue) terminate(ctx context.Context, t terminalTransition) (bool, e
 		}
 		// The terminal payload's at-rest lifetime ends here: the sealed
 		// one-time login / pending rotation key drops once the job is
-		// terminal (see clearPayload).
+		// terminal (see clearPayload) — except a failed run's overrides
+		// kept for its retry, which end with their window (backlog 2.55).
 		if err := q.clearPayload(ctx, t.jobID); err != nil {
 			return err
 		}

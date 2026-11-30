@@ -185,6 +185,12 @@ func (r *Reaper) Sweep(ctx context.Context) (requeued, failed int, err error) {
 	if _, err := r.q.SweepUnreportedRunGroups(ctx, now.Add(-unreportedGroupWindow), unreportedGroupBatch); err != nil {
 		slog.ErrorContext(ctx, "sweep unreported run groups", "err", err)
 	}
+	// A failed run's overrides kept for its retry end with their window
+	// (backlog 2.55). A failure here is logged, never the sweep's: a retry
+	// never reads a kept payload past its time anyway.
+	if _, err := r.q.SweepKeptOverrides(ctx); err != nil {
+		slog.ErrorContext(ctx, "wipe expired kept run overrides", "err", err)
+	}
 	if firstErr != nil {
 		return requeued, failed, firstErr
 	}

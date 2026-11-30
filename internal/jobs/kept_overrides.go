@@ -85,3 +85,18 @@ func (s *Service) KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*R
 	}
 	return out, nil
 }
+
+// SweepKeptOverrides wipes every kept run payload whose time has passed
+// (backlog 2.55 R1) and reports how many it wiped; overrides_kept_until
+// stays as the record of what was kept. The reaper runs it on every pass,
+// org-unscoped like its other scans.
+func (q *SQLQueue) SweepKeptOverrides(ctx context.Context) (int64, error) {
+	tag, err := q.db.Pool().Exec(ctx,
+		`UPDATE jobs SET payload = NULL
+		 WHERE overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND overrides_kept_until <= $1`,
+		q.now())
+	if err != nil {
+		return 0, fmt.Errorf("wipe expired kept run overrides: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
