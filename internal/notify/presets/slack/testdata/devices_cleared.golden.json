@@ -22,7 +22,7 @@
                 "type": "plain_text",
                 "text": "Open in Pulsix"
               },
-              "url": "https://pulsix.example/o/acme/agents?tab=waiting"
+              "url": "https://pulsix.example/o/acme/agents#waiting"
             }
           ]
         }

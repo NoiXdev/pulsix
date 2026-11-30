@@ -166,3 +166,18 @@ describe('Rollout links before the signed installer ships', () => {
     expect(screen.getByRole('button', { name: /New rollout link/ })).toBeDisabled();
   });
 });
+
+describe('Rollout links copy', () => {
+  it('offers the link to copy only while it works', async () => {
+    mockApi({
+      ...base('operator'),
+      'GET /api/v1/orgs/acme/rollout-links': {
+        links: [link(), link({ id: 'l2', name: 'old', state: 'expired' }), link({ id: 'l3', name: 'done', state: 'full' })],
+      },
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Copy link: staff' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy link: old' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy link: done' })).not.toBeInTheDocument();
+  });
+});

@@ -4,7 +4,7 @@ export const deRollout: Messages['rollout'] = {
   links: {
     title: 'Rollout-Links',
     description:
-      'Gib einen Link an die Mitarbeitenden einer Organisation: Sie installieren den Agent auf ihrem Windows- oder Mac-Computer und verbinden ihn mit einem Klick. Geräte werden als Client-Hosts angelegt.',
+      'Gib einen Link an die Mitarbeitenden einer Organisation: Auf seiner Seite installieren sie den Agent auf ihrem eigenen Computer und verbinden ihn mit dieser Organisation. Geräte werden als Client-Hosts angelegt.',
     newLink: 'Neuer Rollout-Link',
     empty: 'Noch keine Rollout-Links.',
     mainListener: 'Die Rollout-Seiten werden unter der Adresse dieser Weboberfläche ausgeliefert. Soll die Weboberfläche intern bleiben, gib ihnen einen eigenen Port.',

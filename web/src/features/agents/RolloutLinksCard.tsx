@@ -72,7 +72,7 @@ export function RolloutLinksCard({ org, orgName }: { org: string; orgName: strin
               {l.allow_probing && <span className="text-muted-foreground">{m.probing}</span>}
               {l.state === 'active' && <span className="text-muted-foreground">{m.expires(fmt.dateTime(l.expires_at))}</span>}
               <span className="ml-auto inline-flex gap-2">
-                {l.state !== 'revoked' && (
+                {l.state === 'active' && (
                   <Button type="button" variant="ghost" aria-label={`${m.copy}: ${l.name}`} onClick={() => void copy(l.url, m.copied)}>
                     <Copy size={13} /> {m.copy}
                   </Button>

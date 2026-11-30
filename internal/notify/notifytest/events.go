@@ -198,7 +198,7 @@ func DevicesWaiting() notify.Event {
 	return notify.Event{
 		Kind: notify.EventDevicesWaiting, At: At, Org: org(),
 		Devices: &notify.DevicesSummary{Waiting: 3, New: 2},
-		URL:     Base + "/agents?tab=waiting",
+		URL:     Base + "/agents#waiting",
 	}
 }
 

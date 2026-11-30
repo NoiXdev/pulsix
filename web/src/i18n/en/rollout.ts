@@ -4,7 +4,7 @@ export const enRollout = {
   links: {
     title: 'Rollout links',
     description:
-      "Hand a link to an organization's staff: they install the agent on their Windows or Mac computer and connect it with one click. Devices land as client hosts.",
+      "Hand a link to an organization's staff: its page lets them install the agent on their own computer and connect it to this organization. Devices land as client hosts.",
     newLink: 'New rollout link',
     empty: 'No rollout links yet.',
     mainListener: 'The rollout pages are served on the address of this web interface. To keep the web interface internal, give them a port of their own.',

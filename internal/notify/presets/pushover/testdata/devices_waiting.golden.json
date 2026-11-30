@@ -7,7 +7,7 @@
       "timestamp": "1795768200",
       "title": "3 devices wait for approval in Acme",
       "token": "aToken0123456789aToken01234567",
-      "url": "https://pulsix.example/o/acme/agents?tab=waiting",
+      "url": "https://pulsix.example/o/acme/agents#waiting",
       "url_title": "Open in Pulsix",
       "user": "uUser0123456789uUser0123456789"
     }

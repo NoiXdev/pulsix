@@ -18,10 +18,10 @@
         }
       },
       "client": "Pulsix",
-      "client_url": "https://pulsix.example/o/acme/agents?tab=waiting",
+      "client_url": "https://pulsix.example/o/acme/agents#waiting",
       "links": [
         {
-          "href": "https://pulsix.example/o/acme/agents?tab=waiting",
+          "href": "https://pulsix.example/o/acme/agents#waiting",
           "text": "Open in Pulsix"
         }
       ]

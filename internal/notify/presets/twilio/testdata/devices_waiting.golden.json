@@ -8,7 +8,7 @@
       ]
     ],
     "form": {
-      "Body": "3 devices wait for approval in Acme\nWaiting: 3\nNew: 2\nhttps://pulsix.example/o/acme/agents?tab=waiting",
+      "Body": "3 devices wait for approval in Acme\nWaiting: 3\nNew: 2\nhttps://pulsix.example/o/acme/agents#waiting",
       "From": "+15005550006",
       "To": "+4915112345678"
     }

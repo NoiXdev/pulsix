@@ -9,7 +9,7 @@
       "tags": [
         "warning"
       ],
-      "click": "https://pulsix.example/o/acme/agents?tab=waiting"
+      "click": "https://pulsix.example/o/acme/agents#waiting"
     }
   }
 ]

@@ -27,7 +27,7 @@ func TestComposeDevices(t *testing.T) {
 func TestRenderEmailDevices(t *testing.T) {
 	subject, body := notify.RenderEmailForTest(notifytest.DevicesWaiting())
 	if subject != "[Pulsix] 3 devices wait for approval in Acme" || !strings.Contains(body, "Waiting") ||
-		!strings.Contains(body, "New") || !strings.Contains(body, "/agents?tab=waiting") {
+		!strings.Contains(body, "New") || !strings.Contains(body, "/agents#waiting") {
 		t.Fatalf("e-mail %q:\n%s", subject, body)
 	}
 	subject, body = notify.RenderEmailForTest(notifytest.DevicesCleared())
