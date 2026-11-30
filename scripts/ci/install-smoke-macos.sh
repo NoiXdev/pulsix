@@ -3,8 +3,9 @@
 #
 # Runs ONLY on a disposable CI runner (the agent-macos job in
 # .github/workflows/ci.yml): it installs the agent as a system launchd
-# daemon with sudo, writes to /usr/local/bin and /Library, and removes it
-# all again at the end. Never run it on a machine you care about.
+# daemon with sudo, writes to /Library (and plants a stale binary in
+# /usr/local/bin), and removes it all again at the end. Never run it on a
+# machine you care about.
 #
 # The installer is the real one, fetched from installstub
 # (internal/agentdist/cmd/installstub), which must already be listening at
@@ -14,10 +15,14 @@
 # daemon. It installs three times, a fresh install, an upgrade over the
 # running agent and an upgrade with no token over a planted identity (which
 # must ask for none and leave the token out of agent.env, backlog 3.60),
-# and checks the daemon, the file protection and the log after each. Then
-# it removes the agent with the installer's own --uninstall and checks that
-# daemon, plist, binary, logs and data directory are gone, and runs the
-# uninstall again, which finds nothing and still succeeds. The cleanup trap
+# and checks the daemon, the file protection and the log after each. The
+# binary lives in the root-only /Library/PulsixAgent, next to the helper
+# directory bin/ (backlog 7.125, 3.137c); the upgrade over the running agent
+# also finds a binary where earlier versions put it, /usr/local/bin, which
+# the installer must remove. Then it removes the agent with the installer's
+# own --uninstall and checks that daemon, plist, binary, agent directory,
+# logs and data directory are gone, and runs the uninstall again, which
+# finds nothing and still succeeds. The cleanup trap
 # removes the agent by hand as a fallback, whatever step failed.
 #
 # Usage: scripts/ci/install-smoke-macos.sh [base URL]  (default http://127.0.0.1:18080)
@@ -26,7 +31,13 @@ set -eu
 
 BASE_URL="${1:-http://127.0.0.1:18080}"
 LABEL="dev.noix.pulsix-agent"
-BIN="/usr/local/bin/pulsix-agent"
+# The root-only agent directory (make_root_dir in install.sh), the binary
+# the daemon starts and the helper directory the agent searches first.
+AGENT_DIR="/Library/PulsixAgent"
+BIN="$AGENT_DIR/pulsix-agent"
+HELPER_DIR="$AGENT_DIR/bin"
+# Where installers before backlog 7.125 put the binary.
+LEGACY_BIN="/usr/local/bin/pulsix-agent"
 DATA_DIR="/Library/Application Support/Pulsix"
 ENV_FILE="$DATA_DIR/agent.env"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
@@ -42,8 +53,8 @@ TOKEN_FILE="$WORK/token"
 cleanup() {
 	echo "install-smoke: removing the agent"
 	sudo launchctl bootout "system/$LABEL" 2> /dev/null || true
-	sudo rm -f "$PLIST" "$BIN"
-	sudo rm -rf "$DATA_DIR" "$LOG_DIR" "$WORK"
+	sudo rm -f "$PLIST" "$LEGACY_BIN"
+	sudo rm -rf "$AGENT_DIR" "$DATA_DIR" "$LOG_DIR" "$WORK"
 }
 trap cleanup EXIT
 
@@ -68,6 +79,11 @@ sudo chmod 600 "$TOKEN_FILE"
 # owner_mode PATH: "<owner name> <octal mode>".
 owner_mode() {
 	sudo stat -f '%Su %Lp' "$1"
+}
+
+# owner_group_mode PATH: "<owner>:<group> <octal mode>".
+owner_group_mode() {
+	sudo stat -f '%Su:%Sg %Lp' "$1"
 }
 
 # starts_logged: how many times the agent has logged its start.
@@ -107,6 +123,14 @@ assert_installed() {
 	[ "$after" = "$starts" ] || fail "the agent restarted: the start count went from $starts to $after"
 
 	[ -x "$BIN" ] || fail "$BIN is missing or not executable"
+	got="$(owner_mode "$BIN")"
+	[ "$got" = "root 755" ] || fail "$BIN is '$got', want 'root 755'"
+	for dir in "$AGENT_DIR" "$HELPER_DIR"; do
+		[ -d "$dir" ] && [ ! -L "$dir" ] || fail "$dir is not a real directory"
+		got="$(owner_group_mode "$dir")"
+		[ "$got" = "root:wheel 755" ] || fail "$dir is '$got', want 'root:wheel 755'"
+	done
+	sudo test ! -e "$LEGACY_BIN" || fail "$LEGACY_BIN is still there after the install"
 	[ -f "$PLIST" ] || fail "$PLIST is missing"
 	got="$(owner_mode "$DATA_DIR")"
 	[ "$got" = "root 700" ] || fail "$DATA_DIR is '$got', want 'root 700'"
@@ -206,7 +230,11 @@ echo "install-smoke: fresh install"
 install_agent
 assert_installed 1
 
+# An upgrade from before backlog 7.125 leaves the old binary behind; the
+# install removes it (assert_installed checks).
 echo "install-smoke: upgrade over the running agent"
+sudo mkdir -p "$(dirname "$LEGACY_BIN")"
+sudo cp "$BIN" "$LEGACY_BIN"
 previous_starts="$(starts_logged)"
 install_agent
 assert_installed $((previous_starts + 1))
@@ -227,7 +255,7 @@ assert_output "pulsix-agent: the agent is still registered in Pulsix; revoke or 
 if sudo launchctl print "system/$LABEL" > /dev/null 2>&1; then
 	fail "launchd still knows system/$LABEL after the uninstall"
 fi
-for path in "$PLIST" "$BIN" "$LOG_DIR" "$DATA_DIR"; do
+for path in "$PLIST" "$BIN" "$HELPER_DIR" "$AGENT_DIR" "$LEGACY_BIN" "$LOG_DIR" "$DATA_DIR"; do
 	sudo test ! -e "$path" || fail "$path is still there after the uninstall"
 done
 
