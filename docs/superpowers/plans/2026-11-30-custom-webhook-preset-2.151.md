@@ -26,6 +26,7 @@
 
 ## Rulings, fix round 1 (review `2.151-review.md`)
 - **R11 The deny list also refuses the hop-by-hop headers a proxy strips** (`Te`, `Trailer`, `Upgrade`, `Keep-Alive`, `Proxy-Authorization`, `Proxy-Connection`, `Proxy-Authenticate`); `User-Agent` and `Referer` stay allowed. — Why: controller's ruling (finding 2): a trigger waiting for a header that never reaches Pulsix could never authenticate, so it is refused when saved. — Cost if wrong: a sender that really uses one of them behind no proxy needs another header.
+- **R12 The package `Sign(preset, …)` panics for a preset without a fixed arrangement (custom or unknown)** instead of signing with nothing configured; `Trigger.Sign` is the way to sign a custom trigger. Chosen over an error return: only tests call it, an error would change the signature four untouched tests use, and a call with `custom` is a programming error. — Cost if wrong: a future production caller would crash on a misuse a test should have caught.
 
 ## Review Focus
 1. The hub delivery is accepted through the real HTTP path, its variants rejected with the uniform answer (`TestHookCustomPresetHub` in `internal/api`; unit `TestVerifyCustom`).

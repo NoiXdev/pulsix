@@ -282,3 +282,23 @@ func TestCheckSenderFixedPresetRefusesCustomFields(t *testing.T) {
 		t.Fatalf("unknown preset = %v, want ErrInvalidInput naming custom", err)
 	}
 }
+
+// The package Sign is for the fixed presets only: a custom trigger's
+// settings live on the trigger (Trigger.Sign), so Sign(PresetCustom, …)
+// would sign with nothing configured. It panics instead of returning a
+// value no trigger accepts (fix round 1).
+func TestSignRefusesAPresetWithoutAFixedArrangement(t *testing.T) {
+	for _, p := range []Preset{PresetCustom, "bitbucket"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Fatalf("Sign(%q) did not panic", p)
+				}
+			}()
+			_ = Sign(p, "k", "", []byte("{}"))
+		}()
+	}
+	if got := Sign(PresetBearer, "k", "", nil); got != "Bearer k" {
+		t.Fatalf("Sign(bearer) = %q", got)
+	}
+}
