@@ -3053,13 +3053,18 @@ does not know it ignores it.
   and exits with code 2).
 - **A paired agent keeps `pairing.json`** in its data folder (manager address, the
   certificate name when it differs, whether its user agreed to probing other hosts).
-  Removing the identity files makes it wait to be paired again; removing only
-  `pairing.json` stops it with a configuration error, because the identity no longer
-  says where to connect. **A paired agent whose certificate expired** (a notebook offline
-  longer than the certificate's lifetime) also waits to be paired again after its next
-  restart, by whichever organization's link its user confirms; its pairing page names
-  the organization it was connected to before. Delete the device's old host in Pulsix
-  once it is connected again. A paired agent probes other hosts only with that recorded yes,
+  Removing the identity files makes it wait to be paired again, by the same server
+  only while `pairing.json` remains; removing only `pairing.json` from a connected
+  device stops it with a configuration error, because the identity no longer says
+  where to connect (`pair --forget` refuses to do that). **A paired agent whose certificate expired** (a notebook offline
+  longer than the certificate's lifetime) waits to be paired again after its next
+  restart, but only by a link of the server it was paired with (owner decision,
+  2026-11-30); its page names that organization. Any other link is refused with the
+  hint to run `sudo /Library/PulsixAgent/pulsix-agent pair --forget` on the Mac, which
+  removes the pairing record (root only, refused while the device is connected) after
+  which any link works. Devices paired before this release have no server fingerprint
+  in their record and take no link at all after their certificate lapses until that
+  command runs. A paired agent probes other hosts only with that recorded yes,
   whatever the manager assigns.
 - **The pairing page** listens on `127.0.0.1:8742` only while an agent waits to be paired
   (and two minutes after), unless `agent.yaml` has its own `status_page`, which then
