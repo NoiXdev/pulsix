@@ -1,11 +1,13 @@
 package rolloutweb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -351,5 +353,24 @@ func TestRolloutLimiterHonoursOnlyTrustedProxies(t *testing.T) {
 	}
 	if code := post("10.0.0.1", "198.51.100.2"); code == http.StatusTooManyRequests {
 		t.Fatalf("another client behind the trusted proxy shares the budget: %d", code)
+	}
+}
+
+// panicService panics on every page read.
+type panicService struct{ *fakeService }
+
+func (*panicService) Page(context.Context, string) (rollout.Page, error) { panic("boom") }
+
+// TestPanicLogCarriesNoLinkToken: a panicking route logs its path
+// redacted, never the link token (fix round 2, finding A).
+func TestPanicLogCarriesNoLinkToken(t *testing.T) {
+	var buf bytes.Buffer
+	h := New(Deps{Service: &panicService{&fakeService{}}, Log: slog.New(slog.NewTextHandler(&buf, nil))})
+	rec := do(t, h, "GET", "/rollout/l/SECRET", "")
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if out := buf.String(); strings.Contains(out, "SECRET") || !strings.Contains(out, "/rollout/l/[redacted]") {
+		t.Fatalf("log = %q", out)
 	}
 }

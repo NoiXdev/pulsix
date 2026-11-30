@@ -33,6 +33,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/clientip"
+	"github.com/noixdev/pulsix/internal/logredact"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
 
@@ -176,7 +177,9 @@ func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if v := recover(); v != nil {
-					log.ErrorContext(r.Context(), "rollout route panicked", "panic", v, "path", r.URL.Path)
+					// The path may carry a link token: log it redacted, as
+					// the request log does (fix round 2, finding A).
+					log.ErrorContext(r.Context(), "rollout route panicked", "panic", v, "path", logredact.Path(r.URL.Path))
 					http.Error(w, "internal error", http.StatusInternalServerError)
 				}
 			}()
