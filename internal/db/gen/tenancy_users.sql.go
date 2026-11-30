@@ -538,9 +538,13 @@ func (q *Queries) RevokePersonalTokensForUser(ctx context.Context, userID uuid.U
 }
 
 const revokeSessionsForUser = `-- name: RevokeSessionsForUser :exec
-UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL
+WITH browsers AS (DELETE FROM push_subscriptions b WHERE b.user_id = $1)
+UPDATE sessions s SET revoked_at = now() WHERE s.user_id = $1 AND s.revoked_at IS NULL
 `
 
+// Ending every session (deactivation, a password or second-factor reset,
+// an administrator's "end sessions") also removes every browser push
+// subscription of the user (backlog 4.44c R6).
 func (q *Queries) RevokeSessionsForUser(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeSessionsForUser, userID)
 	return err

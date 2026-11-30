@@ -996,6 +996,27 @@ type PersonalNotifyPref struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 }
 
+type PersonalNotifyPush struct {
+	ID             uuid.UUID          `json:"id"`
+	OrgID          uuid.UUID          `json:"org_id"`
+	UserID         uuid.UUID          `json:"user_id"`
+	SubscriptionID uuid.UUID          `json:"subscription_id"`
+	Event          string             `json:"event"`
+	Summary        bool               `json:"summary"`
+	Count          int32              `json:"count"`
+	Subject        []byte             `json:"subject"`
+	Link           string             `json:"link"`
+	HostID         pgtype.UUID        `json:"host_id"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	DueAt          time.Time          `json:"due_at"`
+	LockedUntil    pgtype.Timestamptz `json:"locked_until"`
+	LastError      string             `json:"last_error"`
+	PushText       string             `json:"push_text"`
+	CreatedAt      time.Time          `json:"created_at"`
+	FinishedAt     pgtype.Timestamptz `json:"finished_at"`
+}
+
 type PersonalNotifyQueue struct {
 	ID            uuid.UUID   `json:"id"`
 	OrgID         uuid.UUID   `json:"org_id"`
@@ -1078,6 +1099,28 @@ type ProbeSample struct {
 	Metric   string    `json:"metric"`
 	Value    *float64  `json:"value"`
 	Label    *string   `json:"label"`
+}
+
+type PushInstallation struct {
+	ID                int32              `json:"id"`
+	PublicKey         []byte             `json:"public_key"`
+	PrivateSealed     []byte             `json:"private_sealed"`
+	CreatedAt         time.Time          `json:"created_at"`
+	LastOkAt          pgtype.Timestamptz `json:"last_ok_at"`
+	LastUnreachableAt pgtype.Timestamptz `json:"last_unreachable_at"`
+}
+
+type PushSubscription struct {
+	ID              uuid.UUID          `json:"id"`
+	UserID          uuid.UUID          `json:"user_id"`
+	SessionID       pgtype.UUID        `json:"session_id"`
+	Endpoint        string             `json:"endpoint"`
+	P256dh          []byte             `json:"p256dh"`
+	Auth            []byte             `json:"auth"`
+	Browser         string             `json:"browser"`
+	System          string             `json:"system"`
+	CreatedAt       time.Time          `json:"created_at"`
+	LastDeliveredAt pgtype.Timestamptz `json:"last_delivered_at"`
 }
 
 type RecoveryCode struct {
