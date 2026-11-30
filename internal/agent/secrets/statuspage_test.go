@@ -110,7 +110,7 @@ func TestParseStatusPageRules(t *testing.T) {
 // the secrets, commands, local checks and probe policy in effect.
 func TestParseStatusPageProblemKeepsTheFile(t *testing.T) {
 	src := "secrets:\n  db:\n    password: s3cr3t-value\n" +
-		"commands:\n  df: [/bin/df]\n" +
+		"commands:\n  df: [" + quoted(program()) + "]\n" +
 		"checks:\n  local-cpu:\n    plugin: cpu\n    interval_seconds: 60\n" +
 		"probes:\n  enabled: false\n" +
 		"status_page:\n  listen: 0.0.0.0:8742\n  extra: &x 1\n"

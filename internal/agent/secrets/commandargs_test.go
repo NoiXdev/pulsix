@@ -2,20 +2,33 @@ package secrets
 
 import (
 	"reflect"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+// pathRoot is the root program()'s path values start at: on Windows a
+// value starting with '/' is a switch to the (Windows) program, so the
+// path rule and its values use the drive form there.
+func pathRoot() string {
+	if runtime.GOOS == "windows" {
+		return "C:/"
+	}
+	return "/"
+}
+
 func TestParseAcceptsCommandArgs(t *testing.T) {
 	p := quoted(program())
+	root := pathRoot()
 	src := "commands:\n" +
 		"  tcp:\n" +
 		"    run: [" + p + ", -H, 127.0.0.1, -p, '{port}', -m, '{mode}', '{path}', '{offset}', '{rel}', '{word}']\n" +
 		"    args:\n" +
 		"      port:\n        min: 1\n        max: 65535\n        default: 5432\n" +
 		"      mode:\n        values: [fast, full]\n" +
-		"      path:\n        pattern: '/[a-z/]+'\n        default: /var\n" +
+		"      path:\n        pattern: '" + regexp.QuoteMeta(root) + "[a-z/]+'\n        default: '" + root + "var'\n" +
 		"      offset:\n        pattern: '-?[0-9]+'\n        allow_leading_dash: true\n        default: '0'\n" +
 		"      rel:\n        pattern: '.+'\n        allow_dotdot: true\n        unicode: true\n        default: ../grüße\n" +
 		"      word:\n        values: [grüße, fast]\n        unicode: true\n        default: grüße\n" +
@@ -30,11 +43,11 @@ func TestParseAcceptsCommandArgs(t *testing.T) {
 		t.Fatalf("tcp = %v, %v", tmpl.Placeholders(), ok)
 	}
 	got, err := tmpl.Bind(map[string]string{"mode": "full", "offset": "-2"})
-	want := []string{program(), "-H", "127.0.0.1", "-p", "5432", "-m", "full", "/var", "-2", "../grüße", "grüße"}
+	want := []string{program(), "-H", "127.0.0.1", "-p", "5432", "-m", "full", root + "var", "-2", "../grüße", "grüße"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Bind = %q, %v; want %q", got, err, want)
 	}
-	if _, err := tmpl.Bind(map[string]string{"mode": "full", "path": "/etc/../x"}); err == nil {
+	if _, err := tmpl.Bind(map[string]string{"mode": "full", "path": root + "etc/../x"}); err == nil {
 		t.Fatal("Bind accepted a value the pattern refuses")
 	}
 	// The list form is literal, as in 3.6g; a mapping without args takes
