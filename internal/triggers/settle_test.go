@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/triggers"
 )
@@ -121,6 +122,11 @@ func TestReceiveWithoutSettleStartsARunAsBefore(t *testing.T) {
 	res, err := rw.svc.Receive(ctx, rw.signed(t, c, `{"ref":"v1"}`))
 	if err != nil || res.Outcome != triggers.OutcomeTriggered || len(rw.runs.requests) != 1 || len(p.collects) != 0 {
 		t.Fatalf("Receive = %+v, %v; runs %d, collects %d", res, err, len(rw.runs.requests), len(p.collects))
+	}
+	// A webhook's values are offered to a retry of its failed hosts
+	// (backlog 2.55), still judged as a webhook's.
+	if ov := rw.runs.requests[0].Overrides; ov == nil || !ov.KeepForRetry || ov.UntrustedSource != jobs.UntrustedFromWebhook {
+		t.Fatalf("overrides = %+v, want a webhook's values kept for a retry", ov)
 	}
 }
 

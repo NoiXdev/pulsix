@@ -102,8 +102,9 @@ func registerRunDryRunRoutes(hapi huma.API, deps Deps) {
 		}
 		diff := in.diff()
 		// A retry of a run an approved run request started repeats the
-		// request's extra vars (spec 2026-11-25 A), checked again; the dry
-		// run checks the failed hosts with them.
+		// request's extra vars (spec 2026-11-25 A), one of a failed
+		// schedule or webhook run what it kept (backlog 2.55), checked
+		// again; the dry run checks the failed hosts with them.
 		repeated, err := deps.RunRequests.RetryOverrides(ctx, scope.OrgID, id)
 		if err != nil {
 			return nil, mapRunRequestErr(ctx, err)

@@ -140,12 +140,13 @@ const (
 // when there are none, untrusted otherwise. A payload is untrusted input:
 // the claim marks every mapped string unsafe for Ansible, so a
 // "{{ lookup(…) }}" in a branch name stays text instead of running on the
-// worker (final review C1).
+// worker (final review C1). A real run keeps them for a retry of its
+// failed hosts (backlog 2.55): a webhook never sets a secret value.
 func webhookOverrides(ov templates.Overrides) *jobs.RunOverrides {
 	if ov.Empty() {
 		return nil
 	}
-	return &jobs.RunOverrides{Limit: ov.Limit, ExtraVars: ov.ExtraVars, Untrusted: true, UntrustedSource: jobs.UntrustedFromWebhook}
+	return &jobs.RunOverrides{Limit: ov.Limit, ExtraVars: ov.ExtraVars, Untrusted: true, UntrustedSource: jobs.UntrustedFromWebhook, KeepForRetry: true}
 }
 
 // collect joins d to t's pending run instead of starting one.

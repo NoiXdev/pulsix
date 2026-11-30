@@ -34,19 +34,28 @@ func (s *Service) repeatedOverrides(ctx context.Context, orgID, group uuid.UUID)
 }
 
 // RetryOverrides is what a person's direct retry of jobID repeats (the
-// retry route, jobs.Service.RetryFailedWith): the extra vars of the run
-// request that started its run, checked against the template and the
-// retry's hosts as they are now, as the retry's run overrides; nil when
-// there are none. A job that cannot be retried has none here: the retry
-// itself then says why, as it always did.
+// retry route and its dry run, jobs.Service.RetryFailedWith): the extra
+// vars of the run request that started its run, or else the limit and
+// extra vars a failed schedule or webhook run kept for its retry (backlog
+// 2.55), checked against the template and the retry's hosts as they are
+// now, as the retry's run overrides; nil when there are none. A job that
+// cannot be retried has none here: the retry itself then says why, as it
+// always did.
 func (s *Service) RetryOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*jobs.RunOverrides, error) {
 	_, group, _, err := s.validator.ValidateRetry(ctx, orgID, jobID)
 	if err != nil {
 		return nil, nil //nolint:nilerr // the retry route reports the job's own refusal
 	}
 	ov, err := s.repeatedOverrides(ctx, orgID, group)
-	if err != nil || ov == nil {
+	if err != nil {
 		return nil, err
+	}
+	if ov == nil {
+		run, err := s.validator.KeptRetryOverrides(ctx, orgID, jobID)
+		if errors.Is(err, ErrInvalidInput) {
+			return nil, &RetryVarsError{Reason: strings.TrimPrefix(err.Error(), ErrInvalidInput.Error()+": "), Kept: true}
+		}
+		return run, err
 	}
 	run, err := s.validator.RetryRunOverrides(ctx, orgID, jobID, ov)
 	if errors.Is(err, ErrInvalidInput) {
@@ -55,12 +64,19 @@ func (s *Service) RetryOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*
 	return run, err
 }
 
-// RetryVarsError refuses a person's retry whose repeated extra vars (the
+// RetryVarsError refuses a person's retry whose repeated values (the
 // original run's, RetryOverrides) are no longer allowed; Reason names the
-// variable and the rule, never a value. It is an ErrInvalidInput.
-type RetryVarsError struct{ Reason string }
+// variable and the rule, never a value. Kept says they are what a
+// schedule or webhook run kept for its retry. It is an ErrInvalidInput.
+type RetryVarsError struct {
+	Reason string
+	Kept   bool
+}
 
 func (e *RetryVarsError) Error() string {
+	if e.Kept {
+		return "the limit and extra variables the run kept for its retry are no longer allowed: " + e.Reason
+	}
 	return "the extra variables of the run this retries are no longer allowed: " + e.Reason
 }
 

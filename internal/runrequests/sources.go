@@ -54,6 +54,11 @@ type (
 		HasActiveSync(ctx context.Context, orgID, repoID uuid.UUID) (bool, error)
 		PinnedCommit(ctx context.Context, orgID, jobID uuid.UUID) (jobs.Pin, error)
 	}
+	// KeptOverrideSource is the queue's record of what a failed run kept
+	// for its retry: nil when it kept nothing or its time has passed.
+	KeptOverrideSource interface {
+		KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*jobs.RunOverrides, error)
+	}
 	HostSource interface {
 		ListHostsByIDs(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]hosts.Host, error)
 	}
@@ -176,6 +181,10 @@ type Sources struct {
 	// (checkSecretShadows).
 	InventorySecrets InventorySecretSource
 	PlaybookVars     PlaybookVarSource
+	// KeptOverrides opens what a failed schedule or webhook run kept for
+	// its retry (backlog 2.55, jobs.Service.KeptOverrides); nil: no run
+	// keeps anything, and its retry uses the template's own values.
+	KeptOverrides KeptOverrideSource
 	// Agents gives a template with agent enrollment its picture's hosts
 	// (spec 2026-11-25 B).
 	Agents AgentSource
