@@ -109,7 +109,7 @@ func newExtrasWorld(t *testing.T) extrasWorld {
 	}
 	w.tokens = auth.NewTokens(auth.NewSQLTokenStore(d), time.Now)
 	w.pts = personaltokens.NewSQLStore(d)
-	w.deps = Deps{Tenancy: ten, Tokens: w.tokens, PersonalTokens: personaltokens.NewService(w.pts, ten, time.Now)}
+	w.deps = Deps{Tenancy: ten, Tokens: w.tokens, PersonalTokens: personaltokens.NewService(w.pts, ten, time.Now), Assistant: assistantOn{}}
 	return w
 }
 
@@ -173,9 +173,19 @@ func (w extrasWorld) ctxFor(t *testing.T, user uuid.UUID, bearer string) context
 		}
 		ctx = got
 	}
-	ctx = db.WithOrgScope(ctx, w.org.ID)
+	// Every request is marked as the assistant endpoint's, and the switch
+	// is on (extrasWorld.deps): an assistant token then gets past the
+	// endpoint and switch checks, so its refusal comes from the
+	// role-or-extra step itself (review finding 2). The mark means nothing
+	// to any other credential.
+	ctx = auth.WithAssistantEndpoint(db.WithOrgScope(ctx, w.org.ID))
 	return context.WithValue(ctx, orgRouteKey{}, &orgRoute{slug: w.org.Slug, org: w.org})
 }
+
+// assistantOn is the organization's assistant switch, always on.
+type assistantOn struct{ AssistantSettings }
+
+func (assistantOn) Enabled(context.Context, uuid.UUID) (bool, error) { return true, nil }
 
 // TestRequireOrgExtras: requireOrg honours role or extra, for the member's
 // session and personal API tokens only, and an extra opens exactly its own
@@ -215,9 +225,12 @@ func TestRequireOrgExtras(t *testing.T) {
 				}
 				return
 			}
-			var se huma.StatusError
-			if !errors.As(err, &se) || se.GetStatus() != http.StatusForbidden {
-				t.Fatalf("requireOrg(%s) = %v, want 403", c.perm, err)
+			// The refusal must be the role-or-extra step's own: a credential
+			// that wrongly carried the extra would pass it and be refused
+			// later (an assistant token by its areas), with another detail.
+			var se *huma.ErrorModel
+			if !errors.As(err, &se) || se.Status != http.StatusForbidden || se.Detail != "insufficient role" {
+				t.Fatalf("requireOrg(%s) = %v, want 403 insufficient role", c.perm, err)
 			}
 		})
 	}
