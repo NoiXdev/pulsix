@@ -17,6 +17,11 @@ ALTER TABLE jobs ADD COLUMN overrides_kept_cap timestamptz;
 -- retries that repeat them: deleting it ends what its runs kept (the
 -- reaper's sweep). No foreign key: a job outlives what started it.
 ALTER TABLE jobs ADD COLUMN overrides_source_ref uuid;
+-- A run that keeps its values always names where they came from, so the
+-- sweep and the retry can tell when that source is gone. Every existing
+-- row has keep_overrides false, so nothing needs repairing first.
+ALTER TABLE jobs ADD CONSTRAINT jobs_kept_overrides_source_check
+  CHECK (NOT keep_overrides OR overrides_source_ref IS NOT NULL);
 
 -- The reaper's sweep finds the kept payloads past their time.
 CREATE INDEX jobs_overrides_kept_until_idx ON jobs (overrides_kept_until)
@@ -24,6 +29,7 @@ CREATE INDEX jobs_overrides_kept_until_idx ON jobs (overrides_kept_until)
 
 -- +goose Down
 DROP INDEX jobs_overrides_kept_until_idx;
+ALTER TABLE jobs DROP CONSTRAINT jobs_kept_overrides_source_check;
 ALTER TABLE jobs DROP COLUMN overrides_source_ref;
 ALTER TABLE jobs DROP COLUMN overrides_kept_cap;
 ALTER TABLE jobs DROP COLUMN overrides_kept_until;

@@ -752,11 +752,12 @@ func (s *Service) enqueueRunScope(ctx context.Context, orgID, templateID uuid.UU
 			TriggerRef: req.TriggerRef, ActorID: req.Actor, CreatedAt: now,
 			HostsExcluded: excluded, CheckMode: req.Overrides.check(), DryRun: req.Overrides.dryRun(), PinnedCommit: req.PinnedCommit,
 			PinnedRepoID: pinnedRepo(req.PinnedCommit, req.pinnedRepo), EnrollHostIDs: req.EnrollHostIDs,
-			KeepOverrides: req.keepOverrides,
 		}
-		if req.keepOverrides {
-			j.OverridesKeptCap = req.Overrides.KeptUntil
-			j.OverridesSourceRef = cmp.Or(req.Overrides.KeptFrom, req.TriggerRef)
+		// Kept values always name their schedule or trigger (fix round 2
+		// N4, jobs_kept_overrides_source_check): without one nothing is
+		// kept.
+		if source := cmp.Or(req.Overrides.keptFrom(), req.TriggerRef); req.keepOverrides && source != nil {
+			j.KeepOverrides, j.OverridesKeptCap, j.OverridesSourceRef = true, req.Overrides.KeptUntil, source
 		}
 		payload, err := s.runPayload(j, req.Overrides)
 		if err != nil {

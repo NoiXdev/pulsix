@@ -32,6 +32,10 @@ func TestEnqueueKeepOverrides(t *testing.T) {
 			Overrides: &jobs.RunOverrides{KeepForRetry: true}}, false},
 		{"values not marked", jobs.RunRequest{Trigger: jobs.TriggerManual,
 			Overrides: &jobs.RunOverrides{ExtraVars: map[string]any{"region": "eu"}, Untrusted: true, UntrustedSource: jobs.UntrustedFromRunRequest}}, false},
+		// Fix round 2 N4: values with no schedule or trigger behind them
+		// are never kept.
+		{"marked without a source", jobs.RunRequest{Trigger: jobs.TriggerManual,
+			Overrides: &jobs.RunOverrides{ExtraVars: map[string]any{"region": "eu"}, KeepForRetry: true}}, false},
 		{"dry run", jobs.RunRequest{Trigger: jobs.TriggerManual,
 			Overrides: &jobs.RunOverrides{ExtraVars: map[string]any{"region": "eu"}, KeepForRetry: true, Check: true}}, false},
 		{"no overrides", jobs.RunRequest{Trigger: jobs.TriggerManual}, false},

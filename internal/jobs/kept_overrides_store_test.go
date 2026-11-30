@@ -276,3 +276,18 @@ func TestSweepWipesKeptOverridesOfADeletedSource(t *testing.T) {
 		t.Fatal("the sweep wiped a run whose trigger still exists")
 	}
 }
+
+// TestKeptRunNamesItsSource is fix round 2 N4: the schema refuses a run
+// marked keep_overrides that names no source.
+func TestKeptRunNamesItsSource(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-check")
+	templateID, ref := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	j := Job{
+		ID: uuid.Must(uuid.NewV7()), OrgID: w.org, ZoneID: testZone(t, w.d, w.org), Kind: KindRun, TemplateID: &templateID,
+		HostIDs: []uuid.UUID{w.host}, Status: StatusQueued, RunGroupID: uuid.Must(uuid.NewV7()),
+		CreatedAt: time.Now(), Trigger: TriggerWebhook, TriggerRef: &ref, KeepOverrides: true,
+	}
+	if err := NewSQLStore(w.d).CreateJob(db.WithOrgScope(context.Background(), w.org), j, nil); err == nil {
+		t.Fatal("a kept run without a source was stored")
+	}
+}

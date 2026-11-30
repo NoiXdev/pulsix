@@ -32,6 +32,14 @@ func keepsOverrides(tmpl TemplateRow, ov *RunOverrides) bool {
 	return !setsSecret(tmpl.ExtraVarsSchema, ov.ExtraVars)
 }
 
+// keptFrom is KeptFrom of possibly nil overrides.
+func (o *RunOverrides) keptFrom() *uuid.UUID {
+	if o == nil {
+		return nil
+	}
+	return o.KeptFrom
+}
+
 // setsSecret reports whether vars hold a value for a secret-typed field of
 // the schema, at any depth. A schema that does not parse counts as one:
 // nothing is kept that cannot be shown to hold no secret.
