@@ -70,6 +70,9 @@ type Notifier struct {
 	newID  func() uuid.UUID
 	log    *slog.Logger
 	batch  int
+	// mail says whether the installation's mail is set up; nil queues no
+	// mail (4.44b R6).
+	mail notifyprefs.Readiness
 
 	// heldMu guards heldAt: when each organization's held announcements
 	// were last re-checked by this manager.
@@ -90,6 +93,10 @@ func NewNotifier(d *db.DB, src AlertSource, groups GroupReader, now func() time.
 	}
 	return &Notifier{d: d, alerts: src, groups: groups, now: now, newID: newID, log: log, batch: defaultBatch, heldAt: map[uuid.UUID]time.Time{}}
 }
+
+// SetMail lets the notifier queue personal mails while r says the
+// installation's mail is set up. Call it while wiring, before Run.
+func (n *Notifier) SetMail(r notifyprefs.Readiness) { n.mail = r }
 
 // Run ticks every interval (DefaultInterval when zero) until ctx ends; a
 // panic in a tick is logged and the next tick runs.

@@ -239,7 +239,7 @@ func (q *Queries) InsertPersonalMails(ctx context.Context, arg InsertPersonalMai
 }
 
 const latestPersonalMailDue = `-- name: LatestPersonalMailDue :many
-SELECT user_id, event, max(due_at)::timestamptz AS due_at
+SELECT user_id, event, max(LEAST(due_at, now()))::timestamptz AS due_at
 FROM personal_notify_mails
 WHERE org_id = $1 AND user_id = ANY($2::uuid[]) AND due_at > now() - $3::interval
 GROUP BY user_id, event
@@ -258,7 +258,8 @@ type LatestPersonalMailDueRow struct {
 }
 
 // Per person and event, when the newest mail within the burst window was
-// or is due, on the database clock.
+// or is due, on the database clock; a retry scheduled later counts as due
+// now, so a failing mail does not push a burst's summary behind it.
 func (q *Queries) LatestPersonalMailDue(ctx context.Context, arg LatestPersonalMailDueParams) ([]LatestPersonalMailDueRow, error) {
 	rows, err := q.db.Query(ctx, latestPersonalMailDue, arg.OrgID, arg.UserIds, arg.BurstWindow)
 	if err != nil {

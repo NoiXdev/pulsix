@@ -107,12 +107,13 @@ type member struct {
 	extras []tenancy.Permission
 }
 
-// fanOut is who gets n in app, pure (plan R11): members whose role allows
-// the event, who were told when told is not nil (a resolve), who are not
-// the notice's excluded person, and whose resolved in-app cell is on.
-func fanOut(n Notice, members []member, prefs *notifyprefs.Prefs, org uuid.UUID, groups []notifyprefs.GroupRef, told map[uuid.UUID]bool) []uuid.UUID {
+// fanOut is who gets n by kind, pure (plan R11): members whose role
+// allows the event, who were told when told is not nil (a resolve), who
+// are not the notice's excluded person, and whose resolved cell of kind is
+// on. Every delivery kind asks it with the same decisions (4.44b R3).
+func fanOut(n Notice, kind notifyprefs.Kind, members []member, prefs *notifyprefs.Prefs, org uuid.UUID, groups []notifyprefs.GroupRef, told map[uuid.UUID]bool) []uuid.UUID {
 	var out []uuid.UUID
-	c := notifyprefs.Cell{Event: n.Event, Kind: notifyprefs.KindInApp}
+	c := notifyprefs.Cell{Event: n.Event, Kind: kind}
 	for _, m := range members {
 		if !notifyprefs.Allowed(n.Event, m.role, m.extras) {
 			continue

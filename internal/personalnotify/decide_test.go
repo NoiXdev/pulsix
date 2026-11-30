@@ -100,21 +100,32 @@ func TestFanOutSkipsMembersWithoutThePermission(t *testing.T) {
 		slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
 		return ids
 	}
-	got := fanOut(Notice{Event: notifyprefs.EventDeviceWaiting}, members, prefs, org, nil, nil)
+	got := fanOut(Notice{Event: notifyprefs.EventDeviceWaiting}, notifyprefs.KindInApp, members, prefs, org, nil, nil)
 	if want := sorted([]uuid.UUID{op, ext}); !slices.Equal(sorted(got), want) {
 		t.Fatalf("devices to %v, want %v", got, want)
 	}
-	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting}, members, prefs, org, nil, nil)
+	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting}, notifyprefs.KindInApp, members, prefs, org, nil, nil)
 	if want := sorted([]uuid.UUID{op, off}); !slices.Equal(sorted(got), want) {
 		t.Fatalf("run requests to %v, want %v", got, want)
 	}
-	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting, ExcludeUser: op}, members, prefs, org, nil, nil)
+	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting, ExcludeUser: op}, notifyprefs.KindInApp, members, prefs, org, nil, nil)
 	if !slices.Equal(got, []uuid.UUID{off}) {
 		t.Fatalf("own request to %v, want only the other approver", got)
 	}
-	got = fanOut(Notice{Event: notifyprefs.EventAlertResolved}, members, prefs, org, nil, map[uuid.UUID]bool{viewer: true})
+	got = fanOut(Notice{Event: notifyprefs.EventAlertResolved}, notifyprefs.KindInApp, members, prefs, org, nil, map[uuid.UUID]bool{viewer: true})
 	if !slices.Equal(got, []uuid.UUID{viewer}) {
 		t.Fatalf("resolved to %v, want only the told viewer", got)
+	}
+	// E-mail is off unless chosen (4.44b R10), and asked by its own cell.
+	if got = fanOut(Notice{Event: notifyprefs.EventDeviceWaiting}, notifyprefs.KindEmail, members, prefs, org, nil, nil); len(got) != 0 {
+		t.Fatalf("device mail by default to %v", got)
+	}
+	mailPrefs := notifyprefs.NewPrefs([]notifyprefs.Rule{
+		{Layer: notifyprefs.LayerUser, UserID: viewer, Cell: notifyprefs.Cell{Event: notifyprefs.EventDeviceWaiting, Kind: notifyprefs.KindEmail}, Enabled: true},
+		{Layer: notifyprefs.LayerUser, UserID: ext, Cell: notifyprefs.Cell{Event: notifyprefs.EventDeviceWaiting, Kind: notifyprefs.KindEmail}, Enabled: true},
+	})
+	if got = fanOut(Notice{Event: notifyprefs.EventDeviceWaiting}, notifyprefs.KindEmail, members, mailPrefs, org, nil, nil); !slices.Equal(got, []uuid.UUID{ext}) {
+		t.Fatalf("device mail to %v, want only the member allowed to approve devices", got)
 	}
 }
 

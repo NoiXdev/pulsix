@@ -3,6 +3,7 @@ package personalnotify
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -11,8 +12,17 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
-// deliver fans every notice out, writes the items, records who was told
-// about an alert and forgets the told of resolved alerts.
+// target is one notice to fan out: its host's monitoring groups and, for
+// a resolve, the persons told about the alert (nil otherwise).
+type target struct {
+	nt     Notice
+	groups []notifyprefs.GroupRef
+	told   map[uuid.UUID]bool
+}
+
+// deliver fans every notice out once per delivery kind (4.44b R3), writes
+// the in-app items and queues the mails, records who was told about an
+// alert by either (R4) and forgets the told of resolved alerts.
 func (p *pass) deliver(ctx context.Context) error {
 	if len(p.notices) == 0 && len(p.resolved) == 0 {
 		return nil
@@ -26,27 +36,48 @@ func (p *pass) deliver(ctx context.Context) error {
 		return err
 	}
 	prefs := notifyprefs.NewPrefs(rules)
-	var ds []delivery
-	told := map[uuid.UUID][]uuid.UUID{}
+	targets := make([]target, 0, len(p.notices))
 	for _, nt := range p.notices {
 		groups, err := p.hostGroups(ctx, nt.HostID)
 		if err != nil {
 			return err
 		}
-		users := fanOut(nt, members, prefs, p.org, groups, nil)
-		for _, u := range users {
-			ds = append(ds, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
-		}
-		if nt.AlertID != uuid.Nil {
-			told[nt.AlertID] = users
-		}
+		targets = append(targets, target{nt: nt, groups: groups})
 	}
-	more, err := p.resolve(ctx, members, prefs)
+	more, err := p.resolve(ctx)
 	if err != nil {
 		return err
 	}
-	ds = append(ds, more...)
-	if err := writeItems(ctx, p.q, p.org, ds, p.now, p.n.newID); err != nil {
+	targets = append(targets, more...)
+
+	inApp, byMail := make([][]uuid.UUID, len(targets)), make([][]uuid.UUID, len(targets))
+	wantMail := false
+	for i, tg := range targets {
+		inApp[i] = fanOut(tg.nt, notifyprefs.KindInApp, members, prefs, p.org, tg.groups, tg.told)
+		byMail[i] = fanOut(tg.nt, notifyprefs.KindEmail, members, prefs, p.org, tg.groups, tg.told)
+		wantMail = wantMail || len(byMail[i]) > 0
+	}
+	if wantMail && !p.mailReady(ctx) {
+		clear(byMail)
+	}
+	var items, mails []delivery
+	told := map[uuid.UUID][]uuid.UUID{}
+	for i, tg := range targets {
+		nt := tg.nt
+		for _, u := range inApp[i] {
+			items = append(items, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
+		}
+		for _, u := range byMail[i] {
+			mails = append(mails, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
+		}
+		if tg.told == nil && nt.AlertID != uuid.Nil {
+			told[nt.AlertID] = union(inApp[i], byMail[i])
+		}
+	}
+	if err := writeItems(ctx, p.q, p.org, items, p.now, p.n.newID); err != nil {
+		return err
+	}
+	if err := writeMails(ctx, p.q, p.org, mails, p.n.newID); err != nil {
 		return err
 	}
 	for alert, users := range told {
@@ -60,10 +91,36 @@ func (p *pass) deliver(ctx context.Context) error {
 	return nil
 }
 
-// resolve tells the told persons of every resolved alert who want the
-// resolved row, and forgets them and the alert's announcements. A resolve
-// reaches the told through a mute (ruling R21, 2.147's all-clear).
-func (p *pass) resolve(ctx context.Context, members []member, prefs *notifyprefs.Prefs) ([]delivery, error) {
+// union is a and b without repeats, in order.
+func union(a, b []uuid.UUID) []uuid.UUID {
+	out := slices.Clone(a)
+	for _, u := range b {
+		if !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// mailReady reports whether the pass may queue mails: a readiness port is
+// wired and says the installation's mail is set up (4.44b R6). A failing
+// read counts as not set up and is logged.
+func (p *pass) mailReady(ctx context.Context) bool {
+	if p.n.mail == nil {
+		return false
+	}
+	ok, err := p.n.mail.Ready(ctx)
+	if err != nil {
+		p.n.log.WarnContext(ctx, "personal notification: mail settings unreadable, no mail this pass", "org", p.org, "err", err)
+		return false
+	}
+	return ok
+}
+
+// resolve is a target per resolved alert that someone was told about,
+// carrying the told persons (a resolve reaches them through a mute, ruling
+// R21, 2.147's all-clear); it forgets them and the alert's announcements.
+func (p *pass) resolve(ctx context.Context) ([]target, error) {
 	if len(p.resolved) == 0 {
 		return nil, nil
 	}
@@ -78,7 +135,7 @@ func (p *pass) resolve(ctx context.Context, members []member, prefs *notifyprefs
 		}
 		told[r.AlertID][r.UserID] = true
 	}
-	var ds []delivery
+	var out []target
 	for _, id := range p.resolved {
 		if len(told[id]) == 0 {
 			continue
@@ -92,9 +149,7 @@ func (p *pass) resolve(ctx context.Context, members []member, prefs *notifyprefs
 		if err != nil {
 			return nil, err
 		}
-		for _, u := range fanOut(nt, members, prefs, p.org, groups, told[id]) {
-			ds = append(ds, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
-		}
+		out = append(out, target{nt: nt, groups: groups, told: told[id]})
 	}
 	if err := p.q.DeletePersonalAlertTold(ctx, gen.DeletePersonalAlertToldParams{OrgID: p.org, AlertIds: p.resolved}); err != nil {
 		return nil, fmt.Errorf("forget who was told: %w", err)
@@ -102,7 +157,7 @@ func (p *pass) resolve(ctx context.Context, members []member, prefs *notifyprefs
 	if err := p.q.DeletePersonalAlertAnnounced(ctx, gen.DeletePersonalAlertAnnouncedParams{OrgID: p.org, AlertIds: p.resolved}); err != nil {
 		return nil, fmt.Errorf("forget the announcements: %w", err)
 	}
-	return ds, nil
+	return out, nil
 }
 
 // hostGroups is the host's monitoring groups, asked once per pass.

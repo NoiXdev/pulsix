@@ -17,8 +17,9 @@ RETURNING m.user_id, m.event;
 
 -- name: LatestPersonalMailDue :many
 -- Per person and event, when the newest mail within the burst window was
--- or is due, on the database clock.
-SELECT user_id, event, max(due_at)::timestamptz AS due_at
+-- or is due, on the database clock; a retry scheduled later counts as due
+-- now, so a failing mail does not push a burst's summary behind it.
+SELECT user_id, event, max(LEAST(due_at, now()))::timestamptz AS due_at
 FROM personal_notify_mails
 WHERE org_id = @org_id AND user_id = ANY(@user_ids::uuid[]) AND due_at > now() - @burst_window::interval
 GROUP BY user_id, event;
