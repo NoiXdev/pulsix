@@ -5,7 +5,10 @@
 # VERSION build argument, pushes both to Docker Hub, commits the version and
 # CHANGELOG.md to main, tags, creates the GitHub release and announces it on
 # Discord. A second job then builds the agent binaries from the new tag and
-# attaches them to that release (release-agents.yml). One version for
+# attaches them to that release (release-agents.yml). Before all that, the
+# macOS agents are built and signed and notarized on a macOS runner
+# (backlog 3.48); the manager image and the release both receive that one
+# signed file (see darwin-agents below). One version for
 # everything (the v0.1 core plan's rule): the compose stack runs both images
 # under one PULSIX_VERSION.
 #
@@ -78,8 +81,182 @@ jobs:
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
-  release:
+  # Backlog 3.48: the macOS agents are signed and notarized before the image
+  # is built. A signature with a secure timestamp is not reproducible, so
+  # the image and the release asset can only be the same bytes if one
+  # signed file goes to both: the shared release job downloads it into its
+  # build context (context_artifact), the image's build swaps it in after
+  # proving it was signed from the image's own build
+  # (scripts/agent-prebuilt.sh), and release-agents.yml does the same before
+  # its byte-identity proof against the published image.
+  #
+  # The agents carry the release tag, which the shared job computes only
+  # later, so this job computes it the same way, from the same commit and
+  # inputs. A wrong prediction cannot ship: the image's build would see a
+  # binary signed from other bytes than its own and fail before any push.
+  # Built here on Linux like release-agents.yml builds its copies, whose
+  # bytes are already proven equal to the image's.
+  darwin-agents:
     needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      # Full history for the tags: compute-version refuses a tag that exists.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      # The same action, inputs and version file as the shared release job.
+      - name: Compute the release tag
+        id: ver
+        uses: NoiXdev/github-workflows/actions/compute-version@main
+        with:
+          bump: ${{ inputs.bump }}
+          prerelease: ${{ inputs.prerelease_id != 'none' && inputs.prerelease_id || '' }}
+          version-file: version.json
+
+      - name: Go version of the manager image
+        id: go
+        run: |
+          version=$(sed -n 's/^FROM golang:\([0-9][0-9.]*\)-alpine.*/\1/p' deploy/docker/Dockerfile.manager | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::no golang version found in deploy/docker/Dockerfile.manager" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          cache: false
+
+      # -buildvcs=false for the reason release-agents.yml gives: the image
+      # builds without .git/, so its agents carry no VCS stamp.
+      - name: Build the agent binaries
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+          GOFLAGS: -buildvcs=false
+        run: scripts/agent-binaries.sh "$TAG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darwin-agents-unsigned
+          path: internal/agentdist/dist/pulsix-agent-darwin-*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Signs and notarizes them the way macSCP's release does, with the
+  # organization's Developer ID certificate and App Store Connect API key.
+  # A live release without those secrets fails here, before anything is
+  # pushed. A dry run without them (a fork) passes the binaries on unsigned,
+  # which the image build then embeds unchanged, as before 3.48.
+  sign-darwin-agents:
+    needs: [guard, darwin-agents]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    # It holds the signing secrets, so it runs in the release environment
+    # like the shared release job.
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.guard.outputs.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/macos-sign-agents.sh
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: darwin-agents-unsigned
+          path: ${{ runner.temp }}/dist
+
+      # Secrets cannot appear in an `if:`; this turns their presence into an
+      # output the import and the key steps can test.
+      - name: Signing credentials present?
+        id: creds
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+        run: |
+          if [ -n "$MACOS_CERTIFICATE" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Import the signing certificate
+        if: ${{ steps.creds.outputs.present == 'true' }}
+        uses: apple-actions/import-codesign-certs@5142e029c445c10ffc7149d172e540235a065466 # v7.0.0
+        with:
+          p12-file-base64: ${{ secrets.MACOS_CERTIFICATE }}
+          p12-password: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+
+      - name: Prepare the notarization key
+        if: ${{ steps.creds.outputs.present == 'true' }}
+        env:
+          APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          key="$RUNNER_TEMP/apple_api_key.p8"
+          printf '%s' "$APPLE_API_KEY_B64" | base64 --decode > "$key"
+          {
+            echo "APPLE_API_KEY=$key"
+            echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
+            echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+          } >> "$GITHUB_ENV"
+
+      # The checksums agent-binaries.sh wrote name the unsigned bytes; kept
+      # as .unsigned.sha256 they let the image build prove each signed file
+      # was signed from exactly its own build. Then sign in place (a live
+      # release requires the credentials, a dry run skips without them) and
+      # hand over the binaries with their new checksums.
+      - name: Sign and notarize
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          out="$RUNNER_TEMP/prebuilt"
+          mkdir "$out"
+          for sum in "$dist"/pulsix-agent-darwin-*.sha256; do
+            name="${sum##*/}"
+            cp "$sum" "$out/${name%.sha256}.unsigned.sha256"
+          done
+          if [ "$DRY_RUN" = "true" ]; then
+            scripts/macos-sign-agents.sh --skip-without-credentials "$dist"
+          else
+            scripts/macos-sign-agents.sh "$dist"
+          fi
+          cp "$dist"/pulsix-agent-darwin-* "$out/"
+          ls -l "$out"
+
+      - name: Remove the notarization key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/apple_api_key.p8"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darwin-agents-signed
+          path: ${{ runner.temp }}/prebuilt/
+          if-no-files-found: error
+          # release-agents.yml can be dispatched by hand with this run's id
+          # when the agents job of this run failed (see its header).
+          retention-days: 90
+
+  release:
+    needs: [guard, sign-darwin-agents]
     permissions:
       contents: write
     # By @main, not by commit: a change to the shared workflow reaches every
@@ -104,6 +281,11 @@ jobs:
       extra_image_dockerfile: deploy/worker/Dockerfile
       version_build_arg: VERSION
       environment: release
+      # The signed macOS agents (sign-darwin-agents above), swapped in by
+      # the Dockerfile through scripts/agent-prebuilt.sh. Needs
+      # NoiXdev/github-workflows with context_artifact (backlog 3.48).
+      context_artifact: darwin-agents-signed
+      context_artifact_path: internal/agentdist/prebuilt
     secrets: inherit
 
   # The agent binaries go on the release the job above just created. A dry
@@ -112,8 +294,10 @@ jobs:
     needs: [guard, release]
     permissions:
       contents: write
+      actions: read
     uses: ./.github/workflows/release-agents.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
       dry_run: ${{ inputs.dry_run }}
       ref: ${{ needs.guard.outputs.sha }}
+      prebuilt_artifact: darwin-agents-signed
