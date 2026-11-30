@@ -30,15 +30,15 @@
 ## Review Focus
 - A default is not forced: a person's own cell still wins over it (`TestDefaultsDoNotOverrideThePerson`, notifyprefs SQL test).
 - An org default resolves over the installation and inherit falls back (`TestDefaultsView`, unit table).
-- Permission: a viewer reads, cannot write (403); another organization's admin cannot read (404); a non-admin cannot reach the installation routes (403); a token cannot reach the installation routes (`TestNotificationDefaultsRoutes`, `TestInstallationNotificationDefaultsRoutes`).
+- Permission: a viewer reads, cannot write (403); another organization's admin cannot read (403, requireOrg's non-member answer); a non-admin cannot reach the installation routes (403); a token cannot reach the installation routes (`TestNotificationDefaultsRoutes`, `TestInstallationNotificationDefaultsRoutes`).
 - Catalogue validation: unknown event, unknown value, an unavailable kind, `inherit` at the installation → 422 (same tests).
 - Audit: one event per change, none for a no-op (same tests).
 - SPA: read-only for a non-admin, e-mail and push hidden while unavailable, a change sends the cell (`OrgNotificationDefaultsPage.test.tsx`, `InstanceNotificationDefaultsPage.test.tsx`).
 
 ## Task 1: service and store
 **Files:** `internal/db/queries/personal_notify.sql` (`ListPersonalNotifyDefaults`), sqlc output, `internal/notifyprefs/{defaults.go,defaults_test.go,store_sql.go,store_sql_test.go}`.
-- `Store.Defaults(ctx, org) ([]Rule, error)`; `Service.Defaults(ctx, org) (DefaultsView, error)` with `DefaultsView{Kinds []KindInfo; Events []Event; Cells []CellView}`; `SetOrgDefault`/`SetInstallationDefault` return whether the stored value changed.
-- Tests: `TestDefaultsView`, `TestSetDefaultsReportChange`, `TestSQLDefaultsReadOnlyTheLayers`, `TestDefaultsDoNotOverrideThePerson`.
+- `Store.Defaults(ctx, org) ([]Rule, error)`; `Service.Defaults(ctx, org) (DefaultsView, error)` with `DefaultsView{Kinds []KindInfo; Events []Event; Cells []CellView}`; `Service.PutDefault(ctx, org, cell, value) (changed bool, error)` beside plan 1's unchanged `SetOrgDefault`/`SetInstallationDefault` (service.go keeps its shape for plan 2).
+- Tests: `TestDefaultsView`, `TestPutDefault`, `TestSQLDefaultsReadOnlyTheLayers`, `TestSQLDefaultsUnderAnOrgScope`, `TestDefaultsDoNotOverrideThePerson`.
 - Commit `feat(notifyprefs): the organization and installation defaults matrix`.
 
 ## Task 2: API
@@ -52,3 +52,9 @@
 
 ## Task 4: docs
 - Backlog 4.44d done; 4.44's note. Commit `docs: backlog 4.44d done`.
+
+## Notes from the build
+- **R11 (new) The defaults are read in an instance transaction** (`SQLStore.Defaults` under `db.WithInstanceTx`): the organization's route runs bound to the organization, where row-level security hides the installation rows (no `org_id`), so the page showed the built-in defaults instead of the installation's. The query names the organization itself; authorization is `requireOrg`'s. Pinned by `TestSQLDefaultsUnderAnOrgScope` and the API test's "the organization's page inherits the new installation value". The person's page (4.44a) and the notifier run unscoped and were not affected.
+- The labels for events, kinds and values are 4.44a's (`t.inbox.settings`); the page's own texts are a separate catalogue (`notifyDefaults`), so plan 2's edits to the inbox catalogue do not collide.
+- A saved default refreshes the cached personal matrix (the person's page shows defaults as the inherited source); an installation change also refreshes cached organization defaults.
+- Breadcrumb labels for both paths (`t.shell.crumbs`).
