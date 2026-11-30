@@ -386,6 +386,9 @@ either put a TLS-terminating proxy in front of it or set
 `PULSIX_ROLLOUT_TLS_CERT` and `PULSIX_ROLLOUT_TLS_KEY` to a certificate and
 key mounted into the container (a renewed file is picked up without a
 restart). The firewall then only needs that port and the agent port open.
+A link's address carries its secret: the manager keeps it out of its request
+log, and a reverse proxy in front of it should not log the path under
+`/rollout/l/` either.
 
 ## Commands
 

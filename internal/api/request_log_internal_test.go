@@ -95,3 +95,55 @@ func TestRequestLoggerMatchesChiForOtherPaths(t *testing.T) {
 		t.Errorf("log line = %q, want chi's %q", got, want)
 	}
 }
+
+// TestRedactRolloutLinkURI: a rollout link's token is a bearer credential
+// that enrols devices, so it never reaches the request log (fix round 1,
+// finding 3), whatever spelling reaches the rollout routes or the SPA
+// fallback.
+func TestRedactRolloutLinkURI(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"/rollout/l/TOKEN", "/rollout/l/[redacted]"},
+		{"/rollout/l/TOKEN/connect", "/rollout/l/[redacted]"},
+		{"/rollout/l/TOKEN?x=1", "/rollout/l/[redacted]"},
+		{"/ROLLOUT/L/TOKEN", "/rollout/l/[redacted]"},
+		{"//rollout/l/TOKEN", "/rollout/l/[redacted]"},
+		{"/rollout//l/TOKEN", "/rollout/l/[redacted]"},
+		{"/a/../rollout/l/TOKEN", "/rollout/l/[redacted]"},
+		{"/rollout/l/TOKEN/..", "/rollout/l/[redacted]"},
+		{"/%72ollout/l/TOKEN", "/rollout/l/[redacted]"},
+		{"/rollout/./l/TOKEN", "/rollout/l/[redacted]"},
+		{"http://pulsix.test/rollout/l/TOKEN", "/rollout/l/[redacted]"},
+		{"/rollout/l", "/rollout/l"},
+		{"/rollout/l/", "/rollout/l/"},
+		{"/rollout/v1/pairing/exchange", "/rollout/v1/pairing/exchange"},
+		{"/rollout/assets/rollout.js", "/rollout/assets/rollout.js"},
+		{"/rollout/download/darwin/arm64", "/rollout/download/darwin/arm64"},
+		// Pairing codes ride only in POST bodies; a query carrying one on a
+		// rollout path is redacted all the same.
+		{"/rollout/v1/pairing/preview?code=pxp1_secret", "/rollout/v1/pairing/preview?[redacted]"},
+		{"/api/v1/orgs/acme/rollout-links", "/api/v1/orgs/acme/rollout-links"},
+	}
+	for _, tt := range tests {
+		if got := redactRequestURI(tt.in); got != tt.want {
+			t.Errorf("redactRequestURI(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestRequestLoggerNeverRecordsARolloutToken(t *testing.T) {
+	var buf bytes.Buffer
+	var seen string
+	h := requestLogger(&buf)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/rollout/l/LINK_SECRET_42/connect", nil))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/rollout/v1/pairing/preview?code=pxp1_CODE_SECRET", nil))
+	out := buf.String()
+	if seen != "/rollout/v1/pairing/preview" || !strings.Contains(out, "/rollout/l/[redacted]") {
+		t.Errorf("log %q / handler saw %q", out, seen)
+	}
+	if strings.Contains(out, "LINK_SECRET_42") || strings.Contains(out, "CODE_SECRET") {
+		t.Errorf("log %q leaks a rollout secret", out)
+	}
+}
