@@ -1,11 +1,14 @@
 -- name: CreateAgentEnrollment :one
-INSERT INTO agent_enrollments (id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, expires_at, created_by, job_id)
-VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(zone_id), sqlc.narg(host_id), sqlc.narg(name_hint), sqlc.arg(secret_hash), sqlc.arg(max_uses), sqlc.arg(expires_at), sqlc.narg(created_by), sqlc.narg(job_id))
+INSERT INTO agent_enrollments (id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, expires_at, created_by, job_id, rollout_link_id)
+VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(zone_id), sqlc.narg(host_id), sqlc.narg(name_hint), sqlc.arg(secret_hash), sqlc.arg(max_uses), sqlc.arg(expires_at), sqlc.narg(created_by), sqlc.narg(job_id), sqlc.narg(rollout_link_id))
 RETURNING *;
 
 -- name: ListPendingAgentEnrollments :many
+-- A rollout link's tokens (00151) are the link's business, minted by a
+-- pairing exchange for one device; the Agents page's token list leaves
+-- them out.
 SELECT * FROM agent_enrollments
-WHERE org_id = sqlc.arg(org_id) AND used_at IS NULL AND expires_at > sqlc.arg(now)
+WHERE org_id = sqlc.arg(org_id) AND used_at IS NULL AND expires_at > sqlc.arg(now) AND rollout_link_id IS NULL
 ORDER BY created_at;
 
 -- name: DeleteAgentEnrollment :execrows
@@ -344,10 +347,16 @@ WHERE cert_serial = sqlc.arg(serial)
 -- name: ListProbeCapableAgents :many
 -- The organization's agents that report probes_supported, with their last
 -- heartbeat and their reported heartbeat interval; the service applies the
--- online rule.
-SELECT host_id, last_seen, heartbeat_interval_s FROM host_agents
-WHERE org_id = sqlc.arg(org_id) AND probes_supported
-ORDER BY host_id;
+-- online rule. A device a rollout link enrolled (00151) is left out while
+-- it waits for approval, and for good when its link does not allow probing
+-- (backlog 3.137b, owner decision 1): it is never a probe vantage.
+SELECT a.host_id, a.last_seen, a.heartbeat_interval_s FROM host_agents a
+WHERE a.org_id = sqlc.arg(org_id) AND a.probes_supported
+  AND NOT EXISTS (
+    SELECT 1 FROM rollout_devices d
+    JOIN rollout_links l ON l.org_id = d.org_id AND l.id = d.link_id
+    WHERE d.org_id = a.org_id AND d.host_id = a.host_id AND (d.approved_at IS NULL OR NOT l.allow_probing))
+ORDER BY a.host_id;
 
 -- name: ListHostsWithAgent :many
 -- The listed hosts that run an agent (spec 2026-11-25 assistant API gaps,

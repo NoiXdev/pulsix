@@ -70,19 +70,20 @@ type AgentCertificate struct {
 }
 
 type AgentEnrollment struct {
-	ID         uuid.UUID          `json:"id"`
-	OrgID      uuid.UUID          `json:"org_id"`
-	ZoneID     uuid.UUID          `json:"zone_id"`
-	HostID     pgtype.UUID        `json:"host_id"`
-	NameHint   *string            `json:"name_hint"`
-	SecretHash []byte             `json:"secret_hash"`
-	MaxUses    int32              `json:"max_uses"`
-	Uses       int32              `json:"uses"`
-	ExpiresAt  time.Time          `json:"expires_at"`
-	UsedAt     pgtype.Timestamptz `json:"used_at"`
-	CreatedBy  pgtype.UUID        `json:"created_by"`
-	CreatedAt  time.Time          `json:"created_at"`
-	JobID      pgtype.UUID        `json:"job_id"`
+	ID            uuid.UUID          `json:"id"`
+	OrgID         uuid.UUID          `json:"org_id"`
+	ZoneID        uuid.UUID          `json:"zone_id"`
+	HostID        pgtype.UUID        `json:"host_id"`
+	NameHint      *string            `json:"name_hint"`
+	SecretHash    []byte             `json:"secret_hash"`
+	MaxUses       int32              `json:"max_uses"`
+	Uses          int32              `json:"uses"`
+	ExpiresAt     time.Time          `json:"expires_at"`
+	UsedAt        pgtype.Timestamptz `json:"used_at"`
+	CreatedBy     pgtype.UUID        `json:"created_by"`
+	CreatedAt     time.Time          `json:"created_at"`
+	JobID         pgtype.UUID        `json:"job_id"`
+	RolloutLinkID pgtype.UUID        `json:"rollout_link_id"`
 }
 
 type Alert struct {
@@ -989,6 +990,44 @@ type RepoVarSource struct {
 	SyncedRef     *string            `json:"synced_ref"`
 	SyncClaimedAt pgtype.Timestamptz `json:"sync_claimed_at"`
 	VaultNames    []byte             `json:"vault_names"`
+}
+
+type RolloutDevice struct {
+	OrgID      uuid.UUID          `json:"org_id"`
+	HostID     uuid.UUID          `json:"host_id"`
+	LinkID     uuid.UUID          `json:"link_id"`
+	EnrolledAt time.Time          `json:"enrolled_at"`
+	ApprovedAt pgtype.Timestamptz `json:"approved_at"`
+	ApprovedBy pgtype.UUID        `json:"approved_by"`
+	NotifiedAt pgtype.Timestamptz `json:"notified_at"`
+}
+
+type RolloutLink struct {
+	ID              uuid.UUID          `json:"id"`
+	OrgID           uuid.UUID          `json:"org_id"`
+	Name            string             `json:"name"`
+	DisplayName     string             `json:"display_name"`
+	ZoneID          uuid.UUID          `json:"zone_id"`
+	Tags            []byte             `json:"tags"`
+	NeedsApproval   bool               `json:"needs_approval"`
+	AllowProbing    bool               `json:"allow_probing"`
+	MaxDevices      int32              `json:"max_devices"`
+	DevicesEnrolled int32              `json:"devices_enrolled"`
+	ExpiresAt       time.Time          `json:"expires_at"`
+	RevokedAt       pgtype.Timestamptz `json:"revoked_at"`
+	RevokedBy       pgtype.UUID        `json:"revoked_by"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
+	CreatedAt       time.Time          `json:"created_at"`
+}
+
+type RolloutPairing struct {
+	ID        uuid.UUID          `json:"id"`
+	OrgID     uuid.UUID          `json:"org_id"`
+	LinkID    uuid.UUID          `json:"link_id"`
+	CodeHash  []byte             `json:"code_hash"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	CreatedAt time.Time          `json:"created_at"`
 }
 
 type RotationGroup struct {

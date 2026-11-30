@@ -47,22 +47,23 @@ func (q *Queries) ConsumeAgentEnrollmentUse(ctx context.Context, arg ConsumeAgen
 }
 
 const createAgentEnrollment = `-- name: CreateAgentEnrollment :one
-INSERT INTO agent_enrollments (id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, expires_at, created_by, job_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id
+INSERT INTO agent_enrollments (id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, expires_at, created_by, job_id, rollout_link_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id, rollout_link_id
 `
 
 type CreateAgentEnrollmentParams struct {
-	ID         uuid.UUID   `json:"id"`
-	OrgID      uuid.UUID   `json:"org_id"`
-	ZoneID     uuid.UUID   `json:"zone_id"`
-	HostID     pgtype.UUID `json:"host_id"`
-	NameHint   *string     `json:"name_hint"`
-	SecretHash []byte      `json:"secret_hash"`
-	MaxUses    int32       `json:"max_uses"`
-	ExpiresAt  time.Time   `json:"expires_at"`
-	CreatedBy  pgtype.UUID `json:"created_by"`
-	JobID      pgtype.UUID `json:"job_id"`
+	ID            uuid.UUID   `json:"id"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	ZoneID        uuid.UUID   `json:"zone_id"`
+	HostID        pgtype.UUID `json:"host_id"`
+	NameHint      *string     `json:"name_hint"`
+	SecretHash    []byte      `json:"secret_hash"`
+	MaxUses       int32       `json:"max_uses"`
+	ExpiresAt     time.Time   `json:"expires_at"`
+	CreatedBy     pgtype.UUID `json:"created_by"`
+	JobID         pgtype.UUID `json:"job_id"`
+	RolloutLinkID pgtype.UUID `json:"rollout_link_id"`
 }
 
 func (q *Queries) CreateAgentEnrollment(ctx context.Context, arg CreateAgentEnrollmentParams) (AgentEnrollment, error) {
@@ -77,6 +78,7 @@ func (q *Queries) CreateAgentEnrollment(ctx context.Context, arg CreateAgentEnro
 		arg.ExpiresAt,
 		arg.CreatedBy,
 		arg.JobID,
+		arg.RolloutLinkID,
 	)
 	var i AgentEnrollment
 	err := row.Scan(
@@ -93,6 +95,7 @@ func (q *Queries) CreateAgentEnrollment(ctx context.Context, arg CreateAgentEnro
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.JobID,
+		&i.RolloutLinkID,
 	)
 	return i, err
 }
@@ -411,8 +414,8 @@ func (q *Queries) ListHostsWithAgent(ctx context.Context, arg ListHostsWithAgent
 }
 
 const listPendingAgentEnrollments = `-- name: ListPendingAgentEnrollments :many
-SELECT id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id FROM agent_enrollments
-WHERE org_id = $1 AND used_at IS NULL AND expires_at > $2
+SELECT id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id, rollout_link_id FROM agent_enrollments
+WHERE org_id = $1 AND used_at IS NULL AND expires_at > $2 AND rollout_link_id IS NULL
 ORDER BY created_at
 `
 
@@ -421,6 +424,9 @@ type ListPendingAgentEnrollmentsParams struct {
 	Now   time.Time `json:"now"`
 }
 
+// A rollout link's tokens (00151) are the link's business, minted by a
+// pairing exchange for one device; the Agents page's token list leaves
+// them out.
 func (q *Queries) ListPendingAgentEnrollments(ctx context.Context, arg ListPendingAgentEnrollmentsParams) ([]AgentEnrollment, error) {
 	rows, err := q.db.Query(ctx, listPendingAgentEnrollments, arg.OrgID, arg.Now)
 	if err != nil {
@@ -444,6 +450,7 @@ func (q *Queries) ListPendingAgentEnrollments(ctx context.Context, arg ListPendi
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.JobID,
+			&i.RolloutLinkID,
 		); err != nil {
 			return nil, err
 		}
@@ -456,9 +463,13 @@ func (q *Queries) ListPendingAgentEnrollments(ctx context.Context, arg ListPendi
 }
 
 const listProbeCapableAgents = `-- name: ListProbeCapableAgents :many
-SELECT host_id, last_seen, heartbeat_interval_s FROM host_agents
-WHERE org_id = $1 AND probes_supported
-ORDER BY host_id
+SELECT a.host_id, a.last_seen, a.heartbeat_interval_s FROM host_agents a
+WHERE a.org_id = $1 AND a.probes_supported
+  AND NOT EXISTS (
+    SELECT 1 FROM rollout_devices d
+    JOIN rollout_links l ON l.org_id = d.org_id AND l.id = d.link_id
+    WHERE d.org_id = a.org_id AND d.host_id = a.host_id AND (d.approved_at IS NULL OR NOT l.allow_probing))
+ORDER BY a.host_id
 `
 
 type ListProbeCapableAgentsRow struct {
@@ -469,7 +480,9 @@ type ListProbeCapableAgentsRow struct {
 
 // The organization's agents that report probes_supported, with their last
 // heartbeat and their reported heartbeat interval; the service applies the
-// online rule.
+// online rule. A device a rollout link enrolled (00151) is left out while
+// it waits for approval, and for good when its link does not allow probing
+// (backlog 3.137b, owner decision 1): it is never a probe vantage.
 func (q *Queries) ListProbeCapableAgents(ctx context.Context, orgID uuid.UUID) ([]ListProbeCapableAgentsRow, error) {
 	rows, err := q.db.Query(ctx, listProbeCapableAgents, orgID)
 	if err != nil {
@@ -491,7 +504,7 @@ func (q *Queries) ListProbeCapableAgents(ctx context.Context, orgID uuid.UUID) (
 }
 
 const lockAgentEnrollment = `-- name: LockAgentEnrollment :one
-SELECT id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id FROM agent_enrollments WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT id, org_id, zone_id, host_id, name_hint, secret_hash, max_uses, uses, expires_at, used_at, created_by, created_at, job_id, rollout_link_id FROM agent_enrollments WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockAgentEnrollmentParams struct {
@@ -516,6 +529,7 @@ func (q *Queries) LockAgentEnrollment(ctx context.Context, arg LockAgentEnrollme
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.JobID,
+		&i.RolloutLinkID,
 	)
 	return i, err
 }
