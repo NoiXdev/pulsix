@@ -2858,10 +2858,12 @@ touched (Windows signing is still open).
   for confirmation.
 - **Older releases** keep their unsigned macOS binaries. Nothing is re-signed after
   the fact: the image of each release embeds its own bytes.
-- **Release operators:** the release workflow now needs five secrets, stored as
-  **environment secrets of the repository's `release` environment**. Organization or
-  repository secrets would reach every workflow on every branch, so anyone who can push
-  a workflow could read the Developer ID key.
+- **Release operators:** the release workflow now needs five secrets. NoiXdev keeps them
+  as **organization secrets** shared with this repository (owner decision 2026-11-30);
+  only the signing job, which runs in the `release` environment, references them. Such
+  secrets reach every workflow of the repository, so write access to the repository is
+  what protects the Developer ID key; an installation that wants a tighter boundary
+  stores them as environment secrets of `release` instead (the names stay the same).
   - `MACOS_CERTIFICATE`: the `.p12` holding the Developer ID Application (and
     Installer) identity, **base64-encoded**.
   - `MACOS_CERTIFICATE_PASSWORD`: its password.

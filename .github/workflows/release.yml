@@ -171,11 +171,12 @@ jobs:
   # pushed. A dry run without them (a fork) passes the binaries on unsigned,
   # which the image build then embeds unchanged, as before 3.48.
   #
-  # The five secrets must be environment secrets of the `release`
-  # environment, not organization or repository secrets: those reach every
-  # workflow on every branch, and anyone able to push a workflow could read
-  # the Developer ID key. Only this job reads them, and only because it
-  # runs in that environment, whose deployment rule admits main and v* tags.
+  # The five secrets are NoiXdev organization secrets (owner decision
+  # 2026-11-30). Only this job references them; it runs in the `release`
+  # environment, whose deployment rule admits main and v* tags. Organization
+  # secrets also reach other workflows of this repository, so a pushed
+  # workflow could read them: write access to this repository is the
+  # boundary that protects the Developer ID key.
   #   MACOS_CERTIFICATE           the .p12 (Developer ID Application and
   #                               Installer), base64-encoded
   #   MACOS_CERTIFICATE_PASSWORD  its password
