@@ -1837,28 +1837,53 @@ file turned the page on.
 
 - **Security: an agent running as root only runs helper programs in root-only locations
   (backlog 7.125, no migration, no protocol or agent.yaml change):** before it starts
-  `smartctl`, `zpool`/`zfs`, `pvesh`, `launchctl`, a script check's `#!` interpreter or a
-  command a script finds on its PATH, a root agent checks that the file, every directory on
-  its way and every link target is owned by root and writable by neither group nor others
-  (whatever the group, so a `root:admin 775` directory fails too). Linux packages are
-  unaffected: `/usr/sbin`, `/usr/bin` and a normal `/usr/local` are root-owned. **Macs with
-  Homebrew's `smartctl`:** `/opt/homebrew` (Apple silicon) and, on Intel Macs with Homebrew,
-  `/usr/local/bin` and `/usr/local/sbin` belong to the user who installed Homebrew, so the
-  SMART check stops running that `smartctl` and reports
-  `smartctl at /opt/homebrew/bin/smartctl is not safe to run as root (/opt/homebrew is owned by uid 501, not by root); install it in a root-owned location`
-  instead of readings. Fix it with a root-owned copy in a location the agent searches:
-  on Apple silicon `sudo install -d -o root -g wheel -m 755 /usr/local/sbin` and
-  `sudo install -o root -g wheel -m 755 "$(readlink -f /opt/homebrew/bin/smartctl)" /usr/local/sbin/smartctl`
-  (repeat after a Homebrew upgrade of smartmontools); on any Mac, MacPorts'
-  `sudo port install smartmontools` (its `/opt/local` is root-owned and is now searched).
-  There is no agent.yaml setting for the path. A user-owned PATH entry is also dropped from
-  what script checks get (a Homebrew-owned `/usr/local/bin` on an Intel Mac); a script that
-  calls such a command as root must name a root-owned absolute path. A script whose `#!`
-  interpreter is user-owned (`#!/opt/homebrew/bin/bash`) is refused with
-  `<script>: interpreter <path>: <reason>`; `#!/usr/bin/env <name>` passes and finds
-  `<name>` only on the filtered PATH. A ZFS program found only in an unsafe place is now
-  reported as an error rather than as "no ZFS". An agent that does not run as root, and
-  every Windows agent, behaves as before.
+  `smartctl`, `zpool`/`zfs`, `pvesh`, `launchctl`, a script check's `#!` interpreter or the
+  command `env` runs for a script, a root agent checks that the file, every directory on its
+  way and every link target is owned by root, writable by neither group nor others
+  (whatever the group, so a `root:admin 775` directory fails too) and not on a file system a
+  user mounted (Linux FUSE; on macOS any mount "mounted by" a user: a share, a disk image, a
+  macFUSE or FSKit file system). An agent that does not run as root, and every Windows
+  agent, behaves as before.
+  - **Linux:** distribution packages are unaffected (`/usr/sbin`, `/usr/bin` and a normal
+    `/usr/local` are `root:root 755`). On a Debian system installed from an older release,
+    `/usr/local` and its `bin`/`sbin` may still be `root:staff 2775` (group-writable): there
+    a source-built `smartctl`, `zpool` or `zfs` in `/usr/local/sbin` is refused, and script
+    checks no longer get `/usr/local/{sbin,bin}` on their PATH. Members of `staff` could
+    replace those files, so this is intended; tighten the directories with
+    `sudo chmod g-w /usr/local /usr/local/bin /usr/local/sbin` or install the tools from
+    packages.
+  - **Macs with Homebrew's `smartctl`:** `/opt/homebrew` (Apple silicon) and, on Intel Macs
+    with Homebrew, `/usr/local/bin` and `/usr/local/sbin` belong to the user who installed
+    Homebrew, so the SMART check stops running that `smartctl` and reports, for example,
+    `smartctl at /opt/homebrew/sbin/smartctl is not safe to run as root (/opt/homebrew is owned by uid 501, not by root); install it in a root-owned location`
+    instead of readings. The agent now looks first in its own root-only helper directory,
+    `/Library/PulsixAgent/bin`, which the macOS installer of this release creates
+    `root:wheel 0755` (on an install made before, create it with
+    `sudo install -d -o root -g wheel -m 755 /Library/PulsixAgent /Library/PulsixAgent/bin`).
+    Copy smartctl there, from a shell of the user who owns Homebrew:
+    `p="$(brew --prefix)/sbin/smartctl"; [ -e "$p" ] || p="$(brew --prefix)/bin/smartctl"; src="$(readlink -f "$p")"`,
+    check with `otool -L "$src"` that it links only libraries under `/usr/lib` and
+    `/System` (a Homebrew library would be loaded from the user-owned prefix), then
+    `sudo install -o root -g wheel -m 755 "$src" /Library/PulsixAgent/bin/smartctl`.
+    Repeat after a Homebrew upgrade of smartmontools. The copy still reads its drive
+    database (`drivedb.h`) from the Homebrew prefix, which its user can change: that is
+    parser input, not code, but MacPorts (`sudo port install smartmontools`, root-owned
+    `/opt/local`, now searched too) is the clean route. The same directory serves the ZFS
+    programs. There is no agent.yaml setting for a helper path.
+  - **Script checks as root:** on a Mac the PATH a script gets is only
+    `/usr/bin:/bin:/usr/sbin:/sbin` (the directories macOS itself protects; `/usr/local` is
+    left out whoever owns it); on other systems the root-only directories of
+    `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`. A root-only directory says
+    nothing about the files in it (a root-owned `/usr/local/bin` may hold a link into an
+    application a user owns), so the command `env` runs, from `#!/usr/bin/env <name>` or a
+    command starting with `env <name>`, is looked up on that PATH and checked like an
+    interpreter; env options (`-S`, `-i`, `-P` …) and a `PATH=` assignment are refused. A
+    user-owned `#!` interpreter (`#!/opt/homebrew/bin/bash`) is refused with
+    `<script>: interpreter <path>: <reason>`. What a script's own body runs by name is not
+    checked and stays the script author's responsibility (the script itself is root's): call
+    other programs by absolute paths in system locations.
+  - **ZFS:** a program found only in an unsafe place is reported as an error rather than as
+    "no ZFS".
 - **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
   2.147, owner decision, no migration):** once an escalation step of a route has reached a
   channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
