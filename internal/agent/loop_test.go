@@ -217,6 +217,18 @@ func (lt *loopTest) waitForTickers(n int) ([]time.Duration, []*fakeTicker) {
 	}
 }
 
+// waitForSessionTickers blocks until the session has built its heartbeat,
+// facts and config tickers, so the ticker of a check pushed afterwards is
+// tickers[3]. Waiting on the first sent message instead is too early: the
+// receive goroutine applies a CheckConfig the moment it arrives, while the
+// session still replays its buffer and sends its first heartbeat, and
+// under load the check's ticker was handed out first and tickers[3] was
+// the session's.
+func (lt *loopTest) waitForSessionTickers() {
+	lt.t.Helper()
+	lt.waitForTickers(3)
+}
+
 // testTokenID is a fixed enrollment token id the tests render tokens with.
 var testTokenID = uuid.Must(uuid.NewV7())
 

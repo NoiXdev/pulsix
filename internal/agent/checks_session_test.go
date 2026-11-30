@@ -124,7 +124,7 @@ func TestLoopAppliedCheckFiresAndResultsReachTheStream(t *testing.T) {
 
 	l := lt.newLoop()
 	cancel, done := runLoop(t, l)
-	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })
+	lt.waitForSessionTickers()
 
 	// Push a real "cpu" check (the loop wires plugins.Registry()'s real
 	// plugins — cpu.Collect works against the real host on every OS this

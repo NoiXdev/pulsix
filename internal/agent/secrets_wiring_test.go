@@ -260,7 +260,7 @@ func TestLoopHandsAPluginItsSecret(t *testing.T) {
 	opts := append(lt.options(), withRegistry(map[string]checks.Plugin{"db": plugin}))
 
 	cancel, done := runLoop(t, NewLoop(lt.cfg, lt.dialer, lt.facts, opts...))
-	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })
+	lt.waitForSessionTickers()
 	stream.pushManagerMessage(&agentpb.ManagerMessage{CheckConfig: &agentpb.CheckConfig{
 		Version: "cfg-v1",
 		Checks: []*agentpb.CheckSpec{
@@ -431,7 +431,7 @@ func TestLoopHandsAPluginTheHostsCommands(t *testing.T) {
 	opts := append(lt.options(), withRegistry(map[string]checks.Plugin{"script": plugin}))
 
 	cancel, done := runLoop(t, NewLoop(lt.cfg, lt.dialer, lt.facts, opts...))
-	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })
+	lt.waitForSessionTickers()
 	stream.pushManagerMessage(&agentpb.ManagerMessage{CheckConfig: &agentpb.CheckConfig{
 		Version: "cfg-v1",
 		Checks: []*agentpb.CheckSpec{
