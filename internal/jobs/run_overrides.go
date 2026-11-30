@@ -93,18 +93,19 @@ func (o *RunOverrides) inert() *RunOverrides {
 // key starting with "__ansible" and no nesting past
 // ansiblevars.MaxUntrustedDepth. The last two would make Ansible's JSON
 // load of the extra-vars file fail and fall back to YAML, dropping every
-// unsafe marker (final re-reviews 1 and 2). trigger is the job's, which
-// names the source in the reason (untrustedSource). The reason names only
+// unsafe marker (final re-reviews 1 and 2). trigger is the job's, the
+// fallback when the overrides record no source (untrustedOrigin). The reason names only
 // the variable, never a key or value from the payload.
 func (o *RunOverrides) checkUntrusted(trigger string) error {
 	if !o.varsUntrusted() {
 		return nil
 	}
-	source := untrustedSource(trigger)
+	origin := o.untrustedOrigin(trigger)
+	source := originLabel(origin)
 	// A webhook keeps mapping onto keyword-named variables; a run request
 	// is held to the keywords too, as when it was made.
 	checkName := ansiblevars.CheckRequestedName
-	if trigger == TriggerWebhook {
+	if origin == UntrustedFromWebhook {
 		checkName = ansiblevars.CheckUntrustedName
 	}
 	for _, name := range slices.Sorted(maps.Keys(o.ExtraVars)) {
@@ -125,15 +126,42 @@ func (o *RunOverrides) varsUntrusted() bool { return o != nil && (o.Untrusted ||
 // limitUntrusted reports whether the limit is an untrusted value.
 func (o *RunOverrides) limitUntrusted() bool { return o != nil && (o.Untrusted || o.UntrustedLimit) }
 
-// untrustedSource names where a run's untrusted overrides came from, by
-// the job's trigger: a webhook delivery, a schedule an approved schedule
+// Where a run's untrusted overrides came from (RunOverrides.UntrustedSource).
+const (
+	UntrustedFromWebhook         = "webhook"
+	UntrustedFromScheduleRequest = "schedule_request"
+	UntrustedFromRunRequest      = "run_request"
+)
+
+// untrustedOrigin is where the untrusted overrides came from: the source
+// sealed with them, or, for a payload without one (an older manager's),
+// the job's trigger — a webhook delivery, a schedule an approved schedule
 // request set them on, else an approved run request (the only other
-// caller that sets Untrusted).
-func untrustedSource(trigger string) string {
+// caller that sets Untrusted). A source this version does not know is
+// held to the run request's rules, the strictest.
+func (o *RunOverrides) untrustedOrigin(trigger string) string {
+	if o != nil && o.UntrustedSource != "" {
+		switch o.UntrustedSource {
+		case UntrustedFromWebhook, UntrustedFromScheduleRequest:
+			return o.UntrustedSource
+		}
+		return UntrustedFromRunRequest
+	}
 	switch trigger {
 	case TriggerWebhook:
-		return "webhook value"
+		return UntrustedFromWebhook
 	case TriggerSchedule:
+		return UntrustedFromScheduleRequest
+	}
+	return UntrustedFromRunRequest
+}
+
+// originLabel names an origin in a refusal: "webhook value" and so on.
+func originLabel(origin string) string {
+	switch origin {
+	case UntrustedFromWebhook:
+		return "webhook value"
+	case UntrustedFromScheduleRequest:
 		return "schedule request value"
 	}
 	return "run request value"
@@ -159,14 +187,14 @@ func (o *RunOverrides) checkLimit() error {
 // passed checkUntrusted, so a failure here names a template variable its
 // operator must fix. Top-level "__ansible" names are refused for every run
 // by the ansiblevars.Forbidden check that follows in buildPayload.
-func checkWireMarkers(raw json.RawMessage, trigger string) error {
+func checkWireMarkers(raw json.RawMessage, origin string) error {
 	var vars map[string]any
 	if err := json.Unmarshal(raw, &vars); err != nil {
 		return fmt.Errorf("%w: extra vars are not a JSON object", ErrInvalidInput)
 	}
 	for _, name := range slices.Sorted(maps.Keys(vars)) {
 		if err := ansiblevars.CheckMarkers(vars[name]); err != nil {
-			return fmt.Errorf("%w: template extra var %s cannot run with %ss: %w", ErrInvalidInput, name, untrustedSource(trigger), err)
+			return fmt.Errorf("%w: template extra var %s cannot run with %ss: %w", ErrInvalidInput, name, originLabel(origin), err)
 		}
 	}
 	return nil

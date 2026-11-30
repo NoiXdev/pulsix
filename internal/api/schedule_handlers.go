@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -318,6 +319,27 @@ func registerScheduleRoutes(hapi huma.API, deps Deps) {
 		setAuditObject(ctx, id.String(), "ran schedule now")
 		return jobStart(created), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("runSchedule", "schedule"))
+
+	// A dry run of the schedule has its own path, not a body on .../run:
+	// an older manager ignores a body on that route and would run for real,
+	// while it answers an unknown path with 404 (backlog 2.150).
+	huma.Post(hapi, "/api/v1/orgs/{org}/schedules/{id}/dry-run", func(ctx context.Context, in *startDryRunInput) (*jobStartOutput, error) {
+		scope, id, err := scheduleScope(ctx, deps, in.Org, in.ID, tenancy.PermTemplatesWrite)
+		if err != nil {
+			return nil, err
+		}
+		if !tenancy.Allows(scope.Role, tenancy.PermJobsRun) {
+			return nil, huma.Error403Forbidden("insufficient role")
+		}
+		diff := in.diff()
+		created, err := deps.Schedules.DryRunNow(ctx, scope.OrgID, id, scope.UserID, diff)
+		if err != nil {
+			return nil, mapSchedulesErr(ctx, err)
+		}
+		setAuditObject(ctx, id.String(), fmt.Sprintf("started a dry run of schedule %s (%d job(s))", id, len(created)))
+		auditDryRunStart(ctx, diff)
+		return jobStart(created), nil
+	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("dryRunSchedule", "schedule"))
 
 	huma.Get(hapi, "/api/v1/orgs/{org}/schedules/{id}/runs", func(ctx context.Context, in *scheduleRunsInput) (*scheduleRunsOutput, error) {
 		scope, id, err := scheduleScope(ctx, deps, in.Org, in.ID, tenancy.PermTemplatesRead)

@@ -189,6 +189,18 @@ export function fetchRetryEnrollment(org: string, id: string) {
   return unwrap(api.GET('/api/v1/orgs/{org}/jobs/{id}/enrollment-preview', { params: { path: { org, id } } }));
 }
 
+/** useRetryEnrollment is fetchRetryEnrollment as a query, read fresh
+ * each time a retry start opens. */
+export function useRetryEnrollment(org: string, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['retry-enrollment', org, id],
+    queryFn: () => fetchRetryEnrollment(org, id),
+    enabled: enabled && !!org && !!id,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
 /** useRetryFailedJobs re-runs a finished run's failed hosts (202, { jobs })
  * — one job per involved zone, sharing a new run group. `enrollHostIds`
  * are the hosts the person confirmed the retry enrols the agent on, for a
@@ -196,13 +208,24 @@ export function fetchRetryEnrollment(org: string, id: string) {
 export function useRetryFailedJobs(org: string, id: string) {
   const invalidate = useInvalidateJobs(org);
   return useMutation({
-    mutationFn: (enrollHostIds?: string[]) =>
+    mutationFn: ({ enrollHostIds }: { enrollHostIds?: string[] } = {}) =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/jobs/{id}/retry-failed', {
           params: { path: { org, id } },
           body: enrollHostIds ? { enroll_host_ids: enrollHostIds } : undefined,
         }),
       ),
+    onSuccess: invalidate,
+  });
+}
+
+/** useDryRunRetryFailed checks a finished run's failed hosts as a dry run
+ * (backlog 2.150) on its own route: check mode, diffs on, no follow-ups,
+ * no agents. 202 with the run's jobs. */
+export function useDryRunRetryFailed(org: string, id: string) {
+  const invalidate = useInvalidateJobs(org);
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/orgs/{org}/jobs/{id}/retry-failed/dry-run', { params: { path: { org, id } } })),
     onSuccess: invalidate,
   });
 }

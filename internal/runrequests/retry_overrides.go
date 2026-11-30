@@ -88,5 +88,5 @@ func (r *Resolver) RetryRunOverrides(ctx context.Context, orgID, jobID uuid.UUID
 	if err := r.checkSecretShadows(ctx, orgID, tmpl, ov, failed); err != nil {
 		return nil, err
 	}
-	return &jobs.RunOverrides{ExtraVars: maps.Clone(ov.ExtraVars), Untrusted: true}, nil
+	return &jobs.RunOverrides{ExtraVars: maps.Clone(ov.ExtraVars), Untrusted: true, UntrustedSource: jobs.UntrustedFromRunRequest}, nil
 }

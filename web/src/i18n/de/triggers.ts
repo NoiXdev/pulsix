@@ -84,7 +84,6 @@ export const deTriggers: Messages['triggers'] = {
       failed: 'Der gesammelte Lauf konnte nicht starten; das Zustellprotokoll nennt den Grund.',
       disabled: 'Der Trigger ist deaktiviert; der gesammelte Lauf wurde verworfen.',
     },
-    runNowFailed: 'Der gesammelte Lauf konnte nicht gestartet werden',
     discarded: 'Der gesammelte Lauf wurde verworfen.',
     discardFailed: 'Der gesammelte Lauf konnte nicht verworfen werden',
   },

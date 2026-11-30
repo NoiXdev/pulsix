@@ -60,7 +60,7 @@ describe('AdhocDialog', () => {
     expect(await within(dialog).findByRole('checkbox', { name: 'web-02' })).toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'web-01' })).not.toBeChecked();
     await typeCommand(user, dialog, 'uptime');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h2'], module: 'shell', argv: 'uptime' });
   });
 
@@ -86,7 +86,7 @@ describe('AdhocDialog', () => {
     expect(within(dialog).getByText('1 host selected')).toBeInTheDocument();
 
     await typeCommand(user, dialog, 'uptime');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h9'], module: 'shell', argv: 'uptime' });
   });
 
@@ -104,7 +104,7 @@ describe('AdhocDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Run command' });
     await user.click(await within(dialog).findByRole('checkbox', { name: 'web-01' }));
     await typeCommand(user, dialog, 'uptime');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h1'], module: 'shell', argv: 'uptime' });
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
   });
@@ -125,7 +125,7 @@ describe('AdhocDialog', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: 'web-02' }));
     expect(within(dialog).getByText('2 hosts selected')).toBeInTheDocument();
     await typeCommand(user, dialog, 'echo hi');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h1', 'h2'], module: 'shell', argv: 'echo hi' });
   });
 
@@ -144,7 +144,7 @@ describe('AdhocDialog', () => {
     const editor = await findCodeEditor('Command', within(dialog));
     replaceCode(editor, 'apt-get update\n  && apt-get -y upgrade');
     expect(codeOf(editor)).toBe('apt-get update\n  && apt-get -y upgrade');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h1'], module: 'shell', argv: 'apt-get update\n  && apt-get -y upgrade' });
   });
 
@@ -160,12 +160,12 @@ describe('AdhocDialog', () => {
     });
     renderDialog();
     const dialog = await screen.findByRole('dialog', { name: 'Run command' });
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(await within(dialog).findByText(/choose at least one host/i)).toBeInTheDocument();
     expect(posted).toEqual([]);
 
     await user.click(await within(dialog).findByRole('checkbox', { name: 'web-01' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(await within(dialog).findByText(/a command is required/i)).toBeInTheDocument();
     expect(posted).toEqual([]);
   });
@@ -191,7 +191,7 @@ describe('AdhocDialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Load more' }));
     await user.click(await within(dialog).findByRole('checkbox', { name: 'web-02' }));
     await typeCommand(user, dialog, 'uptime');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(posted).toEqual({ host_ids: ['h2'], module: 'shell', argv: 'uptime' });
   });
 
@@ -205,7 +205,7 @@ describe('AdhocDialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Run command' });
     await user.click(await within(dialog).findByRole('checkbox', { name: 'web-01' }));
     await typeCommand(user, dialog, 'uptime');
-    await user.click(within(dialog).getByRole('button', { name: 'Run command' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Start run' }));
     expect(await within(dialog).findByText(/not supported/i)).toBeInTheDocument();
   });
 
@@ -250,5 +250,21 @@ describe('AdhocDialog', () => {
     expect(editor).not.toHaveFocus();
     await user.click(within(dialog).getByText('Command', { selector: 'label' }));
     await waitFor(() => expect(editor).toHaveFocus());
+  });
+
+  it('offers no dry run and says why, and Enter in the host search starts nothing', async () => {
+    const user = userEvent.setup();
+    const posts: unknown[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme/hosts': { hosts: [host('h1', 'web-01')], next_cursor: '' },
+      'POST /api/v1/orgs/acme/hosts/command': (req: MockRequest) => (posts.push(req.body), { jobs: [] }),
+    });
+    renderDialog(undefined, ['h1']);
+    const dialog = await screen.findByRole('dialog', { name: 'Run command' });
+    expect(within(dialog).queryByRole('button', { name: 'Start as dry run' })).toBeNull();
+    expect(within(dialog).getByRole('note')).toHaveTextContent('A shell command has no dry run');
+    await typeCommand(user, dialog, 'uptime');
+    await user.type(within(dialog).getByLabelText('Search managed hosts'), 'web{Enter}');
+    expect(posts).toEqual([]);
   });
 });

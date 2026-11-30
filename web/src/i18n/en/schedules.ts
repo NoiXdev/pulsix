@@ -106,7 +106,6 @@ export const enSchedules = {
     saved: 'Schedule saved',
     changedSinceLoad: 'This schedule changed since you loaded it — reload and apply your change again.',
     saveFailed: 'Saving failed',
-    runFailed: 'Starting the run failed',
     deleteConfirm: (name: string) => `Delete schedule ${name}?`,
     deleteFailed: 'Deleting failed',
     resumeFailed: 'Resuming failed',

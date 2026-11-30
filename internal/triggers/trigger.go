@@ -21,6 +21,10 @@ var (
 	// ErrNothingPending answers a run-now or discard of a trigger that has
 	// no collected run waiting (none was collected, or it already started).
 	ErrNothingPending = errors.New("no collected run is pending")
+	// ErrNoDryRun answers a dry run of a collected run that cannot be one
+	// (a repository sync, a disabled trigger, values the run would refuse);
+	// the error text says why.
+	ErrNoDryRun = errors.New("the collected run cannot be dry-run")
 )
 
 type Kind string

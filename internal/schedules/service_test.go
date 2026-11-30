@@ -349,3 +349,62 @@ func TestUpdateComputesTheNextRunFromTheClockAfterValidation(t *testing.T) {
 		t.Fatalf("next_run_at = %s, computed from the clock as it was BEFORE validation", updated.NextRunAt)
 	}
 }
+
+// TestDryRunNowIsAManualCheckRunAndRecordsNoRun (backlog 2.150): a
+// schedule's dry run is a manual check-mode run of its template with the
+// schedule's revealed overrides, started as the person. It is not one of
+// the schedule's runs: nothing is recorded, so the history, the overlap
+// guard and the schedule's notifications see real runs only.
+func TestDryRunNowIsAManualCheckRunAndRecordsNoRun(t *testing.T) {
+	w := newWorld(t)
+	in := validInput(w.templateID)
+	limit := "web"
+	in.Overrides = templates.Overrides{Limit: &limit, ExtraVars: map[string]any{"token": "s3cret"}}
+	s, err := w.svc.Create(ctx, w.org, w.actor, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := w.svc.DryRunNow(ctx, w.org, s.ID, w.actor, false)
+	if err != nil || len(created) != 1 {
+		t.Fatalf("DryRunNow = %v, %v", created, err)
+	}
+	req := w.runs.requests[0]
+	if req.Trigger != jobs.TriggerManual || req.TriggerRef != nil || req.Actor == nil || *req.Actor != w.actor || req.IdempotencyKey != "" {
+		t.Fatalf("request = %+v, want a manual run as the person", req)
+	}
+	ov := req.Overrides
+	if ov == nil || !ov.Check || ov.Diff || ov.ExtraVars["token"] != "s3cret" || ov.Limit == nil || *ov.Limit != "web" {
+		t.Fatalf("overrides = %+v, want check mode without diff and the schedule's values", ov)
+	}
+	if runs, _ := w.svc.Runs(ctx, w.org, s.ID, 10); len(runs) != 0 {
+		t.Fatalf("runs = %+v, want none recorded for a dry run", runs)
+	}
+	if ov.UntrustedSource != "" {
+		t.Fatalf("a person's schedule values marked from %q", ov.UntrustedSource)
+	}
+	// An approved schedule request's values (spec 2026-11-25 C) stay a
+	// schedule request's in the dry run, a manual run (fix round 1).
+	stored := w.store.byID[s.ID]
+	stored.UntrustedExtraVars = true
+	w.store.byID[s.ID] = stored
+	if _, err := w.svc.DryRunNow(ctx, w.org, s.ID, w.actor, true); err != nil {
+		t.Fatal(err)
+	}
+	if ov := w.runs.requests[1].Overrides; !ov.UntrustedVars || ov.UntrustedSource != jobs.UntrustedFromScheduleRequest {
+		t.Fatalf("assistant's schedule values in a dry run = %+v", ov)
+	}
+
+	plain, err := w.svc.Create(ctx, w.org, w.actor, func() schedules.Input { in := validInput(w.templateID); in.Name = "plain"; return in }())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.DryRunNow(ctx, w.org, plain.ID, w.actor, true); err != nil {
+		t.Fatal(err)
+	}
+	if ov := w.runs.requests[2].Overrides; ov == nil || !ov.Check || !ov.Diff || ov.Limit != nil || len(ov.ExtraVars) != 0 {
+		t.Fatalf("overrides without schedule values = %+v", ov)
+	}
+	if _, err := w.svc.DryRunNow(ctx, w.org, uuid.Must(uuid.NewV7()), w.actor, true); !errors.Is(err, schedules.ErrNotFound) {
+		t.Fatalf("unknown schedule: %v", err)
+	}
+}

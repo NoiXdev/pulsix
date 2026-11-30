@@ -99,6 +99,17 @@ export function useRunScheduleNow(org: string) {
   });
 }
 
+/** useDryRunScheduleNow starts the schedule's template once as a dry run
+ * (backlog 2.150): a manual check-mode run with the schedule's values,
+ * which is not one of the schedule's runs. 202 with the run's jobs. */
+export function useDryRunScheduleNow(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST('/api/v1/orgs/{org}/schedules/{id}/dry-run', { params: { path: { org, id } } })),
+    onSuccess: invalidate,
+  });
+}
+
 export function usePauseAllSchedules(org: string) {
   const invalidate = useInvalidate(org);
   return useMutation({

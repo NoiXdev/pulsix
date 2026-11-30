@@ -727,6 +727,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerTemplateRoutes(orgScoped, deps)           // /orgs/{org}/job-templates...
 	registerTemplateVarsRoutes(orgScoped, deps)       // /orgs/{org}/job-templates/{id}/variables
 	registerJobRoutes(orgScoped, deps)                // /orgs/{org}/jobs... + the run action on job templates
+	registerRunDryRunRoutes(orgScoped, deps)          // dry runs of a template and of a retry (backlog 2.150)
 	registerEnrollmentRoutes(orgScoped, deps)         // the enrollment previews of a run and a retry
 	registerAdhocRoute(orgScoped, deps)               // POST /orgs/{org}/hosts/command — the ad-hoc shell command
 	registerHostopsRoutes(orgScoped, deps)            // connection test + host key, all /orgs/{org}/hosts/{id}/...

@@ -2201,6 +2201,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/job-templates/{id}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org job templates by ID dry run */
+        post: operations["dryRunJobTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/job-templates/{id}/enrollment-preview": {
         parameters: {
             query?: never;
@@ -2443,6 +2460,23 @@ export interface paths {
         put?: never;
         /** Post API v1 orgs by org jobs by ID retry failed */
         post: operations["retryFailedJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/jobs/{id}/retry-failed/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org jobs by ID retry failed dry run */
+        post: operations["dryRunRetryFailedJobs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3366,6 +3400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/schedules/{id}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org schedules by ID dry run */
+        post: operations["dryRunSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/schedules/{id}/notifications": {
         parameters: {
             query?: never;
@@ -3747,6 +3798,23 @@ export interface paths {
         post?: never;
         /** Delete API v1 orgs by org triggers by ID pending */
         delete: operations["discardPendingTrigger"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/triggers/{id}/pending/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org triggers by ID pending dry run */
+        post: operations["dryRunPendingTrigger"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9586,6 +9654,16 @@ export interface components {
             readonly $schema?: string;
             sent: boolean;
         };
+        StartDryRunInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StartDryRunInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Show the differences a task would make; true when omitted */
+            diff?: boolean;
+        } | null;
         StorageDTO: {
             active: boolean;
             name: string;
@@ -9719,6 +9797,18 @@ export interface components {
             readonly $schema?: string;
             template: components["schemas"]["TemplateDTO"];
         };
+        TemplateDryRunInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/TemplateDryRunInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Show the differences a task would make; true when omitted */
+            diff?: boolean;
+            /** @description Check this one host only; it must be among the template's targets */
+            host_id?: string;
+        } | null;
         TemplateFollowUpDTO: {
             /** Format: int64 */
             position: number;
@@ -16529,6 +16619,42 @@ export interface operations {
             };
         };
     };
+    dryRunJobTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TemplateDryRunInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-job-templates-by-id-enrollment-preview": {
         parameters: {
             query?: {
@@ -17068,6 +17194,42 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["JobRetryInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    dryRunRetryFailedJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartDryRunInputBody"];
             };
         };
         responses: {
@@ -19878,6 +20040,42 @@ export interface operations {
             };
         };
     };
+    dryRunSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartDryRunInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-schedules-by-id-notifications": {
         parameters: {
             query?: never;
@@ -21008,6 +21206,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    dryRunPendingTrigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartDryRunInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
                 };
             };
             /** @description Error */

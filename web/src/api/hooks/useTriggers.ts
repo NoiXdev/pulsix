@@ -128,6 +128,17 @@ export function useRunPendingTrigger(org: string) {
   });
 }
 
+/** useDryRunPendingTrigger dry-runs the trigger's collected run (backlog
+ * 2.150): a manual check-mode run with the collected values; the collected
+ * run keeps waiting. 202 with the dry run's jobs. */
+export function useDryRunPendingTrigger(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST('/api/v1/orgs/{org}/triggers/{id}/pending/dry-run', { params: { path: { org, id } } })),
+    onSuccess: invalidate,
+  });
+}
+
 export function useDiscardPendingTrigger(org: string) {
   const invalidate = useInvalidate(org);
   return useMutation({

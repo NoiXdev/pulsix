@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pressStart } from '../../test/runStart.ts';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { acceptConfirm } from '../../test/confirmDialog.ts';
 import { pageRoutes, renderTemplatePage, trigger } from './templatePageTestKit.tsx';
@@ -183,6 +184,8 @@ describe('TemplateTriggersTab', () => {
     expect(box.getByText('2 deliveries collected')).toBeInTheDocument();
     expect(box.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
     await user.click(box.getByRole('button', { name: 'Run now' }));
+    expect(ran).toBe(0);
+    await pressStart(await screen.findByRole('dialog', { name: 'Start the collected run of push-w1 now?' }));
     await waitFor(() => expect(ran).toBe(1));
     await waitFor(() => expect(w1.queryByRole('region', { name: 'A collected run is waiting' })).not.toBeInTheDocument());
   });

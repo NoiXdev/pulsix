@@ -54,6 +54,12 @@ export const enUi = {
     cancel: 'Cancel',
     confirm: 'Confirm',
   },
+  /** The buttons every run start ends with (backlog 2.150). */
+  runStart: {
+    start: 'Start run',
+    dryRun: 'Start as dry run',
+    cancel: 'Cancel',
+  },
   settings: {
     unsaved: 'Unsaved changes',
     discard: 'Discard',

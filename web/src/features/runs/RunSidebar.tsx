@@ -1,11 +1,11 @@
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import { Button } from '../../ui/button.tsx';
 import { Pill } from '../../ui/badge.tsx';
 import { SidebarFacts, SidebarHeading } from '../../ui/detail-layout.tsx';
 import { useToast } from '../../ui/toastContext.ts';
 import { useConfirm } from '../../ui/confirmContext.ts';
-import { fetchRetryEnrollment, useDismissFollowUps, useRetryFailedJobs, isTerminal } from '../../api/hooks/useJobs.ts';
-import { useConfirmEnrollment } from './useConfirmEnrollment.ts';
+import { useDismissFollowUps, isTerminal } from '../../api/hooks/useJobs.ts';
 import { useZones } from '../../api/hooks/useHosts.ts';
 import type { JobDetail } from '../../api/types.ts';
 import { hasFailedHosts, isCancellable, kindLabel, shortId, statusLabel, statusTone, zoneSlug } from './status.ts';
@@ -13,6 +13,7 @@ import { chainTemplateName } from './chainTemplateName.ts';
 import { triggerLabel } from './trigger.ts';
 import { useCancelRun } from './useCancelRun.ts';
 import { CommitId } from './CommitId.tsx';
+import { RetryStartDialog } from './start/RetryStartDialog.tsx';
 import { useT } from '../../i18n/useT.ts';
 
 const NONE = '—';
@@ -27,13 +28,12 @@ const NONE = '—';
  */
 export function RunSidebar({ org, job, status, canRun }: { org: string; job: JobDetail; status: string; canRun: boolean }) {
   const t = useT();
-  const navigate = useNavigate();
   const toast = useToast();
   const cancel = useCancelRun(org, job.id);
-  const retry = useRetryFailedJobs(org, job.id);
   const dismiss = useDismissFollowUps(org, job.id);
   const confirm = useConfirm();
-  const confirmEnrollment = useConfirmEnrollment();
+  // Retry failed asks first, with the choice of a dry run (backlog 2.150).
+  const [retrying, setRetrying] = useState(false);
 
   const terminal = isTerminal(status);
   const retryable = terminal && hasFailedHosts(job.stats);
@@ -56,20 +56,6 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
       toast.show(c.dismissed(dismissed));
     } catch (err) {
       toast.show(err instanceof Error ? err.message : c.dismissFailed, 'destructive');
-    }
-  }
-
-  async function onRetry() {
-    try {
-      // A retry of a template with agent enrollment: the person confirms
-      // the failed hosts it enrols the agent on (spec 2026-11-25 B).
-      const enrollHostIds = await confirmEnrollment(await fetchRetryEnrollment(org, job.id));
-      if (enrollHostIds === null) return;
-      const { jobs } = await retry.mutateAsync(enrollHostIds);
-      toast.show(t.runs.detail.retryStarted);
-      if (jobs && jobs.length > 0) await navigate({ to: '/o/$org/runs/$id', params: { org, id: jobs[0].id } });
-    } catch (err) {
-      toast.show(err instanceof Error ? err.message : t.runs.detail.retryFailed, 'destructive');
     }
   }
 
@@ -125,9 +111,9 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
               <Button
                 type="button"
                 variant="primary"
-                disabled={!retryable || retry.isPending}
+                disabled={!retryable || retrying}
                 aria-describedby={retryDropsOverrides ? 'retry-overrides-note' : undefined}
-                onClick={() => void onRetry()}
+                onClick={() => setRetrying(true)}
               >
                 {t.runs.detail.retry}
               </Button>
@@ -140,6 +126,7 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
           )}
         </div>
       )}
+      {retrying && <RetryStartDialog org={org} job={job} onClose={() => setRetrying(false)} />}
     </div>
   );
 }

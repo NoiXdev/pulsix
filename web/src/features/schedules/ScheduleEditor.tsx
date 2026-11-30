@@ -13,7 +13,6 @@ import { ApiError } from '../../api/client.ts';
 import {
   type SchedulePreviewBody,
   useCreateSchedule,
-  useRunScheduleNow,
   useSchedule,
   useScheduleAction,
   useSchedulePreview,
@@ -23,6 +22,7 @@ import type { Schedule, ScheduleInput, Template } from '../../api/types.ts';
 import { HOUR_STEPS, MINUTE_STEPS, WEEKDAYS, fromSimpleBody, toSimpleBody, type SimpleForm, type SimpleKind } from './simple.ts';
 import { ScheduleNotifications } from './ScheduleNotifications.tsx';
 import { ScheduleRuns } from './ScheduleRuns.tsx';
+import { ScheduleRunDialog } from './ScheduleRunDialog.tsx';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
 import { useDeleteScheduleCommand } from './useDeleteScheduleCommand.ts';
@@ -74,7 +74,8 @@ function EditorForm({ org, templates, defaultTemplate, canWrite, canRun, onClose
   const remove = useDeleteScheduleCommand(org);
   const pause = useScheduleAction(org, 'pause');
   const resume = useScheduleAction(org, 'resume');
-  const runNow = useRunScheduleNow(org);
+  // Run now asks first, with the choice of a dry run (backlog 2.150).
+  const [asking, setAsking] = useState(false);
 
   const [name, setName] = useState(initial?.name ?? '');
   const varsEditor = useRef<CodeEditorHandle>(null);
@@ -151,17 +152,6 @@ function EditorForm({ org, templates, defaultTemplate, canWrite, canRun, onClose
       } else {
         setError(err instanceof Error ? err.message : m.saveFailed);
       }
-    }
-  }
-
-  async function run() {
-    if (!initial) return;
-    try {
-      const res = await runNow.mutateAsync(initial.id);
-      const first = res.jobs?.[0];
-      if (first) await navigate({ to: '/o/$org/runs/$id', params: { org, id: first.id } });
-    } catch (err) {
-      toast.show(err instanceof Error ? err.message : m.runFailed, 'destructive');
     }
   }
 
@@ -324,7 +314,7 @@ function EditorForm({ org, templates, defaultTemplate, canWrite, canRun, onClose
       {error && <p role="alert" className="text-xs text-[var(--px-crit)]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {initial && canRun && (
-          <Button type="button" onClick={() => void run()}>
+          <Button type="button" onClick={() => setAsking(true)}>
             {m.runNow}
           </Button>
         )}
@@ -344,6 +334,9 @@ function EditorForm({ org, templates, defaultTemplate, canWrite, canRun, onClose
           </Button>
         )}
       </div>
+      {initial && asking && (
+        <ScheduleRunDialog org={org} schedule={initial} templateName={templates.find((x) => x.id === initial.template_id)?.name} onClose={() => setAsking(false)} />
+      )}
       {initial && <ScheduleNotifications org={org} scheduleId={initial.id} canWrite={canWrite} />}
       {initial && <ScheduleRuns org={org} id={initial.id} />}
     </>

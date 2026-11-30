@@ -47,6 +47,11 @@ export const deUi: Messages['ui'] = {
     cancel: 'Abbrechen',
     confirm: 'Bestätigen',
   },
+  runStart: {
+    start: 'Lauf starten',
+    dryRun: 'Als Probelauf starten',
+    cancel: 'Abbrechen',
+  },
   settings: {
     unsaved: 'Ungespeicherte Änderungen',
     discard: 'Verwerfen',

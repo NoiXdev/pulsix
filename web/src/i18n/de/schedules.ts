@@ -100,7 +100,6 @@ export const deSchedules: Messages['schedules'] = {
     saved: 'Zeitplan gespeichert',
     changedSinceLoad: 'Dieser Zeitplan wurde geändert, seit er geladen wurde – neu laden und die Änderung erneut vornehmen.',
     saveFailed: 'Speichern fehlgeschlagen',
-    runFailed: 'Der Lauf konnte nicht gestartet werden',
     deleteConfirm: (name: string) => `Zeitplan ${name} löschen?`,
     deleteFailed: 'Löschen fehlgeschlagen',
     resumeFailed: 'Fortsetzen fehlgeschlagen',

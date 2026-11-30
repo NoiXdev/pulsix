@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { acceptConfirm } from '../../test/confirmDialog.ts';
 import { pickOption } from '../../test/pickOption.ts';
+import { findRunStart, pressStart } from '../../test/runStart.ts';
+import { chooseRowAction } from '../../test/wholeList.ts';
 import { job, renderAt, repoPlaybook, routes, template } from './playbookPageTestKit.tsx';
 
 const problem = (status: number, detail: string) =>
@@ -105,6 +107,23 @@ describe('PlaybookPage tabs and actions', () => {
     renderAt('/o/acme/playbooks/p1?tab=used');
     await user.click(await screen.findByRole('button', { name: 'Deploy web' }));
     expect(await screen.findByRole('dialog', { name: 'Deploy web' })).toBeInTheDocument();
+  });
+
+  it('asks before the Used-by menu runs a template, and starts a dry run on the dry-run route', async () => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    mockApi(
+      routes('operator', {
+        'POST /api/v1/orgs/acme/job-templates/t1/run': () => (posts.push('run'), { jobs: [{ id: 'j9' }] }),
+        'POST /api/v1/orgs/acme/job-templates/t1/dry-run': () => (posts.push('dry-run'), { jobs: [{ id: 'j9' }] }),
+      }),
+    );
+    renderAt('/o/acme/playbooks/p1?tab=used');
+    await chooseRowAction(user, 'Deploy web', 'Run');
+    const dialog = await findRunStart('Deploy web');
+    expect(posts).toEqual([]);
+    await pressStart(dialog, true);
+    await waitFor(() => expect(posts).toEqual(['dry-run']));
   });
 
   it("opens the Variables tab of a template's page for a reader", async () => {

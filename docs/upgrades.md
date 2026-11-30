@@ -1534,6 +1534,24 @@ ignores the table: it neither lists nor honours extras, and it has no route to s
 nothing checks `devices.approve` yet, that changes no answer. A downgrade in place keeps working;
 the table is harmless to an older manager.
 
+Confirming every run start and dry runs from every start (backlog 2.150) add no migration and no
+proto change. API additions, all additive: four routes that each start only a dry run,
+`POST …/job-templates/{id}/dry-run` (`{host_id, diff}`), `POST …/jobs/{id}/retry-failed/dry-run`,
+`POST …/schedules/{id}/dry-run` and `POST …/triggers/{id}/pending/dry-run` (each `{diff}`). The
+real start routes are unchanged and take no `check_mode`. Every such dry run is an ordinary manual
+check-mode run (3.126), so the claim and the worker rules of 3.126 apply unchanged: an older
+worker never gets one. **Skew:** a manager older than this release answers every dry-run path with
+404 or 405, whatever release it is, so a dry run sent to it fails and never runs for real. (A
+`check_mode` field on the real routes would not be safe: before v0.1.0-rc.6 the retry route read
+no body at all and would have retried for real.) An older SPA (a tab opened before the upgrade)
+starts runs without asking, as before. A run's sealed overrides gain `untrusted_source` (webhook,
+schedule request or run request), set when untrusted values are enqueued; the claim judges those
+values by it instead of by the job's trigger, so a trigger's dry run (a manual run) is held to
+exactly the webhook's rules. A job enqueued by an older manager has no source and is judged by its
+trigger as before; an older manager claiming a job with the field ignores it and judges by the
+trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
+runs).
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2760,6 +2778,13 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
+  a template (from the templates list, the template page, the playbook page or a host), Retry
+  failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that
+  shows what will run and offers Start run, Start as dry run and Cancel; nothing starts on one
+  click any more. A dry run starts no follow-ups and enrols no agent; a schedule's dry run is
+  not one of its runs, and a trigger's leaves the collected run waiting. The separate "Enrol
+  agents" question is gone: the hosts a run enrols are a line of the same dialog.
 - **A repository can be made shared, and a shared one organization-only (backlog 2.149,
   migration 00149):** an instance admin turns an organization's own repository into a shared
   repository without repointing its templates, schedules, triggers or run history, and gives a

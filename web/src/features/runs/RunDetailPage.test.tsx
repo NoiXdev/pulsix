@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { ToastProvider } from '../../ui/toast.tsx';
 import { ConfirmProvider } from '../../ui/confirm.tsx';
+import { pressStart } from '../../test/runStart.ts';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { RunDetailPage } from './RunDetailPage.tsx';
 import { FakeEventSource } from './runPageTestKit.tsx';
@@ -96,15 +97,19 @@ describe('RunDetailPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('2 hosts failed');
   });
 
-  it('enables retry-failed only when the run has failed hosts, and navigates to the new job', async () => {
+  it('enables retry-failed only when the run has failed hosts, asks first and navigates to the new job', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     const user = userEvent.setup();
+    const posted: unknown[] = [];
     mockApi({
       'GET /api/v1/orgs/acme': ORG,
       'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': { job: detail({ status: 'failed', stats: { failed_hosts: ['h2'] } }).job },
       'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
       'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/enrollment-preview': { enrols: false, hosts: [] },
-      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed': { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] },
+      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed': (req: MockRequest) => {
+        posted.push(req.body ?? null);
+        return { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] };
+      },
       'GET /api/v1/orgs/acme/jobs/0197c0bb-0000-7000-8000-00000000000c': { job: detail({ id: '0197c0bb-0000-7000-8000-00000000000c', status: 'queued', run_group_id: 'g2' }).job },
       'GET /api/v1/orgs/acme/jobs/0197c0bb-0000-7000-8000-00000000000c/events': { events: [] },
     });
@@ -112,12 +117,47 @@ describe('RunDetailPage', () => {
     const retry = await screen.findByRole('button', { name: 'Retry failed' });
     expect(retry).toBeEnabled();
     await user.click(retry);
+    const ask = await screen.findByRole('dialog', { name: 'Retry the failed hosts?' });
+    expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(posted).toEqual([]);
+    await user.click(retry);
+    await pressStart(await screen.findByRole('dialog', { name: 'Retry the failed hosts?' }));
     expect(await screen.findByText('0197c0bb')).toBeInTheDocument();
+    expect(posted).toEqual([null]);
   });
 
-  // Spec 2026-11-25 B, controller ruling C: a retry of a template with
-  // agent enrollment asks to confirm the failed hosts it enrols first.
-  it('asks to confirm the agent enrollment of a retry, and sends the confirmed hosts', async () => {
+  it('retries the failed hosts as a dry run on the dry-run route', async () => {
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const user = userEvent.setup();
+    const posted: unknown[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': { job: detail({ status: 'failed', stats: { failed_hosts: ['h2'], unreachable_hosts: ['h3', 'h2'] } }).job },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
+      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed': (req: MockRequest) => {
+        posted.push(['run', req.body]);
+        return { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] };
+      },
+      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed/dry-run': (req: MockRequest) => {
+        posted.push(['dry-run', req.body]);
+        return { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] };
+      },
+      'GET /api/v1/orgs/acme/jobs/0197c0bb-0000-7000-8000-00000000000c': { job: detail({ id: '0197c0bb-0000-7000-8000-00000000000c', status: 'queued', run_group_id: 'g2' }).job },
+      'GET /api/v1/orgs/acme/jobs/0197c0bb-0000-7000-8000-00000000000c/events': { events: [] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Retry failed' }));
+    const ask = await screen.findByRole('dialog', { name: 'Retry the failed hosts?' });
+    expect(within(ask).getByText('2', { selector: 'dd *' })).toBeInTheDocument();
+    await pressStart(ask, true);
+    expect(await screen.findByText('0197c0bb')).toBeInTheDocument();
+    expect(posted).toEqual([['dry-run', undefined]]);
+  });
+
+  // Spec 2026-11-25 B: a retry of a template with agent enrollment names
+  // the failed hosts it enrols in its question (backlog 2.150).
+  it('names the hosts a retry enrols the agent on, and sends them', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     const user = userEvent.setup();
     let posted: unknown;
@@ -135,9 +175,9 @@ describe('RunDetailPage', () => {
     });
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Retry failed' }));
-    const ask = await screen.findByRole('dialog', { name: 'Enrol agents' });
-    expect(ask).toHaveTextContent('Will enrol agents on: web-2.');
-    await user.click(within(ask).getByRole('button', { name: 'Start and enrol' }));
+    const ask = await screen.findByRole('dialog', { name: 'Retry the failed hosts?' });
+    expect(await within(ask).findByText('web-2')).toBeInTheDocument();
+    await pressStart(ask);
     expect(await screen.findByText('0197c0bb')).toBeInTheDocument();
     expect(posted).toEqual({ enroll_host_ids: ['h2'] });
   });
