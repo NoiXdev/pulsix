@@ -441,6 +441,29 @@ func (s *Service) RunNow(ctx context.Context, orgID, id, actor uuid.UUID) ([]job
 	return created, err
 }
 
+// DryRunNow starts the schedule's template once in Ansible's check mode,
+// as the person actor (backlog 2.150), with the schedule's limit and extra
+// vars and their untrusted marks; diff asks for --diff. A dry run is an
+// ordinary manual run (only manual runs are dry runs, spec 2026-11-22 §1):
+// it is not one of the schedule's runs, so nothing is recorded and the
+// schedule's history, overlap guard and notifications see real runs only.
+func (s *Service) DryRunNow(ctx context.Context, orgID, id, actor uuid.UUID, diff bool) ([]jobs.Job, error) {
+	sch, err := s.store.Get(ctx, orgID, id)
+	if err != nil {
+		return nil, err
+	}
+	ctx = db.WithOrgScope(ctx, sch.OrgID)
+	ov, err := s.revealOverrides(ctx, sch)
+	if err != nil {
+		return nil, err
+	}
+	if ov == nil {
+		ov = &jobs.RunOverrides{}
+	}
+	ov.Check, ov.Diff = true, diff
+	return s.runs.EnqueueRunWith(ctx, sch.OrgID, sch.TemplateID, jobs.RunRequest{Trigger: jobs.TriggerManual, Actor: &actor, Overrides: ov})
+}
+
 // Runs lists the newest recorded runs of one schedule. limit is clamped
 // here, not only by the API (backlog 2.61): Runs is itself an exported
 // entry point, and a non-positive or huge limit reaching Postgres directly
@@ -503,14 +526,9 @@ func describe(tt timetable) string {
 // occurrenceKey).
 func (s *Service) enqueue(ctx context.Context, sch Schedule, actor *uuid.UUID, exclude []uuid.UUID, occurrence *time.Time) ([]jobs.Job, error) {
 	ctx = db.WithOrgScope(ctx, sch.OrgID)
-	var ov *jobs.RunOverrides
-	if !sch.Overrides.Empty() {
-		revealed, err := s.tmpl.RevealOverrides(ctx, sch.OrgID, sch.TemplateID, sch.Overrides, AAD(sch.OrgID, sch.ID))
-		if err != nil {
-			return nil, fmt.Errorf("reveal overrides: %w", err)
-		}
-		ov = &jobs.RunOverrides{Limit: revealed.Limit, ExtraVars: revealed.ExtraVars,
-			UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars}
+	ov, err := s.revealOverrides(ctx, sch)
+	if err != nil {
+		return nil, err
 	}
 	ref := sch.ID
 	var key string
@@ -521,6 +539,20 @@ func (s *Service) enqueue(ctx context.Context, sch Schedule, actor *uuid.UUID, e
 		Trigger: jobs.TriggerSchedule, TriggerRef: &ref, Actor: actor, Overrides: ov, ExcludeHosts: exclude,
 		IdempotencyKey: key,
 	})
+}
+
+// revealOverrides is the schedule's sealed limit and extra vars as a
+// run's overrides, with their untrusted marks; nil when it has none.
+func (s *Service) revealOverrides(ctx context.Context, sch Schedule) (*jobs.RunOverrides, error) {
+	if sch.Overrides.Empty() {
+		return nil, nil
+	}
+	revealed, err := s.tmpl.RevealOverrides(ctx, sch.OrgID, sch.TemplateID, sch.Overrides, AAD(sch.OrgID, sch.ID))
+	if err != nil {
+		return nil, fmt.Errorf("reveal overrides: %w", err)
+	}
+	return &jobs.RunOverrides{Limit: revealed.Limit, ExtraVars: revealed.ExtraVars,
+		UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars}, nil
 }
 
 // occurrenceKey names one due occurrence of a schedule — the schedule and

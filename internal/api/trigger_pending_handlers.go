@@ -2,9 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/triggers"
 )
 
@@ -62,6 +66,25 @@ func registerTriggerPendingRoutes(hapi huma.API, deps Deps) {
 		return out, nil
 	}, withAudit("runPendingTrigger", "trigger"))
 
+	// A dry run of the collected run has its own path, not a body on
+	// .../pending/run: an older manager ignores a body there and would start
+	// the run for real, while it answers an unknown path with 404 (backlog
+	// 2.150). The collected run keeps waiting.
+	huma.Post(hapi, "/api/v1/orgs/{org}/triggers/{id}/pending/dry-run", func(ctx context.Context, in *startDryRunInput) (*jobStartOutput, error) {
+		scope, t, err := loadTriggerToRun(ctx, deps, in.Org, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		diff := in.diff()
+		created, err := deps.Triggers.DryRunPending(ctx, scope.OrgID, t.ID, scope.UserID, diff)
+		if err != nil {
+			return nil, mapTriggerDryRunErr(ctx, err)
+		}
+		setAuditObject(ctx, t.ID.String(), fmt.Sprintf("started a dry run of the collected run of webhook trigger %s (%d job(s)); the collected run keeps waiting", t.Name, len(created)))
+		auditDryRunStart(ctx, &jobs.RunOverrides{Check: true, Diff: diff})
+		return jobStart(created), nil
+	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("dryRunPendingTrigger", "trigger"))
+
 	huma.Delete(hapi, "/api/v1/orgs/{org}/triggers/{id}/pending", func(ctx context.Context, in *triggerIDInput) (*okOutput, error) {
 		scope, t, err := loadTrigger(ctx, deps, in.Org, in.ID, triggerStop)
 		if err != nil {
@@ -73,4 +96,17 @@ func registerTriggerPendingRoutes(hapi huma.API, deps Deps) {
 		setAuditObject(ctx, t.ID.String(), "discarded the collected run of webhook trigger "+t.Name)
 		return &okOutput{}, nil
 	}, withAudit("discardPendingTrigger", "trigger"))
+}
+
+// mapTriggerDryRunErr maps a collected run's dry run: a dry run it cannot
+// be is 422, the trigger's own errors as everywhere, and what the jobs
+// service refused as for any run.
+func mapTriggerDryRunErr(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, triggers.ErrNoDryRun):
+		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, triggers.ErrNotFound), errors.Is(err, triggers.ErrNothingPending), errors.Is(err, triggers.ErrInvalidInput):
+		return mapTriggersErr(ctx, err)
+	}
+	return mapJobsErr(ctx, err)
 }

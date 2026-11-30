@@ -12,6 +12,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/templates"
+	"github.com/noixdev/pulsix/internal/triggers"
 )
 
 // startJobs posts body to url, wants 202 and returns the started jobs.
@@ -164,5 +165,91 @@ func TestRetryFailedDryRun(t *testing.T) {
 		if resp := postJSON(t, f.operatorC, f.baseURL()+"/"+dry[0].ID+"/retry-failed", body); resp.StatusCode != http.StatusConflict {
 			t.Fatalf("retry of a dry run %v: status %d", body, resp.StatusCode)
 		}
+	}
+}
+
+// TestScheduleDryRun: a schedule's dry run starts a manual check-mode run
+// of its template as the person, records no schedule run, needs what run
+// now needs, and is audited as a dry run.
+func TestScheduleDryRun(t *testing.T) {
+	f := newRunFixture(t, "sched-dry-run")
+	body := f.scheduleBody("Nightly")
+	body["limit"] = "web-1"
+	resp := postJSON(t, f.operatorC, f.schedulesURL(), body)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatal(mustReadBody(t, resp))
+	}
+	var created struct {
+		Schedule scheduleOut `json:"schedule"`
+	}
+	decodeInto(t, resp, &created)
+	url := f.schedulesURL() + "/" + created.Schedule.ID
+
+	if resp := postJSON(t, f.viewerC, url+"/dry-run", nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer: status %d", resp.StatusCode)
+	}
+	dry := startJobs(t, f.operatorC, url+"/dry-run", nil)
+	if len(dry) != 1 || !isDryRun(dry[0]) || !dry[0].DryRun.Diff || dry[0].Trigger != "manual" || dry[0].TriggerRef != "" {
+		t.Fatalf("dry run = %+v", dry)
+	}
+	if noDiff := startJobs(t, f.operatorC, url+"/dry-run", map[string]any{"diff": false}); !isDryRun(noDiff[0]) || noDiff[0].DryRun.Diff {
+		t.Fatalf("dry run without diff = %+v", noDiff)
+	}
+	var runs struct {
+		Runs []struct {
+			Outcome string `json:"outcome"`
+		} `json:"runs"`
+	}
+	decodeInto(t, requestJSON(t, f.operatorC, http.MethodGet, url+"/runs", nil), &runs)
+	if len(runs.Runs) != 0 {
+		t.Fatalf("schedule runs = %+v, want none for dry runs", runs.Runs)
+	}
+	if summary, meta := f.lastAudit(t, "POST dryRunSchedule"); !strings.Contains(summary, "dry run") || meta["check_mode"] != true || meta["diff"] != false {
+		t.Fatalf("audit = %q %v", summary, meta)
+	}
+	if resp := postJSON(t, f.operatorC, f.schedulesURL()+"/"+uuid.Must(uuid.NewV7()).String()+"/dry-run", nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown schedule: status %d", resp.StatusCode)
+	}
+}
+
+// TestTriggerPendingDryRun: a dry run of a trigger's collected run leaves
+// that run waiting; a repository sync trigger's is refused, and the
+// permission is the run-now one.
+func TestTriggerPendingDryRun(t *testing.T) {
+	f := newRunFixture(t, "trig-dry-run")
+	tr := f.createTrigger(t, func(in *triggers.Input) { in.SettleSeconds = 600 })
+	url := f.triggersURL() + "/" + tr.Trigger.ID.String()
+	if resp := postJSON(t, f.operatorC, url+"/pending/dry-run", nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("nothing pending: status %d", resp.StatusCode)
+	}
+	body := []byte(`{"ref":"v1"}`)
+	if resp := hook(t, tr.URL, body, signedHeaders(tr, body)); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("hook: %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	if resp := postJSON(t, f.viewerC, url+"/pending/dry-run", nil); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("viewer: status %d", resp.StatusCode)
+	}
+	dry := startJobs(t, f.operatorC, url+"/pending/dry-run", map[string]any{})
+	if len(dry) != 1 || !isDryRun(dry[0]) || dry[0].Trigger != "manual" {
+		t.Fatalf("dry run = %+v", dry)
+	}
+	var p pendingDTO
+	decodeInto(t, requestJSON(t, f.viewerC, http.MethodGet, url+"/pending", nil), &p)
+	if p.Pending == nil || p.Pending.Deliveries != 1 {
+		t.Fatalf("pending after the dry run = %+v, want it still waiting", p.Pending)
+	}
+	if summary, meta := f.lastAudit(t, "POST dryRunPendingTrigger"); !strings.Contains(summary, "dry run") || meta["check_mode"] != true {
+		t.Fatalf("audit = %q %v", summary, meta)
+	}
+
+	repo := f.createRepo(t, "infra")
+	sync := f.createTrigger(t, func(in *triggers.Input) {
+		in.Kind, in.TemplateID, in.Mapping, in.SettleSeconds = triggers.KindRepoSync, nil, triggers.Mapping{}, 600
+		id := uuid.MustParse(repo)
+		in.RepoID = &id
+	})
+	resp := postJSON(t, f.operatorC, f.triggersURL()+"/"+sync.Trigger.ID.String()+"/pending/dry-run", nil)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(mustReadBody(t, resp), "repository sync") {
+		t.Fatalf("repo sync dry run: status %d %s", resp.StatusCode, mustReadBody(t, resp))
 	}
 }

@@ -390,3 +390,67 @@ func TestSettleDeliveryIsNotHeldByAnotherTriggersStart(t *testing.T) {
 		t.Fatalf("%d runs, want 2", n)
 	}
 }
+
+// TestSettleDryRunLeavesTheCollectedRunWaiting (backlog 2.150): a dry run
+// of a collected run is a manual check-mode run with the collected values,
+// as the person; the collected run itself keeps waiting with its
+// deliveries untouched, and still starts for real at its time. A
+// repository sync and a disabled trigger have no dry run.
+func TestSettleDryRunLeavesTheCollectedRunWaiting(t *testing.T) {
+	w := newSettleWorld(t, "settle-dry")
+	c := w.create(t, 600, nil)
+	w.deliver(t, c, "v1")
+	before := w.pending(t, c.Trigger.ID)
+	person := uuid.Must(uuid.NewV7())
+	if _, err := w.svc.DryRunPending(w.scoped, w.org, c.Trigger.ID, person, false); err != nil {
+		t.Fatal(err)
+	}
+	runs := w.started()
+	if len(runs) != 1 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	r := runs[0]
+	if r.Trigger != jobs.TriggerManual || r.TriggerRef != nil || r.Actor == nil || *r.Actor != person || r.IdempotencyKey != "" {
+		t.Fatalf("dry run request = %+v, want a manual run as the person", r)
+	}
+	if ov := r.Overrides; ov == nil || !ov.Check || ov.Diff || !ov.Untrusted || ov.ExtraVars["release"] != "v1" {
+		t.Fatalf("dry run overrides = %+v, want check mode with the collected, untrusted values", ov)
+	}
+	if p := w.pending(t, c.Trigger.ID); p == nil || p.ID != before.ID || p.Deliveries != 1 {
+		t.Fatalf("pending after a dry run = %+v, want %+v still waiting", p, before)
+	}
+	if ds := w.deliveries(t, c.Trigger.ID); ds[0].Outcome != triggers.OutcomeCollected || ds[0].JobGroupID != nil {
+		t.Fatalf("delivery after a dry run = %+v", ds[0])
+	}
+	if len(w.audit.events) != 0 {
+		t.Fatalf("audit = %+v, want the route to audit a dry run", w.audit.events)
+	}
+	w.clock.Add(time.Hour)
+	w.tick(t)
+	if runs := w.started(); len(runs) != 2 || runs[1].Overrides.Check || runs[1].Trigger != jobs.TriggerWebhook {
+		t.Fatalf("runs after the collected run's time = %+v, want the real run", runs)
+	}
+	if _, err := w.svc.DryRunPending(w.scoped, w.org, c.Trigger.ID, person, true); !errors.Is(err, triggers.ErrNothingPending) {
+		t.Fatalf("dry run with nothing pending = %v", err)
+	}
+
+	w.deliver(t, c, "v2")
+	if _, err := w.svc.Disable(w.scoped, w.org, c.Trigger.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.DryRunPending(w.scoped, w.org, c.Trigger.ID, person, true); !errors.Is(err, triggers.ErrNoDryRun) {
+		t.Fatalf("dry run of a disabled trigger = %v", err)
+	}
+	sync, err := w.svc.Create(w.scoped, w.org, person, triggers.Input{Kind: triggers.KindRepoSync, RepoID: &w.repo, Name: "sync",
+		Enabled: true, Preset: triggers.PresetPulsix, RateLimit: triggers.RateLimit{Count: 1000, Per: "1s"}, SettleSeconds: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(t, sync, "a")
+	if _, err := w.svc.DryRunPending(w.scoped, w.org, sync.Trigger.ID, person, true); !errors.Is(err, triggers.ErrNoDryRun) {
+		t.Fatalf("dry run of a repository sync = %v", err)
+	}
+	if n := len(w.started()); n != 2 {
+		t.Fatalf("%d runs, want no more after the refusals", n)
+	}
+}

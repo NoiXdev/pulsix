@@ -14,6 +14,22 @@ import (
 // in Ansible's check mode, as an ordinary manual run marked check_mode
 // (spec 2026-11-22 §1).
 
+// startDryRunInput is the body of the routes that only start a dry run
+// (a schedule's, a trigger's collected run): whether to show diffs.
+type startDryRunInput struct {
+	Org  string `path:"org"`
+	ID   string `path:"id"`
+	Body *struct {
+		_    struct{} `nullable:"true"`
+		Diff *bool    `json:"diff,omitempty" doc:"Show the differences a task would make; true when omitted"`
+	}
+}
+
+// diff is the body's diff flag, true when left out.
+func (in *startDryRunInput) diff() bool {
+	return in.Body == nil || in.Body.Diff == nil || *in.Body.Diff
+}
+
 // dryRunOverrides turns a body's check_mode and diff into the run's
 // overrides: nil for a real run, diff on unless turned off. A diff without
 // check_mode is refused (it applies only to a dry run).
