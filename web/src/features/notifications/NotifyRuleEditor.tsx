@@ -39,8 +39,8 @@ export interface NotifyRuleEditorProps<C extends Category> {
 export function NotifyRuleEditor<C extends Category>(props: NotifyRuleEditorProps<C>) {
   const { org, canWrite, title, none, hint, rules } = props;
   const t = useT();
-  const m = t.schedules.notifications;
-  const LABEL = t.schedules.categoryLabel;
+  const m = t.notifications.ruleEditor;
+  const LABEL = m.category;
   const channels = useChannels(org, canWrite);
   // Backlog 2.85: a failed rules query renders the error state in the
   // section's place instead of the section vanishing. The channel-list
@@ -80,8 +80,8 @@ function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save,
   channels: { id: string; name: string }[];
 }) {
   const t = useT();
-  const m = t.schedules.notifications;
-  const LABEL = t.schedules.categoryLabel;
+  const m = t.notifications.ruleEditor;
+  const LABEL = m.category;
   const toast = useToast();
   const [matrix, setMatrix] = useState<Matrix>(initial);
 

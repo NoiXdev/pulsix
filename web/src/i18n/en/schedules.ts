@@ -116,13 +116,7 @@ export const enSchedules = {
   },
   notifications: {
     title: 'Notifications',
-    channelsFailed: 'The channels could not be loaded, so these rules cannot be edited right now.',
     none: 'No notifications — runs appear in the activity feed only.',
-    noChannels: 'No channels yet — admins add them under Settings → Notifications.',
-    channel: 'Channel',
-    save: 'Save notifications',
-    saved: 'Notifications saved',
-    saveFailed: 'Saving notifications failed',
   },
   runs: {
     title: 'Recent runs',
