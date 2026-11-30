@@ -65,10 +65,10 @@ func (p *pass) deliver(ctx context.Context) error {
 	for i, tg := range targets {
 		nt := tg.nt
 		for _, u := range inApp[i] {
-			items = append(items, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
+			items = append(items, delivery{user: u, host: nt.HostID, event: nt.Event, subject: nt.Subject, link: nt.Link})
 		}
 		for _, u := range byMail[i] {
-			mails = append(mails, delivery{user: u, event: nt.Event, subject: nt.Subject, link: nt.Link})
+			mails = append(mails, delivery{user: u, host: nt.HostID, event: nt.Event, subject: nt.Subject, link: nt.Link})
 		}
 		if tg.told == nil && nt.AlertID != uuid.Nil {
 			told[nt.AlertID] = union(inApp[i], byMail[i])

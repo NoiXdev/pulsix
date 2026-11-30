@@ -36,7 +36,7 @@ func (s *MailSQLStore) Claim(ctx context.Context, lease time.Duration, limit int
 	}
 	out := make([]claimedMail, len(rows))
 	for i, r := range rows {
-		m := claimedMail{id: r.ID, org: r.OrgID, user: r.UserID, attempts: int(r.Attempts),
+		m := claimedMail{id: r.ID, org: r.OrgID, user: r.UserID, host: db.UUIDOrNil(r.HostID), attempts: int(r.Attempts),
 			content: mailContent{Event: notifyprefs.Event(r.Event), Summary: r.Summary, Count: int(r.Count), Link: r.Link}}
 		if err := decodeSubject(r.Subject, &m.content.Subject); err != nil {
 			return nil, err

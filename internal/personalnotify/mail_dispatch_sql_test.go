@@ -35,8 +35,11 @@ func (s *senderFake) Send(_ context.Context, to, subject, body string) error {
 	return nil
 }
 
-// queueMail inserts a due mail for user in w's organization.
+// queueMail inserts a due mail for user in w's organization, with the
+// person's e-mail cell for event on (the dispatcher re-checks it, fix
+// round 1, F2).
 func (w *world) queueMail(user uuid.UUID, event notifyprefs.Event, subject string) uuid.UUID {
+	w.exec(`INSERT INTO personal_notify_prefs (layer, user_id, event, kind, enabled) VALUES ('user', $1, $2, 'email', true) ON CONFLICT DO NOTHING`, user, string(event))
 	id := uuid.Must(uuid.NewV7())
 	w.exec(`INSERT INTO personal_notify_mails (id, org_id, user_id, event, subject, link) VALUES ($1, $2, $3, $4, $5::jsonb, 'alerts?host=h')`,
 		id, w.org, user, string(event), subject)
@@ -53,7 +56,7 @@ func (w *world) mailState(t *testing.T, id uuid.UUID) (status string, attempts i
 }
 
 func newMailDispatcher(w *world, s *senderFake) *MailDispatcher {
-	return NewMailDispatcher(NewMailSQLStore(w.d), s, "https://pulsix.example.test", nil)
+	return NewMailDispatcher(NewMailSQLStore(w.d), NewMailPrefs(notifyprefs.NewSQLStore(w.d), w.groups), s, "https://pulsix.example.test", nil)
 }
 
 func (w *world) dispatch(t *testing.T, d *MailDispatcher) {
@@ -183,5 +186,47 @@ func TestMailDispatcherEndsStuckRows(t *testing.T) {
 	w.dispatch(t, newMailDispatcher(w, &senderFake{}))
 	if st, _, _ := w.mailState(t, id); st != "failed" {
 		t.Fatalf("stuck row = %s", st)
+	}
+}
+
+// TestMailDispatcherDropsAMailTheCellNoLongerWants (fix round 1, F2): the
+// person's e-mail cell is resolved again before every attempt, with the
+// mail's host's monitoring groups; a mail the person no longer wants —
+// queued, held or waiting in its retry backoff — ends cancelled unsent.
+func TestMailDispatcherDropsAMailTheCellNoLongerWants(t *testing.T) {
+	w := newWorld(t, "unwanted")
+	s := &senderFake{err: errors.New("451 try again later")}
+	d := newMailDispatcher(w, s)
+	retrying := w.queueMail(w.viewer, notifyprefs.EventAlertCritical, `{"host": "web-1"}`)
+	w.dispatch(t, d)
+	if st, _, _ := w.mailState(t, retrying); st != "pending" {
+		t.Fatalf("after a failure: %s", st)
+	}
+	// The person turns e-mail off for critical alerts while it waits.
+	w.setKind(t, w.viewer, notifyprefs.EventAlertCritical, notifyprefs.KindEmail, notifyprefs.ValueOff)
+	w.exec(`UPDATE personal_notify_mails SET due_at = now() WHERE id = $1`, retrying)
+	s.err = nil
+	w.dispatch(t, d)
+	if st, _, _ := w.mailState(t, retrying); st != "cancelled" {
+		t.Fatalf("unwanted retry: %s, want cancelled", st)
+	}
+
+	// A monitoring group's cell decides for its host's alerts.
+	group := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO monitoring_groups (id, org_id, name, selector, priority) VALUES ($1, $2, 'web', '', 1)`, group, w.org)
+	w.groups[w.host] = []notifyprefs.GroupRef{{ID: group, Priority: 1}}
+	w.exec(`INSERT INTO personal_notify_prefs (layer, org_id, user_id, group_id, event, kind, enabled) VALUES ('user_group', $1, $2, $3, 'alert_warning', 'email', false)`, w.org, w.operator, group)
+	inGroup := w.queueMail(w.operator, notifyprefs.EventAlertWarning, `{"host": "web-1"}`)
+	w.exec(`UPDATE personal_notify_mails SET host_id = $2 WHERE id = $1`, inGroup, w.host)
+	elsewhere := w.queueMail(w.operator, notifyprefs.EventAlertWarning, `{"host": "db-1"}`)
+	w.dispatch(t, d)
+	if st, _, _ := w.mailState(t, inGroup); st != "cancelled" {
+		t.Fatalf("mail for a host in a group turned off: %s", st)
+	}
+	if st, _, _ := w.mailState(t, elsewhere); st != "sent" {
+		t.Fatalf("mail for a host outside the group: %s", st)
+	}
+	if len(s.sent) != 1 {
+		t.Fatalf("sent = %+v", s.sent)
 	}
 }

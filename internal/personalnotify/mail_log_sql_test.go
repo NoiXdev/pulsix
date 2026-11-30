@@ -1,6 +1,7 @@
 package personalnotify
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -51,5 +52,46 @@ func TestReaperPrunesOldMails(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM personal_notify_mails`); n != 1 {
 		t.Fatalf("mails left = %d, want the recent one", n)
+	}
+}
+
+// TestMailLogHidesWhatThePersonMayNoLongerSee (fix round 1, F1): the log
+// lists only the events the person's current role or extras allow in
+// each organization, as the bell does (4.44a R11), and a skipped mail
+// never shows what it was about.
+func TestMailLogHidesWhatThePersonMayNoLongerSee(t *testing.T) {
+	w := newWorld(t, "demoted")
+	sent := w.queueMail(w.operator, notifyprefs.EventRunRequestWaiting, `{"request_kind": "schedule", "template": "deploy-prod"}`)
+	w.exec(`UPDATE personal_notify_mails SET status = 'sent', mail_subject = 'Schedule request waits for approval: deploy-prod · Org demoted' WHERE id = $1`, sent)
+	w.queueMail(w.operator, notifyprefs.EventRunRequestWaiting, `{"request_kind": "run", "template": "deploy-prod"}`)
+	skipped := w.queueMail(w.operator, notifyprefs.EventAlertCritical, `{"host": "secret-host"}`)
+	w.exec(`UPDATE personal_notify_mails SET status = 'skipped' WHERE id = $1`, skipped)
+	log := NewMailLog(NewSQLStore(w.d))
+
+	got, err := log.Recent(bg, w.operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("operator's log = %+v", got)
+	}
+	for _, e := range got {
+		if e.ID == skipped && e.Subject != "" {
+			t.Fatalf("skipped mail shows %q", e.Subject)
+		}
+	}
+
+	w.exec(`UPDATE org_memberships SET role = 'viewer' WHERE org_id = $1 AND user_id = $2`, w.org, w.operator)
+	got, err = log.Recent(bg, w.operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != skipped || got[0].Subject != "" {
+		t.Fatalf("after the demotion: %+v, want only the skipped alert mail without a subject", got)
+	}
+	for _, e := range got {
+		if strings.Contains(e.Subject, "deploy-prod") {
+			t.Fatalf("a request the viewer may not see is in the log: %+v", e)
+		}
 	}
 }

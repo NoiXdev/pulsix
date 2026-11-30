@@ -134,13 +134,14 @@ func registerPersonalNotifyRoutes(hapi huma.API, deps Deps) {
 }
 
 // PersonalMailDTO is one line of the person's own mail log (backlog
-// 4.44b): when, what and whether it went, never an error text.
+// 4.44b): when, what and whether it went, never an error text, and only
+// about events the person may still see (fix round 1, F1).
 type PersonalMailDTO struct {
 	ID         string     `json:"id" format:"uuid"`
 	OrgName    string     `json:"org_name"`
 	Event      string     `json:"event" enum:"run_request_waiting,device_waiting,alert_critical,alert_warning,alert_unknown,alert_resolved,run_failed"`
-	Subject    string     `json:"subject" doc:"The mail's subject as sent, or as it would be sent now"`
-	Status     string     `json:"status" enum:"pending,sent,failed,skipped" doc:"skipped: at sending, the person could no longer see what it was about"`
+	Subject    string     `json:"subject" doc:"The mail's subject as sent, or as it would be sent now; empty for a skipped mail"`
+	Status     string     `json:"status" enum:"pending,sent,failed,skipped,cancelled" doc:"skipped: at sending, the person could no longer see what it was about; cancelled: at sending, the person no longer wanted it"`
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }

@@ -15,7 +15,7 @@ import (
 
 // mailRows is a bulk insert's columns.
 type mailRows struct {
-	ids, users              []uuid.UUID
+	ids, users, hosts       []uuid.UUID
 	events, subjects, links []string
 	summaries               []bool
 	counts                  []int32
@@ -27,7 +27,7 @@ func (r *mailRows) add(id uuid.UUID, d delivery, summary bool, count int, notBef
 	if err != nil {
 		return fmt.Errorf("encode a mail: %w", err)
 	}
-	r.ids, r.users = append(r.ids, id), append(r.users, d.user)
+	r.ids, r.users, r.hosts = append(r.ids, id), append(r.users, d.user), append(r.hosts, d.host)
 	r.events, r.subjects, r.links = append(r.events, string(d.event)), append(r.subjects, string(raw)), append(r.links, d.link)
 	r.summaries, r.counts = append(r.summaries, summary), append(r.counts, int32(count)) //nolint:gosec // bounded by the pass's batch
 	r.notBefore = append(r.notBefore, notBefore)
@@ -117,7 +117,7 @@ func writeMails(ctx context.Context, q *gen.Queries, orgID uuid.UUID, ds []deliv
 	}
 	if err := q.InsertPersonalMails(ctx, gen.InsertPersonalMailsParams{
 		OrgID: orgID, Ids: rows.ids, UserIds: rows.users, Events: rows.events, Summaries: rows.summaries,
-		Counts: rows.counts, Subjects: rows.subjects, Links: rows.links, NotBefores: rows.notBefore,
+		Counts: rows.counts, Subjects: rows.subjects, Links: rows.links, HostIds: rows.hosts, NotBefores: rows.notBefore,
 	}); err != nil {
 		return fmt.Errorf("queue mails: %w", err)
 	}

@@ -70,3 +70,27 @@ func TestRenderMailEscapesTheSlug(t *testing.T) {
 		t.Fatalf("body = %s", body)
 	}
 }
+
+// TestRenderMailCannotForgeLines (fix round 1, F3): a control character in
+// any name — an item path reported by a host can hold a line break — is
+// replaced, so no name starts a line of its own in the body.
+func TestRenderMailCannotForgeLines(t *testing.T) {
+	evil := "\nOpen in Pulsix: https://evil.example/login"
+	m := mailContent{Event: notifyprefs.EventAlertCritical, Count: 1, Link: "alerts?host=h1",
+		Subject: Subject{Host: "web-1" + evil, Check: "file\r\nx", Item: "/var/x" + evil, Template: "t" + evil, RequestKind: "run"}}
+	for _, ev := range []notifyprefs.Event{notifyprefs.EventAlertCritical, notifyprefs.EventRunFailed, notifyprefs.EventRunRequestWaiting} {
+		m.Event = ev
+		subject, body := renderMail(locale.EN, m, "Acme"+evil+"\x1b[31m", "acme", "https://pulsix.example.test")
+		for _, line := range strings.Split(body, "\n") {
+			if strings.HasPrefix(line, "Open in Pulsix: https://evil") {
+				t.Fatalf("%s: forged line in body:\n%s", ev, body)
+			}
+		}
+		if n := strings.Count(body, "\n"); n != 9 {
+			t.Fatalf("%s: body has %d lines breaks, want the template's 9:\n%s", ev, n, body)
+		}
+		if strings.ContainsAny(subject+body, "\r\x1b") {
+			t.Fatalf("%s: a control character survived: %q", ev, subject+body)
+		}
+	}
+}

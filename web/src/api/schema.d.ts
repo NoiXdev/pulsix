@@ -8519,11 +8519,11 @@ export interface components {
             id: string;
             org_name: string;
             /**
-             * @description skipped: at sending, the person could no longer see what it was about
+             * @description skipped: at sending, the person could no longer see what it was about; cancelled: at sending, the person no longer wanted it
              * @enum {string}
              */
-            status: "pending" | "sent" | "failed" | "skipped";
-            /** @description The mail's subject as sent, or as it would be sent now */
+            status: "pending" | "sent" | "failed" | "skipped" | "cancelled";
+            /** @description The mail's subject as sent, or as it would be sent now; empty for a skipped mail */
             subject: string;
         };
         PersonalMailsOutputBody: {

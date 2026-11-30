@@ -68,9 +68,11 @@ const (
 	Lookback = 24 * time.Hour
 )
 
-// delivery is one in-app item for one person, as the fan-out decided.
+// delivery is one item or mail for one person, as the fan-out decided;
+// host is the alert's host whose monitoring groups decide (uuid.Nil: none).
 type delivery struct {
 	user    uuid.UUID
+	host    uuid.UUID
 	event   notifyprefs.Event
 	subject Subject
 	link    string

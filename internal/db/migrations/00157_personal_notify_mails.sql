@@ -8,7 +8,10 @@
 -- membership.
 --
 -- status: pending until sent; sent; failed after the last attempt; skipped
--- when, at sending, the person may no longer see the event (R7). A pending
+-- when, at sending, the person may no longer see the event (R7); cancelled
+-- when, at sending, the person's e-mail cell no longer wants it (fix round
+-- 1, F2: re-resolved before every attempt, with host_id's monitoring
+-- groups for an alert; a summary's host is its first notice's). A pending
 -- summary gathers a burst's further notices until it is claimed (R5):
 -- attempts = 0 and locked_until IS NULL. due_at, locked_until and the
 -- retry schedule are on the database clock, like the outbox's (2.80).
@@ -23,7 +26,8 @@ CREATE TABLE personal_notify_mails (
   count        integer NOT NULL DEFAULT 1 CHECK (count >= 1),
   subject      jsonb NOT NULL DEFAULT '{}'::jsonb,
   link         text NOT NULL DEFAULT '',
-  status       text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped')),
+  host_id      uuid,
+  status       text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'skipped', 'cancelled')),
   attempts     integer NOT NULL DEFAULT 0,
   due_at       timestamptz NOT NULL DEFAULT now(),
   locked_until timestamptz,

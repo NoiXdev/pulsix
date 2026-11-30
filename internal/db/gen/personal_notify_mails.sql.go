@@ -25,7 +25,7 @@ WHERE m.id IN (
     LIMIT $2
     FOR UPDATE SKIP LOCKED
   )
-RETURNING m.id, m.org_id, m.user_id, m.event, m.summary, m.count, m.subject, m.link, m.attempts
+RETURNING m.id, m.org_id, m.user_id, m.event, m.summary, m.count, m.subject, m.link, m.host_id, m.attempts
 `
 
 type ClaimPersonalMailsParams struct {
@@ -34,15 +34,16 @@ type ClaimPersonalMailsParams struct {
 }
 
 type ClaimPersonalMailsRow struct {
-	ID       uuid.UUID `json:"id"`
-	OrgID    uuid.UUID `json:"org_id"`
-	UserID   uuid.UUID `json:"user_id"`
-	Event    string    `json:"event"`
-	Summary  bool      `json:"summary"`
-	Count    int32     `json:"count"`
-	Subject  []byte    `json:"subject"`
-	Link     string    `json:"link"`
-	Attempts int32     `json:"attempts"`
+	ID       uuid.UUID   `json:"id"`
+	OrgID    uuid.UUID   `json:"org_id"`
+	UserID   uuid.UUID   `json:"user_id"`
+	Event    string      `json:"event"`
+	Summary  bool        `json:"summary"`
+	Count    int32       `json:"count"`
+	Subject  []byte      `json:"subject"`
+	Link     string      `json:"link"`
+	HostID   pgtype.UUID `json:"host_id"`
+	Attempts int32       `json:"attempts"`
 }
 
 // The mail dispatcher's claim, the outbox's shape (ClaimNotificationDeliveries):
@@ -67,6 +68,7 @@ func (q *Queries) ClaimPersonalMails(ctx context.Context, arg ClaimPersonalMails
 			&i.Count,
 			&i.Subject,
 			&i.Link,
+			&i.HostID,
 			&i.Attempts,
 		); err != nil {
 			return nil, err
@@ -115,7 +117,8 @@ type EndPersonalMailParams struct {
 }
 
 // failed after the last attempt or a permanent error; skipped when the
-// person may no longer see the event.
+// person may no longer see the event; cancelled when the person's e-mail
+// cell no longer wants it.
 func (q *Queries) EndPersonalMail(ctx context.Context, arg EndPersonalMailParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endPersonalMail,
 		arg.Status,
@@ -201,12 +204,14 @@ func (q *Queries) GrowPendingPersonalMails(ctx context.Context, arg GrowPendingP
 }
 
 const insertPersonalMails = `-- name: InsertPersonalMails :exec
-INSERT INTO personal_notify_mails (id, org_id, user_id, event, summary, count, subject, link, due_at)
-SELECT v.id, $1, v.user_id, v.event, v.summary, v.count, v.subject::jsonb, v.link, GREATEST(now(), v.not_before)
+INSERT INTO personal_notify_mails (id, org_id, user_id, event, summary, count, subject, link, host_id, due_at)
+SELECT v.id, $1, v.user_id, v.event, v.summary, v.count, v.subject::jsonb, v.link,
+       NULLIF(v.host_id, '00000000-0000-0000-0000-000000000000'::uuid), GREATEST(now(), v.not_before)
 FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::uuid[]) AS user_id, unnest($4::text[]) AS event,
-             unnest($5::bool[]) AS summary, unnest($6::int[]) AS count,
-             unnest($7::text[]) AS subject, unnest($8::text[]) AS link,
-             unnest($9::timestamptz[]) AS not_before) AS v
+             unnest($5::uuid[]) AS host_id,
+             unnest($6::bool[]) AS summary, unnest($7::int[]) AS count,
+             unnest($8::text[]) AS subject, unnest($9::text[]) AS link,
+             unnest($10::timestamptz[]) AS not_before) AS v
 `
 
 type InsertPersonalMailsParams struct {
@@ -214,6 +219,7 @@ type InsertPersonalMailsParams struct {
 	Ids        []uuid.UUID `json:"ids"`
 	UserIds    []uuid.UUID `json:"user_ids"`
 	Events     []string    `json:"events"`
+	HostIds    []uuid.UUID `json:"host_ids"`
 	Summaries  []bool      `json:"summaries"`
 	Counts     []int32     `json:"counts"`
 	Subjects   []string    `json:"subjects"`
@@ -223,12 +229,14 @@ type InsertPersonalMailsParams struct {
 
 // Mails in one statement; each is due at the later of now and its
 // not_before (a held summary's; the zero time for "at once").
+// A uuid.Nil host is none.
 func (q *Queries) InsertPersonalMails(ctx context.Context, arg InsertPersonalMailsParams) error {
 	_, err := q.db.Exec(ctx, insertPersonalMails,
 		arg.OrgID,
 		arg.Ids,
 		arg.UserIds,
 		arg.Events,
+		arg.HostIds,
 		arg.Summaries,
 		arg.Counts,
 		arg.Subjects,
@@ -285,14 +293,18 @@ SELECT m.id, m.org_id, o.name AS org_name, m.event, m.summary, m.count, m.subjec
        m.created_at, m.finished_at
 FROM personal_notify_mails m
 JOIN organizations o ON o.id = m.org_id
-WHERE m.user_id = $1
+JOIN (SELECT unnest($1::uuid[]) AS org_id, unnest($2::text[]) AS event) AS a
+  ON a.org_id = m.org_id AND a.event = m.event
+WHERE m.user_id = $3
 ORDER BY m.created_at DESC, m.id DESC
-LIMIT $2
+LIMIT $4
 `
 
 type ListPersonalMailsParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	Lim    int32     `json:"lim"`
+	OrgIds []uuid.UUID `json:"org_ids"`
+	Events []string    `json:"events"`
+	UserID uuid.UUID   `json:"user_id"`
+	Lim    int32       `json:"lim"`
 }
 
 type ListPersonalMailsRow struct {
@@ -310,9 +322,16 @@ type ListPersonalMailsRow struct {
 }
 
 // The person's own log (plan R9), newest first, with what renders a
-// subject for a mail not sent yet.
+// subject for a mail not sent yet, limited to the (organization, event)
+// pairs the person's current role or extras allow (fix round 1, F1, as
+// the bell, 4.44a R11).
 func (q *Queries) ListPersonalMails(ctx context.Context, arg ListPersonalMailsParams) ([]ListPersonalMailsRow, error) {
-	rows, err := q.db.Query(ctx, listPersonalMails, arg.UserID, arg.Lim)
+	rows, err := q.db.Query(ctx, listPersonalMails,
+		arg.OrgIds,
+		arg.Events,
+		arg.UserID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

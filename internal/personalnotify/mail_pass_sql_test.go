@@ -212,4 +212,20 @@ func TestMailBurstFoldsIntoOnePendingSummary(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM personal_notify_mails WHERE user_id = $1 AND NOT summary AND count = 1`, w.operator); n != 1 {
 		t.Fatalf("device mails = %d, want one (the two notices are batched into one)", n)
 	}
+	// A second device notice within the burst window of the first mail
+	// (its 15-minute batch interval moved aside) is a mail of its own, due
+	// at once: device mails never fold (4.44a F3, fix round 1, F5).
+	w.exec(`UPDATE personal_notify_org_state SET devices_announced_at = now() - interval '1 hour' WHERE org_id = $1`, w.org)
+	if err := queue.Enqueue(bg, w.org, Notice{Event: notifyprefs.EventDeviceWaiting, Subject: Subject{Devices: 1}, Link: "agents#waiting"}); err != nil {
+		t.Fatal(err)
+	}
+	w.clock = w.clock.Add(time.Second)
+	w.pass(t)
+	if n := w.count(`SELECT count(*) FROM personal_notify_mails WHERE user_id = $1 AND event = 'device_waiting'
+		AND NOT summary AND count = 1 AND due_at <= now() + interval '1 second'`, w.operator); n != 2 {
+		t.Fatalf("device mails due now = %d, want 2", n)
+	}
+	if n := w.count(`SELECT count(*) FROM personal_notify_mails WHERE user_id = $1 AND event = 'device_waiting' AND summary`, w.operator); n != 0 {
+		t.Fatalf("device mails folded into a summary: %d", n)
+	}
 }

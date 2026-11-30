@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/noixdev/pulsix/internal/locale"
 	"github.com/noixdev/pulsix/internal/notifyprefs"
@@ -83,6 +84,7 @@ var summaryLinks = map[notifyprefs.Event]string{
 // (4.44b R8). It names only what an in-app item names (4.44a R18): never
 // a value, a detail, a reason, output or a secret.
 func renderMail(lang string, m mailContent, orgName, orgSlug, publicURL string) (subject, body string) {
+	m.Subject, orgName = cleanSubject(m.Subject), cleanName(orgName)
 	tx, ok := mailCatalogue[lang]
 	if !ok {
 		tx = mailCatalogue[locale.EN]
@@ -101,6 +103,26 @@ func renderMail(lang string, m mailContent, orgName, orgSlug, publicURL string) 
 	b.WriteString(tx.open + "\n" + orgHref(base, orgSlug, link) + "\n\n")
 	b.WriteString("-- \n" + tx.footer + "\n" + base + "/account/notifications\n")
 	return subject, b.String()
+}
+
+// cleanName replaces every control character in a name with a space, so
+// no name — an item path or a unit name a host reported can hold a line
+// break — starts a line of its own in the plain-text body (fix round 1,
+// F3). The subject is folded by the transport as well.
+func cleanName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+// cleanSubject is s with every name cleaned.
+func cleanSubject(s Subject) Subject {
+	s.Host, s.Check, s.Item, s.Severity = cleanName(s.Host), cleanName(s.Check), cleanName(s.Item), cleanName(s.Severity)
+	s.RequestKind, s.Template = cleanName(s.RequestKind), cleanName(s.Template)
+	return s
 }
 
 // mailLine is a single notice's line, as the bell's item text.

@@ -968,6 +968,7 @@ type PersonalNotifyMail struct {
 	Count       int32              `json:"count"`
 	Subject     []byte             `json:"subject"`
 	Link        string             `json:"link"`
+	HostID      pgtype.UUID        `json:"host_id"`
 	Status      string             `json:"status"`
 	Attempts    int32              `json:"attempts"`
 	DueAt       time.Time          `json:"due_at"`

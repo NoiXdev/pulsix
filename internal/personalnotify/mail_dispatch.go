@@ -29,16 +29,20 @@ const (
 
 // Mail statuses (personal_notify_mails.status).
 const (
-	mailSent    = "sent"
-	mailFailed  = "failed"
-	mailSkipped = "skipped"
+	mailSent      = "sent"
+	mailFailed    = "failed"
+	mailSkipped   = "skipped"
+	mailCancelled = "cancelled"
 )
 
 // claimedMail is one leased mail.
 type claimedMail struct {
 	id, org, user uuid.UUID
-	attempts      int
-	content       mailContent
+	// host is the alert's host whose monitoring groups decide the cell
+	// (a summary's: its first notice's); uuid.Nil for none.
+	host     uuid.UUID
+	attempts int
+	content  mailContent
 }
 
 // mailRecipient is who a mail goes to now and what decides whether they
@@ -63,6 +67,13 @@ type MailStore interface {
 	FailStuck(ctx context.Context) (int64, error)
 }
 
+// MailPrefs says whether a person's e-mail cell still wants a mail
+// (MailPrefsResolver): resolved again before every attempt (fix round 1,
+// F2).
+type MailPrefs interface {
+	Wants(ctx context.Context, user, org, host uuid.UUID, event notifyprefs.Event) (bool, error)
+}
+
 // MailSender sends one mail: the invitations' mailer (mail.SMTP). Its
 // error wraps mail.ErrNotConfigured when the installation has no mail
 // settings.
@@ -77,17 +88,18 @@ type MailSender interface {
 // may run one each.
 type MailDispatcher struct {
 	store     MailStore
+	prefs     MailPrefs
 	sender    MailSender
 	publicURL string
 	log       *slog.Logger
 }
 
 // NewMailDispatcher wires the dispatcher; nil log takes the default.
-func NewMailDispatcher(store MailStore, sender MailSender, publicURL string, log *slog.Logger) *MailDispatcher {
+func NewMailDispatcher(store MailStore, prefs MailPrefs, sender MailSender, publicURL string, log *slog.Logger) *MailDispatcher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &MailDispatcher{store: store, sender: sender, publicURL: publicURL, log: log}
+	return &MailDispatcher{store: store, prefs: prefs, sender: sender, publicURL: publicURL, log: log}
 }
 
 // Run dispatches every interval (DefaultMailInterval when zero) until ctx
@@ -177,6 +189,17 @@ func (d *MailDispatcher) deliver(ctx context.Context, m claimedMail) {
 		return
 	case !r.active || !notifyprefs.Allowed(m.content.Event, r.role, r.extras):
 		record(d.store.End(wctx, m, mailSkipped, "the person may no longer see this", ""))
+		return
+	}
+	wants, err := d.prefs.Wants(ctx, m.user, m.org, m.host, m.content.Event)
+	switch {
+	case err != nil:
+		if ctx.Err() == nil {
+			record(d.retryOrFail(wctx, m, err, ""))
+		}
+		return
+	case !wants:
+		record(d.store.End(wctx, m, mailCancelled, "the person turned this e-mail off", ""))
 		return
 	}
 	subject, body := renderMail(locale.Resolve(r.locale, r.defaultLocale), m.content, r.orgName, r.orgSlug, d.publicURL)

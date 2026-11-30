@@ -27,9 +27,12 @@ GROUP BY user_id, event;
 -- name: InsertPersonalMails :exec
 -- Mails in one statement; each is due at the later of now and its
 -- not_before (a held summary's; the zero time for "at once").
-INSERT INTO personal_notify_mails (id, org_id, user_id, event, summary, count, subject, link, due_at)
-SELECT v.id, @org_id, v.user_id, v.event, v.summary, v.count, v.subject::jsonb, v.link, GREATEST(now(), v.not_before)
+-- A uuid.Nil host is none.
+INSERT INTO personal_notify_mails (id, org_id, user_id, event, summary, count, subject, link, host_id, due_at)
+SELECT v.id, @org_id, v.user_id, v.event, v.summary, v.count, v.subject::jsonb, v.link,
+       NULLIF(v.host_id, '00000000-0000-0000-0000-000000000000'::uuid), GREATEST(now(), v.not_before)
 FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@user_ids::uuid[]) AS user_id, unnest(@events::text[]) AS event,
+             unnest(@host_ids::uuid[]) AS host_id,
              unnest(@summaries::bool[]) AS summary, unnest(@counts::int[]) AS count,
              unnest(@subjects::text[]) AS subject, unnest(@links::text[]) AS link,
              unnest(@not_befores::timestamptz[]) AS not_before) AS v;
@@ -50,7 +53,7 @@ WHERE m.id IN (
     LIMIT @lim
     FOR UPDATE SKIP LOCKED
   )
-RETURNING m.id, m.org_id, m.user_id, m.event, m.summary, m.count, m.subject, m.link, m.attempts;
+RETURNING m.id, m.org_id, m.user_id, m.event, m.summary, m.count, m.subject, m.link, m.host_id, m.attempts;
 
 -- name: PersonalMailRecipient :one
 -- Who a mail goes to and whether they may still get it (plan R7): the
@@ -80,7 +83,8 @@ WHERE id = @id AND attempts = @attempts AND status = 'pending';
 
 -- name: EndPersonalMail :execrows
 -- failed after the last attempt or a permanent error; skipped when the
--- person may no longer see the event.
+-- person may no longer see the event; cancelled when the person's e-mail
+-- cell no longer wants it.
 UPDATE personal_notify_mails
 SET status = @status, finished_at = now(), locked_until = NULL, last_error = @last_error, mail_subject = @mail_subject
 WHERE id = @id AND attempts = @attempts AND status = 'pending';
@@ -93,11 +97,15 @@ WHERE status = 'pending' AND attempts >= 20
 
 -- name: ListPersonalMails :many
 -- The person's own log (plan R9), newest first, with what renders a
--- subject for a mail not sent yet.
+-- subject for a mail not sent yet, limited to the (organization, event)
+-- pairs the person's current role or extras allow (fix round 1, F1, as
+-- the bell, 4.44a R11).
 SELECT m.id, m.org_id, o.name AS org_name, m.event, m.summary, m.count, m.subject, m.status, m.mail_subject,
        m.created_at, m.finished_at
 FROM personal_notify_mails m
 JOIN organizations o ON o.id = m.org_id
+JOIN (SELECT unnest(@org_ids::uuid[]) AS org_id, unnest(@events::text[]) AS event) AS a
+  ON a.org_id = m.org_id AND a.event = m.event
 WHERE m.user_id = @user_id
 ORDER BY m.created_at DESC, m.id DESC
 LIMIT @lim;

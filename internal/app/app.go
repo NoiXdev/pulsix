@@ -983,7 +983,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	personalStop := startLoop(func(ctx context.Context) { personalNotifier.Run(ctx, personalnotify.DefaultInterval) })
 	// Personal e-mail (4.44b): the queued mails go out through the
 	// invitations' mailer with the outbox's retry rules.
-	personalMailer := personalnotify.NewMailDispatcher(personalnotify.NewMailSQLStore(appDB), mailer, cfg.PublicURL, slog.Default())
+	personalMailer := personalnotify.NewMailDispatcher(personalnotify.NewMailSQLStore(appDB),
+		personalnotify.NewMailPrefs(notifyprefs.NewSQLStore(appDB), NewPersonalGroups(checksSvc)), mailer, cfg.PublicURL, slog.Default())
 	personalMailStop := startLoop(func(ctx context.Context) { personalMailer.Run(ctx, personalnotify.DefaultMailInterval) })
 	personalReaperStop := startLoop(personalnotify.NewReaper(gen.New(appDB), schedule.NewAdvisoryLocker(lockDB.Pool(), personalnotify.AdvisoryKeyReaper), 0, time.Now, slog.Default()).Run)
 	// One stop for the request, device and personal notification loops,
