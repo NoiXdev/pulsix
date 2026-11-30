@@ -302,3 +302,31 @@ func TestSignRefusesAPresetWithoutAFixedArrangement(t *testing.T) {
 		t.Fatalf("Sign(bearer) = %q", got)
 	}
 }
+
+// Uppercase hex and a repeated signature header behave as for the fixed
+// presets: the hex is decoded, so its case does not matter, and the first
+// value of a repeated header is the one checked (fix round 1).
+func TestVerifyCustomHexCaseAndDuplicateHeaders(t *testing.T) {
+	upper := hubHeaders(func(h http.Header) { h.Set("X-Hub-Signature-256", "sha256="+strings.ToUpper(hubSig)) })
+	if !verify(hubTrigger(), hubSecret, upper, []byte(hubBody), hubNow) {
+		t.Fatal("uppercase hex was rejected")
+	}
+	firstGood := hubHeaders(func(h http.Header) { h.Add("X-Hub-Signature-256", "sha256=deadbeef") })
+	if !verify(hubTrigger(), hubSecret, firstGood, []byte(hubBody), hubNow) {
+		t.Fatal("a valid first signature followed by a bad one was rejected")
+	}
+	firstBad := hubHeaders(func(h http.Header) {
+		h.Set("X-Hub-Signature-256", "sha256=deadbeef")
+		h.Add("X-Hub-Signature-256", "sha256="+hubSig)
+	})
+	if verify(hubTrigger(), hubSecret, firstBad, []byte(hubBody), hubNow) {
+		t.Fatal("a bad first signature was accepted because a later one is valid")
+	}
+	tsTwice := hubHeaders(func(h http.Header) {
+		h.Set("X-Hub-Timestamp", "1")
+		h.Add("X-Hub-Timestamp", hubTS)
+	})
+	if verify(hubTrigger(), hubSecret, tsTwice, []byte(hubBody), hubNow) {
+		t.Fatal("a stale first timestamp was accepted because a later one is fresh")
+	}
+}
