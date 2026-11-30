@@ -66,12 +66,16 @@ func readSettings(ctx context.Context, q *gen.Queries, orgID uuid.UUID) (Setting
 func (s *SQLStore) PutSettings(ctx context.Context, orgID uuid.UUID, in Input) error {
 	return s.d.WithOrg(ctx, orgID, func(tx pgx.Tx) error {
 		q := gen.New(tx)
+		before, err := readSettings(ctx, q, orgID)
+		if err != nil {
+			return err
+		}
 		p := gen.UpsertDeviceNotifySettingsParams{OrgID: orgID, RotationID: db.NullUUID(in.RotationID)}
 		if w := in.Window; w != nil {
 			secs := int32(w.Duration / time.Second) //nolint:gosec // Validate bounds it to the cron's own gap
 			p.WindowCron, p.WindowDurationSeconds, p.WindowTimezone = &w.Cron, &secs, &w.Timezone
 		}
-		err := q.UpsertDeviceNotifySettings(ctx, p)
+		err = q.UpsertDeviceNotifySettings(ctx, p)
 		if db.IsForeignKeyViolation(err) {
 			return fmt.Errorf("%w: unknown rotation %s", ErrInvalidInput, in.RotationID)
 		}
@@ -91,8 +95,19 @@ func (s *SQLStore) PutSettings(ctx context.Context, orgID uuid.UUID, in Input) e
 			}
 		}
 		// Devices that waited while nobody could be told are announced
-		// once someone can (fix round 1, finding 7).
-		if len(in.Channels) > 0 || in.RotationID != nil {
+		// once someone can (fix round 1, finding 7): only on the change
+		// from reaching nobody to reaching someone, judged before and
+		// after the write in this transaction, so saving a setting that
+		// already reached someone re-announces nothing (fix round 2,
+		// finding B).
+		if before.ReachesAnyone() {
+			return nil
+		}
+		after, err := readSettings(ctx, q, orgID)
+		if err != nil {
+			return err
+		}
+		if after.ReachesAnyone() {
 			if err := q.ResetDevicesAnnounced(ctx, orgID); err != nil {
 				return fmt.Errorf("count the waiting devices anew: %w", err)
 			}

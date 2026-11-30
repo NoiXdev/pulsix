@@ -223,8 +223,9 @@ UPDATE rollout_devices SET notified_at = NULL
 WHERE org_id = $1 AND approved_at IS NULL AND notified_at IS NOT NULL
 `
 
-// A saved setting that reaches someone counts the devices still waiting
-// anew, so the next pass announces the backlog (fix round 1, finding 7).
+// A saved setting that newly reaches someone (it reached nobody before)
+// counts the devices still waiting anew, so the next pass announces the
+// backlog (fix round 1 finding 7, fix round 2 finding B).
 func (q *Queries) ResetDevicesAnnounced(ctx context.Context, orgID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, resetDevicesAnnounced, orgID)
 	return err

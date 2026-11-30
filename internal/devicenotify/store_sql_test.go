@@ -312,3 +312,28 @@ func TestDeviceNotifierAnnouncesTheBacklogOnceSetUp(t *testing.T) {
 		t.Fatalf("unannounced after an empty setting = %d, %v", unannounced, err)
 	}
 }
+
+// TestDeviceNotifierSecondSaveAnnouncesNothing: saving a setting that
+// already reached someone again (here: adding a channel) does not
+// re-announce the devices already counted while the period is open (fix
+// round 2, finding B).
+func TestDeviceNotifierSecondSaveAnnouncesNothing(t *testing.T) {
+	w := newWorld(t, "dn-resave")
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	w.device(t)
+	w.device(t)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 1 {
+		t.Fatalf("first announcement = %+v", got)
+	}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA, w.chB}}); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(devicenotify.BatchInterval)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 1 {
+		t.Fatalf("a second save re-announced: %+v", got)
+	}
+}
