@@ -32,19 +32,19 @@
 
 ## Task 1: `internal/agent/rootpath`
 **Files:** `rootpath.go` (Check, Guard, ForProcess, UnsafeError), `walk.go` (fake-able walk), `stat_unix.go`, `stat_windows.go`, `fuse_linux.go`, `fuse_other.go`, tests `rootpath_test.go`, `os_unix_test.go`.
-- [ ] Tests: `TestCheck` (fake fs, table: root chain, user-owned file, user dir on the way, group-writable, other-writable sticky, relative and absolute links, link into a user directory, loop, missing, FIFO), `TestCheckRealSystemShell` (skip unless `/bin/sh`'s chain is root-owned), `TestCheckRefusesATempFile` (non-root), `TestCheckRefusesAFileChownedAway` (root only). Commit `feat(agent): root-only path check for helpers`.
+- [x] Tests: `TestCheck` (fake fs, table: root chain, user-owned file, user dir on the way, group-writable, other-writable sticky, relative and absolute links, link into a user directory, loop, missing, FIFO), `TestCheckRealSystemShell` (skip unless `/bin/sh`'s chain is root-owned), `TestCheckRefusesATempFile` (non-root), `TestCheckRefusesAFileChownedAway` (root only). Commit `feat(agent): root-only path check for helpers`.
 
 ## Task 2: smart
 **Files:** `internal/agent/checks/plugins/smart/{lookup.go,smart.go,lookup_test.go}`.
-- [ ] MacPorts candidates; `locator.safe`; `TestFindSmartctlAsRoot`, `TestSmartctlCandidates` updated. Commit `fix(agent): smart runs only a root-only smartctl as root`.
+- [x] MacPorts candidates; `locator.safe`; `TestFindSmartctlAsRoot`, `TestSmartctlCandidates` updated. Commit `fix(agent): smart runs only a root-only smartctl as root`.
 
 ## Task 3: zfs, proxmox, service
 **Files:** `zfs/{lookup.go,zfs.go,lookup_test.go}`, `proxmox/{source.go,proxmox.go,source_test.go}`, `service/darwin.go`.
-- [ ] `TestFindAsRootRefusesAnUnsafeProgram`, `TestFindAsRootSkipsToASafeProgram`, `TestGetRefusesAnUnsafePvesh`. Commit `fix(agent): zfs, pvesh and launchctl only from root-only paths as root`.
+- [x] `TestFindAsRootRefusesAnUnsafeProgram`, `TestFindAsRootSkipsToASafeProgram`, `TestGetRefusesAnUnsafePvesh`. Commit `fix(agent): zfs, pvesh and launchctl only from root-only paths as root`.
 
 ## Task 4: script
 **Files:** `script/{env.go,exec.go,checkfiles.go,interpreter.go,script.go}`, tests `env_test.go`, `interpreter_test.go`.
-- [ ] `TestCommandEnvFiltersPathAsRoot`, `TestShebang`, `TestInterpreterCheckedAsRoot`. Commit `fix(agent): script checks as root get a root-only PATH and interpreter`.
+- [x] `TestCommandEnvFiltersPathAsRoot`, `TestShebang`, `TestInterpreterCheckedAsRoot`. Commit `fix(agent): script checks as root get a root-only PATH and interpreter`.
 
 ## Task 5: Docs
-- [ ] Backlog 7.125 → done; `docs/upgrades.md` Security note. Commit `docs: backlog 7.125 done`.
+- [x] Backlog 7.125 → done; `docs/upgrades.md` Security note. Commit `docs: backlog 7.125 done`.

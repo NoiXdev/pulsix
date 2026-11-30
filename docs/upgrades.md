@@ -1835,6 +1835,30 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **Security: an agent running as root only runs helper programs in root-only locations
+  (backlog 7.125, no migration, no protocol or agent.yaml change):** before it starts
+  `smartctl`, `zpool`/`zfs`, `pvesh`, `launchctl`, a script check's `#!` interpreter or a
+  command a script finds on its PATH, a root agent checks that the file, every directory on
+  its way and every link target is owned by root and writable by neither group nor others
+  (whatever the group, so a `root:admin 775` directory fails too). Linux packages are
+  unaffected: `/usr/sbin`, `/usr/bin` and a normal `/usr/local` are root-owned. **Macs with
+  Homebrew's `smartctl`:** `/opt/homebrew` (Apple silicon) and, on Intel Macs with Homebrew,
+  `/usr/local/bin` and `/usr/local/sbin` belong to the user who installed Homebrew, so the
+  SMART check stops running that `smartctl` and reports
+  `smartctl at /opt/homebrew/bin/smartctl is not safe to run as root (/opt/homebrew is owned by uid 501, not by root); install it in a root-owned location`
+  instead of readings. Fix it with a root-owned copy in a location the agent searches:
+  on Apple silicon `sudo install -d -o root -g wheel -m 755 /usr/local/sbin` and
+  `sudo install -o root -g wheel -m 755 "$(readlink -f /opt/homebrew/bin/smartctl)" /usr/local/sbin/smartctl`
+  (repeat after a Homebrew upgrade of smartmontools); on any Mac, MacPorts'
+  `sudo port install smartmontools` (its `/opt/local` is root-owned and is now searched).
+  There is no agent.yaml setting for the path. A user-owned PATH entry is also dropped from
+  what script checks get (a Homebrew-owned `/usr/local/bin` on an Intel Mac); a script that
+  calls such a command as root must name a root-owned absolute path. A script whose `#!`
+  interpreter is user-owned (`#!/opt/homebrew/bin/bash`) is refused with
+  `<script>: interpreter <path>: <reason>`; `#!/usr/bin/env <name>` passes and finds
+  `<name>` only on the filtered PATH. A ZFS program found only in an unsafe place is now
+  reported as an error rather than as "no ZFS". An agent that does not run as root, and
+  every Windows agent, behaves as before.
 - **A resolve or acknowledgement reaches the person an escalation step woke at once (backlog
   2.147, owner decision, no migration):** once an escalation step of a route has reached a
   channel for an alert, that route's resolve, acknowledgement and voided-acknowledgement
