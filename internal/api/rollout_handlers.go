@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/auth"
 	"github.com/noixdev/pulsix/internal/rollout"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
@@ -237,9 +238,10 @@ func registerRolloutRoutes(hapi huma.API, deps Deps) {
 			Org    string `path:"org"`
 			HostID string `path:"hostId"`
 		}) (*waitingDeviceOutput, error) {
-			// A person decides who joins, like a run request's approval
-			// (plan R14): no token, whatever it carries.
-			if _, err := requireInteractiveSession(ctx); err != nil {
+			// A person decides who joins (owner decision 5, fix round 1
+			// finding 5): a signed-in session or the member's personal API
+			// token, never an organization or an assistant token.
+			if err := requirePersonCredential(ctx); err != nil {
 				return nil, err
 			}
 			scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermDevicesApprove)
@@ -272,6 +274,23 @@ func registerRolloutRoutes(hapi huma.API, deps Deps) {
 	}
 	huma.Post(hapi, "/api/v1/orgs/{org}/rollout-devices/{hostId}/approve", decide(true), withAudit("approveDevice", "host"))
 	huma.Post(hapi, "/api/v1/orgs/{org}/rollout-devices/{hostId}/reject", decide(false), withAudit("rejectDevice", "host"))
+}
+
+// requirePersonCredential lets a person's own credential through: a
+// signed-in session, or a personal API token (whose cap requireOrg still
+// applies, with the extras only while it does not narrow the member's
+// role). An organization token and every assistant token, organization or
+// personal, are refused whatever their role: they are not the member
+// deciding (owner decision 5 of the rollout spec).
+func requirePersonCredential(ctx context.Context) error {
+	if _, err := requireMFAComplete(ctx); err != nil {
+		return err
+	}
+	ts, hasToken := auth.TokenScopeFromContext(ctx)
+	if !hasToken || (ts.Personal && ts.Kind == auth.TokenKindAPI) {
+		return nil
+	}
+	return huma.Error403Forbidden("approving devices needs a person: a signed-in session or a personal API token")
 }
 
 func toRolloutLinkDTO(svc *rollout.Service, l rollout.Link) rolloutLinkDTO {

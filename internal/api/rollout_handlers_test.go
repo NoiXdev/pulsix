@@ -214,12 +214,9 @@ func TestRolloutDeviceRoutesPermissions(t *testing.T) {
 	if resp := requestJSON(t, f.viewerC, http.MethodPost, f.url("/rollout-devices/"+first.String()+"/approve"), nil); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer approve = %d, want 403", resp.StatusCode)
 	}
-	// A personal API token of the approver carries the extra but is no
-	// person in a session: approval needs one.
+	// A personal API token of the approver carries the extra (owner
+	// decision 5, fix round 1 finding 5): it lists and decides.
 	_, tok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer})
-	if resp := f.s.Post(t, tok, "/api/v1/orgs/"+f.slug+"/rollout-devices/"+first.String()+"/approve", nil); resp.Code != http.StatusForbidden {
-		t.Fatalf("token approve = %d %s, want 403", resp.Code, resp.Body)
-	}
 	if resp := f.s.Get(t, tok, "/api/v1/orgs/"+f.slug+"/rollout-devices"); resp.Code != http.StatusOK {
 		t.Fatalf("token list = %d %s", resp.Code, resp.Body)
 	}
@@ -426,5 +423,50 @@ func TestWaitingDeviceCapabilitiesRefused(t *testing.T) {
 	}
 	if resp := requestJSON(t, f.operatorC, http.MethodPatch, capURL, map[string]any{"managed": true}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("PATCH after approval = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+}
+
+// TestDeviceApprovalCredentials pins owner decision 5 for approval (fix
+// round 1, finding 5): a person decides, in a session or with a personal
+// API token, whose cap must not narrow it below what approving needs; an
+// organization token or any assistant token never does, whatever its
+// role.
+func TestDeviceApprovalCredentials(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-creds")
+	_, link := f.createLink(t, f.operatorC, map[string]any{"max_devices": 20})
+	path := func(host uuid.UUID, verb string) string {
+		return "/api/v1/orgs/" + f.slug + "/rollout-devices/" + host.String() + "/" + verb
+	}
+	orgTok, _, err := f.s.Deps.Tokens.Create(context.Background(), f.admin, f.org, "ci", string(tenancy.RoleOwner), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, approverTok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer})
+	_, operatorTok := f.s.PersonalToken(t, f.operator, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleOperator})
+	_, cappedTok := f.s.PersonalToken(t, f.operator, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer})
+	_, assistantTok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer}, tenancy.AreaInventoryWrite)
+	for _, tc := range []struct {
+		name string
+		tok  string
+		verb string
+		want int
+	}{
+		{"org token", orgTok, "approve", http.StatusForbidden},
+		{"org token rejects", orgTok, "reject", http.StatusForbidden},
+		{"personal assistant token", assistantTok, "approve", http.StatusForbidden},
+		{"operator's token capped at viewer", cappedTok, "approve", http.StatusForbidden},
+		{"approver's personal token", approverTok, "approve", http.StatusOK},
+		{"operator's personal token", operatorTok, "reject", http.StatusOK},
+	} {
+		host := f.enrol(t, link.ID, "dev-"+strings.ReplaceAll(tc.name, " ", "-"))
+		if resp := f.s.Post(t, tc.tok, path(host, tc.verb), nil); resp.Code != tc.want {
+			t.Errorf("%s %s = %d %s, want %d", tc.name, tc.verb, resp.Code, resp.Body, tc.want)
+		}
+	}
+	// An organization's assistant token neither.
+	if org, tok := f.s.OrgWithAssistantToken(t, tenancy.RoleOwner, tenancy.AreaInventoryWrite); org != uuid.Nil {
+		if resp := f.s.AssistantDo(t, http.MethodPost, tok, "/api/v1/orgs/"+org.String()+"/rollout-devices/"+uuid.Must(uuid.NewV7()).String()+"/approve", "", nil); resp.Code != http.StatusForbidden {
+			t.Errorf("org assistant token = %d %s, want 403", resp.Code, resp.Body)
+		}
 	}
 }
