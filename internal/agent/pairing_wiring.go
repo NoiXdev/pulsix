@@ -35,6 +35,16 @@ const pairingGrace = 2 * time.Minute
 // withPairer replaces the pairing calls (tests: a fake manager).
 func withPairer(p pairing.Pairer) LoopOption { return func(l *Loop) { l.pairer = p } }
 
+// withAfterPairingResult runs fn as soon as the loop has taken a
+// confirmed pairing's result, before anything is written (tests).
+func withAfterPairingResult(fn func()) LoopOption {
+	return func(l *Loop) { l.afterPairingResult = fn }
+}
+
+// errPairingCancelled: the device's user withdrew the pairing before its
+// enrolment started.
+var errPairingCancelled = errors.New("the pairing was cancelled")
+
 // withHandoff replaces the hand-off socket's path and policy; an empty
 // path opens none.
 func withHandoff(path string, allow func(uint32) bool) LoopOption {
@@ -196,6 +206,12 @@ func (l *Loop) closeHandoff() {
 // so an identity never exists without its manager address, then the
 // endpoint and the token are set for the enrolment.
 func (l *Loop) beginEnrolment(res pairing.Result) error {
+	// A no that came after the exchange wins: nothing is written or
+	// enrolled (re-review B).
+	if l.pairing.Cancelled(res.ID) {
+		l.pairing.Report(res.ID, nil)
+		return errPairingCancelled
+	}
 	if err := ensureDataDir(l.protect, l.cfg.DataDir, l.cfg.DataDirIsDefault, l.cfg.SecretsPath, l.log); err != nil {
 		return err
 	}
@@ -225,6 +241,17 @@ func (l *Loop) pairingEnrolled() {
 	l.localMu.Lock()
 	l.pairingGraceUntil = l.now().Add(pairingGrace)
 	l.localMu.Unlock()
+}
+
+// pairingWithdrawn ends a paired enrolment its user cancelled, before the
+// next attempt is made (re-review B); false when there is none.
+func (l *Loop) pairingWithdrawn() bool {
+	if l.pairingID == "" || !l.pairing.Cancelled(l.pairingID) {
+		return false
+	}
+	l.log.Info("connecting this device was cancelled; it waits to be paired again")
+	l.endPairing(nil)
+	return true
 }
 
 // pairingRefused turns an enrolment refusal of a paired token back into

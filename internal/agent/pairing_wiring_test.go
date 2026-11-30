@@ -79,6 +79,13 @@ func (lt *loopTest) newPairingLoop(p pairing.Pairer, extra ...LoopOption) *Loop 
 // page would, and says yes; it returns the session and the request.
 func confirmPairing(t *testing.T, l *Loop) (string, string) {
 	t.Helper()
+	return confirmPairingWith(t, l, nil)
+}
+
+// confirmPairingWith is confirmPairing that tells seen the session and the
+// request before the yes.
+func confirmPairingWith(t *testing.T, l *Loop, seen func(session, id string)) (string, string) {
+	t.Helper()
 	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() && l.pairing.PageURL() != "" })
 	secret, err := l.pairing.Grant(pairingLink)
 	if err != nil {
@@ -90,6 +97,9 @@ func confirmPairing(t *testing.T, l *Loop) (string, string) {
 	}
 	id := l.pairing.SessionRequest(session)
 	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(session, id); return v.Status == pairing.StatusAsk })
+	if seen != nil {
+		seen(session, id)
+	}
 	if err := l.pairing.Confirm(session, id); err != nil {
 		t.Fatal(err)
 	}
@@ -491,5 +501,85 @@ func TestExpiredPairedAgentWaitsAgain(t *testing.T) {
 	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() })
 	if l.managerAddr() != "" || l.pairing.Previous() != "Old Corp" {
 		t.Fatalf("manager %q, previous %q", l.managerAddr(), l.pairing.Previous())
+	}
+}
+
+// TestCancelDuringBackoffStopsTheNextAttempt: a cancel that arrives while
+// the loop waits between attempts wins over the next attempt, even one
+// that would succeed (re-review B).
+func TestCancelDuringBackoffStopsTheNextAttempt(t *testing.T) {
+	lt := pairingLoopTest(t)
+	caInst := newTestCA(t)
+	var calls int
+	var mu sync.Mutex
+	lt.dialer.enrollConn = &fakeEnrollConn{respond: func(req *agentpb.EnrollRequest) (*agentpb.EnrollResponse, error) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		mu.Unlock()
+		if first {
+			return nil, status.Error(codes.Unavailable, "connection refused")
+		}
+		return enrollResponder(caInst, nil, nil)(req)
+	}}
+	var session, id string
+	var cancelOnce sync.Once
+	sleep := WithSleep(func(ctx context.Context, _ time.Duration) error {
+		cancelOnce.Do(func() {
+			mu.Lock()
+			sess, rid := session, id
+			mu.Unlock()
+			if err := lt.pairingLoop.pairing.Cancel(sess, rid); err != nil {
+				t.Errorf("cancel: %v", err)
+			}
+		})
+		return ctx.Err()
+	})
+	l := lt.newPairingLoop(newFakeRollout(caInst, false), sleep)
+	lt.pairingLoop = l
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	s, i := confirmPairingWith(t, l, func(s, i string) { mu.Lock(); session, id = s, i; mu.Unlock() })
+	waitFor(t, 2*time.Second, func() bool {
+		v, _ := l.pairing.Get(s, i)
+		return v.Status == pairing.StatusCancelled && l.pairing.Active() && l.managerAddr() == ""
+	})
+	time.Sleep(50 * time.Millisecond)
+	if n := len(lt.dialer.enrollConn.recorded()); n != 1 {
+		t.Fatalf("enrol attempts = %d, want 1", n)
+	}
+	if id, _ := LoadIdentity(lt.dir); id != nil {
+		t.Fatal("enrolled after the cancel")
+	}
+}
+
+// TestCancelBeforeEnrolmentEnrolsNothing: a cancel between the exchange's
+// result and the enrolment leaves no record and dials nothing.
+func TestCancelBeforeEnrolmentEnrolsNothing(t *testing.T) {
+	lt := pairingLoopTest(t)
+	caInst := newTestCA(t)
+	lt.dialer.enrollConn = &fakeEnrollConn{respond: enrollResponder(caInst, nil, nil)}
+	var mu sync.Mutex
+	var session, id string
+	hook := withAfterPairingResult(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if err := lt.pairingLoop.pairing.Cancel(session, id); err != nil {
+			t.Errorf("cancel: %v", err)
+		}
+	})
+	l := lt.newPairingLoop(newFakeRollout(caInst, false), hook)
+	lt.pairingLoop = l
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	s, i := confirmPairingWith(t, l, func(s, i string) { mu.Lock(); session, id = s, i; mu.Unlock() })
+	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(s, i); return v.Status == pairing.StatusCancelled })
+	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() })
+	time.Sleep(50 * time.Millisecond)
+	if n := lt.dialer.enrollDialCount(); n != 0 {
+		t.Fatalf("enrol dials = %d", n)
+	}
+	if rec, _ := pairing.LoadRecord(lt.dir); rec != nil {
+		t.Fatalf("a pairing record was written: %+v", rec)
 	}
 }

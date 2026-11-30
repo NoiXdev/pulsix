@@ -223,18 +223,20 @@ type Loop struct {
 	// request being enrolled. paired and pairingGraceUntil are guarded by
 	// localMu; endpointMu guards cfg.ManagerAddr and cfg.ServerName,
 	// which a pairing changes while the status page reads them.
-	pairing           *pairing.Service
-	pairable          bool
-	pairer            pairing.Pairer
-	handoffPath       string
-	handoffAllow      func(uint32) bool
-	handoffSet        bool
-	handoff           *pairing.HandoffServer
-	pairingID         string
-	pairingDeadline   time.Time
-	paired            *pairing.Record
-	pairingGraceUntil time.Time
-	endpointMu        sync.Mutex
+	pairing         *pairing.Service
+	pairable        bool
+	pairer          pairing.Pairer
+	handoffPath     string
+	handoffAllow    func(uint32) bool
+	handoffSet      bool
+	handoff         *pairing.HandoffServer
+	pairingID       string
+	pairingDeadline time.Time
+	// afterPairingResult is a test seam (withAfterPairingResult).
+	afterPairingResult func()
+	paired             *pairing.Record
+	pairingGraceUntil  time.Time
+	endpointMu         sync.Mutex
 }
 
 // LoopOption overrides injected dependencies for tests.
@@ -469,7 +471,14 @@ func (l *Loop) Run(ctx context.Context) error {
 			if !ok {
 				return nil
 			}
-			if err := l.beginEnrolment(res); err != nil {
+			if l.afterPairingResult != nil {
+				l.afterPairingResult()
+			}
+			err := l.beginEnrolment(res)
+			if errors.Is(err, errPairingCancelled) {
+				continue
+			}
+			if err != nil {
 				l.pairing.Report(res.ID, fmt.Errorf("%w: %v", pairing.ErrEnrolFailed, err))
 				l.log.ErrorContext(ctx, err.Error())
 				return err
@@ -483,6 +492,12 @@ func (l *Loop) Run(ctx context.Context) error {
 			// spinning.
 			l.log.ErrorContext(ctx, ErrNoEnrollment.Error())
 			return ErrNoEnrollment
+		}
+		// A paired enrolment the user cancelled makes no further attempt,
+		// even one that would succeed (re-review B).
+		if l.pairingWithdrawn() {
+			backoffShift = 0
+			continue
 		}
 		next, err := l.enroll(ctx, id)
 		switch {
