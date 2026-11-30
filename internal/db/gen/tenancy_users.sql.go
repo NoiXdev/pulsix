@@ -42,6 +42,24 @@ func (q *Queries) DeleteInvite(ctx context.Context, arg DeleteInviteParams) erro
 	return err
 }
 
+const deleteMemberPermissions = `-- name: DeleteMemberPermissions :exec
+DELETE FROM org_member_permissions
+WHERE org_id = $1 AND user_id = $2 AND permission = ANY ($3::text[])
+`
+
+type DeleteMemberPermissionsParams struct {
+	OrgID       uuid.UUID `json:"org_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Permissions []string  `json:"permissions"`
+}
+
+// Drops the named extra permissions of a member: on a role change, the
+// ones the new role already holds (backlog 3.137a, ruling R13).
+func (q *Queries) DeleteMemberPermissions(ctx context.Context, arg DeleteMemberPermissionsParams) error {
+	_, err := q.db.Exec(ctx, deleteMemberPermissions, arg.OrgID, arg.UserID, arg.Permissions)
+	return err
+}
+
 const deleteMembership = `-- name: DeleteMembership :execrows
 DELETE FROM org_memberships AS m
 WHERE m.org_id = $1 AND m.user_id = $2

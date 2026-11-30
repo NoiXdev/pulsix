@@ -205,3 +205,45 @@ func TestRemovedMemberLosesExtras(t *testing.T) {
 		t.Fatalf("extras after removal and re-adding = %v", got)
 	}
 }
+
+// TestMemberExtraPermissionsInRole: an extra the member's role already
+// holds is refused with a 422 naming it, and a promotion to a role that
+// holds a stored extra drops it (ruling R13).
+func TestMemberExtraPermissionsInRole(t *testing.T) {
+	s := apitest.New(t)
+	owner := s.SeedUser("extras-r13-owner@example.test", "correct horse battery")
+	org := s.SeedOrg("extras-r13-org", owner)
+	operator := s.SeedUser("extras-r13-operator@example.test", "correct horse battery")
+	s.AddMember(org, operator, tenancy.RoleOperator)
+	viewer := s.SeedUser("extras-r13-viewer@example.test", "correct horse battery")
+	s.AddMember(org, viewer, tenancy.RoleViewer)
+	c := s.LoginAs(owner)
+	grant := map[string]any{"extra_permissions": []string{"devices.approve"}}
+
+	resp := requestJSON(t, c, http.MethodPut, extrasPath(s, "extras-r13-org", operator), grant)
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "devices.approve") {
+		t.Fatalf("extra in the role: status %d, body %s; want 422 naming devices.approve", resp.StatusCode, body)
+	}
+	if got := listedExtras(t, s, c, "extras-r13-org", operator); len(got) != 0 {
+		t.Fatalf("a refused extra was stored: %v", got)
+	}
+
+	resp = requestJSON(t, c, http.MethodPut, extrasPath(s, "extras-r13-org", viewer), grant)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("grant to a viewer: status %d", resp.StatusCode)
+	}
+	resp = requestJSON(t, c, http.MethodPatch, s.HTTP.URL+"/api/v1/orgs/extras-r13-org/members/"+viewer.String(), map[string]any{"role": "operator"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("promote: status %d", resp.StatusCode)
+	}
+	if got := listedExtras(t, s, c, "extras-r13-org", viewer); len(got) != 0 {
+		t.Fatalf("extras after promotion to a role that holds them = %v", got)
+	}
+	resp = requestJSON(t, c, http.MethodPatch, s.HTTP.URL+"/api/v1/orgs/extras-r13-org/members/"+viewer.String(), map[string]any{"role": "viewer"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("demote: status %d", resp.StatusCode)
+	}
+	if got := listedExtras(t, s, c, "extras-r13-org", viewer); len(got) != 0 {
+		t.Fatalf("the demotion brought a dropped extra back: %v", got)
+	}
+}

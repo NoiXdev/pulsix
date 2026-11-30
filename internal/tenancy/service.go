@@ -38,6 +38,10 @@ var (
 	// account (backlog 7.74): for their own account they use Account
 	// security, like every other account action.
 	ErrNotOnOwnAccount = errors.New("not on own account")
+	// ErrExtraInRole refuses an extra permission the member's role already
+	// holds (backlog 3.137a, ruling R13): it would do nothing now and come
+	// alive on a later demotion. Wrapped with the permission and the role.
+	ErrExtraInRole = errors.New("already included in the member's role")
 )
 
 // maxOrgNameLength bounds an organization's display name.

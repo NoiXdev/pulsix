@@ -127,15 +127,32 @@ func (s *SQLStore) AddMembership(ctx context.Context, orgID, userID uuid.UUID, r
 // service (ChangeRole) is the one that knows which of those two it is,
 // since it already looked the target's current membership up before
 // calling this; the store itself makes no attempt to tell them apart.
+//
+// In the same transaction it drops the member's extra permissions that role
+// already holds (backlog 3.137a, ruling R13), so a later demotion cannot
+// bring one back to life; extras the new role lacks are kept.
 func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error {
-	n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
+		n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		held := extrasHeldBy(role)
+		if len(held) == 0 {
+			return nil
+		}
+		names := make([]string, len(held))
+		for i, p := range held {
+			names[i] = string(p)
+		}
+		if err := s.q.DeleteMemberPermissions(ctx, gen.DeleteMemberPermissionsParams{OrgID: orgID, UserID: userID, Permissions: names}); err != nil {
+			return fmt.Errorf("drop extras the role holds: %w", err)
+		}
+		return nil
+	})
 }
 
 // DeleteMembership returns ErrNotFound when no matching row existed, so a

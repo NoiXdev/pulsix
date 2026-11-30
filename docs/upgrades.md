@@ -1528,7 +1528,7 @@ foreign key to `org_memberships` that cascades, the row-level security pair). No
 backfilled, so no member holds an extra after the upgrade. A backup carries the table. API
 additions, all additive: `extra_permissions` on every member in `GET
 /api/v1/orgs/{org}/members`, and `PUT /api/v1/orgs/{org}/members/{userId}/extra-permissions`
-(members.manage, interactive session). The only grantable permission, `devices.approve`, is not
+(members.manage, interactive session); it refuses with a 422 an extra the member's role already holds, and a role change drops the extras the new role holds. The only grantable permission, `devices.approve`, is not
 checked by any route yet. **Skew:** an older manager still running during a rolling upgrade
 ignores the table: it neither lists nor honours extras, and it has no route to set them. Since
 nothing checks `devices.approve` yet, that changes no answer. A downgrade in place keeps working;

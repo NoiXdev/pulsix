@@ -81,6 +81,7 @@ export const deMembers: Messages['members'] = {
     none: 'Keine',
     readOnly: 'Nur Inhaber und Admins können zusätzliche Berechtigungen ändern.',
     marker: (names: string) => `Zusätzliche Berechtigungen: ${names}`,
+    inRole: (role: string) => `In der Rolle ${role} enthalten, kann daher nicht zusätzlich vergeben werden.`,
     permissions: {
       'devices.approve': {
         label: 'Geräte freigeben',

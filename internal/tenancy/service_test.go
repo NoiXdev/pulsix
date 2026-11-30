@@ -204,6 +204,10 @@ func (f *fakeStore) UpdateMembershipRole(_ context.Context, orgID, userID uuid.U
 		return tenancy.ErrNotFound
 	}
 	f.memberships[key] = role
+	// Like the real store, drop the extras the new role holds (R13).
+	if f.extras != nil {
+		f.extras[key] = slices.DeleteFunc(f.extras[key], func(p tenancy.Permission) bool { return tenancy.Allows(role, p) })
+	}
 	return nil
 }
 

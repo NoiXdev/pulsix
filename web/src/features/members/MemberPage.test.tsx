@@ -350,6 +350,18 @@ describe('MemberPage', () => {
     expect(await declineConfirm(user)).toBe('Leave this page? Your unsaved changes will be lost.');
   });
 
+  it('ticks and disables an extra permission the member\'s role already holds, saying why', async () => {
+    const operator = { members: [MEMBERS.members[0], { ...MEMBERS.members[1], role: 'operator' }] };
+    render({ role: 'admin', instanceAdmin: false }, { 'GET /api/v1/orgs/acme/members': operator });
+
+    const extras = await screen.findByRole('region', { name: 'Extra permissions' });
+    const approve = within(extras).getByRole('checkbox', { name: 'Approve devices' });
+    expect(approve).toBeChecked();
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription(expect.stringContaining('Included in the Operator role'));
+    expect(within(extras).getByRole('button', { name: 'Save permissions' })).toBeDisabled();
+  });
+
   it('says the member does not exist when the id is not in this organization', async () => {
     mockApi({
       'GET /api/v1/auth/me': ADMIN,

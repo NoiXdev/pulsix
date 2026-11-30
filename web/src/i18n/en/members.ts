@@ -88,6 +88,7 @@ export const enMembers = {
     none: 'None',
     readOnly: 'Only owners and admins can change extra permissions.',
     marker: (names: string) => `Extra permissions: ${names}`,
+    inRole: (role: string) => `Included in the ${role} role, so it cannot be added on top.`,
     permissions: {
       'devices.approve': {
         label: 'Approve devices',

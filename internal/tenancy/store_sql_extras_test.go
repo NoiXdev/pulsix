@@ -227,3 +227,32 @@ func TestSQLStoreUpdateExtraPermissionsLastWriterWins(t *testing.T) {
 		t.Fatal("the first writer's grant survived the later write")
 	}
 }
+
+// TestSQLStoreRoleChangeDropsExtrasTheRoleHolds: the store drops, in the
+// same transaction as the role change, every extra the new role holds, and
+// keeps the rest (ruling R13).
+func TestSQLStoreRoleChangeDropsExtrasTheRoleHolds(t *testing.T) {
+	store, q, org, viewer := extrasFixture(t)
+	ctx := db.WithOrgScope(context.Background(), org)
+	other := seedUser(t, q, "other-viewer@example.test")
+	if err := store.AddMembership(ctx, org, other, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []uuid.UUID{viewer, other} {
+		if _, _, err := store.ReplaceExtraPermissions(ctx, org, u, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.UpdateMembershipRole(ctx, org, viewer, tenancy.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); has {
+		t.Fatal("promotion to operator kept devices.approve")
+	}
+	if err := store.UpdateMembershipRole(ctx, org, other, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, other, tenancy.PermDevicesApprove); !has {
+		t.Fatal("a change to a role that lacks the extra dropped it")
+	}
+}

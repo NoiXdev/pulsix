@@ -7,7 +7,15 @@ import { ReadOnlyNote } from '../settings/ReadOnlyNote.tsx';
 import { useSetMemberExtras } from '../../api/hooks/useMembers.ts';
 import type { Member } from '../../api/types.ts';
 import { useT } from '../../i18n/useT.ts';
+import { roleLabel } from '../../i18n/roleLabel.ts';
+import { may } from '../../lib/roles.ts';
 import { GRANTABLE_EXTRAS, extraLabel, heldExtras, type ExtraPermission } from './extras.ts';
+
+/** inRole reports whether the member's role already holds p: such an
+ * extra is never stored (ruling R13), so its box is ticked and disabled. */
+function inRole(member: Member, p: ExtraPermission): boolean {
+  return may(member.role, p);
+}
 
 /**
  * MemberExtras is the member page's card of extra permissions (backlog
@@ -68,7 +76,8 @@ export function MemberExtras({
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form.dirty) return;
-    const submitted = form.draft;
+    // An extra the role holds is never sent: the server refuses it.
+    const submitted = form.draft.filter((p) => !inRole(member, p));
     try {
       const out = await setExtras.mutateAsync({ userId: member.user_id, extras: submitted });
       form.markSaved(heldExtras(out), submitted);
@@ -95,14 +104,23 @@ export function MemberExtras({
       >
         {GRANTABLE_EXTRAS.map((p) => {
           const id = `${idBase}-${p}`;
+          const included = inRole(member, p);
+          const help = included ? (
+            <>
+              {x.permissions[p].help} {x.inRole(roleLabel(t, member.role))}
+            </>
+          ) : (
+            x.permissions[p].help
+          );
           return (
-            <SettingsRow key={p} label={extraLabel(t, p)} htmlFor={id} help={x.permissions[p].help}>
+            <SettingsRow key={p} label={extraLabel(t, p)} htmlFor={id} help={help}>
               {(helpId) => (
                 <input
                   id={id}
                   type="checkbox"
                   aria-describedby={helpId}
-                  checked={form.draft.includes(p)}
+                  checked={included || form.draft.includes(p)}
+                  disabled={included}
                   onChange={(e) => toggle(p, e.target.checked)}
                 />
               )}

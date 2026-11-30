@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,5 +171,65 @@ func TestRemoveMemberDropsExtras(t *testing.T) {
 	st.addMember(org, target, tenancy.RoleViewer)
 	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); has {
 		t.Fatal("extra survived removal and rejoining")
+	}
+}
+
+// TestSetExtraPermissionsRefusesExtraInRole: an extra is stored only while
+// the member's role does not already hold it (ruling R13).
+func TestSetExtraPermissionsRefusesExtraInRole(t *testing.T) {
+	for _, role := range []tenancy.Role{tenancy.RoleOperator, tenancy.RoleAdmin, tenancy.RoleOwner} {
+		t.Run(string(role), func(t *testing.T) {
+			svc, st, org, target := extrasService(t)
+			st.memberships[[2]uuid.UUID{org, target}] = role
+			_, err := svc.SetExtraPermissions(context.Background(), org, tenancy.RoleOwner, target, []tenancy.Permission{tenancy.PermDevicesApprove})
+			if !errors.Is(err, tenancy.ErrExtraInRole) || !strings.Contains(err.Error(), "devices.approve") {
+				t.Fatalf("err = %v, want ErrExtraInRole naming devices.approve", err)
+			}
+			if len(st.extras[[2]uuid.UUID{org, target}]) != 0 {
+				t.Fatal("a refused extra was stored")
+			}
+		})
+	}
+}
+
+// TestChangeRoleDropsExtrasTheNewRoleHolds: a promotion to a role that
+// holds an extra drops it, so a later demotion cannot bring it back to
+// life; a role change keeps the extras the new role lacks (ruling R13).
+func TestChangeRoleDropsExtrasTheNewRoleHolds(t *testing.T) {
+	svc, st, org, target := extrasService(t)
+	owner := st.addUser("owner-r13@example.test", true)
+	st.addMember(org, owner, tenancy.RoleOwner)
+	ctx := context.Background()
+	if _, err := svc.SetExtraPermissions(ctx, org, tenancy.RoleOwner, target, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleOperator); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); has {
+		t.Fatal("the promotion kept an extra the new role holds")
+	}
+	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); has {
+		t.Fatal("the demotion brought a dropped extra back")
+	}
+}
+
+// TestChangeRoleKeepsExtrasOnDemotion: a demotion drops nothing. The stored
+// extra stands in for one above the old role's bar, which R13 makes the
+// only kind a member can hold; the new, lower role lacks it too.
+func TestChangeRoleKeepsExtrasOnDemotion(t *testing.T) {
+	svc, st, org, target := extrasService(t)
+	owner := st.addUser("owner-demote@example.test", true)
+	st.addMember(org, owner, tenancy.RoleOwner)
+	st.extras = map[[2]uuid.UUID][]tenancy.Permission{{org, target}: {tenancy.PermDevicesApprove}}
+	ctx := context.Background()
+	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); !has {
+		t.Fatal("a role change dropped an extra the new role lacks")
 	}
 }

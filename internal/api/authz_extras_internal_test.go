@@ -64,8 +64,9 @@ type extrasWorld struct {
 	org    tenancy.Org
 	holder uuid.UUID
 	plain  uuid.UUID
-	// operator holds devices.approve by role and as a stored extra, so a
-	// personal token capped below operator shows whether the cap narrows.
+	// operator holds devices.approve by role and as a stored extra (planted
+	// past R13, standing in for an extra above operator), so a personal
+	// token capped below operator shows whether the cap narrows.
 	operator uuid.UUID
 }
 
@@ -98,10 +99,13 @@ func newExtrasWorld(t *testing.T) extrasWorld {
 	if err := st.AddMembership(ctx, org.ID, w.operator, tenancy.RoleOperator); err != nil {
 		t.Fatal(err)
 	}
-	for _, u := range []uuid.UUID{w.holder, w.operator} {
-		if _, err := ten.SetExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, tenancy.RoleOwner, u, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := ten.SetExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, tenancy.RoleOwner, w.holder, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
+	}
+	// Planted through the store: since R13 the service refuses an extra the
+	// role holds. The row stands in for a future extra above operator.
+	if _, _, err := st.ReplaceExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, w.operator, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
 	}
 	w.tokens = auth.NewTokens(auth.NewSQLTokenStore(d), time.Now)
 	w.pts = personaltokens.NewSQLStore(d)

@@ -276,6 +276,8 @@ func mapTenancyErr(ctx context.Context, err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, tenancy.ErrNotOnOwnAccount):
 		return huma.Error409Conflict(notOnOwnAccount)
+	case errors.Is(err, tenancy.ErrExtraInRole):
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, tenancy.ErrInvalidInput):
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, tenancy.ErrInviteDelivery):

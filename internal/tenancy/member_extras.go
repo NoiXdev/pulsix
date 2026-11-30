@@ -20,7 +20,9 @@ type ExtraChange struct {
 // SetExtraPermissions makes perms target's whole set of extra permissions
 // in orgID (backlog 3.137a). Every entry must be on the allow-list
 // (ErrInvalidInput otherwise); duplicates collapse. target must be a member
-// (ErrNotFound). actorRole is the caller's already-capped effective role,
+// (ErrNotFound). An extra the member's role already holds is refused
+// (ErrExtraInRole, ruling R13), checked against the role locked with the
+// write. actorRole is the caller's already-capped effective role,
 // as for ChangeRole: a caller grants only a permission that role holds
 // itself (ErrForbidden), while keeping or revoking an extra is always open.
 func (s *Service) SetExtraPermissions(ctx context.Context, orgID uuid.UUID, actorRole Role, target uuid.UUID, perms []Permission) (ExtraChange, error) {
@@ -35,7 +37,12 @@ func (s *Service) SetExtraPermissions(ctx context.Context, orgID uuid.UUID, acto
 			return ExtraChange{}, fmt.Errorf("%w: %q is not a permission a member can hold on top of their role", ErrInvalidInput, p)
 		}
 	}
-	ch, err := s.store.UpdateExtraPermissions(ctx, orgID, target, func(_ Role, held []Permission) ([]Permission, error) {
+	ch, err := s.store.UpdateExtraPermissions(ctx, orgID, target, func(role Role, held []Permission) ([]Permission, error) {
+		for _, p := range want {
+			if Allows(role, p) {
+				return nil, fmt.Errorf("%s is %w (%s)", p, ErrExtraInRole, role)
+			}
+		}
 		for _, p := range want {
 			if !slices.Contains(held, p) && !Allows(actorRole, p) {
 				return nil, fmt.Errorf("%w: only a member whose role includes %s can grant it", ErrForbidden, p)
@@ -58,6 +65,18 @@ func (s *Service) HasExtraPermission(ctx context.Context, orgID, userID uuid.UUI
 		return false, nil
 	}
 	return s.store.HasExtraPermission(ctx, orgID, userID, perm)
+}
+
+// extrasHeldBy returns the grantable permissions role already holds: the
+// extras a change to role drops (ruling R13).
+func extrasHeldBy(role Role) []Permission {
+	var out []Permission
+	for _, p := range grantableExtras {
+		if Allows(role, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // grantableOnly drops stored extras the allow-list no longer names; they
