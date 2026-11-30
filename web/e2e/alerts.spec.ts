@@ -119,6 +119,9 @@ async function createCritRule(page: Page, hostName: string): Promise<void> {
  * that stops calling that reading critical. */
 async function deleteCritRule(page: Page): Promise<void> {
   await page.goto(`${base}/checks/rules`);
+  // The list is paged and the seed set alone fills its first page, so the
+  // rule is found through the search (rules.spec.ts explains).
+  await page.getByRole('searchbox', { name: 'Search rules' }).fill(RULE_NAME);
   await page.getByRole('button', { name: `Actions for ${RULE_NAME}` }).click();
   await page.getByRole('menuitem', { name: 'Delete…' }).click();
   await acceptConfirm(page, enCommon.delete);

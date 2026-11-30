@@ -22,11 +22,12 @@ test('the account menu opens the settings area, whose sidebar leads back to the 
 
   const nav = page.getByRole('navigation', { name: 'My account' });
   await expect(nav.getByRole('link', { name: `Back to ${ORG.name}` })).toBeVisible();
-  for (const entry of ['Security', 'Appearance', 'Profile', 'API tokens', 'My activity']) {
+  for (const entry of ['Security', 'Appearance', 'Notifications', 'Profile', 'API tokens', 'My activity']) {
     await expect(nav.getByRole('link', { name: entry, exact: true })).toBeVisible();
   }
-  // Only the account pages: no organization, alerting or instance links.
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  // Only the account pages and the way back: no organization, alerting or
+  // instance links.
+  await expect(nav.getByRole('link')).toHaveCount(7);
   await expect(nav.getByRole('link', { name: 'Members', exact: true })).toHaveCount(0);
   // The organization's own navigation is not there.
   await expect(page.getByRole('link', { name: 'Hosts', exact: true })).toHaveCount(0);
