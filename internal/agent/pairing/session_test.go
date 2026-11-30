@@ -9,68 +9,119 @@ import (
 	"time"
 )
 
-// TestPairPageNeedsSession: without the session the hand-off starts, or
-// with another one, the page creates, shows and decides nothing (review
-// finding 1: another local account cannot pair the device).
+// TestPairPageNeedsSession: without the session the hand-off starts, with
+// another one, or on another path, the page creates, shows and decides
+// nothing (review finding 1, re-review A).
 func TestPairPageNeedsSession(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(true)}
 	s, _ := newTestService(t, p)
-	h := sessionHandler(t, s)
-	id, err := submitSettled(t, s, goodLink)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrong := func(r *http.Request) {
-		anonymous(r)
-		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "not-a-session"})
-	}
-	for name, edit := range map[string]func(*http.Request){"no cookie": anonymous, "wrong cookie": wrong} {
+	ask := open(t, s, goodLink)
+	h := s.Handler()
+	other := open(t, s, "")
+	for name, edit := range map[string]func(*http.Request){
+		"no cookie":    func(*http.Request) {},
+		"wrong cookie": func(r *http.Request) { r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "not-a-session"}) },
+		// A live cookie of another session, sent to this session's path.
+		"other session": func(r *http.Request) { r.AddCookie(&http.Cookie{Name: sessionCookie, Value: other.cookie.Value}) },
+	} {
 		t.Run(name, func(t *testing.T) {
-			if rec := pageDo(t, h, "GET", "/pair", nil, edit); rec.Code != http.StatusForbidden ||
-				!strings.Contains(rec.Body.String(), "open the Pulsix Agent app") || strings.Contains(rec.Body.String(), `action="/pair"`) {
-				t.Fatalf("GET /pair = %d %s", rec.Code, rec.Body.String())
-			}
-			if rec := pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}, edit); rec.Code != http.StatusForbidden {
-				t.Fatalf("paste = %d", rec.Code)
-			}
-			for _, path := range []string{"/pair/confirm", "/pair/cancel"} {
-				if rec := pageDo(t, h, "POST", path, url.Values{"r": {id}}, edit); rec.Code != http.StatusForbidden {
-					t.Fatalf("%s = %d", path, rec.Code)
+			for _, rq := range []struct {
+				method, path string
+				form         url.Values
+			}{
+				{"GET", ask.base, nil},
+				{"POST", ask.base, url.Values{"link": {goodLink}}},
+				{"POST", ask.base + "confirm", url.Values{}},
+				{"POST", ask.base + "cancel", url.Values{}},
+			} {
+				rec := pageDo(t, h, rq.method, rq.path, rq.form, edit)
+				if rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), "Acme") {
+					t.Fatalf("%s %s = %d %s", rq.method, rq.path, rec.Code, rec.Body.String())
 				}
-			}
-			if rec := pageDo(t, h, "GET", "/pair?r="+id, nil, edit); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "Acme") {
-				t.Fatalf("view = %d %s", rec.Code, rec.Body.String())
 			}
 		})
 	}
-	// Another session (another browser the hand-off also opened) sees
-	// and decides only its own requests.
-	secret, _ := s.Grant("")
-	other, _, err := s.Redeem(secret)
-	if err != nil {
-		t.Fatal(err)
+	if rec := pageDo(t, h, "GET", "/pair", nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "open the Pulsix Agent app") {
+		t.Fatalf("GET /pair = %d %s", rec.Code, rec.Body.String())
 	}
-	if err := s.Confirm(other, id); !errors.Is(err, ErrUnknownRequest) {
-		t.Fatalf("confirm from another session = %v", err)
-	}
-	if v, _ := s.Get(sess(t, s), id); v.Status != StatusAsk {
+	if v, _ := s.Get(ask.cookie.Value, ask.request()); v.Status != StatusAsk {
 		t.Fatalf("status = %v", v.Status)
 	}
 	if _, ex := p.count(); ex != 0 {
 		t.Fatal("exchanged without the owner's yes")
 	}
-	// A same-site page (another port on localhost) is refused as well.
-	if rec := pageDo(t, h, "POST", "/pair/confirm", url.Values{"r": {id}}, func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-site") }); rec.Code != http.StatusForbidden {
-		t.Fatalf("same-site confirm = %d", rec.Code)
+}
+
+// TestSessionCookieStaysOnItsPath: the cookie is HttpOnly, SameSite=Strict
+// and scoped to the session's own secret path, so a page on another
+// loopback port of the same browser never receives it (re-review A).
+func TestSessionCookieStaysOnItsPath(t *testing.T) {
+	s, _ := newTestService(t, &fakePairer{info: acmeInfo(false)})
+	b := open(t, s, goodLink)
+	c := b.cookie
+	if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.MaxAge != int(sessionTTL/time.Second) {
+		t.Fatalf("cookie = %+v", c)
+	}
+	path, _ := s.SessionPath(c.Value)
+	if c.Path != "/pair/"+path+"/" || len(path) < 20 || c.Path == "/pair" {
+		t.Fatalf("cookie path = %q", c.Path)
+	}
+	if sessionTTL > 10*time.Minute {
+		t.Fatalf("session lifetime %v", sessionTTL)
 	}
 }
 
-// TestPairPageRedeemsTheSecret: the hand-off's URL sets the session cookie
-// (HttpOnly, SameSite=Strict, Path=/pair) and opens the request it carried.
+// TestSessionMakesOneRequest: a session makes one request; one that came
+// with a link pastes nothing; and once its request has finished it can
+// only show the outcome (re-review A).
+func TestSessionMakesOneRequest(t *testing.T) {
+	p := &fakePairer{info: acmeInfo(false)}
+	s, _ := newTestService(t, p)
+
+	linked := open(t, s, goodLink)
+	if rec := linked.do("POST", linked.base, url.Values{"link": {goodLink}}); rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), "already used") {
+		t.Fatalf("a second link = %d %s", rec.Code, rec.Body.String())
+	}
+
+	paste := open(t, s, "")
+	paste.do("POST", paste.base, url.Values{"link": {goodLink}})
+	if _, err := s.Submit(paste.cookie.Value, goodLink); !errors.Is(err, ErrSessionUsed) {
+		t.Fatalf("a second request = %v", err)
+	}
+
+	// Cancelled: the outcome shows, nothing else is possible.
+	settle(t, s, linked.request())
+	linked.do("POST", linked.base+"cancel", url.Values{})
+	if body := linked.page(); !strings.Contains(body, "Nothing was connected") {
+		t.Fatalf("outcome = %s", body)
+	}
+	if err := s.Confirm(linked.cookie.Value, linked.request()); !errors.Is(err, ErrUnknownRequest) {
+		t.Fatalf("confirm after cancel = %v", err)
+	}
+
+	// Failed: the same.
+	settle(t, s, paste.request())
+	if err := s.Confirm(paste.cookie.Value, paste.request()); err != nil {
+		t.Fatal(err)
+	}
+	waitResult(t, s)
+	s.Report(paste.request(), ErrAgentUnreachable)
+	if err := s.Cancel(paste.cookie.Value, paste.request()); !errors.Is(err, ErrUnknownRequest) {
+		t.Fatalf("cancel after the failure = %v", err)
+	}
+	if body := paste.page(); !strings.Contains(body, "Connecting failed") {
+		t.Fatalf("outcome = %s", body)
+	}
+	if _, ex := p.count(); ex != 1 {
+		t.Fatalf("exchanges = %d", ex)
+	}
+}
+
+// TestPairPageRedeemsTheSecret: a hand-off's secret works once.
 func TestPairPageRedeemsTheSecret(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	h := s.Handler()
 	secret, err := s.Grant(goodLink)
 	if err != nil {
 		t.Fatal(err)
@@ -78,24 +129,9 @@ func TestPairPageRedeemsTheSecret(t *testing.T) {
 	if pv, _ := p.count(); pv != 0 {
 		t.Fatal("a grant contacted the manager")
 	}
-	rec := pageDo(t, h, "GET", "/pair?s="+url.QueryEscape(secret), nil)
-	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/pair?r=") {
-		t.Fatalf("redeem = %d %v", rec.Code, rec.Header())
-	}
-	var c *http.Cookie
-	for _, k := range rec.Result().Cookies() {
-		if k.Name == sessionCookie {
-			c = k
-		}
-	}
-	if c == nil || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/pair" || c.Value == "" {
-		t.Fatalf("cookie = %+v", c)
-	}
-	id := strings.TrimPrefix(rec.Header().Get("Location"), "/pair?r=")
-	settleFor(t, s, c.Value, id)
-	body := pageDo(t, h, "GET", "/pair?r="+id, nil, func(r *http.Request) { r.AddCookie(c) }).Body.String()
-	if !strings.Contains(body, "<bdi>Acme</bdi>") {
-		t.Fatalf("question = %s", body)
+	h := s.Handler()
+	if rec := pageDo(t, h, "GET", "/pair?s="+url.QueryEscape(secret), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("redeem = %d", rec.Code)
 	}
 	if rec := pageDo(t, h, "GET", "/pair?s="+url.QueryEscape(secret), nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("second use = %d", rec.Code)
@@ -138,28 +174,22 @@ func TestGrantLimits(t *testing.T) {
 	if _, err := s.Grant(""); err != nil {
 		t.Fatalf("after a minute: %v", err)
 	}
-	// Sessions expire.
-	session := sess(t, s)
+	// Sessions end ten minutes after their last use.
+	session := newSession(t, s)
+	clock.advance(sessionTTL / 2)
+	if _, ok := s.SessionPath(session); !ok {
+		t.Fatal("a used session ended early")
+	}
+	clock.advance(sessionTTL - time.Second)
+	if _, ok := s.SessionPath(session); !ok {
+		t.Fatal("use did not extend the session")
+	}
 	clock.advance(sessionTTL)
-	if s.HasSession(session) {
-		t.Fatal("a session outlived its time")
+	if _, ok := s.SessionPath(session); ok {
+		t.Fatal("an idle session outlived its time")
 	}
 	s.SetActive(false)
 	if _, err := s.Grant(""); !errors.Is(err, ErrEnrolled) {
 		t.Fatalf("enrolled = %v", err)
-	}
-}
-
-func settleFor(t *testing.T, s *Service, session, id string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if v, ok := s.Get(session, id); !ok || v.Status != StatusPreviewing {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("still previewing")
-		}
-		time.Sleep(2 * time.Millisecond)
 	}
 }

@@ -65,7 +65,8 @@ func TestHandoffOpensTheRequest(t *testing.T) {
 	if pv, _ := p.count(); pv != 0 {
 		t.Fatal("the hand-off contacted the manager before the page was opened")
 	}
-	session, id, err := s.Redeem(secret)
+	session, _, err := s.Redeem(secret)
+	id := s.SessionRequest(session)
 	if err != nil || id == "" {
 		t.Fatalf("Redeem = %q, %q, %v", session, id, err)
 	}

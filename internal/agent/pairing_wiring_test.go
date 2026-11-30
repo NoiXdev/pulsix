@@ -84,10 +84,11 @@ func confirmPairing(t *testing.T, l *Loop) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, id, err := l.pairing.Redeem(secret)
+	session, _, err := l.pairing.Redeem(secret)
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := l.pairing.SessionRequest(session)
 	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(session, id); return v.Status == pairing.StatusAsk })
 	if err := l.pairing.Confirm(session, id); err != nil {
 		t.Fatal(err)
@@ -336,10 +337,11 @@ func TestPairingHandoffThroughTheLoop(t *testing.T) {
 		return err == nil
 	})
 	u, _ := url.Parse(page)
-	session, id, err := l.pairing.Redeem(u.Query().Get("s"))
+	session, _, err := l.pairing.Redeem(u.Query().Get("s"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := l.pairing.SessionRequest(session)
 	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(session, id); return v.Status == pairing.StatusAsk })
 	if err := l.pairing.Confirm(session, id); err != nil {
 		t.Fatal(err)
@@ -403,7 +405,10 @@ func TestPairedEnrolmentGivesUp(t *testing.T) {
 	if v, _ := l.pairing.Get(session, id); v.Status != pairing.StatusConnecting {
 		t.Fatalf("status before the deadline = %v", v.Status)
 	}
-	clock.advance(pairingEnrolTimeout)
+	// The page refreshes meanwhile, which keeps its session.
+	clock.advance(pairingEnrolTimeout / 2)
+	l.pairing.Get(session, id)
+	clock.advance(pairingEnrolTimeout / 2)
 	waitFor(t, 2*time.Second, func() bool {
 		v, _ := l.pairing.Get(session, id)
 		return v.Status == pairing.StatusFailed && errors.Is(v.Err, pairing.ErrAgentUnreachable)
@@ -414,10 +419,11 @@ func TestPairedEnrolmentGivesUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s2, id2, err := l.pairing.Redeem(secret)
+	s2, _, err := l.pairing.Redeem(secret)
 	if err != nil {
 		t.Fatal(err)
 	}
+	id2 := l.pairing.SessionRequest(s2)
 	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(s2, id2); return v.Status == pairing.StatusAsk })
 	if err := l.pairing.Confirm(s2, id2); err != nil {
 		t.Fatalf("the next pairing is blocked: %v", err)

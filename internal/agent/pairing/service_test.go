@@ -95,14 +95,14 @@ func TestSubmitConfirmReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, ok := s.Get(sess(t, s), id)
+	v, ok := s.Get(owner(id), id)
 	if !ok || v.Status != StatusAsk || v.Info.DisplayName != "Acme" {
 		t.Fatalf("view = %+v, %v", v, ok)
 	}
 	if _, ex := p.count(); ex != 0 {
 		t.Fatal("exchanged before the yes")
 	}
-	if err := s.Confirm(sess(t, s), id); err != nil {
+	if err := s.Confirm(owner(id), id); err != nil {
 		t.Fatal(err)
 	}
 	res := waitResult(t, s)
@@ -110,11 +110,11 @@ func TestSubmitConfirmReport(t *testing.T) {
 		res.Record.RolloutHost != "r.example" || res.Record.DisplayName != "Acme" || res.Record.Probing {
 		t.Fatalf("result = %+v", res)
 	}
-	if v, _ := s.Get(sess(t, s), id); v.Status != StatusConnecting {
+	if v, _ := s.Get(owner(id), id); v.Status != StatusConnecting {
 		t.Fatalf("status = %v", v.Status)
 	}
 	s.Report(id, nil)
-	if v, _ := s.Get(sess(t, s), id); v.Status != StatusConnected {
+	if v, _ := s.Get(owner(id), id); v.Status != StatusConnected {
 		t.Fatalf("status = %v", v.Status)
 	}
 }
@@ -129,11 +129,11 @@ func TestNothingEnrolsWithoutConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Cancel(sess(t, s), id); err != nil {
+	if err := s.Cancel(owner(id), id); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Confirm(sess(t, s), id); err != nil {
-		t.Fatal(err)
+	if err := s.Confirm(owner(id), id); !errors.Is(err, ErrUnknownRequest) {
+		t.Fatalf("confirm after the no = %v", err)
 	}
 	select {
 	case r := <-s.Results():
@@ -165,7 +165,7 @@ func TestConsentNeedsPreviewAndExchange(t *testing.T) {
 			p := &fakePairer{info: acmeInfo(tc.preview), exProbing: tc.exchange}
 			s, _ := newTestService(t, p)
 			id, _ := submitSettled(t, s, goodLink)
-			if err := s.Confirm(sess(t, s), id); err != nil {
+			if err := s.Confirm(owner(id), id); err != nil {
 				t.Fatal(err)
 			}
 			if got := waitResult(t, s).Record.Probing; got != tc.consented {
@@ -178,7 +178,7 @@ func TestConsentNeedsPreviewAndExchange(t *testing.T) {
 func TestSubmitRefusals(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, clock := newTestService(t, p)
-	if _, err := s.Submit(sess(t, s), "nonsense"); !errors.Is(err, ErrInvalidLink) {
+	if _, err := s.Submit(newSession(t, s), "nonsense"); !errors.Is(err, ErrInvalidLink) {
 		t.Fatalf("garbage = %v", err)
 	}
 	for i := 0; i < maxOpenRequests; i++ {
@@ -195,10 +195,10 @@ func TestSubmitRefusals(t *testing.T) {
 		t.Fatalf("after expiry: %v", err)
 	}
 	clock.advance(requestTTL)
-	if _, ok := s.Get(sess(t, s), id); ok {
+	if _, ok := s.Get(owner(id), id); ok {
 		t.Fatal("an expired request is still there")
 	}
-	if err := s.Confirm(sess(t, s), id); !errors.Is(err, ErrUnknownRequest) {
+	if err := s.Confirm(owner(id), id); !errors.Is(err, ErrUnknownRequest) {
 		t.Fatalf("confirm expired = %v", err)
 	}
 }
@@ -213,7 +213,7 @@ func TestEnrolledAgentRefusesPairing(t *testing.T) {
 	if _, err := submitSettled(t, s, goodLink); !errors.Is(err, ErrEnrolled) {
 		t.Fatalf("submit = %v", err)
 	}
-	if err := s.Confirm(sess(t, s), id); !errors.Is(err, ErrEnrolled) {
+	if err := s.Confirm(owner(id), id); !errors.Is(err, ErrEnrolled) {
 		t.Fatalf("confirm = %v", err)
 	}
 	if pv, _ := p.count(); pv != 1 {
@@ -228,12 +228,12 @@ func TestPreviewFailureLeavesAnUnusableRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, _ := s.Get(sess(t, s), id)
+	v, _ := s.Get(owner(id), id)
 	if v.Status != StatusUnusable || !errors.Is(v.Err, ErrRefused) {
 		t.Fatalf("view = %+v", v)
 	}
-	if err := s.Confirm(sess(t, s), id); err != nil {
-		t.Fatal(err)
+	if err := s.Confirm(owner(id), id); !errors.Is(err, ErrUnknownRequest) {
+		t.Fatalf("confirm of an unusable request = %v", err)
 	}
 	if _, ex := p.count(); ex != 0 {
 		t.Fatal("an unusable request was exchanged")
@@ -244,12 +244,12 @@ func TestExchangeFailureAndOneAtATime(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false), exErr: ErrRefused}
 	s, _ := newTestService(t, p)
 	a, _ := submitSettled(t, s, goodLink)
-	if err := s.Confirm(sess(t, s), a); err != nil {
+	if err := s.Confirm(owner(a), a); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		v, _ := s.Get(sess(t, s), a)
+		v, _ := s.Get(owner(a), a)
 		if v.Status == StatusFailed && errors.Is(v.Err, ErrRefused) {
 			break
 		}
@@ -265,18 +265,18 @@ func TestExchangeFailureAndOneAtATime(t *testing.T) {
 	p.mu.Unlock()
 	b, _ := submitSettled(t, s, goodLink)
 	c, _ := submitSettled(t, s, goodLink)
-	if err := s.Confirm(sess(t, s), b); err != nil {
+	if err := s.Confirm(owner(b), b); err != nil {
 		t.Fatal(err)
 	}
 	waitResult(t, s)
-	if err := s.Confirm(sess(t, s), c); !errors.Is(err, ErrBusy) {
+	if err := s.Confirm(owner(c), c); !errors.Is(err, ErrBusy) {
 		t.Fatalf("second confirm = %v", err)
 	}
 	s.Report(b, ErrEnrolFailed)
-	if v, _ := s.Get(sess(t, s), b); v.Status != StatusFailed {
+	if v, _ := s.Get(owner(b), b); v.Status != StatusFailed {
 		t.Fatalf("status = %v", v.Status)
 	}
-	if err := s.Confirm(sess(t, s), c); err != nil {
+	if err := s.Confirm(owner(c), c); err != nil {
 		t.Fatalf("after the report: %v", err)
 	}
 }
@@ -303,12 +303,15 @@ func TestOpenRequestLimitIsAtomic(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	ok, busy := 0, 0
-	session := sess(t, s)
-	for i := 0; i < 3*maxOpenRequests; i++ {
+	sessions := make([]string, 2*maxOpenRequests)
+	for i := range sessions {
+		sessions[i] = newSession(t, s)
+	}
+	for i := range sessions {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := s.Submit(session, goodLink)
+			_, err := s.Submit(sessions[i], goodLink)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -321,16 +324,19 @@ func TestOpenRequestLimitIsAtomic(t *testing.T) {
 	}
 	wg.Wait()
 	close(p.release)
-	if ok != maxOpenRequests || busy != 2*maxOpenRequests {
+	if ok != maxOpenRequests || busy != maxOpenRequests {
 		t.Fatalf("accepted %d, busy %d", ok, busy)
 	}
 }
 
-// submitSettled submits and waits for the preview to finish.
+// submitSettled submits through a session of its own (one request per
+// session) and waits for the preview to finish.
 func submitSettled(t *testing.T, s *Service, raw string) (string, error) {
 	t.Helper()
-	id, err := s.Submit(sess(t, s), raw)
+	session := newSession(t, s)
+	id, err := s.Submit(session, raw)
 	if err == nil {
+		owners.Store(id, session)
 		settle(t, s, id)
 	}
 	return id, err
@@ -341,7 +347,7 @@ func settle(t *testing.T, s *Service, id string) View {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		v, ok := s.Get(sess(t, s), id)
+		v, ok := s.Get(owner(id), id)
 		if !ok || v.Status != StatusPreviewing {
 			return v
 		}
@@ -352,24 +358,22 @@ func settle(t *testing.T, s *Service, id string) View {
 	}
 }
 
-// testSessions holds one pairing session per service under test.
-var testSessions sync.Map
+// owners maps a request to the session that made it.
+var owners sync.Map
 
-// sess is the test's session on s, started through a grant as the
-// hand-off would.
-func sess(t *testing.T, s *Service) string {
+// owner is the session that made request id.
+func owner(id string) string {
+	v, _ := owners.Load(id)
+	str, _ := v.(string)
+	return str
+}
+
+// newSession opens a session as a redeemed grant would.
+func newSession(t *testing.T, s *Service) string {
 	t.Helper()
-	if v, ok := testSessions.Load(s); ok {
-		return v.(string)
-	}
-	secret, err := s.Grant("")
+	cookie, _, err := s.startSession()
 	if err != nil {
-		t.Fatalf("Grant: %v", err)
+		t.Fatal(err)
 	}
-	session, _, err := s.Redeem(secret)
-	if err != nil {
-		t.Fatalf("Redeem: %v", err)
-	}
-	testSessions.Store(s, session)
-	return session
+	return cookie
 }

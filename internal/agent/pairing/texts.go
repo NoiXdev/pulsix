@@ -46,6 +46,7 @@ type texts struct {
 	WhyOther      string
 	Forbidden     string
 	NoAccess      string
+	Used          string
 	PreviousPre   string
 	PreviousPost  string
 }
@@ -87,6 +88,7 @@ var english = texts{
 	Forbidden:     "This page is only available on this device.",
 	PreviousPre:   "This device was connected to ",
 	PreviousPost:  " before. That connection has expired, so the device can be connected again.",
+	Used:          "This page was already used. To connect this device, open the Pulsix Agent app again.",
 	NoAccess:      "To connect this device, open the Pulsix Agent app in your Applications folder, or choose Connect this device on the connection page again. The app opens this page for the person logged in at this device.",
 }
 
@@ -127,6 +129,7 @@ var german = texts{
 	Forbidden:     "Diese Seite ist nur auf diesem Gerät erreichbar.",
 	PreviousPre:   "Dieses Gerät war zuvor mit ",
 	PreviousPost:  " verbunden. Diese Verbindung ist abgelaufen, daher kann das Gerät erneut verbunden werden.",
+	Used:          "Diese Seite wurde bereits verwendet. Um dieses Gerät zu verbinden, öffne die App „Pulsix Agent“ erneut.",
 	NoAccess:      "Um dieses Gerät zu verbinden, öffne die App „Pulsix Agent“ im Ordner „Programme“ oder wähle auf der Verbindungsseite erneut „Dieses Gerät verbinden“. Die App öffnet diese Seite für die Person, die an diesem Gerät angemeldet ist.",
 }
 

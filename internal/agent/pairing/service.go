@@ -115,7 +115,7 @@ type Service struct {
 	busy       bool
 	reqs       map[string]*request
 	grants     map[string]grant
-	sessions   map[string]time.Time
+	sessions   map[string]*session
 	grantTimes []time.Time
 	// previous names the organization an earlier, lapsed pairing
 	// connected to ("" for none).
@@ -138,7 +138,7 @@ func New(p Pairer, opts Options) *Service {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	return &Service{pairer: p, opts: opts, results: make(chan Result, 1), ctx: ctx, stop: stop,
-		reqs: map[string]*request{}, grants: map[string]grant{}, sessions: map[string]time.Time{}}
+		reqs: map[string]*request{}, grants: map[string]grant{}, sessions: map[string]*session{}}
 }
 
 // SetActive opens (true: the agent awaits pairing) or closes pairing.
@@ -197,14 +197,19 @@ func (s *Service) Submit(session, raw string) (string, error) {
 	if !s.active {
 		return "", ErrEnrolled
 	}
-	if !s.sessionLocked(session) {
+	ss := s.sessionLocked(session)
+	switch {
+	case ss == nil:
 		return "", ErrNoSession
+	case ss.done || ss.request != "":
+		return "", ErrSessionUsed
 	}
 	s.pruneLocked()
 	if len(s.reqs) >= maxOpenRequests {
 		return "", ErrBusy
 	}
 	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, touched: s.opts.Now(), owner: secretKey(session)}
+	ss.request = id
 	s.wg.Add(1)
 	go s.preview(id, l)
 	return id, nil
@@ -228,6 +233,7 @@ func (s *Service) preview(id string, l Link) {
 	r.touched = s.opts.Now()
 	if err != nil {
 		r.Status, r.Err = StatusUnusable, err
+		s.finishLocked(id)
 		return
 	}
 	r.Status, r.Info = StatusAsk, info
@@ -266,7 +272,18 @@ func (s *Service) Get(session, id string) (View, bool) {
 // ownedLocked is the request id when session made it; s.mu is held.
 func (s *Service) ownedLocked(session, id string) (*request, bool) {
 	r, ok := s.reqs[id]
-	if !ok || !s.sessionLocked(session) || r.owner != secretKey(session) {
+	ss := s.sessionLocked(session)
+	if !ok || ss == nil || ss.request != id || r.owner != secretKey(session) {
+		return nil, false
+	}
+	return r, true
+}
+
+// actionableLocked is ownedLocked for a session whose request has not
+// finished; s.mu is held.
+func (s *Service) actionableLocked(session, id string) (*request, bool) {
+	r, ok := s.ownedLocked(session, id)
+	if !ok || s.sessionLocked(session).done {
 		return nil, false
 	}
 	return r, true
@@ -279,7 +296,7 @@ func (s *Service) Confirm(session, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked()
-	r, ok := s.ownedLocked(session, id)
+	r, ok := s.actionableLocked(session, id)
 	switch {
 	case !s.active:
 		return ErrEnrolled
@@ -331,13 +348,14 @@ func (s *Service) exchange(id string, l Link, asked Info) {
 func (s *Service) Cancel(session, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.ownedLocked(session, id)
+	r, ok := s.actionableLocked(session, id)
 	if !ok {
 		return ErrUnknownRequest
 	}
 	switch r.Status {
 	case StatusAsk, StatusUnusable, StatusPreviewing, StatusConnecting:
 		r.Status, r.touched = StatusCancelled, s.opts.Now()
+		s.finishLocked(id)
 	}
 	return nil
 }
@@ -363,6 +381,7 @@ func (s *Service) Report(id string, err error) {
 		return
 	}
 	r.touched = s.opts.Now()
+	s.finishLocked(id)
 	switch {
 	case r.Status == StatusCancelled && !errors.Is(err, errEnrolled):
 		// Withdrawn: it stays cancelled however the attempt ended.
