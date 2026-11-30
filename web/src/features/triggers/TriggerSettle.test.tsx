@@ -20,8 +20,7 @@ const trigger = (over: Record<string, unknown> = {}) => ({
 
 const pending = { id: 'p1', first_at: '2026-11-26T10:00:00Z', last_at: '2026-11-26T10:00:20Z', due_at: '2026-11-26T10:00:50Z', deadline_at: '2026-11-26T10:10:00Z', deliveries: 3 };
 
-function renderDialog({ canWrite = true, canRun = true } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderDialog({ canWrite = true, canRun = true, qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }) } = {}) {
   // A run start moves to the run view (a dry run of the collected run).
   const rootRoute = createRootRoute();
   const orgRoute = createRoute({
@@ -179,6 +178,33 @@ describe('TriggersDialog: a collected run', () => {
     await pressStart(ask, true);
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(posts).toEqual(['dry-run']);
+  });
+
+  it('does not reopen the question for a new collected run after the asked-for one went away', async () => {
+    const user = userEvent.setup();
+    let waiting: typeof pending | undefined = pending;
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger({ settle_seconds: 30 })] },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': { deliveries: [] },
+      'GET /api/v1/orgs/acme/triggers/tr1/pending': () => (waiting ? { pending: waiting } : {}),
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderDialog({ qc });
+    const region = { name: 'A collected run is waiting' };
+    await user.click(within(await screen.findByRole('region', region)).getByRole('button', { name: 'Run now' }));
+    await screen.findByRole('dialog', { name: 'Start the collected run of deploy on push now?' });
+    // The collected run starts at its time while the question is open.
+    waiting = undefined;
+    await qc.invalidateQueries();
+    await waitFor(() => expect(screen.queryByRole('region', region)).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: 'Start the collected run of deploy on push now?' })).not.toBeInTheDocument();
+    // A new delivery opens a new window: it is shown, nothing is asked.
+    waiting = { ...pending, id: 'p2', deliveries: 1 };
+    await qc.invalidateQueries();
+    const box = within(await screen.findByRole('region', region));
+    expect(box.getByText('1 delivery collected')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Start the collected run of deploy on push now?' })).not.toBeInTheDocument();
+    expect(box.getByRole('button', { name: 'Run now' })).toBeEnabled();
   });
 
   it('offers no dry run of a repository sync trigger and says why', async () => {

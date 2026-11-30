@@ -27,8 +27,11 @@ export function PendingRun({ org, trigger, canRun, canDiscard }: { org: string; 
   const settling = (trigger.settle_seconds ?? 0) > 0;
   const pending = useTriggerPending(org, trigger.id, settling, settling).data?.pending;
   const discard = useDiscardPendingTrigger(org);
-  const [asking, setAsking] = useState(false);
+  // The collected run the person asked about: a question asked about one
+  // that started (or was dropped) meanwhile is never shown for the next.
+  const [askedFor, setAskedFor] = useState<string | null>(null);
   if (!pending) return null;
+  const asking = askedFor === pending.id;
 
   async function onDiscard() {
     if (!(await ask({ message: m.discardConfirm(trigger.name), confirmLabel: m.discard, destructive: true }))) return;
@@ -49,7 +52,7 @@ export function PendingRun({ org, trigger, canRun, canDiscard }: { org: string; 
       {(canRun || canDiscard) && (
         <div className="mt-1 flex flex-wrap gap-2">
           {canRun && (
-            <Button type="button" disabled={asking} onClick={() => setAsking(true)}>
+            <Button type="button" disabled={asking} onClick={() => setAskedFor(pending.id)}>
               {m.runNow}
             </Button>
           )}
@@ -60,7 +63,7 @@ export function PendingRun({ org, trigger, canRun, canDiscard }: { org: string; 
           )}
         </div>
       )}
-      {asking && <PendingRunDialog org={org} trigger={trigger} deliveries={pending.deliveries} onClose={() => setAsking(false)} />}
+      {asking && <PendingRunDialog org={org} trigger={trigger} deliveries={pending.deliveries} onClose={() => setAskedFor(null)} />}
     </section>
   );
 }
