@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -324,6 +325,9 @@ func atoiOr(s string) int {
 // TestPairingHandoffThroughTheLoop: the URL handler's socket opens while
 // pairing is open and closes once the agent is enrolled (plan R3, R9).
 func TestPairingHandoffThroughTheLoop(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hand-off socket is Unix-only: pairing.ListenHandoff and RequestPage refuse on Windows (pairing/handoff_windows.go)")
+	}
 	dir, err := os.MkdirTemp("", "pxl")
 	if err != nil {
 		t.Fatal(err)

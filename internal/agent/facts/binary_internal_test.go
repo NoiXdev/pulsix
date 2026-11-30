@@ -3,6 +3,7 @@ package facts
 import (
 	"errors"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -16,7 +17,13 @@ func TestDefaultBinaryRootOnly(t *testing.T) {
 	if _, err := binaryRootOnly(func() (string, error) { return "", errors.New("no path") }); err == nil {
 		t.Fatal("a missing executable path passed")
 	}
-	// A test binary in a temp directory the test user owns is not root's.
+}
+
+// A test binary in a temp directory the test user owns is not root's.
+func TestBinaryRootOnlyRefusesTheTestBinary(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("rootpath walks Unix owners and modes only; the check is off on Windows (defaultBinaryRootOnly)")
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
