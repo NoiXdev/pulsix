@@ -20,6 +20,8 @@ describe('crumbLabels', () => {
     expect(crumbLabels('/o/acme/settings/secrets', 'acme')).toEqual(['Settings', 'Secrets']);
     expect(crumbLabels('/o/acme/settings/mail', 'acme')).toEqual(['Settings', 'Outgoing mail']);
     expect(crumbLabels('/o/acme/settings/language', 'acme')).toEqual(['Settings', 'Language']);
+    expect(crumbLabels('/o/acme/settings/notification-defaults', 'acme')).toEqual(['Settings', 'Notification defaults']);
+    expect(crumbLabels('/o/acme/settings/instance-notification-defaults', 'acme')).toEqual(['Settings', 'Installation notification defaults']);
   });
 
   it('labels the inventory groups and credentials/jump-hosts segments', () => {

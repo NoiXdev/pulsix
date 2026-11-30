@@ -15,6 +15,7 @@ import { deCredentials } from './credentials.ts';
 import { deFleet } from './fleet.ts';
 import { deHosts } from './hosts.ts';
 import { deInbox } from './inbox.ts';
+import { deNotifyDefaults } from './notifyDefaults.ts';
 import { deInstance } from './instance.ts';
 import { deInventory } from './inventory.ts';
 import { deLanguage } from './language.ts';
@@ -86,6 +87,7 @@ export const de: Messages = {
   fleet: deFleet,
   hosts: deHosts,
   inbox: deInbox,
+  notifyDefaults: deNotifyDefaults,
   instance: deInstance,
   inventory: deInventory,
   language: deLanguage,

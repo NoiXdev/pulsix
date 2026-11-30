@@ -31,6 +31,8 @@ import { OrgGeneralPage } from '../features/settings/OrgGeneralPage.tsx';
 import { ChannelsPage } from '../features/notifications/ChannelsPage.tsx';
 import { AlertRoutesPage } from '../features/notifications/AlertRoutesPage.tsx';
 import { RotationsPage } from '../features/notifications/RotationsPage.tsx';
+import { OrgNotificationDefaultsPage } from '../features/notifydefaults/OrgNotificationDefaultsPage.tsx';
+import { InstanceNotificationDefaultsPage } from '../features/notifydefaults/InstanceNotificationDefaultsPage.tsx';
 
 /**
  * The Settings subtree of the organization routes: the layout route with its
@@ -178,6 +180,20 @@ export function settingsRouteTree(orgRoute: AnyRoute) {
     validateSearch: validateAlertRoutesSearch,
     component: AlertRoutesPage,
   });
+  // The personal notification defaults (backlog 4.44d): the organization's,
+  // for every member to read and an administrator to change, and the
+  // installation's, for instance administrators (filed here for navigation
+  // only, same as mail).
+  const notificationDefaultsRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: '/notification-defaults',
+    component: OrgNotificationDefaultsPage,
+  });
+  const instanceNotificationDefaultsRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: '/instance-notification-defaults',
+    component: InstanceNotificationDefaultsPage,
+  });
   const rotationsRoute = createRoute({
     getParentRoute: () => settingsRoute,
     path: '/rotations',
@@ -215,5 +231,7 @@ export function settingsRouteTree(orgRoute: AnyRoute) {
         notificationsRoute,
         alertRoutesRoute,
         rotationsRoute,
+        notificationDefaultsRoute,
+        instanceNotificationDefaultsRoute,
   ]);
 }

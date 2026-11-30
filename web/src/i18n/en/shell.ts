@@ -54,6 +54,8 @@ export const enShell = {
     secrets: 'Secrets',
     mail: 'Outgoing mail',
     language: 'Language',
+    'notification-defaults': 'Notification defaults',
+    'instance-notification-defaults': 'Installation notification defaults',
     groups: 'Groups',
     repos: 'Repositories',
     playbooks: 'Playbooks',

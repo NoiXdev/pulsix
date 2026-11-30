@@ -251,6 +251,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/settings/notification-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 admin settings notification defaults */
+        get: operations["getInstallationNotificationDefaults"];
+        /** Put API v1 admin settings notification defaults */
+        put: operations["updateInstallationNotificationDefault"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/settings/smtp": {
         parameters: {
             query?: never;
@@ -3844,6 +3862,24 @@ export interface paths {
         get: operations["get-api-v1-orgs-by-org-settings-monitoring"];
         /** Put API v1 orgs by org settings monitoring */
         put: operations["updateOrgMonitoringSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/settings/notification-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org settings notification defaults */
+        get: operations["getOrgNotificationDefaults"];
+        /** Put API v1 orgs by org settings notification defaults */
+        put: operations["updateNotificationDefault"];
         post?: never;
         delete?: never;
         options?: never;
@@ -7718,6 +7754,18 @@ export interface components {
             readonly $schema?: string;
             channel: components["schemas"]["NotifyChannelDTO"];
         };
+        NotifyDefaultsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/NotifyDefaultsDTO.json
+             */
+            readonly $schema?: string;
+            cells: components["schemas"]["NotifyCellDTO"][] | null;
+            /** @description Every event, in display order */
+            events: string[] | null;
+            kinds: components["schemas"]["NotifyKindDTO"][] | null;
+        };
         NotifyDeliveriesOutputBody: {
             /**
              * Format: uri
@@ -10075,6 +10123,20 @@ export interface components {
             /** @enum {string} */
             value: "on" | "off" | "inherit";
         };
+        SetNotifyDefaultBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/SetNotifyDefaultBody.json
+             */
+            readonly $schema?: string;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /** @enum {string} */
+            kind: "in_app" | "email" | "push";
+            /** @enum {string} */
+            value: "on" | "off" | "inherit";
+        };
         SetupCompleteInputBody: {
             /**
              * Format: uri
@@ -11934,6 +11996,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getInstallationNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyDefaultsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateInstallationNotificationDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNotifyDefaultBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyDefaultsDTO"];
+                };
             };
             /** @description Error */
             default: {
@@ -21822,6 +21946,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OrgMonitoringSettingsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getOrgNotificationDefaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyDefaultsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateNotificationDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNotifyDefaultBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotifyDefaultsDTO"];
                 };
             };
             /** @description Error */

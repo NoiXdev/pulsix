@@ -49,6 +49,8 @@ export const deShell: Messages['shell'] = {
     secrets: 'Secrets',
     mail: 'E-Mail-Versand',
     language: 'Sprache',
+    'notification-defaults': 'Standard-Benachrichtigungen',
+    'instance-notification-defaults': 'Standard-Benachrichtigungen der Installation',
     groups: 'Gruppen',
     repos: 'Repositories',
     playbooks: 'Playbooks',
