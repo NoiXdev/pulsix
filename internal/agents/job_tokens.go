@@ -67,7 +67,7 @@ func (s *Service) MintJobTokens(ctx context.Context, orgID uuid.UUID, in JobToke
 		hostID := t.HostID
 		tok, err := s.createToken(ctx, orgID, TokenInput{
 			ZoneID: in.ZoneID, HostID: &hostID, NameHint: jobTokenHint(t.Name), MaxUses: 1, ExpiresAt: in.ExpiresAt,
-		}, &jobID)
+		}, tokenOrigin{jobID: &jobID})
 		if err != nil {
 			return nil, fmt.Errorf("mint the token of host %s: %w", t.Name, err)
 		}

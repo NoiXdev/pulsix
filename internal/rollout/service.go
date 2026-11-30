@@ -147,7 +147,7 @@ type Hosts interface {
 // StreamCutter ends a host's open agent streams (agentapi's registry),
 // after a rejection committed.
 type StreamCutter interface {
-	CloseHost(hostID uuid.UUID)
+	CloseHost(hostID uuid.UUID) int
 }
 
 // Service manages links, pairing and devices.

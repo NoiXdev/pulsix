@@ -182,6 +182,10 @@ type Token struct {
 	// JobID is the run whose claim minted the token (spec 2026-11-25 B,
 	// MintJobTokens); nil for a token a person created.
 	JobID *uuid.UUID
+	// RolloutLinkID is the rollout link whose pairing exchange minted the
+	// token (backlog 3.137b, MintRolloutToken); its claim hands the device
+	// to the link (RolloutEnroller). nil for every other token.
+	RolloutLinkID *uuid.UUID
 }
 
 // TokenInput is the caller-supplied shape for creating an enrollment
@@ -207,6 +211,27 @@ type ClaimResult struct {
 	HostID  uuid.UUID
 	Created bool
 	Name    string
+	// Rollout is the device a rollout link's token enrolled (backlog
+	// 3.137b); nil for every other claim.
+	Rollout *RolloutDevice
+}
+
+// RolloutDevice is the device a rollout link's claim created.
+type RolloutDevice struct {
+	LinkID   uuid.UUID
+	LinkName string
+	// Waiting reports that the device waits for a person's approval.
+	Waiting bool
+}
+
+// RolloutEnroller creates the device a rollout link's token enrols
+// (internal/rollout, wired in internal/app): the claim hands it the
+// token's link instead of creating a host itself. It runs on the claim's
+// transaction-bound context, so the device commits and rolls back with the
+// claim. A link that no longer takes devices is ErrTokenInvalid, a host
+// name another claim took meanwhile ErrTokenConflict.
+type RolloutEnroller interface {
+	EnrolDevice(ctx context.Context, orgID, linkID uuid.UUID, presented string) (hostID uuid.UUID, name string, device RolloutDevice, err error)
 }
 
 // StreamCutter ends an agent's open streams (agentapi's StreamRegistry,
@@ -356,6 +381,9 @@ type Service struct {
 	// ca supplies the fingerprint a created token carries; without it
 	// CreateToken refuses (see CAPinner).
 	ca CAPinner
+	// rollout creates a rollout link's device (WithRollout); nil refuses
+	// a link's token.
+	rollout RolloutEnroller
 	// log takes the heartbeat's notes on local checks it dropped.
 	log *slog.Logger
 	// drops dedupes those notes: one per change of an agent's dropped set.
@@ -367,6 +395,13 @@ type Option func(*Service)
 
 // WithProvisioner wires the host resolution/creation port claim needs.
 func WithProvisioner(p HostProvisioner) Option { return func(s *Service) { s.provisioner = p } }
+
+// WithRollout wires the rollout links' device creation (backlog 3.137b).
+func WithRollout(r RolloutEnroller) Option { return func(s *Service) { s.rollout = r } }
+
+// SetRollout wires it after construction (the rollout service is built
+// on this one).
+func (s *Service) SetRollout(r RolloutEnroller) { s.rollout = r }
 
 // WithCA wires the CA whose fingerprint created tokens carry.
 func WithCA(p CAPinner) Option { return func(s *Service) { s.ca = p } }
@@ -404,12 +439,29 @@ func NewService(store Store, opts ...Option) *Service {
 // only SHA-256(secret) is stored. Zone must be validated by the caller
 // (the API layer holds the zone list, agents does not).
 func (s *Service) CreateToken(ctx context.Context, orgID uuid.UUID, in TokenInput) (enrolltoken.Token, error) {
-	return s.createToken(ctx, orgID, in, nil)
+	return s.createToken(ctx, orgID, in, tokenOrigin{})
 }
 
-// createToken is CreateToken linked to the run that minted it (nil: a
-// person's token).
-func (s *Service) createToken(ctx context.Context, orgID uuid.UUID, in TokenInput, jobID *uuid.UUID) (enrolltoken.Token, error) {
+// tokenOrigin is what minted a token besides a person: a run (JobID) or a
+// rollout link's pairing exchange (RolloutLinkID).
+type tokenOrigin struct {
+	jobID, rolloutLinkID *uuid.UUID
+}
+
+// MintRolloutToken mints the single-use token a rollout link's pairing
+// exchange hands out (backlog 3.137b): unbound, no name hint (the agent
+// presents its device name), in the link's zone, bound to the link. It
+// runs on the exchange's transaction-bound context.
+func (s *Service) MintRolloutToken(ctx context.Context, orgID, linkID, zoneID uuid.UUID, expiresAt time.Time) (string, error) {
+	tok, err := s.createToken(ctx, orgID, TokenInput{ZoneID: zoneID, MaxUses: 1, ExpiresAt: expiresAt}, tokenOrigin{rolloutLinkID: &linkID})
+	if err != nil {
+		return "", err
+	}
+	return enrolltoken.AgentString(tok), nil
+}
+
+// createToken is CreateToken with its origin.
+func (s *Service) createToken(ctx context.Context, orgID uuid.UUID, in TokenInput, origin tokenOrigin) (enrolltoken.Token, error) {
 	if s.ca == nil {
 		return enrolltoken.Token{}, errors.New("agents: create token: service was built without WithCA")
 	}
@@ -448,7 +500,8 @@ func (s *Service) createToken(ctx context.Context, orgID uuid.UUID, in TokenInpu
 	pin := s.ca.CAPin()
 	t := Token{
 		ID: id, OrgID: orgID, ZoneID: in.ZoneID, HostID: in.HostID, NameHint: in.NameHint,
-		MaxUses: in.MaxUses, ExpiresAt: in.ExpiresAt, CreatedBy: in.CreatedBy, CreatedAt: s.now(), JobID: jobID,
+		MaxUses: in.MaxUses, ExpiresAt: in.ExpiresAt, CreatedBy: in.CreatedBy, CreatedAt: s.now(), JobID: origin.jobID,
+		RolloutLinkID: origin.rolloutLinkID,
 	}
 	stored, err := s.store.CreateToken(ctx, t, hash[:])
 	if err != nil {
@@ -490,10 +543,25 @@ func (s *Service) ClaimToken(ctx context.Context, orgID uuid.UUID, token enrollt
 	var hostID uuid.UUID
 	created := false
 	resolvedName := ""
+	var rollout *RolloutDevice
 	err := s.store.Claim(ctx, orgID, token.ID, func(ctx context.Context, t Token, secretHash []byte) error {
 		sum := sha256.Sum256(token.Secret)
 		if subtle.ConstantTimeCompare(sum[:], secretHash) != 1 || t.UsedAt != nil || !s.now().Before(t.ExpiresAt) {
 			return ErrTokenInvalid
+		}
+		if t.RolloutLinkID != nil {
+			// A rollout link's token: the link creates the device (a
+			// client host, waiting or monitored as the link says).
+			if s.rollout == nil {
+				return ErrTokenInvalid
+			}
+			id, devName, dev, err := s.rollout.EnrolDevice(ctx, t.OrgID, *t.RolloutLinkID, name)
+			if err != nil {
+				return err
+			}
+			hostID, created, resolvedName = id, true, devName
+			rollout = &dev
+			return nil
 		}
 		if t.HostID != nil {
 			if err := s.provisioner.GetHost(ctx, t.OrgID, *t.HostID); err != nil {
@@ -548,7 +616,7 @@ func (s *Service) ClaimToken(ctx context.Context, orgID uuid.UUID, token enrollt
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	return ClaimResult{HostID: hostID, Created: created, Name: resolvedName}, nil
+	return ClaimResult{HostID: hostID, Created: created, Name: resolvedName, Rollout: rollout}, nil
 }
 
 // EnrollmentOrg resolves the organization an enrollment token belongs to

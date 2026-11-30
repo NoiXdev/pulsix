@@ -65,10 +65,11 @@ type cutter struct {
 	cut []uuid.UUID
 }
 
-func (c *cutter) CloseHost(id uuid.UUID) {
+func (c *cutter) CloseHost(id uuid.UUID) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.cut = append(c.cut, id)
+	return 1
 }
 
 type world struct {

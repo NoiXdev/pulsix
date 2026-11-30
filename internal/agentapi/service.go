@@ -274,8 +274,22 @@ func (s *Service) Enroll(ctx context.Context, req *agentpb.EnrollRequest) (*agen
 	// cut — the renewing agent keeps its stream.
 	s.streams.CloseHostExcept(res.HostID, crt.SerialNumber.String())
 	s.audit(ctx, grpcsrv.SystemEvent{Operation: "agent.enroll", ObjectType: "agent", ObjectID: res.HostID.String(),
-		OrgID: orgID.String(), Summary: "agent " + name + " enrolled on host " + res.HostID.String() + " from " + ip.String()})
+		OrgID: orgID.String(), Summary: enrollSummary(name, res, ip)})
 	return &agentpb.EnrollResponse{CertPem: string(certPEM), CaPem: string(s.deps.CA.CAPEM()), HostId: res.HostID.String()}, nil
+}
+
+// enrollSummary is the agent.enroll audit summary; an enrolment through a
+// rollout link names the link and whether the device waits for approval
+// (backlog 3.137b).
+func enrollSummary(name string, res agents.ClaimResult, ip netip.Addr) string {
+	out := "agent " + name + " enrolled on host " + res.HostID.String()
+	if r := res.Rollout; r != nil {
+		out += " through rollout link " + r.LinkName
+		if r.Waiting {
+			out += " (waiting for approval)"
+		}
+	}
+	return out + " from " + ip.String()
 }
 
 // Renew implements agentpb.AgentServiceServer.Renew. The interceptor has

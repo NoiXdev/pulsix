@@ -1,0 +1,75 @@
+// Ports between the rollout links (internal/rollout, backlog 3.137b) and
+// the services they reach: the hosts service creates, monitors and deletes
+// a link's devices, and the agent registry hands a link's token to the
+// link at its claim. Neither package imports the other; the conversions
+// live here.
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/agents"
+	"github.com/noixdev/pulsix/internal/hosts"
+	"github.com/noixdev/pulsix/internal/rollout"
+)
+
+// rolloutHosts adapts hosts.Service to rollout.Hosts.
+type rolloutHosts struct{ svc *hosts.Service }
+
+// NewRolloutHosts builds the adapter (also used by internal/api/apitest).
+func NewRolloutHosts(svc *hosts.Service) rollout.Hosts { return rolloutHosts{svc: svc} }
+
+// CreateDeviceHost implements rollout.Hosts: an unmanaged client host with
+// the link's tags.
+func (p rolloutHosts) CreateDeviceHost(ctx context.Context, orgID, zoneID uuid.UUID, name string, tags []rollout.Tag, monitored bool) (uuid.UUID, error) {
+	ht := make([]hosts.Tag, len(tags))
+	for i, t := range tags {
+		ht[i] = hosts.Tag{Key: t.Key, Value: t.Value, Source: hosts.TagSourceManual}
+	}
+	h, err := p.svc.CreateHost(ctx, orgID, hosts.HostInput{Name: name, ZoneID: zoneID, Kind: hosts.KindClient, Monitored: monitored, Tags: &ht})
+	if errors.Is(err, hosts.ErrNameTaken) {
+		return uuid.Nil, rollout.ErrNameTaken
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return h.ID, nil
+}
+
+// SetMonitored implements rollout.Hosts.
+func (p rolloutHosts) SetMonitored(ctx context.Context, orgID, hostID uuid.UUID) error {
+	on := true
+	_, err := p.svc.SetCapabilities(ctx, orgID, hostID, nil, &on)
+	return err
+}
+
+// DeleteHost implements rollout.Hosts.
+func (p rolloutHosts) DeleteHost(ctx context.Context, orgID, hostID uuid.UUID) error {
+	return p.svc.DeleteHost(ctx, orgID, hostID)
+}
+
+// rolloutEnroller adapts rollout.Service to agents.RolloutEnroller,
+// mapping its refusals onto the claim's.
+type rolloutEnroller struct{ svc *rollout.Service }
+
+// NewRolloutEnroller builds the adapter (also used by internal/api/apitest).
+func NewRolloutEnroller(svc *rollout.Service) agents.RolloutEnroller {
+	return rolloutEnroller{svc: svc}
+}
+
+// EnrolDevice implements agents.RolloutEnroller.
+func (e rolloutEnroller) EnrolDevice(ctx context.Context, orgID, linkID uuid.UUID, presented string) (uuid.UUID, string, agents.RolloutDevice, error) {
+	d, err := e.svc.EnrolDevice(ctx, orgID, linkID, presented)
+	switch {
+	case errors.Is(err, rollout.ErrRefused):
+		return uuid.Nil, "", agents.RolloutDevice{}, agents.ErrTokenInvalid
+	case errors.Is(err, rollout.ErrNameTaken):
+		return uuid.Nil, "", agents.RolloutDevice{}, agents.ErrTokenConflict
+	case err != nil:
+		return uuid.Nil, "", agents.RolloutDevice{}, err
+	}
+	return d.HostID, d.Name, agents.RolloutDevice{LinkID: linkID, LinkName: d.LinkName, Waiting: d.Waiting}, nil
+}

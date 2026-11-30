@@ -33,6 +33,7 @@ func (s *SQLStore) CreateToken(ctx context.Context, t Token, secretHash []byte) 
 		ID: t.ID, OrgID: t.OrgID, ZoneID: t.ZoneID, HostID: db.NullUUID(t.HostID),
 		NameHint: nullText(t.NameHint), SecretHash: secretHash, MaxUses: int32(t.MaxUses), //nolint:gosec // 1..100, checked by the service
 		ExpiresAt: t.ExpiresAt, CreatedBy: db.NullUUID(t.CreatedBy), JobID: db.NullUUID(t.JobID),
+		RolloutLinkID: db.NullUUID(t.RolloutLinkID),
 	})
 	if err != nil {
 		if db.IsForeignKeyViolation(err) {
@@ -499,6 +500,7 @@ func toToken(r gen.AgentEnrollment) Token {
 		NameHint: derefText(r.NameHint), MaxUses: int(r.MaxUses), Uses: int(r.Uses),
 		ExpiresAt: r.ExpiresAt, UsedAt: db.TimePtr(r.UsedAt),
 		CreatedBy: db.UUIDPtr(r.CreatedBy), CreatedAt: r.CreatedAt, JobID: db.UUIDPtr(r.JobID),
+		RolloutLinkID: db.UUIDPtr(r.RolloutLinkID),
 	}
 }
 
