@@ -32,6 +32,7 @@ import (
 	"github.com/noixdev/pulsix/internal/agent/checks"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins"
 	"github.com/noixdev/pulsix/internal/agent/logring"
+	"github.com/noixdev/pulsix/internal/agent/pairing"
 	"github.com/noixdev/pulsix/internal/agent/probes"
 	"github.com/noixdev/pulsix/internal/agent/secrets"
 	"github.com/noixdev/pulsix/internal/agent/statuspage"
@@ -214,6 +215,25 @@ type Loop struct {
 	// statusPageListen is a test seam: how the page opens its listener
 	// (nil: the default).
 	statusPageListen func(ctx context.Context, network, addr string) (net.Listener, error)
+
+	// Pairing (backlog 3.137c, pairing_wiring.go): pairing is nil without
+	// --pairing; pairable is whether this agent may await pairing at all
+	// (no manager and no token in its environment). pairer, handoffPath
+	// and handoffAllow are test seams. pairingID names the confirmed
+	// request being enrolled. paired and pairingGraceUntil are guarded by
+	// localMu; endpointMu guards cfg.ManagerAddr and cfg.ServerName,
+	// which a pairing changes while the status page reads them.
+	pairing           *pairing.Service
+	pairable          bool
+	pairer            pairing.Pairer
+	handoffPath       string
+	handoffAllow      func(uint32) bool
+	handoffSet        bool
+	handoff           *pairing.HandoffServer
+	pairingID         string
+	paired            *pairing.Record
+	pairingGraceUntil time.Time
+	endpointMu        sync.Mutex
 }
 
 // LoopOption overrides injected dependencies for tests.
@@ -291,6 +311,7 @@ func NewLoop(cfg Config, dial Dialer, facts Collector, opts ...LoopOption) *Loop
 	start := l.now()
 	l.drops = newDropCounter(l.now, func() time.Duration { return l.now().Sub(start) })
 	l.status = newStatusRecorder()
+	l.newPairing()
 	l.statusPage = l.newStatusPage()
 	return l
 }
@@ -316,6 +337,11 @@ func (l *Loop) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load agent identity from %s: %w", l.cfg.DataDir, err)
 	}
+	if err := l.restorePairing(id); err != nil {
+		l.log.ErrorContext(ctx, err.Error())
+		return err
+	}
+	defer l.closePairing()
 	l.log.InfoContext(ctx, "pulsix agent starting", "manager", l.cfg.ManagerAddr,
 		"data_dir", l.cfg.DataDir, "agent_name", l.cfg.AgentName, "version", l.cfg.Version,
 		"heartbeat_interval", l.cfg.HeartbeatInterval, "facts_interval", l.cfg.FactsInterval,
@@ -434,6 +460,22 @@ func (l *Loop) Run(ctx context.Context) error {
 			backoffShift = 0 // a clean session end resets the backoff
 			continue
 		}
+		if l.cfg.EnrollToken == "" && l.pairable {
+			// Installed without a token (plan 3.137c R1): wait for the
+			// device's user to confirm a pairing, then enrol with the
+			// token it exchanged.
+			res, ok := l.awaitPairing(ctx)
+			if !ok {
+				return nil
+			}
+			if err := l.beginEnrolment(res); err != nil {
+				l.pairing.Report(res.ID, fmt.Errorf("%w: %v", pairing.ErrEnrolFailed, err))
+				l.log.ErrorContext(ctx, err.Error())
+				return err
+			}
+			backoffShift = 0
+			continue
+		}
 		if l.cfg.EnrollToken == "" {
 			// Nothing valid on disk and nothing to enroll with: no retry
 			// fixes this, so the loop reports the remediation instead of
@@ -448,16 +490,22 @@ func (l *Loop) Run(ctx context.Context) error {
 			l.status.setIdentity(id)
 			backoffShift = 0
 			l.log.InfoContext(ctx, "agent identity ready", "host_id", id.HostID())
+			l.pairingEnrolled()
 		case errors.Is(err, ErrBadEnrollAnswer):
 			// The manager answered but the material failed verification:
 			// a broken or lying answer, not a transport problem — the
-			// same remediation as a refusal.
+			// same remediation as a refusal. A paired token goes back to
+			// awaiting pairing instead.
+			if l.pairingRefused(err) {
+				continue
+			}
 			l.log.ErrorContext(ctx, err.Error())
 			return fmt.Errorf("%w: %v", ErrEnrollRefused, err)
 		case errors.Is(err, ErrSetupFailed):
 			// A local setup failure (a read-only data dir, an unparseable
 			// key): no retry fixes it, and no retry should keep burning
 			// enrollment attempts against it.
+			l.pairingSetupFailed(err)
 			l.log.ErrorContext(ctx, err.Error())
 			return err
 		case isEnrollUnreachable(err):
@@ -473,7 +521,11 @@ func (l *Loop) Run(ctx context.Context) error {
 			}
 		default:
 			// A definite refusal (unknown/expired/used-up token, taken
-			// name, malformed CSR): no retry fixes it.
+			// name, malformed CSR): no retry fixes it — except a paired
+			// token's, which goes back to awaiting pairing.
+			if l.pairingRefused(err) {
+				continue
+			}
 			l.log.ErrorContext(ctx, ErrEnrollRefused.Error(), "err", err)
 			return fmt.Errorf("%w: %v", ErrEnrollRefused, err)
 		}

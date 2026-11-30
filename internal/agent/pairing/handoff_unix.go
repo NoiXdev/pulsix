@@ -10,10 +10,51 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"sync"
 	"time"
 )
+
+// maxHandoffLine bounds one hand-off message.
+const maxHandoffLine = 4 << 10
+
+type handoffRequest struct {
+	Link string `json:"link"`
+}
+
+type handoffAnswer struct {
+	URL   string `json:"url,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// answer turns a hand-off into the page URL to open: the paste form for
+// no link, the request's confirmation for one.
+func (s *Service) answer(ctx context.Context, link string) handoffAnswer {
+	if !s.Active() {
+		return handoffAnswer{Error: CodeEnrolled}
+	}
+	base := s.PageURL()
+	if base == "" {
+		return handoffAnswer{Error: CodeUnavailable}
+	}
+	if link == "" {
+		return handoffAnswer{URL: base + "/pair"}
+	}
+	id, err := s.Submit(ctx, link)
+	switch {
+	case errors.Is(err, ErrInvalidLink):
+		return handoffAnswer{Error: CodeInvalidLink}
+	case errors.Is(err, ErrEnrolled):
+		return handoffAnswer{Error: CodeEnrolled}
+	case errors.Is(err, ErrBusy):
+		return handoffAnswer{Error: CodeBusy}
+	case err != nil:
+		s.opts.Log.Warn("a pairing hand-off failed", "err", err)
+		return handoffAnswer{Error: CodeInternal}
+	}
+	return handoffAnswer{URL: base + "/pair?r=" + url.QueryEscape(id)}
+}
 
 // DefaultHandoffSocket is where the agent listens for the URL handler
 // while it awaits pairing (plan R3). /var/run is root's to write, so no

@@ -27,13 +27,31 @@ type handler struct {
 	redact func(string) string
 	now    func() time.Time
 	log    *slog.Logger
+	// pairing serves /pair (backlog 3.137c); nil serves none.
+	pairing Pairing
 }
 
 func newHandler(src Source, token string, redact func(string) string, now func() time.Time, log *slog.Logger) *handler {
 	return &handler{src: src, auth: newAuth(token, now), redact: redact, now: now, log: log}
 }
 
+// withPairing mounts the pairing page.
+func (h *handler) withPairing(p Pairing) *handler {
+	h.pairing = p
+	return h
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The pairing page checks its own callers: loopback only, whatever
+	// the page's token (a person at the device does not know it).
+	if h.pairing != nil && (r.URL.Path == "/pair" || strings.HasPrefix(r.URL.Path, "/pair/")) {
+		h.pairing.ServeHTTP(w, r)
+		return
+	}
+	if h.pairing != nil && r.URL.Path == "/" && h.pairing.Active() && loopbackHost(r.Host) && loopbackPeer(r) {
+		http.Redirect(w, r, "/pair", http.StatusSeeOther)
+		return
+	}
 	nonce := newNonce()
 	hd := w.Header()
 	hd.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -183,6 +201,16 @@ func loopbackHost(host string) bool {
 	}
 	a, err := netip.ParseAddr(host)
 	return err == nil && a.Zone() == "" && a.Unmap().IsLoopback()
+}
+
+// loopbackPeer reports a request from this machine's loopback.
+func loopbackPeer(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.Unmap().IsLoopback()
 }
 
 // crossSite reports a request another site's page made: the browser says

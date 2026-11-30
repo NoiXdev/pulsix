@@ -24,6 +24,18 @@
 //	--config <path>    the configuration file holding the agent's named
 //	                   secrets (default: agent.yaml in the data directory;
 //	                   optional, see internal/agent/secrets)
+//	--pairing          without an identity, a token and a manager address,
+//	                   wait to be paired through the loopback pairing page
+//	                   instead of stopping (the macOS package sets it;
+//	                   backlog 3.137c)
+//
+// Subcommand:
+//
+//	pulsix-agent pair [<connect link>]
+//	                   hand a pulsix-agent:// link to the running agent and
+//	                   print the page to open ("open <url>"), or the reason
+//	                   it was refused ("error <code>"). The URL-handler app
+//	                   runs it as the logged-in user.
 //
 // Exit codes: 2 on a configuration error (the operator must act — a bad
 // config value, a missing token where none is on disk, a refused
@@ -44,11 +56,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/noixdev/pulsix/internal/agent"
 	"github.com/noixdev/pulsix/internal/agent/facts"
 	"github.com/noixdev/pulsix/internal/agent/logfile"
 	"github.com/noixdev/pulsix/internal/agent/logring"
+	"github.com/noixdev/pulsix/internal/agent/pairing"
 )
 
 // version is the agent's build version, reported on every heartbeat and
@@ -87,11 +101,15 @@ func run(args, env []string) int {
 // file, load the env file, load the configuration, run the loop until ctx
 // ends and map the outcome to the exit code.
 func runWithContext(ctx context.Context, args, env []string) int {
+	if len(args) > 0 && args[0] == "pair" {
+		return runPair(ctx, args[1:], os.Stdout, pairing.DefaultHandoffSocket)
+	}
 	fs := flag.NewFlagSet("pulsix-agent", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	envFile := fs.String("env-file", "", "read configuration from this KEY=VALUE file")
 	logPath := fs.String("log-file", "", "write the log to this file instead of stderr")
 	configPath := fs.String("config", "", "read the agent's secrets from this file (default: agent.yaml in the data directory)")
+	pairingMode := fs.Bool("pairing", false, "without an identity, token and manager address, wait to be paired")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, "pulsix-agent:", err)
 		return 2
@@ -122,7 +140,11 @@ func runWithContext(ctx context.Context, args, env []string) int {
 		env = agent.MergeEnv(env, fileEnv)
 	}
 
-	cfg, err := agent.Load(env)
+	load := agent.Load
+	if *pairingMode {
+		load = agent.LoadPairing
+	}
+	cfg, err := load(env)
 	if err != nil {
 		logger.Error("configuration error", "err", err)
 		return 2
@@ -134,6 +156,37 @@ func runWithContext(ctx context.Context, args, env []string) int {
 	facts.AgentVersion = version
 
 	return runAgent(ctx, cfg, logger, ring)
+}
+
+// pairTimeout bounds the hand-off: the agent previews the link first.
+const pairTimeout = 30 * time.Second
+
+// runPair is the pair subcommand: it hands the link (none opens the paste
+// form) to the agent's socket and prints one line for the URL-handler
+// app: "open <url>" with exit 0, or "error <code>" with exit 1.
+func runPair(ctx context.Context, args []string, out io.Writer, socket string) int {
+	if len(args) > 1 {
+		_, _ = fmt.Fprintln(out, "error", pairing.CodeInvalidLink)
+		return 1
+	}
+	link := ""
+	if len(args) == 1 {
+		link = args[0]
+	}
+	ctx, cancel := context.WithTimeout(ctx, pairTimeout)
+	defer cancel()
+	url, err := pairing.RequestPage(ctx, socket, link)
+	if err != nil {
+		code := pairing.CodeInternal
+		var he *pairing.HandoffError
+		if errors.As(err, &he) {
+			code = he.Code
+		}
+		_, _ = fmt.Fprintln(out, "error", code)
+		return 1
+	}
+	_, _ = fmt.Fprintln(out, "open", url)
+	return 0
 }
 
 // logRingLines is how many log lines the status page shows.
