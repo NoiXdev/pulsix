@@ -1,6 +1,7 @@
 package pairing
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -207,6 +208,23 @@ func TestPairPageStates(t *testing.T) {
 	} {
 		if !strings.Contains(rec.Body.String(), "already connected") {
 			t.Fatalf("enrolled = %d %s", rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestWhyNamesTheCause: the page says which part failed (review finding 3).
+func TestWhyNamesTheCause(t *testing.T) {
+	for err, want := range map[error]string{
+		ErrAgentUnreachable: "could not reach the server's agent connection",
+		ErrCertName:         "certificate does not match its agent address",
+		ErrEnrolFailed:      "refused to connect this device",
+		ErrRefused:          "may have expired",
+	} {
+		if got := english.why(fmt.Errorf("%w: detail", err)); !strings.Contains(got, want) {
+			t.Errorf("why(%v) = %q", err, got)
+		}
+		if german.why(err) == english.why(err) {
+			t.Errorf("no German text for %v", err)
 		}
 	}
 }

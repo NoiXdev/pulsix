@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/pairing"
@@ -21,6 +22,11 @@ import (
 // pairingListen is where the pairing page listens while agent.yaml asks
 // for no status page: the status page's documented loopback default.
 const pairingListen = "127.0.0.1:8742"
+
+// pairingEnrolTimeout bounds a paired enrolment's retries: the exchanged
+// token is valid for fifteen minutes, and nobody waits longer on a page
+// that says "Connecting" (review finding 3).
+const pairingEnrolTimeout = 10 * time.Minute
 
 // pairingGrace keeps the page up after a pairing, so the browser that
 // asked sees the outcome before the listener closes.
@@ -193,6 +199,7 @@ func (l *Loop) beginEnrolment(res pairing.Result) error {
 	l.usePairing(res.Record)
 	l.cfg.EnrollToken = res.Token
 	l.pairingID = res.ID
+	l.pairingDeadline = l.now().Add(pairingEnrolTimeout)
 	l.log.Info("pairing confirmed on this device; enrolling", "manager", res.Record.ManagerAddr,
 		"rollout_host", res.Record.RolloutHost, "probing_consent", res.Record.Probing)
 	return nil
@@ -205,7 +212,7 @@ func (l *Loop) pairingEnrolled() {
 	if l.pairingID == "" {
 		return
 	}
-	l.pairing.Report(l.pairingID, nil)
+	l.pairing.Enrolled(l.pairingID)
 	l.pairingID = ""
 	l.pairing.SetActive(false)
 	l.closeHandoff()
@@ -221,15 +228,69 @@ func (l *Loop) pairingRefused(err error) bool {
 	if l.pairingID == "" {
 		return false
 	}
-	l.log.Warn("the manager refused to enrol this device; it waits to be paired again", "err", err)
-	l.pairing.Report(l.pairingID, fmt.Errorf("%w: %v", pairing.ErrEnrolFailed, err))
+	cause := pairing.ErrEnrolFailed
+	if certNameMismatch(err) {
+		cause = pairing.ErrCertName
+	}
+	l.log.Warn("the manager refused to enrol this device; it waits to be paired again", "cause", cause, "err", err)
+	l.endPairing(fmt.Errorf("%w: %v", cause, err))
+	return true
+}
+
+// pairingGiveUp decides, after a paired enrolment failed in a way that is
+// otherwise retried, whether to stop (review finding 3): when the user
+// cancelled, when the agent endpoint's certificate names another host (a
+// setting, not a passing fault), or when the enrolment's deadline passed.
+// Stopping returns the agent to awaiting pairing with the cause on the
+// page. False keeps retrying, and always for an enrolment by a configured
+// token.
+func (l *Loop) pairingGiveUp(err error) bool {
+	if l.pairingID == "" {
+		return false
+	}
+	var cause error
+	switch {
+	case l.pairing.Cancelled(l.pairingID):
+		l.log.Info("connecting this device was cancelled; it waits to be paired again")
+	case certNameMismatch(err):
+		cause = pairing.ErrCertName
+	case !l.now().Before(l.pairingDeadline):
+		cause = pairing.ErrAgentUnreachable
+	default:
+		return false
+	}
+	if cause != nil {
+		l.log.Warn("connecting this device failed; it waits to be paired again", "cause", cause, "err", err)
+		cause = fmt.Errorf("%w: %v", cause, err)
+	}
+	l.endPairing(cause)
+	return true
+}
+
+// certNameMismatch reports a TLS failure because the server certificate
+// names another host (x509.HostnameError's texts, which reach the loop
+// inside a transport error).
+func certNameMismatch(err error) bool {
+	msg := err.Error()
+	for _, s := range []string{"certificate is valid for", "certificate is not valid for any names", "doesn't contain any IP SANs"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// endPairing ends a paired enrolment that did not enrol: the request
+// reads why (nil keeps a cancelled one cancelled), the token and the
+// address are dropped, and the agent awaits pairing again.
+func (l *Loop) endPairing(cause error) {
+	l.pairing.Report(l.pairingID, cause)
 	l.pairingID = ""
 	l.cfg.EnrollToken = ""
 	l.setEndpoint("", "")
 	l.localMu.Lock()
 	l.paired = nil
 	l.localMu.Unlock()
-	return true
 }
 
 // pairingSetupFailed reports a local failure to the waiting page before

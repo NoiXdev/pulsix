@@ -231,6 +231,7 @@ type Loop struct {
 	handoffSet        bool
 	handoff           *pairing.HandoffServer
 	pairingID         string
+	pairingDeadline   time.Time
 	paired            *pairing.Record
 	pairingGraceUntil time.Time
 	endpointMu        sync.Mutex
@@ -511,7 +512,12 @@ func (l *Loop) Run(ctx context.Context) error {
 		case isEnrollUnreachable(err):
 			// Manager downtime or a network blip: transient, never an
 			// error exit — systemd owns crash recovery, the loop owns
-			// waiting out an unreachable manager.
+			// waiting out an unreachable manager. A paired enrolment
+			// gives up at its deadline instead (pairing_wiring.go).
+			if l.pairingGiveUp(err) {
+				backoffShift = 0
+				continue
+			}
 			d := l.jitteredBackoff(backoffShift)
 			backoffShift = nextBackoffShift(backoffShift)
 			l.log.WarnContext(ctx, "could not reach the manager to enroll; backing off",

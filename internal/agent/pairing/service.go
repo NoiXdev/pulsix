@@ -21,6 +21,11 @@ var (
 	ErrUnknownRequest = errors.New("no such pairing request")
 	// ErrEnrolFailed wraps the loop's enrolment failure for the page.
 	ErrEnrolFailed = errors.New("the manager refused to enrol this device")
+	// ErrAgentUnreachable: the agent endpoint did not answer until the
+	// enrolment's deadline (review finding 3).
+	ErrAgentUnreachable = errors.New("the manager's agent endpoint could not be reached")
+	// ErrCertName: the agent endpoint's certificate names another host.
+	ErrCertName = errors.New("the manager's certificate does not match its agent address")
 )
 
 // Pairer makes the two pairing calls (Client in production).
@@ -85,8 +90,10 @@ type Options struct {
 
 type request struct {
 	View
-	link    Link
-	created time.Time
+	link Link
+	// touched is when the request last changed; it expires requestTTL
+	// later, so the page can still say how it ended.
+	touched time.Time
 	// owner is the session that made the request (its secretKey); only
 	// that session sees and decides it.
 	owner string
@@ -178,7 +185,7 @@ func (s *Service) Submit(session, raw string) (string, error) {
 	if len(s.reqs) >= maxOpenRequests {
 		return "", ErrBusy
 	}
-	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, created: s.opts.Now(), owner: secretKey(session)}
+	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, touched: s.opts.Now(), owner: secretKey(session)}
 	s.wg.Add(1)
 	go s.preview(id, l)
 	return id, nil
@@ -199,6 +206,7 @@ func (s *Service) preview(id string, l Link) {
 	if !ok || r.Status != StatusPreviewing {
 		return
 	}
+	r.touched = s.opts.Now()
 	if err != nil {
 		r.Status, r.Err = StatusUnusable, err
 		return
@@ -218,7 +226,7 @@ func (s *Service) newID() (string, error) {
 func (s *Service) pruneLocked() {
 	now := s.opts.Now()
 	for id, r := range s.reqs {
-		if r.Status != StatusConnecting && now.Sub(r.created) >= requestTTL {
+		if r.Status != StatusConnecting && now.Sub(r.touched) >= requestTTL {
 			delete(s.reqs, id)
 		}
 	}
@@ -263,7 +271,7 @@ func (s *Service) Confirm(session, id string) error {
 	case s.busy:
 		return ErrBusy
 	}
-	r.Status, s.busy = StatusConnecting, true
+	r.Status, r.touched, s.busy = StatusConnecting, s.opts.Now(), true
 	s.wg.Add(1)
 	go s.exchange(r.ID, r.link, r.Info)
 	return nil
@@ -280,6 +288,11 @@ func (s *Service) exchange(id string, l Link, asked Info) {
 		s.Report(id, err)
 		return
 	}
+	if s.Cancelled(id) {
+		// The no came while the code was exchanged: nothing is enrolled.
+		s.Report(id, nil)
+		return
+	}
 	res := Result{ID: id, Token: ex.Token, Record: Record{
 		ManagerAddr: ex.AgentAddress, ServerName: ex.ServerName,
 		// The yes covered probing only if the question said so, and the
@@ -293,7 +306,9 @@ func (s *Service) exchange(id string, l Link, asked Info) {
 	}
 }
 
-// Cancel is the user's no.
+// Cancel is the user's no. While connecting it stops the enrolment at its
+// next attempt (the loop asks Cancelled); one that already succeeded
+// stays connected.
 func (s *Service) Cancel(session, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -301,14 +316,25 @@ func (s *Service) Cancel(session, id string) error {
 	if !ok {
 		return ErrUnknownRequest
 	}
-	if r.Status == StatusAsk || r.Status == StatusUnusable || r.Status == StatusPreviewing {
-		r.Status = StatusCancelled
+	switch r.Status {
+	case StatusAsk, StatusUnusable, StatusPreviewing, StatusConnecting:
+		r.Status, r.touched = StatusCancelled, s.opts.Now()
 	}
 	return nil
 }
 
-// Report records how a confirmed request ended: nil is connected, an
-// error failed (the loop wraps enrolment failures in ErrEnrolFailed).
+// Cancelled reports that the user withdrew a request.
+func (s *Service) Cancelled(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.reqs[id]
+	return ok && r.Status == StatusCancelled
+}
+
+// Report records how a confirmed request ended without an enrolment: nil
+// after a cancel, an error failed (the loop wraps enrolment failures in
+// ErrEnrolFailed, ErrAgentUnreachable or ErrCertName). Enrolled records
+// the success.
 func (s *Service) Report(id string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -317,12 +343,23 @@ func (s *Service) Report(id string, err error) {
 	if !ok {
 		return
 	}
-	if err == nil {
+	r.touched = s.opts.Now()
+	switch {
+	case r.Status == StatusCancelled && !errors.Is(err, errEnrolled):
+		// Withdrawn: it stays cancelled however the attempt ended.
+	case err == nil, errors.Is(err, errEnrolled):
 		r.Status, r.Err = StatusConnected, nil
-		return
+	default:
+		r.Status, r.Err = StatusFailed, err
 	}
-	r.Status, r.Err = StatusFailed, err
 }
+
+// errEnrolled is what Enrolled reports: the device is connected, even if
+// its user cancelled too late.
+var errEnrolled = errors.New("enrolled")
+
+// Enrolled records that a confirmed request's enrolment succeeded.
+func (s *Service) Enrolled(id string) { s.Report(id, errEnrolled) }
 
 // Close stops exchanges in flight and waits for them.
 func (s *Service) Close() {

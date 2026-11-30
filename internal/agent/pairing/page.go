@@ -68,6 +68,7 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <h1>{{.T.Checking}}</h1><p class="muted">{{.T.SelfRefresh}}</p>
 {{- else if eq .State "connecting"}}
 <h1>{{.T.Connecting}}</h1><p class="muted">{{.T.SelfRefresh}}</p>
+<div class="row"><form method="post" action="/pair/cancel"><input type="hidden" name="r" value="{{.ID}}"><button type="submit">{{.T.Cancel}}</button></form></div>
 {{- else if eq .State "connected"}}
 <h1>{{.T.ConnectedPre}}<bdi>{{.Info.DisplayName}}</bdi>{{.T.ConnectedPost}}</h1>
 {{- else if eq .State "failed"}}

@@ -41,6 +41,8 @@ type texts struct {
 	WhyBusy       string
 	WhyUnreached  string
 	WhyEnrol      string
+	WhyAgentPort  string
+	WhyCertName   string
 	WhyOther      string
 	Forbidden     string
 	NoAccess      string
@@ -77,6 +79,8 @@ var english = texts{
 	WhyBusy:       "Too many attempts. Wait a minute and try again.",
 	WhyUnreached:  "The server could not be reached. Check the network and try again.",
 	WhyEnrol:      "The server refused to connect this device. Start again from the connection page.",
+	WhyAgentPort:  "This device could not reach the server's agent connection. Ask your administrator to check that it is reachable from this network, then start again from the connection page.",
+	WhyCertName:   "The server's certificate does not match its agent address. Ask your administrator to check the server's settings, then start again from the connection page.",
 	WhyOther:      "Something went wrong. Start again from the connection page.",
 	Forbidden:     "This page is only available on this device.",
 	NoAccess:      "To connect this device, open the Pulsix Agent app in your Applications folder, or choose Connect this device on the connection page again. The app opens this page for the person logged in at this device.",
@@ -113,6 +117,8 @@ var german = texts{
 	WhyBusy:       "Zu viele Versuche. Warte eine Minute und versuche es dann erneut.",
 	WhyUnreached:  "Der Server war nicht erreichbar. Prüfe das Netzwerk und versuche es erneut.",
 	WhyEnrol:      "Der Server hat das Verbinden dieses Geräts abgelehnt. Fang auf der Verbindungsseite neu an.",
+	WhyAgentPort:  "Dieses Gerät hat die Agent-Verbindung des Servers nicht erreicht. Bitte deine Administration zu prüfen, ob sie aus diesem Netzwerk erreichbar ist, und fang dann auf der Verbindungsseite neu an.",
+	WhyCertName:   "Das Zertifikat des Servers passt nicht zu seiner Agent-Adresse. Bitte deine Administration, die Einstellungen des Servers zu prüfen, und fang dann auf der Verbindungsseite neu an.",
 	WhyOther:      "Etwas ist schiefgegangen. Fang auf der Verbindungsseite neu an.",
 	Forbidden:     "Diese Seite ist nur auf diesem Gerät erreichbar.",
 	NoAccess:      "Um dieses Gerät zu verbinden, öffne die App „Pulsix Agent“ im Ordner „Programme“ oder wähle auf der Verbindungsseite erneut „Dieses Gerät verbinden“. Die App öffnet diese Seite für die Person, die an diesem Gerät angemeldet ist.",
@@ -161,6 +167,10 @@ func (t texts) why(err error) string {
 		return t.WhyUnreached
 	case errors.Is(err, ErrEnrolFailed):
 		return t.WhyEnrol
+	case errors.Is(err, ErrAgentUnreachable):
+		return t.WhyAgentPort
+	case errors.Is(err, ErrCertName):
+		return t.WhyCertName
 	}
 	return t.WhyOther
 }

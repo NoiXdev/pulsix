@@ -367,3 +367,105 @@ func (f *fakeDialer) enrollDialCount() int {
 	defer f.mu.Unlock()
 	return f.enrollDials
 }
+
+// movableClock is a test clock the test moves while the loop runs.
+type movableClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *movableClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *movableClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// TestPairedEnrolmentGivesUp: a paired enrolment that cannot reach the
+// agent endpoint stops after its deadline, says so on the page and frees
+// pairing for the next try, without a restart (review finding 3).
+func TestPairedEnrolmentGivesUp(t *testing.T) {
+	lt := pairingLoopTest(t)
+	clock := &movableClock{now: time.Now()}
+	lt.setNow(clock.Now)
+	caInst := newTestCA(t)
+	lt.dialer.enrollConn = &fakeEnrollConn{respond: enrollResponder(caInst, nil, status.Error(codes.Unavailable, "connection refused"))}
+	l := lt.newPairingLoop(newFakeRollout(caInst, false))
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	session, id := confirmPairing(t, l)
+	waitFor(t, 2*time.Second, func() bool { return len(lt.dialer.enrollConn.recorded()) >= 2 })
+	if v, _ := l.pairing.Get(session, id); v.Status != pairing.StatusConnecting {
+		t.Fatalf("status before the deadline = %v", v.Status)
+	}
+	clock.advance(pairingEnrolTimeout)
+	waitFor(t, 2*time.Second, func() bool {
+		v, _ := l.pairing.Get(session, id)
+		return v.Status == pairing.StatusFailed && errors.Is(v.Err, pairing.ErrAgentUnreachable)
+	})
+	waitFor(t, 2*time.Second, func() bool { return l.managerAddr() == "" && l.pairing.Active() })
+	// A new pairing is possible at once.
+	secret, err := l.pairing.Grant(pairingLink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, id2, err := l.pairing.Redeem(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(s2, id2); return v.Status == pairing.StatusAsk })
+	if err := l.pairing.Confirm(s2, id2); err != nil {
+		t.Fatalf("the next pairing is blocked: %v", err)
+	}
+}
+
+// TestPairedEnrolmentCertificateNameFailsAtOnce: a certificate that names
+// another host is a setting, not a passing fault: no retries, and the page
+// says which.
+func TestPairedEnrolmentCertificateNameFailsAtOnce(t *testing.T) {
+	lt := pairingLoopTest(t)
+	caInst := newTestCA(t)
+	lt.dialer.enrollConn = &fakeEnrollConn{respond: enrollResponder(caInst, nil, status.Error(codes.Unavailable,
+		"connection error: desc = \"transport: authentication handshake failed: verify server certificate against the pinned CA: x509: certificate is valid for pulsix-manager, not paired.example\""))}
+	l := lt.newPairingLoop(newFakeRollout(caInst, false))
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	session, id := confirmPairing(t, l)
+	waitFor(t, 2*time.Second, func() bool {
+		v, _ := l.pairing.Get(session, id)
+		return v.Status == pairing.StatusFailed && errors.Is(v.Err, pairing.ErrCertName)
+	})
+	if n := len(lt.dialer.enrollConn.recorded()); n != 1 {
+		t.Fatalf("enrol attempts = %d, want 1", n)
+	}
+}
+
+// TestPairedEnrolmentCanBeCancelled: Cancel while connecting stops the
+// retries at the next attempt and frees pairing.
+func TestPairedEnrolmentCanBeCancelled(t *testing.T) {
+	lt := pairingLoopTest(t)
+	caInst := newTestCA(t)
+	lt.dialer.enrollConn = &fakeEnrollConn{respond: enrollResponder(caInst, nil, status.Error(codes.Unavailable, "connection refused"))}
+	l := lt.newPairingLoop(newFakeRollout(caInst, false))
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	session, id := confirmPairing(t, l)
+	waitFor(t, 2*time.Second, func() bool { return len(lt.dialer.enrollConn.recorded()) >= 1 })
+	if err := l.pairing.Cancel(session, id); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool { return l.managerAddr() == "" && l.pairing.Active() })
+	if v, _ := l.pairing.Get(session, id); v.Status != pairing.StatusCancelled {
+		t.Fatalf("status = %v", v.Status)
+	}
+	n := len(lt.dialer.enrollConn.recorded())
+	time.Sleep(50 * time.Millisecond)
+	if m := len(lt.dialer.enrollConn.recorded()); m != n {
+		t.Fatalf("still enrolling after the cancel: %d -> %d", n, m)
+	}
+}

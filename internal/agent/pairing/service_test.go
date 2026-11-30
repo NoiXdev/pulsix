@@ -303,11 +303,12 @@ func TestOpenRequestLimitIsAtomic(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	ok, busy := 0, 0
+	session := sess(t, s)
 	for i := 0; i < 3*maxOpenRequests; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := s.Submit(sess(t, s), goodLink)
+			_, err := s.Submit(session, goodLink)
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
