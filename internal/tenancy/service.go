@@ -38,6 +38,10 @@ var (
 	// account (backlog 7.74): for their own account they use Account
 	// security, like every other account action.
 	ErrNotOnOwnAccount = errors.New("not on own account")
+	// ErrExtraInRole refuses an extra permission the member's role already
+	// holds (backlog 3.137a, ruling R13): it would do nothing now and come
+	// alive on a later demotion. Wrapped with the permission and the role.
+	ErrExtraInRole = errors.New("already included in the member's role")
 )
 
 // maxOrgNameLength bounds an organization's display name.
@@ -103,6 +107,9 @@ type Member struct {
 	Role        Role
 	DisabledAt  *time.Time
 	CreatedAt   time.Time
+	// ExtraPermissions are the member's extra permissions on top of Role
+	// (backlog 3.137a), in name order; never nil.
+	ExtraPermissions []Permission
 }
 
 // User is the tenancy-service view of a user row — just enough to drive
@@ -149,9 +156,20 @@ type Store interface {
 	ListAllOrgs(ctx context.Context, actor uuid.UUID) ([]OrgOverview, error)
 	GetMembership(ctx context.Context, orgID, userID uuid.UUID) (Role, error)
 	AddMembership(ctx context.Context, orgID, userID uuid.UUID, role Role) error
-	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error
+	// UpdateMembershipRole also drops, in the same transaction, the
+	// member's extra permissions role holds, and returns them (R13).
+	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) (dropped []Permission, err error)
 	DeleteMembership(ctx context.Context, orgID, userID uuid.UUID) error
 	CountOwners(ctx context.Context, orgID uuid.UUID) (int, error)
+	// UpdateExtraPermissions locks userID's membership in orgID, hands its
+	// role and the extras it holds to decide, makes decide's answer the
+	// whole set, and returns what that granted and revoked and the stored
+	// set afterwards, all in one transaction: updates of one member
+	// serialize on the membership, so the last writer wins and each sees
+	// the one before. ErrNotFound when userID is not a member; decide's
+	// error writes nothing and comes back unchanged.
+	UpdateExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, decide func(role Role, held []Permission) ([]Permission, error)) (ExtraChange, error)
+	HasExtraPermission(ctx context.Context, orgID, userID uuid.UUID, perm Permission) (bool, error)
 	ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	CreateUser(ctx context.Context, u User) error
@@ -350,5 +368,12 @@ func (s *Service) MembershipOf(ctx context.Context, orgID, userID uuid.UUID) (Ro
 
 // ListMembers lists every member of orgID.
 func (s *Service) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error) {
-	return s.store.ListMembers(ctx, orgID)
+	members, err := s.store.ListMembers(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range members {
+		members[i].ExtraPermissions = grantableOnly(members[i].ExtraPermissions)
+	}
+	return members, nil
 }

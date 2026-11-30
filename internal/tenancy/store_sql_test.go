@@ -111,7 +111,7 @@ func TestSQLStoreMembershipLifecycle(t *testing.T) {
 	if err != nil || role != tenancy.RoleViewer {
 		t.Fatalf("GetMembership after add: %s, %v", role, err)
 	}
-	if err := store.UpdateMembershipRole(ctx, org.ID, uid, tenancy.RoleAdmin); err != nil {
+	if _, err := store.UpdateMembershipRole(ctx, org.ID, uid, tenancy.RoleAdmin); err != nil {
 		t.Fatalf("UpdateMembershipRole: %v", err)
 	}
 	role, err = store.GetMembership(ctx, org.ID, uid)
@@ -182,7 +182,7 @@ func TestSQLStoreUpdateMembershipRoleBlocksLastOwnerDemotion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := store.UpdateMembershipRole(ctx, org.ID, owner, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrNotFound) {
+	if _, err := store.UpdateMembershipRole(ctx, org.ID, owner, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrNotFound) {
 		t.Fatalf("demote sole owner: %v, want ErrNotFound (atomic guard refused it)", err)
 	}
 	role, err := store.GetMembership(ctx, org.ID, owner)
@@ -197,10 +197,10 @@ func TestSQLStoreUpdateMembershipRoleBlocksLastOwnerDemotion(t *testing.T) {
 	if err := store.AddMembership(ctx, org.ID, other, tenancy.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UpdateMembershipRole(ctx, org.ID, other, tenancy.RoleOwner); err != nil {
+	if _, err := store.UpdateMembershipRole(ctx, org.ID, other, tenancy.RoleOwner); err != nil {
 		t.Fatalf("grant owner to a second member: %v", err)
 	}
-	if err := store.UpdateMembershipRole(ctx, org.ID, owner, tenancy.RoleAdmin); err != nil {
+	if _, err := store.UpdateMembershipRole(ctx, org.ID, owner, tenancy.RoleAdmin); err != nil {
 		t.Fatalf("demote the original owner now that a second owner exists: %v", err)
 	}
 }
@@ -266,7 +266,7 @@ func TestSQLStoreConcurrentDemotionOfBothOwnersLeavesOneOwner(t *testing.T) {
 		go func(i int, actor uuid.UUID) {
 			defer wg.Done()
 			<-start
-			errs[i] = svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, actor, actor, tenancy.RoleAdmin)
+			_, errs[i] = svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, actor, actor, tenancy.RoleAdmin)
 		}(i, actor)
 	}
 	close(start)
@@ -587,7 +587,7 @@ func TestSQLStoreInviteNeedsItsIssuersAuthority(t *testing.T) {
 			}
 		}},
 		{"demoted", func(t *testing.T, issuer uuid.UUID) {
-			if err := store.UpdateMembershipRole(ctx, org.ID, issuer, tenancy.RoleOperator); err != nil {
+			if _, err := store.UpdateMembershipRole(ctx, org.ID, issuer, tenancy.RoleOperator); err != nil {
 				t.Fatal(err)
 			}
 		}},

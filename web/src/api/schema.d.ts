@@ -2589,6 +2589,23 @@ export interface paths {
         patch: operations["changeMemberRole"];
         trace?: never;
     };
+    "/api/v1/orgs/{org}/members/{userId}/extra-permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org members by user ID extra permissions */
+        put: operations["setMemberExtraPermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/monitoring-groups": {
         parameters: {
             query?: never;
@@ -7158,8 +7175,27 @@ export interface components {
             disabled_at?: string;
             display_name: string;
             email: string;
+            extra_permissions: "devices.approve"[];
             role: string;
             user_id: string;
+        };
+        MemberExtrasInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/MemberExtrasInputBody.json
+             */
+            readonly $schema?: string;
+            extra_permissions: "devices.approve"[];
+        };
+        MemberExtrasOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/MemberExtrasOutputBody.json
+             */
+            readonly $schema?: string;
+            extra_permissions: "devices.approve"[];
         };
         MemberListOutputBody: {
             /**
@@ -17541,6 +17577,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setMemberExtraPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberExtrasInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberExtrasOutputBody"];
                 };
             };
             /** @description Error */

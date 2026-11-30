@@ -56,6 +56,10 @@ func TestRoleMatrix(t *testing.T) {
 		// Agents are part of operating a host, not of running the
 		// platform: a viewer sees which hosts report, an operator
 		// enrolls and revokes them.
+		// Approving devices (backlog 3.137) sits at hosts.write's bar:
+		// whoever may change hosts by role may approve one.
+		{tenancy.RoleViewer, tenancy.PermDevicesApprove, false},
+		{tenancy.RoleOperator, tenancy.PermDevicesApprove, true},
 		{tenancy.RoleViewer, tenancy.PermAgentsRead, true},
 		{tenancy.RoleViewer, tenancy.PermAgentsWrite, false},
 		{tenancy.RoleOperator, tenancy.PermAgentsWrite, true},

@@ -225,7 +225,7 @@ func TestAssistantPersonalTokenFollowsMembership(t *testing.T) {
 		t.Fatalf("operator: %v", names)
 	}
 	scoped := db.WithOrgScope(context.Background(), a)
-	if err := f.s.Deps.Tenancy.ChangeRole(scoped, a, tenancy.RoleOwner, f.owner, f.user, tenancy.RoleViewer); err != nil {
+	if _, err := f.s.Deps.Tenancy.ChangeRole(scoped, a, tenancy.RoleOwner, f.owner, f.user, tenancy.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
 	if names := mcpTools(t, mcpConnect(t, f.s, path, tok)); names["request_run"] || !names["get_job_log"] {
@@ -257,7 +257,7 @@ func TestAssistantOrgTokenToolsFollowLoweredMembership(t *testing.T) {
 	if names := mcpTools(t, mcpConnect(t, f.s, "/api/mcp", tok)); !names["request_run"] {
 		t.Fatalf("operator: %v", names)
 	}
-	if err := f.s.Deps.Tenancy.ChangeRole(db.WithOrgScope(context.Background(), a), a, tenancy.RoleOwner, f.owner, f.user, tenancy.RoleViewer); err != nil {
+	if _, err := f.s.Deps.Tenancy.ChangeRole(db.WithOrgScope(context.Background(), a), a, tenancy.RoleOwner, f.owner, f.user, tenancy.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
 	cs := mcpConnect(t, f.s, "/api/mcp", tok)

@@ -63,6 +63,12 @@ const (
 	PermAgentsRead  Permission = "agents.read"
 	PermAgentsWrite Permission = "agents.write"
 
+	// PermDevicesApprove approves or rejects a device that enrolled through
+	// a rollout link and waits for approval (backlog 3.137, spec
+	// 2026-11-28 agent rollout link, goal 7). It is the first permission a
+	// member can hold as an extra on top of their role (extras.go).
+	PermDevicesApprove Permission = "devices.approve"
+
 	// Monitoring checks (v0.3b-1, spec docs/superpowers/specs/2026-09-27-
 	// v0.3b-checks-design.md, "API and permissions"): the check
 	// definitions, the monitoring groups that bind them to sets of hosts,
@@ -141,6 +147,10 @@ var matrix = map[Permission]Role{
 	// admin-only.
 	PermAgentsRead:  RoleViewer,
 	PermAgentsWrite: RoleOperator,
+	// Approving a waiting device admits it as a host, so it sits at
+	// hosts.write's bar: whoever may change hosts by role may approve
+	// one, and a member below that bar needs the extra permission.
+	PermDevicesApprove: RoleOperator,
 	// Checks (v0.3b-1) mirror agents for the same reason: what is
 	// measured on a host, and the graphs that come out of it, are part of
 	// operating that host — a viewer reads them, an operator changes

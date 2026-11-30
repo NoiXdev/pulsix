@@ -5,7 +5,12 @@ SELECT * FROM organizations WHERE id = $1;
 UPDATE organizations SET name = $2 WHERE id = $1 RETURNING *;
 
 -- name: ListMembers :many
-SELECT u.id AS user_id, u.email, u.display_name, m.role, u.disabled_at, m.created_at
+-- extra_permissions is the member's extra permissions (backlog 3.137a), in
+-- name order, empty when there are none.
+SELECT u.id AS user_id, u.email, u.display_name, m.role, u.disabled_at, m.created_at,
+       COALESCE((SELECT array_agg(p.permission ORDER BY p.permission)
+                 FROM org_member_permissions p
+                 WHERE p.org_id = m.org_id AND p.user_id = m.user_id), '{}')::text[] AS extra_permissions
 FROM org_memberships m JOIN users u ON u.id = m.user_id
 WHERE m.org_id = $1 ORDER BY m.created_at;
 
@@ -199,3 +204,51 @@ DELETE FROM invites WHERE id = $1 AND org_id = $2;
 -- without a pulsix.org_id binding, which the org_isolation_bypass policy
 -- of invites allows across organizations.
 DELETE FROM invites WHERE accepted_at IS NULL AND expires_at < @expired_before::timestamptz;
+
+-- name: ReplaceMemberPermissions :many
+-- Makes @permissions the member's whole set of extra permissions (backlog
+-- 3.137a) in one statement and returns what changed: 'revoked' rows for the
+-- names it deleted, 'granted' rows for the names it inserted. Computing the
+-- difference from the write itself keeps the audit event true under
+-- concurrent writes. An insert for someone who is not a member fails on the
+-- membership foreign key.
+WITH revoked AS (
+  DELETE FROM org_member_permissions AS p
+  WHERE p.org_id = @org_id AND p.user_id = @user_id
+    AND NOT (p.permission = ANY (@permissions::text[]))
+  RETURNING p.permission
+), granted AS (
+  INSERT INTO org_member_permissions (org_id, user_id, permission)
+  SELECT @org_id, @user_id, unnest(@permissions::text[])
+  ON CONFLICT (org_id, user_id, permission) DO NOTHING
+  RETURNING permission
+)
+SELECT 'revoked'::text AS change, permission FROM revoked
+UNION ALL
+SELECT 'granted'::text AS change, permission FROM granted
+ORDER BY change, permission;
+
+-- name: ListMemberPermissions :many
+SELECT permission FROM org_member_permissions
+WHERE org_id = $1 AND user_id = $2
+ORDER BY permission;
+
+-- name: HasMemberPermission :one
+SELECT EXISTS (
+  SELECT 1 FROM org_member_permissions
+  WHERE org_id = $1 AND user_id = $2 AND permission = $3
+);
+
+-- name: LockMembershipRole :one
+-- The member's role, with their membership row locked until the
+-- transaction ends: extra-permission updates of one member serialize on it
+-- (backlog 3.137a), and so do they with a role change of that member.
+SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE;
+
+-- name: DeleteMemberPermissions :many
+-- Drops the named extra permissions of a member and returns the ones it
+-- dropped: on a role change, the ones the new role already holds (backlog
+-- 3.137a, ruling R13).
+DELETE FROM org_member_permissions
+WHERE org_id = @org_id AND user_id = @user_id AND permission = ANY (@permissions::text[])
+RETURNING permission;

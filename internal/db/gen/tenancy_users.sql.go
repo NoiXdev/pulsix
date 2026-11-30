@@ -42,6 +42,41 @@ func (q *Queries) DeleteInvite(ctx context.Context, arg DeleteInviteParams) erro
 	return err
 }
 
+const deleteMemberPermissions = `-- name: DeleteMemberPermissions :many
+DELETE FROM org_member_permissions
+WHERE org_id = $1 AND user_id = $2 AND permission = ANY ($3::text[])
+RETURNING permission
+`
+
+type DeleteMemberPermissionsParams struct {
+	OrgID       uuid.UUID `json:"org_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Permissions []string  `json:"permissions"`
+}
+
+// Drops the named extra permissions of a member and returns the ones it
+// dropped: on a role change, the ones the new role already holds (backlog
+// 3.137a, ruling R13).
+func (q *Queries) DeleteMemberPermissions(ctx context.Context, arg DeleteMemberPermissionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteMemberPermissions, arg.OrgID, arg.UserID, arg.Permissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var permission string
+		if err := rows.Scan(&permission); err != nil {
+			return nil, err
+		}
+		items = append(items, permission)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteMembership = `-- name: DeleteMembership :execrows
 DELETE FROM org_memberships AS m
 WHERE m.org_id = $1 AND m.user_id = $2
@@ -142,6 +177,26 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Organi
 	return i, err
 }
 
+const hasMemberPermission = `-- name: HasMemberPermission :one
+SELECT EXISTS (
+  SELECT 1 FROM org_member_permissions
+  WHERE org_id = $1 AND user_id = $2 AND permission = $3
+)
+`
+
+type HasMemberPermissionParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	Permission string    `json:"permission"`
+}
+
+func (q *Queries) HasMemberPermission(ctx context.Context, arg HasMemberPermissionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasMemberPermission, arg.OrgID, arg.UserID, arg.Permission)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertInvite = `-- name: InsertInvite :exec
 INSERT INTO invites (id, org_id, email, role, token_hash, invited_by, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -170,21 +225,58 @@ func (q *Queries) InsertInvite(ctx context.Context, arg InsertInviteParams) erro
 	return err
 }
 
+const listMemberPermissions = `-- name: ListMemberPermissions :many
+SELECT permission FROM org_member_permissions
+WHERE org_id = $1 AND user_id = $2
+ORDER BY permission
+`
+
+type ListMemberPermissionsParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) ListMemberPermissions(ctx context.Context, arg ListMemberPermissionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listMemberPermissions, arg.OrgID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var permission string
+		if err := rows.Scan(&permission); err != nil {
+			return nil, err
+		}
+		items = append(items, permission)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMembers = `-- name: ListMembers :many
-SELECT u.id AS user_id, u.email, u.display_name, m.role, u.disabled_at, m.created_at
+SELECT u.id AS user_id, u.email, u.display_name, m.role, u.disabled_at, m.created_at,
+       COALESCE((SELECT array_agg(p.permission ORDER BY p.permission)
+                 FROM org_member_permissions p
+                 WHERE p.org_id = m.org_id AND p.user_id = m.user_id), '{}')::text[] AS extra_permissions
 FROM org_memberships m JOIN users u ON u.id = m.user_id
 WHERE m.org_id = $1 ORDER BY m.created_at
 `
 
 type ListMembersRow struct {
-	UserID      uuid.UUID          `json:"user_id"`
-	Email       string             `json:"email"`
-	DisplayName string             `json:"display_name"`
-	Role        OrgRole            `json:"role"`
-	DisabledAt  pgtype.Timestamptz `json:"disabled_at"`
-	CreatedAt   time.Time          `json:"created_at"`
+	UserID           uuid.UUID          `json:"user_id"`
+	Email            string             `json:"email"`
+	DisplayName      string             `json:"display_name"`
+	Role             OrgRole            `json:"role"`
+	DisabledAt       pgtype.Timestamptz `json:"disabled_at"`
+	CreatedAt        time.Time          `json:"created_at"`
+	ExtraPermissions []string           `json:"extra_permissions"`
 }
 
+// extra_permissions is the member's extra permissions (backlog 3.137a), in
+// name order, empty when there are none.
 func (q *Queries) ListMembers(ctx context.Context, orgID uuid.UUID) ([]ListMembersRow, error) {
 	rows, err := q.db.Query(ctx, listMembers, orgID)
 	if err != nil {
@@ -201,6 +293,7 @@ func (q *Queries) ListMembers(ctx context.Context, orgID uuid.UUID) ([]ListMembe
 			&i.Role,
 			&i.DisabledAt,
 			&i.CreatedAt,
+			&i.ExtraPermissions,
 		); err != nil {
 			return nil, err
 		}
@@ -275,6 +368,25 @@ func (q *Queries) ListPendingInvites(ctx context.Context, arg ListPendingInvites
 	return items, nil
 }
 
+const lockMembershipRole = `-- name: LockMembershipRole :one
+SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE
+`
+
+type LockMembershipRoleParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// The member's role, with their membership row locked until the
+// transaction ends: extra-permission updates of one member serialize on it
+// (backlog 3.137a), and so do they with a role change of that member.
+func (q *Queries) LockMembershipRole(ctx context.Context, arg LockMembershipRoleParams) (OrgRole, error) {
+	row := q.db.QueryRow(ctx, lockMembershipRole, arg.OrgID, arg.UserID)
+	var role OrgRole
+	err := row.Scan(&role)
+	return role, err
+}
+
 const peekInvite = `-- name: PeekInvite :one
 SELECT i.id, i.org_id, i.email, i.role, i.token_hash, i.invited_by, i.expires_at, i.accepted_at, i.created_at FROM invites AS i
 WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.expires_at > $2::timestamptz
@@ -310,6 +422,61 @@ func (q *Queries) PeekInvite(ctx context.Context, arg PeekInviteParams) (Invite,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const replaceMemberPermissions = `-- name: ReplaceMemberPermissions :many
+WITH revoked AS (
+  DELETE FROM org_member_permissions AS p
+  WHERE p.org_id = $1 AND p.user_id = $2
+    AND NOT (p.permission = ANY ($3::text[]))
+  RETURNING p.permission
+), granted AS (
+  INSERT INTO org_member_permissions (org_id, user_id, permission)
+  SELECT $1, $2, unnest($3::text[])
+  ON CONFLICT (org_id, user_id, permission) DO NOTHING
+  RETURNING permission
+)
+SELECT 'revoked'::text AS change, permission FROM revoked
+UNION ALL
+SELECT 'granted'::text AS change, permission FROM granted
+ORDER BY change, permission
+`
+
+type ReplaceMemberPermissionsParams struct {
+	OrgID       uuid.UUID `json:"org_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	Permissions []string  `json:"permissions"`
+}
+
+type ReplaceMemberPermissionsRow struct {
+	Change     string `json:"change"`
+	Permission string `json:"permission"`
+}
+
+// Makes @permissions the member's whole set of extra permissions (backlog
+// 3.137a) in one statement and returns what changed: 'revoked' rows for the
+// names it deleted, 'granted' rows for the names it inserted. Computing the
+// difference from the write itself keeps the audit event true under
+// concurrent writes. An insert for someone who is not a member fails on the
+// membership foreign key.
+func (q *Queries) ReplaceMemberPermissions(ctx context.Context, arg ReplaceMemberPermissionsParams) ([]ReplaceMemberPermissionsRow, error) {
+	rows, err := q.db.Query(ctx, replaceMemberPermissions, arg.OrgID, arg.UserID, arg.Permissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReplaceMemberPermissionsRow
+	for rows.Next() {
+		var i ReplaceMemberPermissionsRow
+		if err := rows.Scan(&i.Change, &i.Permission); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const restoreInvite = `-- name: RestoreInvite :exec

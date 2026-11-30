@@ -821,6 +821,13 @@ type OrgJobSetting struct {
 	UpdatedAt              time.Time `json:"updated_at"`
 }
 
+type OrgMemberPermission struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	UserID     uuid.UUID `json:"user_id"`
+	Permission string    `json:"permission"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 type OrgMembership struct {
 	OrgID     uuid.UUID `json:"org_id"`
 	UserID    uuid.UUID `json:"user_id"`

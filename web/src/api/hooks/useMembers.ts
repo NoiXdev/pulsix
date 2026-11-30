@@ -1,5 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../client.ts';
+import type { components } from '../schema.d.ts';
+
+type ExtraPermissions = components['schemas']['MemberExtrasInputBody']['extra_permissions'];
 
 export function useMembers(org: string) {
   return useQuery({
@@ -70,6 +73,22 @@ export function useChangeMemberRole(org: string) {
       void qc.invalidateQueries({ queryKey: ['members', org] });
       void qc.invalidateQueries({ queryKey: ['invites', org] });
     },
+  });
+}
+
+/** useSetMemberExtras replaces a member's extra permissions (backlog
+ * 3.137a); an empty list removes them all. */
+export function useSetMemberExtras(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, extras }: { userId: string; extras: ExtraPermissions }) =>
+      unwrap(
+        api.PUT('/api/v1/orgs/{org}/members/{userId}/extra-permissions', {
+          params: { path: { org, userId } },
+          body: { extra_permissions: extras },
+        }),
+      ),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['members', org] }),
   });
 }
 
