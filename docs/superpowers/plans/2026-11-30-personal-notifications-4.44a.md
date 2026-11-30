@@ -83,3 +83,10 @@
 
 ## Task 8: docs
 - Backlog 4.44a done, 1.12a done (pointer), 4.44 note; `docs/upgrades.md` (00156, `recorded_at`, defaults, skew). Commit `docs: backlog 4.44a done`.
+
+## Notes from the build
+- **R2 amended:** the seed moved from the migration to manager start after the backup round trip failed on it (see R2).
+- **R10 detail:** 3.137b's batching (at once, then at most every 15 min) applies while an announcement period is open, which needs a device channel setting; without one every device scan with new devices (at most every 10 s) queues one personal notice, and R12's burst summary folds them.
+- **R20 (new) The bell's list carries the counts too,** so opening it refreshes the badge without a second request; the unread route is the only poll.
+- `ui/segmented.tsx` gained an optional `accessibleLabel`, so the per-row on/off/inherit groups have distinct accessible names while the visible legend stays the kind ("In app").
+- `api.Document`'s stub deps name the two new services, or the generated client would miss the routes.
