@@ -66,6 +66,8 @@ func TestCertReloaderPicksUpARenewal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now()
+	r.now = func() time.Time { return now }
 	if cn := leafCN(t, r); cn != "one.example" {
 		t.Fatalf("cn = %q", cn)
 	}
@@ -73,6 +75,11 @@ func TestCertReloaderPicksUpARenewal(t *testing.T) {
 		t.Fatal("TLS below 1.2 allowed")
 	}
 	writePair(t, dir, "two.example", time.Now())
+	// Within the check interval the files are not looked at again.
+	if cn := leafCN(t, r); cn != "one.example" {
+		t.Fatalf("within the check interval cn = %q", cn)
+	}
+	now = now.Add(CertCheckInterval)
 	if cn := leafCN(t, r); cn != "two.example" {
 		t.Fatalf("after renewal cn = %q", cn)
 	}
@@ -83,8 +90,16 @@ func TestCertReloaderPicksUpARenewal(t *testing.T) {
 	if err := os.Chtimes(keyFile, time.Now().Add(time.Minute), time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
+	now = now.Add(CertCheckInterval)
 	if cn := leafCN(t, r); cn != "two.example" {
 		t.Fatalf("after a broken renewal cn = %q", cn)
+	}
+	// The broken pair is not parsed again until a file changes.
+	loads := r.loads
+	now = now.Add(CertCheckInterval)
+	leafCN(t, r)
+	if r.loads != loads {
+		t.Fatalf("a broken pair was parsed again: %d loads, want %d", r.loads, loads)
 	}
 }
 

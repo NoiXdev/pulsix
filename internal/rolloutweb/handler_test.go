@@ -303,3 +303,19 @@ func TestRolloutPageOffersASignedInstaller(t *testing.T) {
 		t.Fatalf("unsigned arch = %d", rec.Code)
 	}
 }
+
+// TestHSTSOnlyOverTLS: the listener that terminates TLS pins it; plain
+// HTTP (a proxy in front, or loopback development) gets no HSTS header
+// (fix round 1, finding 8).
+func TestHSTSOnlyOverTLS(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	if got := do(t, h, "GET", "/rollout/l/x", "").Header().Get("Strict-Transport-Security"); got != "" {
+		t.Fatalf("plain HTTP HSTS = %q", got)
+	}
+	req := httptest.NewRequest("GET", "https://r.example/rollout/l/x", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Strict-Transport-Security"); !strings.HasPrefix(got, "max-age=31536000") {
+		t.Fatalf("TLS HSTS = %q", got)
+	}
+}

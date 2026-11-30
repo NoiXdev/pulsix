@@ -8,25 +8,45 @@ import (
 	"time"
 )
 
+// CertCheckInterval is how often, at most, a handshake looks at the
+// certificate files again (fix round 1, finding 8): the stat calls stay
+// off almost every handshake of a public port.
+const CertCheckInterval = 5 * time.Second
+
 // CertReloader serves the rollout listener's certificate from its files
 // (PULSIX_ROLLOUT_TLS_CERT and _KEY) and reads them again when either
-// file's modification time changes, so a renewed certificate is picked up
-// without a restart. A renewal that cannot be read keeps the certificate
-// served before it.
+// file's modification time changed, at most every CertCheckInterval, so a
+// renewed certificate is picked up without a restart. A renewal that
+// cannot be read keeps the certificate served before it, and is not parsed
+// again until one of the files changes once more (a half-written renewal
+// costs one parse, not one per handshake).
 type CertReloader struct {
 	certFile, keyFile string
+	now               func() time.Time
 	mu                sync.Mutex
 	cert              *tls.Certificate
-	certMod, keyMod   time.Time
+	// certMod and keyMod are the modification times last tried, loaded
+	// or not; checked is when the files were last looked at.
+	certMod, keyMod time.Time
+	checked         time.Time
+	// loads counts the parses, for the tests.
+	loads int
 }
 
 // NewCertReloader loads the pair once; a pair that cannot be loaded is an
 // error, so the manager refuses to start with it.
 func NewCertReloader(certFile, keyFile string) (*CertReloader, error) {
-	r := &CertReloader{certFile: certFile, keyFile: keyFile}
-	if err := r.reload(); err != nil {
+	r := &CertReloader{certFile: certFile, keyFile: keyFile, now: time.Now}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cm, km, err := r.mods()
+	if err != nil {
 		return nil, err
 	}
+	if err := r.load(cm, km); err != nil {
+		return nil, err
+	}
+	r.checked = r.now()
 	return r, nil
 }
 
@@ -40,28 +60,28 @@ func (r *CertReloader) TLSConfig() *tls.Config {
 func (r *CertReloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.changed() {
-		_ = r.reloadLocked() // a broken renewal keeps the served certificate
+	now := r.now()
+	if now.Sub(r.checked) < CertCheckInterval {
+		return r.cert, nil
+	}
+	r.checked = now
+	cm, km, err := r.mods()
+	if err == nil && (!cm.Equal(r.certMod) || !km.Equal(r.keyMod)) {
+		_ = r.load(cm, km) // a broken renewal keeps the served certificate
 	}
 	return r.cert, nil
 }
 
-func (r *CertReloader) reload() error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.reloadLocked()
-}
-
-func (r *CertReloader) reloadLocked() error {
-	cm, km, err := r.mods()
-	if err != nil {
-		return err
-	}
+// load parses the pair and records the modification times it tried, so a
+// failed pair is not tried again until a file changes.
+func (r *CertReloader) load(certMod, keyMod time.Time) error {
+	r.certMod, r.keyMod = certMod, keyMod
+	r.loads++
 	cert, err := tls.LoadX509KeyPair(r.certFile, r.keyFile)
 	if err != nil {
 		return fmt.Errorf("load the rollout listener's certificate: %w", err)
 	}
-	r.cert, r.certMod, r.keyMod = &cert, cm, km
+	r.cert = &cert
 	return nil
 }
 
@@ -75,9 +95,4 @@ func (r *CertReloader) mods() (cert, key time.Time, err error) {
 		return time.Time{}, time.Time{}, fmt.Errorf("read PULSIX_ROLLOUT_TLS_KEY: %w", err)
 	}
 	return ci.ModTime(), ki.ModTime(), nil
-}
-
-func (r *CertReloader) changed() bool {
-	cm, km, err := r.mods()
-	return err == nil && (!cm.Equal(r.certMod) || !km.Equal(r.keyMod))
 }
