@@ -3055,7 +3055,11 @@ does not know it ignores it.
   certificate name when it differs, whether its user agreed to probing other hosts).
   Removing the identity files makes it wait to be paired again; removing only
   `pairing.json` stops it with a configuration error, because the identity no longer
-  says where to connect. A paired agent probes other hosts only with that recorded yes,
+  says where to connect. **A paired agent whose certificate expired** (a notebook offline
+  longer than the certificate's lifetime) also waits to be paired again after its next
+  restart, by whichever organization's link its user confirms; its pairing page names
+  the organization it was connected to before. Delete the device's old host in Pulsix
+  once it is connected again. A paired agent probes other hosts only with that recorded yes,
   whatever the manager assigns.
 - **The pairing page** listens on `127.0.0.1:8742` only while an agent waits to be paired
   (and two minutes after), unless `agent.yaml` has its own `status_page`, which then

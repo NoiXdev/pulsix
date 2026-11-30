@@ -117,6 +117,9 @@ type Service struct {
 	grants     map[string]grant
 	sessions   map[string]time.Time
 	grantTimes []time.Time
+	// previous names the organization an earlier, lapsed pairing
+	// connected to ("" for none).
+	previous string
 }
 
 // New builds the service, inactive until SetActive(true).
@@ -145,6 +148,22 @@ func (s *Service) SetActive(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.active = on
+}
+
+// SetPrevious names the organization a lapsed earlier pairing connected
+// this device to (its certificate expired); the page says so before the
+// device is paired again (plan R20).
+func (s *Service) SetPrevious(displayName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.previous = CleanDisplayName(displayName)
+}
+
+// Previous is what SetPrevious recorded.
+func (s *Service) Previous() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.previous
 }
 
 // Active reports whether the agent awaits pairing.

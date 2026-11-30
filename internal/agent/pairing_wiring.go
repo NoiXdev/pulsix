@@ -104,7 +104,13 @@ func (l *Loop) restorePairing(id *Identity) error {
 	case rec == nil && valid:
 		return fmt.Errorf("%w: an agent identity exists in %s but no manager address: set %s, or remove the identity files to pair again",
 			ErrSetupFailed, l.cfg.DataDir, envManagerAddr)
-	case rec == nil || !valid:
+	case rec == nil:
+		return nil
+	case !valid:
+		// Its certificate lapsed: it waits to be paired again, and the
+		// page names where it was connected (plan R20).
+		l.log.Warn("this device's earlier connection has expired; it waits to be paired again", "previous", rec.DisplayName)
+		l.pairing.SetPrevious(rec.DisplayName)
 		return nil
 	}
 	l.usePairing(*rec)

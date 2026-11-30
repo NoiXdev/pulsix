@@ -469,3 +469,21 @@ func TestPairedEnrolmentCanBeCancelled(t *testing.T) {
 		t.Fatalf("still enrolling after the cancel: %d -> %d", n, m)
 	}
 }
+
+// TestExpiredPairedAgentWaitsAgain: a paired agent whose certificate
+// expired waits to be paired again after a restart, and its page names
+// the organization it was connected to (review finding 10; plan R20).
+func TestExpiredPairedAgentWaitsAgain(t *testing.T) {
+	lt := pairingLoopTest(t)
+	lt.withExpiredIdentity()
+	if err := pairing.SaveRecord(lt.dir, pairing.Record{ManagerAddr: "paired.example:8444", DisplayName: "Old Corp"}); err != nil {
+		t.Fatal(err)
+	}
+	l := lt.newPairingLoop(&fakeRollout{})
+	cancel, done := runLoop(t, l)
+	defer stopLoop(t, cancel, done)
+	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() })
+	if l.managerAddr() != "" || l.pairing.Previous() != "Old Corp" {
+		t.Fatalf("manager %q, previous %q", l.managerAddr(), l.pairing.Previous())
+	}
+}

@@ -46,6 +46,8 @@ type texts struct {
 	WhyOther      string
 	Forbidden     string
 	NoAccess      string
+	PreviousPre   string
+	PreviousPost  string
 }
 
 var english = texts{
@@ -83,6 +85,8 @@ var english = texts{
 	WhyCertName:   "The server's certificate does not match its agent address. Ask your administrator to check the server's settings, then start again from the connection page.",
 	WhyOther:      "Something went wrong. Start again from the connection page.",
 	Forbidden:     "This page is only available on this device.",
+	PreviousPre:   "This device was connected to ",
+	PreviousPost:  " before. That connection has expired, so the device can be connected again.",
 	NoAccess:      "To connect this device, open the Pulsix Agent app in your Applications folder, or choose Connect this device on the connection page again. The app opens this page for the person logged in at this device.",
 }
 
@@ -121,6 +125,8 @@ var german = texts{
 	WhyCertName:   "Das Zertifikat des Servers passt nicht zu seiner Agent-Adresse. Bitte deine Administration, die Einstellungen des Servers zu prüfen, und fang dann auf der Verbindungsseite neu an.",
 	WhyOther:      "Etwas ist schiefgegangen. Fang auf der Verbindungsseite neu an.",
 	Forbidden:     "Diese Seite ist nur auf diesem Gerät erreichbar.",
+	PreviousPre:   "Dieses Gerät war zuvor mit ",
+	PreviousPost:  " verbunden. Diese Verbindung ist abgelaufen, daher kann das Gerät erneut verbunden werden.",
 	NoAccess:      "Um dieses Gerät zu verbinden, öffne die App „Pulsix Agent“ im Ordner „Programme“ oder wähle auf der Verbindungsseite erneut „Dieses Gerät verbinden“. Die App öffnet diese Seite für die Person, die an diesem Gerät angemeldet ist.",
 }
 

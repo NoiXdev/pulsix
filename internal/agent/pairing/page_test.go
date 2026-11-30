@@ -228,3 +228,22 @@ func TestWhyNamesTheCause(t *testing.T) {
 		}
 	}
 }
+
+// TestPairPageNamesThePreviousConnection: an agent whose earlier pairing
+// lapsed (its certificate expired) says so before it is paired again
+// (review finding 10).
+func TestPairPageNamesThePreviousConnection(t *testing.T) {
+	s, _ := newTestService(t, &fakePairer{info: acmeInfo(false)})
+	s.SetPrevious("Old \u202eCorp")
+	h := sessionHandler(t, s)
+	for _, path := range []string{"/pair"} {
+		body := pageDo(t, h, "GET", path, nil).Body.String()
+		if !strings.Contains(body, "was connected to <bdi>Old Corp</bdi> before") {
+			t.Fatalf("%s lacks the hint:\n%s", path, body)
+		}
+	}
+	id, _ := submitSettled(t, s, goodLink)
+	if body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String(); !strings.Contains(body, "<bdi>Old Corp</bdi>") {
+		t.Fatalf("question lacks the hint:\n%s", body)
+	}
+}

@@ -46,6 +46,8 @@ type pageView struct {
 	Why     string
 	Refresh int
 	Invalid bool
+	// Previous names a lapsed earlier pairing's organization.
+	Previous string
 }
 
 var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
@@ -53,13 +55,14 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <meta name="referrer" content="no-referrer">{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
 <title>{{.T.Title}}</title><style nonce="{{.Nonce}}">` + pageStyles + `</style></head><body><main><div class="card">
 {{- if eq .State "paste"}}
-<h1>{{.T.Title}}</h1><p class="muted">{{.T.PasteBody}}</p>
+<h1>{{.T.Title}}</h1>{{template "previous" .}}<p class="muted">{{.T.PasteBody}}</p>
 {{if .Invalid}}<p class="warn">{{.T.InvalidLink}}</p>{{end}}
 <form method="post" action="/pair"><textarea name="link" aria-label="{{.T.PasteLabel}}" required autofocus spellcheck="false"></textarea>
 <div class="row"><button class="primary" type="submit">{{.T.Continue}}</button></div></form>
 {{- else if eq .State "ask"}}
 <h1>{{.T.QuestionPre}}<bdi>{{.Info.DisplayName}}</bdi>{{.T.QuestionMid}}<bdi>{{.Info.ManagerHost}}</bdi>{{.T.QuestionPost}}</h1>
 {{if .Info.ProbingAllowed}}<p><strong>{{.T.ProbingLine}}</strong></p>{{end}}
+{{template "previous" .}}
 {{if .Detail}}<p class="muted">{{.T.AgentDetail}}<bdi>{{.Info.AgentAddress}}</bdi>.</p>{{end}}
 <p class="muted">{{.T.NothingYet}}</p>
 <div class="row"><form method="post" action="/pair/confirm"><input type="hidden" name="r" value="{{.ID}}"><button class="primary" type="submit">{{.T.Connect}}</button></form>
@@ -87,6 +90,7 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <h1>{{.T.Title}}</h1><p>{{.T.Enrolled}}</p>
 {{- end}}
 </div></main></body></html>
+{{define "previous"}}{{if .Previous}}<p class="warn">{{.T.PreviousPre}}<bdi>{{.Previous}}</bdi>{{.T.PreviousPost}}</p>{{end}}{{end}}
 `))
 
 // Handler serves the pairing page under /pair (plan R4, R5). It answers
@@ -292,6 +296,7 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, v p
 	_, _ = rand.Read(nb[:])
 	v.Nonce = base64.RawURLEncoding.EncodeToString(nb[:])
 	v.T = textsFor(r)
+	v.Previous = s.Previous()
 	var buf bytes.Buffer
 	if err := pageTmpl.Execute(&buf, v); err != nil {
 		s.opts.Log.Warn("the pairing page could not be rendered", "err", err)
