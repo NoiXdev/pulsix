@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router';
 import { ToastProvider } from '../../../ui/toast.tsx';
+import { I18nProvider } from '../../../i18n/I18nProvider.tsx';
 import { mockApi, type MockRequest } from '../../../test/mockApi.ts';
 import { pickOption } from '../../../test/pickOption.ts';
 import { pressStart } from '../../../test/runStart.ts';
@@ -16,7 +17,7 @@ const tpl = (id: string, name: string, over: Record<string, unknown> = {}) => ({
 const A = tpl('a', 'alpha', { follow_ups: [{ template_id: 'b', template_name: 'beta', position: 0 }] });
 const PLAIN = tpl('p', 'plain');
 
-function renderDialog(template: Template, onClose = () => undefined) {
+function renderDialog(template: Template, onClose = () => undefined, locale: 'en' | 'de' = 'en') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const rootRoute = createRootRoute();
   const orgRoute = createRoute({
@@ -35,11 +36,13 @@ function renderDialog(template: Template, onClose = () => undefined) {
     history: createMemoryHistory({ initialEntries: ['/o/acme'] }),
   });
   render(
-    <QueryClientProvider client={qc}>
-      <ToastProvider>
-        <RouterProvider router={router} />
-      </ToastProvider>
-    </QueryClientProvider>,
+    <I18nProvider locale={locale}>
+      <QueryClientProvider client={qc}>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </QueryClientProvider>
+    </I18nProvider>,
   );
   return router;
 }
@@ -148,5 +151,15 @@ describe('RunTemplateConfirmDialog', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
     await screen.findByText('RUN VIEW');
     expect(posts).toHaveLength(1);
+  });
+
+  it('speaks German', async () => {
+    setup();
+    renderDialog(A, undefined, 'de');
+    const dialog = await screen.findByRole('dialog', { name: 'alpha starten?' });
+    expect(within(dialog).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Als Probelauf starten' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Lauf starten' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Ein Probelauf startet keine Folgeläufe.')).toBeInTheDocument();
   });
 });

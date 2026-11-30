@@ -37,22 +37,22 @@
 
 ## Task 1: Server — template run and retry with check_mode
 **Files:** `internal/jobs/service.go` (`RetryFailedInto`: check overrides allowed, validated by `checkRunRequest`, no follow-ups copied), its test; `internal/api/job_handlers.go` (bodies, `runDryRunOverrides` helper, audit), `internal/api/run_dry_run_test.go` (new).
-- [ ] Tests first: jobs `TestRetryFailedIntoCheckMode` (job row check_mode, no follow-ups copied); API `TestTemplateRunDryRun`, `TestTemplateRunDryRunRefusals`, `TestRetryFailedDryRun`. Commit `feat(jobs,api): start a template run or a retry as a dry run`.
+- [x] Tests first: jobs `TestRetryFailedIntoCheckMode` (job row check_mode, no follow-ups copied); API `TestTemplateRunDryRun`, `TestTemplateRunDryRunRefusals`, `TestRetryFailedDryRun`. Commit `feat(jobs,api): start a template run or a retry as a dry run`.
 
 ## Task 2: Server — schedule and collected trigger dry runs
 **Files:** `internal/schedules/service.go` (`DryRunNow`), test; `internal/triggers/settle_fire.go` (`DryRunPending`), test; `internal/api/schedule_handlers.go`, `trigger_pending_handlers.go`, tests in `run_dry_run_test.go`.
-- [ ] Tests first: `TestScheduleDryRun` (check-mode manual job, schedule's limit/vars, no schedule run recorded, permission), `TestTriggerPendingDryRun` (pending row and deliveries unchanged, job check_mode, repo sync 422, viewer 403). Commit `feat(schedules,triggers,api): dry-run a schedule and a collected trigger run`.
+- [x] Tests first: `TestScheduleDryRun` (check-mode manual job, schedule's limit/vars, no schedule run recorded, permission), `TestTriggerPendingDryRun` (pending row and deliveries unchanged, job check_mode, repo sync 422, viewer 403). Commit `feat(schedules,triggers,api): dry-run a schedule and a collected trigger run`.
 
 ## Task 3: OpenAPI client
-- [ ] `web/scripts/api-gen.sh`; hooks take `checkMode` (`useRunTemplateById`, `useRetryFailedJobs`) and new `useDryRunScheduleNow`, `useDryRunPendingTrigger`. Commit `feat(web): api hooks for dry-run starts`.
+- [x] `web/scripts/api-gen.sh`; hooks take `checkMode` (`useRunTemplateById`, `useRetryFailedJobs`) and new `useDryRunScheduleNow`, `useDryRunPendingTrigger`. Commit `feat(web): api hooks for dry-run starts`.
 
 ## Task 4: SPA — shared parts and template starts
 **Files:** `web/src/ui/run-start.tsx` (+test), `web/src/features/runs/start/{RunTemplateStartForm.tsx,RunTemplateConfirmDialog.tsx,RunStartDialog.tsx}` (+tests), `useRunTemplate.tsx`, `RunPlaybookButton.tsx`, `RunTemplateDialog.tsx`; remove `RunWithFollowUpsDialog.tsx`; i18n `runs.start.*` en/de.
-- [ ] Tests: dialog buttons and focus; template confirm: run / dry run / cancel / enrol hosts line / follow-ups; playbook Run…; host Run template…; templates list and header. Commit `feat(web): confirm every template run and offer a dry run`.
+- [x] Tests: dialog buttons and focus; template confirm: run / dry run / cancel / enrol hosts line / follow-ups; playbook Run…; host Run template…; templates list and header. Commit `feat(web): confirm every template run and offer a dry run`.
 
 ## Task 5: SPA — retry, schedule, trigger, ad-hoc
 **Files:** `RunSidebar.tsx`, `ScheduleEditor.tsx`, `PendingRun.tsx`, `AdhocDialog.tsx`, tests, i18n.
-- [ ] Tests per entry point (run / dry / cancel; repo-sync trigger hides dry run with its reason; ad-hoc shows the note). Commit `feat(web): confirm retries, schedule and trigger starts with a dry-run choice`.
+- [x] Tests per entry point (run / dry / cancel; repo-sync trigger hides dry run with its reason; ad-hoc shows the note). Commit `feat(web): confirm retries, schedule and trigger starts with a dry-run choice`.
 
 ## Task 6: Docs
-- [ ] Backlog 2.150 → done; `docs/upgrades.md` note (new body fields refused by older managers; new routes 404 there). Commit `docs: backlog 2.150 done`.
+- [x] Backlog 2.150 → done; `docs/upgrades.md` note (new body fields refused by older managers; new routes 404 there). Commit `docs: backlog 2.150 done`.

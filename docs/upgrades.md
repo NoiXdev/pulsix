@@ -1522,6 +1522,18 @@ a definition it creates; it has no conversion routes. A conversion made by a new
 row that is a projection, which an older manager already handles. A downgrade in place keeps
 working: the column and the index are harmless to an older manager.
 
+Confirming every run start and dry runs from every start (backlog 2.150) add no migration and no
+proto change. API additions, all additive: optional `check_mode` and `diff` on
+`POST …/job-templates/{id}/run` and `POST …/jobs/{id}/retry-failed`, and two routes,
+`POST …/schedules/{id}/dry-run` and `POST …/triggers/{id}/pending/dry-run` (`{diff}`). Every such
+dry run is an ordinary manual check-mode run (3.126), so the claim and the worker rules of 3.126
+apply unchanged: an older worker never gets one. **Skew:** an older manager still running during a
+rolling upgrade refuses `check_mode` and `diff` on the two existing routes with 422 (their bodies
+refuse unknown fields) and answers the two new paths with 404 or 405, so a dry run sent to it fails
+instead of running for real; that is why the schedule and the collected trigger run have their own
+paths rather than a body on their body-less start routes, which an older manager would ignore. An
+older SPA (a tab opened before the upgrade) starts runs without asking, as before.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2748,6 +2760,13 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
+  a template (from the templates list, the template page, the playbook page or a host), Retry
+  failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that
+  shows what will run and offers Start run, Start as dry run and Cancel; nothing starts on one
+  click any more. A dry run starts no follow-ups and enrols no agent; a schedule's dry run is
+  not one of its runs, and a trigger's leaves the collected run waiting. The separate "Enrol
+  agents" question is gone: the hosts a run enrols are a line of the same dialog.
 - **A repository can be made shared, and a shared one organization-only (backlog 2.149,
   migration 00149):** an instance admin turns an organization's own repository into a shared
   repository without repointing its templates, schedules, triggers or run history, and gives a
