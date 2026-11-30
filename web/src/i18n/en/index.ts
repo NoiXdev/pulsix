@@ -15,6 +15,7 @@ import { enFleet } from './fleet.ts';
 import { enHosts } from './hosts.ts';
 import { enInbox } from './inbox.ts';
 import { enNotifyDefaults } from './notifyDefaults.ts';
+import { enPush } from './push.ts';
 import { enInstance } from './instance.ts';
 import { enInventory } from './inventory.ts';
 import { enLanguage } from './language.ts';
@@ -74,6 +75,7 @@ export const en = {
   hosts: enHosts,
   inbox: enInbox,
   notifyDefaults: enNotifyDefaults,
+  push: enPush,
   instance: enInstance,
   inventory: enInventory,
   language: enLanguage,

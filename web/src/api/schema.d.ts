@@ -631,6 +631,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/notification-pushes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me notification pushes */
+        get: operations["listNotificationPushes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/notification-settings": {
         parameters: {
             query?: never;
@@ -729,6 +746,91 @@ export interface paths {
         /** Put API v1 auth me preferences */
         put: operations["setPreferences"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me push */
+        get: operations["getPushStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/push/browsers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 auth me push browsers */
+        post: operations["registerPushBrowser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/push/browsers/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 auth me push browsers confirm */
+        post: operations["confirmPushBrowser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/push/browsers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete API v1 auth me push browsers by ID */
+        delete: operations["removePushBrowser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/push/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 auth me push test */
+        post: operations["testPush"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5694,6 +5796,19 @@ export interface components {
             code?: string;
             recovery_code?: string;
         };
+        ConfirmPushBrowserBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/ConfirmPushBrowserBody.json
+             */
+            readonly $schema?: string;
+            /** @description keys.auth, base64url */
+            auth: string;
+            endpoint: string;
+            /** @description keys.p256dh, base64url */
+            p256dh: string;
+        };
         Connection: {
             bastion_source: string;
             bastions?: string[] | null;
@@ -8584,6 +8699,33 @@ export interface components {
             /** @description The newest mails first */
             mails: components["schemas"]["PersonalMailDTO"][] | null;
         };
+        PersonalPushDTO: {
+            browser: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: uuid */
+            id: string;
+            org_name: string;
+            /** @enum {string} */
+            status: "pending" | "sent" | "failed" | "skipped" | "cancelled";
+            system: string;
+            /** @description The notification's line as sent, or as it would be sent now; empty for a skipped push */
+            text: string;
+        };
+        PersonalPushesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PersonalPushesOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The newest first */
+            pushes: components["schemas"]["PersonalPushDTO"][] | null;
+        };
         PersonalTokenCreateInputBody: {
             /**
              * Format: uri
@@ -9148,6 +9290,56 @@ export interface components {
             reported_at: string;
             reported_by: string;
         };
+        PushBrowserDTO: {
+            /** @description The browser's name, empty when unknown */
+            browser: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            last_delivered_at?: string;
+            /** @description The operating system's name, empty when unknown */
+            system: string;
+            /** @description Turned on, or last confirmed, by the session making this request */
+            this_session: boolean;
+            /** @description The latest attempt for this browser could not reach its push service */
+            unreachable: boolean;
+        };
+        PushStatusOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PushStatusOutputBody.json
+             */
+            readonly $schema?: string;
+            browsers: components["schemas"]["PushBrowserDTO"][] | null;
+            /** @description False while browser notifications are turned off on this installation */
+            enabled: boolean;
+            /** @description The installation's push key (base64url), the browser's applicationServerKey */
+            public_key?: string;
+            /** @description The latest attempt for one of the person's browsers could not reach its push service */
+            unreachable: boolean;
+        };
+        PushTestOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PushTestOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            delivered: number;
+            /** Format: int64 */
+            failed: number;
+            /**
+             * Format: int64
+             * @description Browsers whose push service no longer knew them, now removed
+             */
+            removed: number;
+            /** @description At least one push service could not be reached */
+            unreachable: boolean;
+        };
         RateLimit: {
             /** Format: int64 */
             count: number;
@@ -9167,6 +9359,19 @@ export interface components {
              */
             readonly $schema?: string;
             recovery_codes: string[] | null;
+        };
+        RegisterPushBrowserBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RegisterPushBrowserBody.json
+             */
+            readonly $schema?: string;
+            /** @description keys.auth, base64url */
+            auth: string;
+            endpoint: string;
+            /** @description keys.p256dh, base64url */
+            p256dh: string;
         };
         RenewInputBody: {
             /**
@@ -12931,6 +13136,35 @@ export interface operations {
             };
         };
     };
+    listNotificationPushes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalPushesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-auth-me-notification-settings": {
         parameters: {
             query?: never;
@@ -13171,6 +13405,163 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreferencesBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPushStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatusOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    registerPushBrowser: {
+        parameters: {
+            query?: never;
+            header?: {
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPushBrowserBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatusOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    confirmPushBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmPushBrowserBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatusOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removePushBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatusOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testPush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushTestOutputBody"];
                 };
             };
             /** @description Error */

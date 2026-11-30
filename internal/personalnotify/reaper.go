@@ -26,6 +26,10 @@ const (
 	ledgerKeep = 2 * Lookback
 	// queueKeep is how long a queued notice may wait.
 	queueKeep = 24 * time.Hour
+	// BrowserConfirmKeep is how long a browser keeps its push
+	// notifications without a page load confirming it (4.44c fix round 1,
+	// F7): nobody signs in there any more.
+	BrowserConfirmKeep = 30 * 24 * time.Hour
 )
 
 // ReaperLocker is the advisory-lock port (schedule.AdvisoryLocker); nil
@@ -106,6 +110,12 @@ func (r *Reaper) Sweep(ctx context.Context) error {
 	}
 	if _, err := r.q.ReapPersonalMails(ctx, now.Add(-Retention)); err != nil {
 		return fmt.Errorf("reap the mail log: %w", err)
+	}
+	if _, err := r.q.ReapPersonalPushes(ctx, now.Add(-Retention)); err != nil {
+		return fmt.Errorf("reap the push log: %w", err)
+	}
+	if _, err := r.q.ReapUnconfirmedPushSubscriptions(ctx, now.Add(-BrowserConfirmKeep)); err != nil {
+		return fmt.Errorf("reap unconfirmed browsers: %w", err)
 	}
 	return nil
 }

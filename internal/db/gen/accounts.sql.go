@@ -627,8 +627,12 @@ func (q *Queries) ResetTokenOwner(ctx context.Context, tokenHash []byte) (uuid.U
 }
 
 const revokeUserSessionsExcept = `-- name: RevokeUserSessionsExcept :exec
-UPDATE sessions SET revoked_at = now()
-WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL
+WITH browsers AS (
+  DELETE FROM push_subscriptions b
+  WHERE b.user_id = $1 AND b.session_id IS DISTINCT FROM $2::uuid
+)
+UPDATE sessions s SET revoked_at = now()
+WHERE s.user_id = $1 AND s.id <> $2 AND s.revoked_at IS NULL
 `
 
 type RevokeUserSessionsExceptParams struct {
@@ -637,7 +641,9 @@ type RevokeUserSessionsExceptParams struct {
 }
 
 // Ends every live session of the user but one (the caller's own). API
-// tokens are not sessions and stay as they are.
+// tokens are not sessions and stay as they are. The user's browser push
+// subscriptions go with them, except the kept session's (backlog 4.44c
+// R6: "sign out other sessions").
 func (q *Queries) RevokeUserSessionsExcept(ctx context.Context, arg RevokeUserSessionsExceptParams) error {
 	_, err := q.db.Exec(ctx, revokeUserSessionsExcept, arg.UserID, arg.KeepID)
 	return err

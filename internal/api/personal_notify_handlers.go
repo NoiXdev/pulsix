@@ -131,6 +131,9 @@ func registerPersonalNotifyRoutes(hapi huma.API, deps Deps) {
 	if deps.PersonalMails != nil {
 		registerPersonalMailRoutes(hapi, deps)
 	}
+	if deps.PersonalPushes != nil {
+		registerPushRoutes(hapi, deps)
+	}
 }
 
 // PersonalMailDTO is one line of the person's own mail log (backlog

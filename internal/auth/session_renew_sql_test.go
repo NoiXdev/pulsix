@@ -213,3 +213,35 @@ func TestRenewSessionAndSecondFactorResetSerialise(t *testing.T) {
 		t.Fatalf("live sessions after the reset = %d, want 0", n)
 	}
 }
+
+// TestRenewSessionMovesTheBrowsers: a browser subscribed to push under the
+// old session follows the renewal, so signing out of the new session
+// removes it (backlog 4.44c R6).
+func TestRenewSessionMovesTheBrowsers(t *testing.T) {
+	w := newResetWorld(t)
+	uid := w.seedAccount(t, "renew-push@example.test")
+	oldID, _ := w.openSession(t, uid)
+	if _, err := w.d.Pool().Exec(ctx, `INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth)
+		VALUES ($1, $2, $3, 'https://push.example.test/renew', decode(repeat('04', 65), 'hex'), decode(repeat('01', 16), 'hex'))`,
+		uuid.Must(uuid.NewV7()), uid, oldID); err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := w.enrol.RenewSession(ctx, uid, oldID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bound uuid.UUID
+	if err := w.d.Pool().QueryRow(ctx, `SELECT session_id FROM push_subscriptions WHERE user_id = $1`, uid).Scan(&bound); err != nil {
+		t.Fatal(err)
+	}
+	if bound != renewed.ID {
+		t.Fatalf("browser bound to %s, want the renewed session %s", bound, renewed.ID)
+	}
+	if err := w.sessions.Revoke(ctx, renewed.ID); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := w.d.Pool().QueryRow(ctx, `SELECT count(*) FROM push_subscriptions WHERE user_id = $1`, uid).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d browsers after signing out, %v", n, err)
+	}
+}

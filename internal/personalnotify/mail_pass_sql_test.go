@@ -35,7 +35,7 @@ func mailWorld(t *testing.T, slug string) (*world, *mailReady) {
 // setKind writes one of user's cells of any kind at the person layer.
 func (w *world) setKind(t *testing.T, user uuid.UUID, e notifyprefs.Event, k notifyprefs.Kind, v notifyprefs.Value) {
 	t.Helper()
-	svc := notifyprefs.NewService(notifyprefs.NewSQLStore(w.d), notifyprefs.KindInApp, notifyprefs.KindEmail)
+	svc := notifyprefs.NewService(notifyprefs.NewSQLStore(w.d), notifyprefs.KindInApp, notifyprefs.KindEmail, notifyprefs.KindPush)
 	if err := svc.SetCell(bg, user, notifyprefs.Scope{Layer: notifyprefs.LayerUser}, notifyprefs.Cell{Event: e, Kind: k}, v); err != nil {
 		t.Fatal(err)
 	}

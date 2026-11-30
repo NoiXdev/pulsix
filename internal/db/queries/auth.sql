@@ -156,7 +156,11 @@ SELECT id FROM users WHERE id = $1 FOR KEY SHARE;
 SELECT id FROM users WHERE id = $1 FOR UPDATE;
 
 -- name: RevokeSession :exec
-UPDATE sessions SET revoked_at = now() WHERE id = $1;
+-- Signing out (and the screen lock's sign-out) also removes the browser
+-- push subscriptions the session registered or last confirmed (backlog
+-- 4.44c R6), in the same statement.
+WITH browsers AS (DELETE FROM push_subscriptions b WHERE b.session_id = $1)
+UPDATE sessions s SET revoked_at = now() WHERE s.id = $1;
 
 -- name: RevokeReplacedSession :execrows
 -- Ends the session a renewal replaces (backlog 3.94), and only while it is

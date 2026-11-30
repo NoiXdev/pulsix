@@ -156,6 +156,26 @@ type Policy struct {
 	// because an NSP is indistinguishable from ordinary global space
 	// without being told (backlog 2.76).
 	nat64 []netip.Prefix
+	// private refuses the private ranges too (WithPrivateBlocked).
+	private bool
+}
+
+// privateRanges are refused by a policy WithPrivateBlocked: RFC 1918,
+// shared address space (RFC 6598) and unique local IPv6 addresses.
+func privateRanges() []netip.Prefix {
+	return []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("fc00::/7"),
+	}
+}
+
+// WithPrivateBlocked returns p refusing the private ranges as well, for a
+// destination a person rather than an administrator names (browser push
+// endpoints, backlog 4.44c R10). The allowlist still re-admits them.
+func (p Policy) WithPrivateBlocked() Policy {
+	p.private = true
+	return p
 }
 
 // NewPolicy returns a Policy whose allowlist (PULSIX_NOTIFY_ALLOW_CIDRS)
@@ -199,6 +219,13 @@ func (p Policy) Check(a netip.Addr) error {
 	for _, b := range blockedRanges() {
 		if b.prefix.Contains(a) {
 			return fmt.Errorf("%w: %s is %s (allow it with PULSIX_NOTIFY_ALLOW_CIDRS)", ErrBlocked, a, b.reason)
+		}
+	}
+	if p.private {
+		for _, pre := range privateRanges() {
+			if pre.Contains(a) {
+				return fmt.Errorf("%w: %s is private (allow it with PULSIX_NOTIFY_ALLOW_CIDRS)", ErrBlocked, a)
+			}
 		}
 	}
 	if embedded, ok := p.embedded(a); ok {

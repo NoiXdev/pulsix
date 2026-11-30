@@ -43,6 +43,7 @@ export function OrgNotificationDefaultsPage() {
         doc={defaults.data}
         allowInherit
         emailHint={d.org.emailHint}
+        pushHint={d.org.pushHint}
         canWrite={canWrite}
         saving={save.isPending}
         footer={canWrite ? undefined : <ReadOnlyNote>{d.org.readOnly}</ReadOnlyNote>}

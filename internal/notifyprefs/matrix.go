@@ -72,8 +72,8 @@ func Allowed(e Event, role tenancy.Role, extras []tenancy.Permission) bool {
 // Kind is a column of the matrix: a delivery kind.
 type Kind string
 
-// The columns. In app (4.44a) and e-mail (4.44b) are delivered; push is
-// stored and resolved but not available yet (4.44a R4).
+// The columns: in app (4.44a), e-mail (4.44b) and browser push (4.44c;
+// not available while PULSIX_PUSH=off).
 const (
 	KindInApp Kind = "in_app"
 	KindEmail Kind = "email"

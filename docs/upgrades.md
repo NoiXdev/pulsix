@@ -1700,6 +1700,62 @@ audited as `updateNotificationDefault`) and `GET`/`PUT /api/v1/admin/settings/no
 never reads the table under an organization's scope. A downgrade in place leaves the policy
 harmless.
 
+Personal notifications, plan 3 (backlog 4.44c: browser push) add migration 00159 and no proto
+change. It adds:
+- `push_installation`: one row holding the installation's push key pair, with the private key
+  sealed with the master key.
+- `push_subscriptions`: the person's browsers, with when a page load last confirmed each one
+  and when an attempt last could not reach its push service. It has no organization, so
+  row-level security hides every row from an organization's scope.
+- `personal_notify_pushes`: the per-browser push queue and the person's push log, with the RLS
+  pair and membership and browser cascades.
+
+All three tables are in a backup.
+
+**Key pair.** The first manager to start after the upgrade creates the key pair (`INSERT … ON
+CONFLICT DO NOTHING`); every manager then reads the stored pair back. If the stored pair cannot
+be opened at start (the master key changed, or the database was copied under another one), the
+manager logs an error, replaces the pair and deletes every browser subscription, because those
+are bound to the old key. Everyone has to turn browser notifications on again. A manager running
+with a wrong master key never gets this far: the CA's sealed key fails earlier at start.
+
+**Sessions.** The session revocation queries (`RevokeSession`, `RevokeUserSessionsExcept`,
+`RevokeSessionsForUser`) now also delete the matching browser subscriptions in the same
+statement, and a session renewal moves them to the new session. The personal reaper removes a
+browser that no page load has confirmed for 30 days.
+
+**New settings.**
+- `PULSIX_PUSH` (default `on`; `off`, `0` or `false` turns browser push off for the
+  installation).
+- `PULSIX_PUSH_EXTRA_HOSTS` (push services a browser may use beside the browsers' own:
+  `fcm.googleapis.com`, `*.push.apple.com`, `updates.push.services.mozilla.com`,
+  `*.notify.windows.com`; port 443 only).
+
+**Sending.** A new loop on every manager sends due pushes every 5 s through the outbound client.
+Private ranges are refused unless `PULSIX_NOTIFY_ALLOW_CIDRS` lists them. Endpoint URLs never
+appear in logs or stored errors. Turning a browser on and the test are each limited to 10 per
+minute per person on each manager.
+
+**API additions** (session only, unaudited):
+- `GET /api/v1/auth/me/push`
+- `POST /api/v1/auth/me/push/browsers`
+- `POST …/push/browsers/confirm` (the endpoint and the browser's keys)
+- `DELETE …/push/browsers/{id}`
+- `POST …/push/test`
+- `GET /api/v1/auth/me/notification-pushes`
+
+The settings documents (the person's and both defaults pages) gain the `push` column as
+available.
+
+**SPA.** It adds `/push-worker.js` (a service worker scoped to `/push-worker/`, which controls no
+page) and `/manifest.json`.
+
+**Skew.** An older manager ignores the tables: it neither queues nor sends pushes and does not
+remove browsers when it ends sessions. During a rolling upgrade, a sign-out handled by an older
+manager therefore leaves that browser subscribed until the person removes it, signs in and out
+on a newer manager, or the 30-day reaper removes it. A downgrade in place leaves the tables
+unused.
+
 Personal notifications, plan 2 (backlog 4.44b: e-mail to the person) add migration 00158 and
 no proto change. It adds `personal_notify_mails` (one row per personal mail: the queue the mail
 dispatcher claims from and the person's own delivery log; RLS pair, membership cascade, in a
@@ -1962,6 +2018,15 @@ file turned the page on.
     other programs by absolute paths in system locations.
   - **ZFS:** a program found only in an unsafe place is reported as an error rather than as
     "no ZFS".
+- **Browser notifications can be turned on (backlog 4.44c, migration 00159):** My account >
+  Notifications shows a Browser column and a Browser notifications card. Nothing reaches anyone
+  until a person turns a browser on; from then on that browser gets run requests, devices and
+  critical alerts by default (the installation's existing defaults). It needs HTTPS and, on
+  iPhone and iPad, Pulsix added to the home screen. The manager needs outgoing HTTPS to the
+  browsers' push services (others only through `PULSIX_PUSH_EXTRA_HOSTS`); a person's card
+  says so when their browser's service cannot be reached. Signing out removes that browser's
+  notifications, and a browser not used for 30 days is removed. Set `PULSIX_PUSH=off` on
+  installations without internet access.
 - **Personal e-mail can be turned on (backlog 4.44b, migration 00158):** My account >
   Notifications shows an E-mail column. It is off for everyone after the upgrade; a person who
   turns a cell on gets a short mail (names only, a link, and a footer link back to the

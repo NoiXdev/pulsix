@@ -596,9 +596,13 @@ func (q *Queries) RevokeReplacedSession(ctx context.Context, arg RevokeReplacedS
 }
 
 const revokeSession = `-- name: RevokeSession :exec
-UPDATE sessions SET revoked_at = now() WHERE id = $1
+WITH browsers AS (DELETE FROM push_subscriptions b WHERE b.session_id = $1)
+UPDATE sessions s SET revoked_at = now() WHERE s.id = $1
 `
 
+// Signing out (and the screen lock's sign-out) also removes the browser
+// push subscriptions the session registered or last confirmed (backlog
+// 4.44c R6), in the same statement.
 func (q *Queries) RevokeSession(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeSession, id)
 	return err

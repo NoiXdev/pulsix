@@ -113,6 +113,22 @@ describe('OrgNotificationDefaultsPage', () => {
     expect(within(mail).getByRole('radio', { name: 'Inherit' })).toBeChecked();
   });
 
+  it('shows the browser column when push is available, with its hint (backlog 4.44c)', async () => {
+    setup('admin', {
+      kinds: [
+        { kind: 'in_app', available: true, ready: true },
+        { kind: 'email', available: false, ready: false },
+        { kind: 'push', available: true, ready: true },
+      ],
+      events: DOC.events,
+      cells: DOC.cells.flatMap((c) => [c, cell(c.event, 'inherit', c.event === 'alert_critical', 'installation', 'push')]),
+    });
+    expect(await screen.findByTestId('push-default-hint')).toHaveTextContent('reaches every member who turned browser notifications on');
+    expect(screen.queryByTestId('email-default-hint')).toBeNull();
+    expect(screen.getByTestId('resolves-alert_critical-push')).toHaveTextContent('Browser: On · default of this installation');
+    expect(screen.getByRole('group', { name: 'Browser: Run failed' })).toBeInTheDocument();
+  });
+
   it('shows an error when the organization cannot be read', async () => {
     mockApi({
       'GET /api/v1/orgs/acme': () => new Response(JSON.stringify({ detail: 'not a member' }), { status: 403, headers: { 'Content-Type': 'application/json' } }),

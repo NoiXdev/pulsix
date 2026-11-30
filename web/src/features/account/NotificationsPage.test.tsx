@@ -164,4 +164,33 @@ describe('NotificationsPage', () => {
     expect(rows[2]).toHaveTextContent('Not sent');
     expect(rows[3]).toHaveTextContent('Cancelled');
   });
+
+  it('shows the browser column, the browsers card and the recent browser notifications when push is available (backlog 4.44c)', async () => {
+    mockApi({
+      'GET /api/v1/auth/me/notification-settings': {
+        kinds: [
+          { kind: 'in_app', available: true, ready: true },
+          { kind: 'email', available: false, ready: false },
+          { kind: 'push', available: true, ready: true },
+        ],
+        person: {
+          events: ['alert_critical'],
+          cells: [cell('alert_critical', 'inherit', true, 'installation'), cell('alert_critical', 'inherit', true, 'installation', { kind: 'push' })],
+        },
+        orgs: [{ id: 'org-1', slug: 'acme', name: 'Acme', scope: { events: [], cells: [] }, groups: [] }],
+      },
+      'GET /api/v1/auth/me/push': { enabled: true, public_key: 'AA', unreachable: false, browsers: [] },
+      'GET /api/v1/auth/me/notification-pushes': {
+        pushes: [
+          { id: 'p-1', org_name: 'Acme', event: 'alert_critical', text: 'Critical: cpu on web-1', browser: 'Firefox', system: 'Linux', status: 'sent', created_at: '2026-11-30T10:00:00Z' },
+        ],
+      },
+    });
+    renderRoutes([{ path: '/notifications', component: NotificationsPage }], '/o/acme/notifications');
+    expect(await screen.findByRole('group', { name: 'Browser: Alert opened or worse: critical' })).toBeInTheDocument();
+    expect(await screen.findByText('Browser notifications are not turned on in any browser yet.')).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'Recent browser notifications' });
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Acme: Critical: cpu on web-1');
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Firefox on Linux');
+  });
 });

@@ -32,6 +32,7 @@ import (
 	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/auth"
 	"github.com/noixdev/pulsix/internal/backup"
+	"github.com/noixdev/pulsix/internal/browserpush"
 	"github.com/noixdev/pulsix/internal/ca"
 	"github.com/noixdev/pulsix/internal/calendar"
 	"github.com/noixdev/pulsix/internal/chain"
@@ -79,6 +80,7 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
 	"github.com/noixdev/pulsix/internal/virt"
+	"github.com/noixdev/pulsix/internal/webpush"
 	"github.com/noixdev/pulsix/internal/workers"
 )
 
@@ -793,7 +795,34 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// The installation defaults are written at start where missing (not by
 	// the migration, which a restore would collide with); a failure leaves
 	// the built-in defaults, equal to them.
-	notifyPrefsSvc := notifyprefs.NewService(notifyprefs.NewSQLStore(appDB), notifyprefs.KindInApp, notifyprefs.KindEmail)
+	// Browser push (backlog 4.44c): on unless PULSIX_PUSH=off. The key
+	// pair is the installation's, created by the first manager to start
+	// and sealed with the master key; a pair that does not open here (a
+	// restore under another master key) is replaced, dropping every
+	// browser subscription bound to the old one.
+	// Push endpoints are named by people, so private ranges are refused
+	// too (R10).
+	var pushSvc *browserpush.Service
+	var pushSender *browserpush.Sender
+	notifyKinds := []notifyprefs.Kind{notifyprefs.KindInApp, notifyprefs.KindEmail}
+	if cfg.Push {
+		// A pair that no longer opens (the master key changed) is replaced
+		// and every browser subscription dropped (fix round 1, F8).
+		pushKeys, err := browserpush.EnsureKeys(ctx, browserpush.NewSQLStore(appDB), box, rand.Reader, slog.Default())
+		if err != nil {
+			slog.ErrorContext(ctx, "browser push stays off on this manager: its key pair is unusable", "err", err)
+		} else {
+			// Only the browsers' push services, and those the installation
+			// adds, on port 443 (F2).
+			pushHosts := browserpush.NewHosts(cfg.PushExtraHosts...)
+			pushClient := webpush.NewClient(outbound.NewClient(outbound.NewPolicy(cfg.NotifyAllowCIDRs, cfg.NotifyNAT64Prefixes).WithPrivateBlocked(),
+				outbound.DefaultTimeout, nil), pushKeys, cfg.Origin(), time.Now)
+			pushSender = browserpush.NewSender(pushClient, browserpush.NewSQLStore(appDB), slog.Default()).OnlyTo(pushHosts)
+			pushSvc = browserpush.NewService(browserpush.NewSQLStore(appDB), pushSender, pushHosts, pushKeys.PublicKey(), cfg.PublicURL, nil, nil)
+			notifyKinds = append(notifyKinds, notifyprefs.KindPush)
+		}
+	}
+	notifyPrefsSvc := notifyprefs.NewService(notifyprefs.NewSQLStore(appDB), notifyKinds...)
 	personalMailReady := notifyprefs.ReadinessFunc(mailer.Configured)
 	notifyPrefsSvc.SetReadiness(notifyprefs.KindEmail, personalMailReady)
 	if err := notifyPrefsSvc.SeedInstallation(ctx); err != nil {
@@ -803,7 +832,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Sessions: sessions, Auth: authSvc, TOTP: totp, Passkeys: passkeys, Tokens: tokens, Enrolment: enrolment, ScreenLock: screenlock.NewService(screenlock.NewSQLStore(q)), Preferences: preferences.NewService(preferences.NewSQLStore(q)),
 		NotifyPrefs: notifyPrefsSvc, Inbox: personalnotify.NewInbox(personalnotify.NewSQLStore(appDB), time.Now),
 		PersonalMails: personalnotify.NewMailLog(personalnotify.NewSQLStore(appDB)),
-		Tenancy:       tenancySvc, Accounts: accountsSvc, PersonalTokens: personaltokens.NewService(personaltokens.NewSQLStore(appDB), tenancySvc, time.Now, personaltokens.WithSessionCheck(sessions)),
+		Push:          pushSvc, PersonalPushes: personalnotify.NewPushLog(personalnotify.NewSQLStore(appDB)),
+		Tenancy: tenancySvc, Accounts: accountsSvc, PersonalTokens: personaltokens.NewService(personaltokens.NewSQLStore(appDB), tenancySvc, time.Now, personaltokens.WithSessionCheck(sessions)),
 		Audit: auditRec, ClientIP: clientip.New(cfg.TrustedProxies), Setup: setupSvc, Mailer: mailer, Hosts: hostsSvc, Secure: publicURLIsHTTPS(cfg.PublicURL),
 		Backups: backupsSvc,
 		// Backlog 1.20: the auth endpoints' per-address limiter size
@@ -986,11 +1016,21 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	personalMailer := personalnotify.NewMailDispatcher(personalnotify.NewMailSQLStore(appDB),
 		personalnotify.NewMailPrefs(notifyprefs.NewSQLStore(appDB), NewPersonalGroups(checksSvc)), mailer, cfg.PublicURL, slog.Default())
 	personalMailStop := startLoop(func(ctx context.Context) { personalMailer.Run(ctx, personalnotify.DefaultMailInterval) })
+	// Browser push (4.44c): the queued pushes go out to the person's
+	// browsers with the outbox's retry rules.
+	personalPushStop := func() {}
+	if pushSender != nil {
+		personalNotifier.SetPush(true)
+		personalPusher := personalnotify.NewPushDispatcher(personalnotify.NewPushSQLStore(appDB),
+			personalnotify.NewPushPrefs(notifyprefs.NewSQLStore(appDB), NewPersonalGroups(checksSvc)), pushSender, cfg.PublicURL, slog.Default())
+		personalPushStop = startLoop(func(ctx context.Context) { personalPusher.Run(ctx, personalnotify.DefaultPushInterval) })
+	}
 	personalReaperStop := startLoop(personalnotify.NewReaper(gen.New(appDB), schedule.NewAdvisoryLocker(lockDB.Pool(), personalnotify.AdvisoryKeyReaper), 0, time.Now, slog.Default()).Run)
 	// One stop for the request, device and personal notification loops,
 	// called in Close and on every early return below.
 	runRequestStop := func() {
 		personalReaperStop()
+		personalPushStop()
 		personalMailStop()
 		personalStop()
 		deviceNotifyStop()

@@ -74,7 +74,8 @@ func (d defaultsDoc) cellsOf(kind string) int {
 }
 
 // assertDeliveredKinds: in app and e-mail (4.44b) have a cell per event,
-// push (plan 3) none, and every e-mail default resolves to off at the
+// push none (these tests run with PULSIX_PUSH=off; TestPushColumnOnTheDefaultsPages
+// covers it on), and every e-mail default resolves to off at the
 // given layer — nobody gets mail without choosing it.
 func assertDeliveredKinds(t *testing.T, d defaultsDoc, emailValue string) {
 	t.Helper()
@@ -113,7 +114,7 @@ func countDefaultsAudit(t *testing.T, s *apitest.Server, action string) int {
 // organization's admin reaches nothing; bad cells are refused (plan R1,
 // R3–R7).
 func TestNotificationDefaultsRoutes(t *testing.T) {
-	s := apitest.New(t)
+	s := apitest.New(t, apitest.WithPushOff())
 	owner := s.SeedUser("defaults-owner@example.test", "correct horse battery")
 	viewer := s.SeedUser("defaults-viewer@example.test", "correct horse battery")
 	org := s.SeedOrg("defaults-org", owner)
@@ -164,10 +165,10 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 	}
 
 	for name, tc := range map[string]map[string]any{
-		"push is not available": {"event": "alert_critical", "kind": "push", "value": "on"},
-		"an unknown event":      {"event": "alert_maybe", "kind": "in_app", "value": "on"},
-		"an unknown value":      {"event": "alert_critical", "kind": "in_app", "value": "maybe"},
-		"an unknown key":        {"event": "alert_critical", "kind": "in_app", "value": "on", "extra": 1},
+		"push is off":      {"event": "alert_critical", "kind": "push", "value": "on"},
+		"an unknown event": {"event": "alert_maybe", "kind": "in_app", "value": "on"},
+		"an unknown value": {"event": "alert_critical", "kind": "in_app", "value": "maybe"},
+		"an unknown key":   {"event": "alert_critical", "kind": "in_app", "value": "on", "extra": 1},
 	} {
 		if resp, raw := put(c, tc); resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s, want 422", name, resp.StatusCode, raw)
@@ -211,7 +212,7 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 // a member who is not an instance administrator and a token are refused
 // (plan R2, R5, R7).
 func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
-	s := apitest.New(t)
+	s := apitest.New(t, apitest.WithPushOff())
 	admin := s.SeedUser("inst-defaults@example.test", "correct horse battery")
 	plain := s.SeedUser("inst-plain@example.test", "correct horse battery")
 	org := s.SeedOrg("inst-defaults", admin)

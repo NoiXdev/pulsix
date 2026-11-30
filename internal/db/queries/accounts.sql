@@ -28,9 +28,15 @@ WHERE id = sqlc.arg(id);
 
 -- name: RevokeUserSessionsExcept :exec
 -- Ends every live session of the user but one (the caller's own). API
--- tokens are not sessions and stay as they are.
-UPDATE sessions SET revoked_at = now()
-WHERE user_id = sqlc.arg(user_id) AND id <> sqlc.arg(keep_id) AND revoked_at IS NULL;
+-- tokens are not sessions and stay as they are. The user's browser push
+-- subscriptions go with them, except the kept session's (backlog 4.44c
+-- R6: "sign out other sessions").
+WITH browsers AS (
+  DELETE FROM push_subscriptions b
+  WHERE b.user_id = sqlc.arg(user_id) AND b.session_id IS DISTINCT FROM sqlc.arg(keep_id)::uuid
+)
+UPDATE sessions s SET revoked_at = now()
+WHERE s.user_id = sqlc.arg(user_id) AND s.id <> sqlc.arg(keep_id) AND s.revoked_at IS NULL;
 
 -- name: ListAccounts :many
 -- One page of every account on the instance for the instance admin's Users

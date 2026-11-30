@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { Outlet, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import { MfaOptionalNotice } from '../features/auth/MfaOptionalNotice.tsx';
 import { VersionWatcher } from '../features/version/VersionWatcher.tsx';
+import { PushBinding } from '../features/push/PushBinding.tsx';
 import { ExpiryNotice } from '../features/session/ExpiryNotice.tsx';
 import { AppShell } from '../ui/shell.tsx';
 import { QueryLoading } from '../ui/QueryState.tsx';
@@ -125,6 +126,7 @@ export function OrgLayout() {
           <MfaOptionalNotice />
           <ExpiryNotice />
           <VersionWatcher />
+          <PushBinding />
         </>
       }
       org={{ slug: orgSlug, name: org.data.org.name, role: org.data.org.role }}

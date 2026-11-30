@@ -43,11 +43,11 @@ func decodeNotifyDoc(t *testing.T, raw string) notifyDoc {
 }
 
 // TestNotificationSettingsRoutes: the person reads their matrix (the
-// in-app and e-mail columns available, push not yet), writes a cell and sees its effective value
+// in-app and e-mail columns available, push off on this installation), writes a cell and sees its effective value
 // and layer; unavailable kinds, foreign organizations and bad scopes are
 // refused; a token is refused.
 func TestNotificationSettingsRoutes(t *testing.T) {
-	s := apitest.New(t)
+	s := apitest.New(t, apitest.WithPushOff())
 	alice := s.SeedUser("notify-settings@example.test", "correct horse battery")
 	org := s.SeedOrg("notify-settings", alice)
 	foreign := s.SeedOrg("notify-foreign", s.SeedUser("notify-foreign@example.test", "correct horse battery"))
@@ -89,7 +89,7 @@ func TestNotificationSettingsRoutes(t *testing.T) {
 		body map[string]any
 		want int
 	}{
-		"push is not available":  {map[string]any{"scope": "person", "event": "alert_critical", "kind": "push", "value": "on"}, http.StatusUnprocessableEntity},
+		"push is off":            {map[string]any{"scope": "person", "event": "alert_critical", "kind": "push", "value": "on"}, http.StatusUnprocessableEntity},
 		"a foreign organization": {map[string]any{"scope": "org", "org_id": foreign.String(), "event": "alert_critical", "kind": "in_app", "value": "off"}, http.StatusNotFound},
 		"a group without its id": {map[string]any{"scope": "group", "org_id": org.String(), "event": "alert_critical", "kind": "in_app", "value": "off"}, http.StatusBadRequest},
 		"an unknown group":       {map[string]any{"scope": "group", "org_id": org.String(), "group_id": uuid.NewString(), "event": "alert_critical", "kind": "in_app", "value": "off"}, http.StatusNotFound},
