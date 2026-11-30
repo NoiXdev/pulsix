@@ -3069,20 +3069,23 @@ does not know it ignores it.
   enrolled agent refuses pairing, and the socket exists only while it waits. A paired
   enrolment that cannot reach the agent endpoint gives up after ten minutes and says
   so on the page.
-- **The macOS agent binary moves to `/Library/PulsixAgent/pulsix-agent`** (review
-  finding 4). `/usr/local/bin` can belong to an admin user (Homebrew on Intel Macs),
-  and whoever can write that directory could swap the binary the root daemon starts.
-  The new directory is created `root:wheel 0755`, and both `install.sh` and the
-  package refuse to install when any directory from `/` down is not root's or can be
-  written by its group or others. The launchd plist points there. **Existing Macs:**
-  re-running the install command on the Mac (without a token it keeps the identity)
-  or installing the package puts the binary in the new place, rewrites the plist,
-  restarts the daemon and removes `/usr/local/bin/pulsix-agent`; the identity, the env
-  file and the logs stay. Copying a new binary over `/usr/local/bin/pulsix-agent` by
-  hand no longer reaches a daemon set up this way. Until
-  then the old daemon keeps running from the old path. Uninstalling removes both
-  places. Scripts or monitoring that call `/usr/local/bin/pulsix-agent` on a Mac need
-  the new path. Linux keeps `/usr/local/bin`.
+- **Security: move every Mac agent off `/usr/local/bin`.** On Macs where an admin user
+  owns `/usr/local/bin` (Homebrew on Intel), whoever can write that directory can swap
+  the binary the root daemon starts and so run code as root. From this release the
+  macOS agent lives in `/Library/PulsixAgent/pulsix-agent`, created `root:wheel 0755`;
+  `install.sh` and the package refuse to install when any directory from `/` down is
+  not root's or can be written by its group or others, and the launchd plist points
+  there. **Existing Macs stay exposed until you act:** re-run the install command on
+  each Mac (without a token it keeps the identity) or install the package; either
+  moves the binary, rewrites the plist, restarts the daemon and removes
+  `/usr/local/bin/pulsix-agent`, keeping the identity, the env file and the logs.
+  Upgraded Mac agents report whether their own binary passes this check (the
+  `agent_binary_root_only` fact), and the host page's agent card says "Re-run the
+  install command: this agent runs from a location other users can change" for each
+  one that does not. Copying a new binary over `/usr/local/bin/pulsix-agent` by hand
+  no longer reaches a daemon set up this way; scripts or monitoring that call that
+  path on a Mac need the new one. Uninstalling removes both places. Linux keeps
+  `/usr/local/bin`.
 - **Linux** is unchanged: no `--pairing` in the systemd unit, the install command as
   before.
 - **Release operators:** the `sign-darwin-agents` job now also builds the package
