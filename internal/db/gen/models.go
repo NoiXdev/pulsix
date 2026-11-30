@@ -1156,6 +1156,13 @@ type SharedRepo struct {
 	OriginOrgID pgtype.UUID `json:"origin_org_id"`
 }
 
+type TemplateNotification struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TemplateID uuid.UUID `json:"template_id"`
+	ChannelID  uuid.UUID `json:"channel_id"`
+	Events     []string  `json:"events"`
+}
+
 type TotpSecret struct {
 	UserID               uuid.UUID          `json:"user_id"`
 	SecretSealed         []byte             `json:"secret_sealed"`
@@ -1185,6 +1192,13 @@ type TriggerDelivery struct {
 	Reason     string      `json:"reason"`
 	JobGroupID pgtype.UUID `json:"job_group_id"`
 	PendingID  pgtype.UUID `json:"pending_id"`
+}
+
+type TriggerNotification struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	TriggerID uuid.UUID `json:"trigger_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+	Events    []string  `json:"events"`
 }
 
 type TriggerPendingRun struct {

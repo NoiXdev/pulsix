@@ -268,6 +268,34 @@ func (q *Queries) DeleteScheduleNotifications(ctx context.Context, arg DeleteSch
 	return err
 }
 
+const deleteTemplateNotifications = `-- name: DeleteTemplateNotifications :exec
+DELETE FROM template_notifications WHERE org_id = $1 AND template_id = $2
+`
+
+type DeleteTemplateNotificationsParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TemplateID uuid.UUID `json:"template_id"`
+}
+
+func (q *Queries) DeleteTemplateNotifications(ctx context.Context, arg DeleteTemplateNotificationsParams) error {
+	_, err := q.db.Exec(ctx, deleteTemplateNotifications, arg.OrgID, arg.TemplateID)
+	return err
+}
+
+const deleteTriggerNotifications = `-- name: DeleteTriggerNotifications :exec
+DELETE FROM trigger_notifications WHERE org_id = $1 AND trigger_id = $2
+`
+
+type DeleteTriggerNotificationsParams struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	TriggerID uuid.UUID `json:"trigger_id"`
+}
+
+func (q *Queries) DeleteTriggerNotifications(ctx context.Context, arg DeleteTriggerNotificationsParams) error {
+	_, err := q.db.Exec(ctx, deleteTriggerNotifications, arg.OrgID, arg.TriggerID)
+	return err
+}
+
 const digestChannelsForSend = `-- name: DigestChannelsForSend :many
 SELECT d.channel_id
 FROM notification_digest_channels AS d
@@ -516,6 +544,50 @@ func (q *Queries) InsertScheduleNotification(ctx context.Context, arg InsertSche
 	return err
 }
 
+const insertTemplateNotification = `-- name: InsertTemplateNotification :exec
+INSERT INTO template_notifications (org_id, template_id, channel_id, events)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertTemplateNotificationParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TemplateID uuid.UUID `json:"template_id"`
+	ChannelID  uuid.UUID `json:"channel_id"`
+	Events     []string  `json:"events"`
+}
+
+func (q *Queries) InsertTemplateNotification(ctx context.Context, arg InsertTemplateNotificationParams) error {
+	_, err := q.db.Exec(ctx, insertTemplateNotification,
+		arg.OrgID,
+		arg.TemplateID,
+		arg.ChannelID,
+		arg.Events,
+	)
+	return err
+}
+
+const insertTriggerNotification = `-- name: InsertTriggerNotification :exec
+INSERT INTO trigger_notifications (org_id, trigger_id, channel_id, events)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertTriggerNotificationParams struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	TriggerID uuid.UUID `json:"trigger_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+	Events    []string  `json:"events"`
+}
+
+func (q *Queries) InsertTriggerNotification(ctx context.Context, arg InsertTriggerNotificationParams) error {
+	_, err := q.db.Exec(ctx, insertTriggerNotification,
+		arg.OrgID,
+		arg.TriggerID,
+		arg.ChannelID,
+		arg.Events,
+	)
+	return err
+}
+
 const listNotificationChannels = `-- name: ListNotificationChannels :many
 SELECT id, org_id, kind, name, config, body_json, enabled, created_by, created_at, updated_at, revision, preset FROM notification_channels WHERE org_id = $1 ORDER BY name
 `
@@ -746,6 +818,98 @@ func (q *Queries) ListScheduleNotifications(ctx context.Context, arg ListSchedul
 	return items, nil
 }
 
+const listTemplateNotifications = `-- name: ListTemplateNotifications :many
+SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+FROM template_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = $1 AND n.template_id = $2
+ORDER BY c.name
+`
+
+type ListTemplateNotificationsParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TemplateID uuid.UUID `json:"template_id"`
+}
+
+type ListTemplateNotificationsRow struct {
+	ChannelID   uuid.UUID `json:"channel_id"`
+	Events      []string  `json:"events"`
+	ChannelName string    `json:"channel_name"`
+	ChannelKind string    `json:"channel_kind"`
+}
+
+// A job template's rules for its manual runs (backlog 2.72), merged per channel.
+func (q *Queries) ListTemplateNotifications(ctx context.Context, arg ListTemplateNotificationsParams) ([]ListTemplateNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listTemplateNotifications, arg.OrgID, arg.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTemplateNotificationsRow
+	for rows.Next() {
+		var i ListTemplateNotificationsRow
+		if err := rows.Scan(
+			&i.ChannelID,
+			&i.Events,
+			&i.ChannelName,
+			&i.ChannelKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTriggerNotifications = `-- name: ListTriggerNotifications :many
+SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+FROM trigger_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = $1 AND n.trigger_id = $2
+ORDER BY c.name
+`
+
+type ListTriggerNotificationsParams struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	TriggerID uuid.UUID `json:"trigger_id"`
+}
+
+type ListTriggerNotificationsRow struct {
+	ChannelID   uuid.UUID `json:"channel_id"`
+	Events      []string  `json:"events"`
+	ChannelName string    `json:"channel_name"`
+	ChannelKind string    `json:"channel_kind"`
+}
+
+// A webhook trigger's rules (backlog 2.72), merged per channel.
+func (q *Queries) ListTriggerNotifications(ctx context.Context, arg ListTriggerNotificationsParams) ([]ListTriggerNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listTriggerNotifications, arg.OrgID, arg.TriggerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTriggerNotificationsRow
+	for rows.Next() {
+		var i ListTriggerNotificationsRow
+		if err := rows.Scan(
+			&i.ChannelID,
+			&i.Events,
+			&i.ChannelName,
+			&i.ChannelKind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDueDigests = `-- name: LockDueDigests :many
 SELECT org_id, enabled, weekday, at_time, timezone, next_run_at, last_period, updated_at, retry_after FROM notification_digests
 WHERE enabled
@@ -927,6 +1091,169 @@ func (q *Queries) NotifyScheduleContext(ctx context.Context, arg NotifyScheduleC
 		&i.TemplateName,
 	)
 	return i, err
+}
+
+const notifyTemplateContext = `-- name: NotifyTemplateContext :one
+SELECT o.slug AS org_slug, o.name AS org_name,
+       COALESCE(t.name, '')::text AS template_name, COALESCE(pt.name, '')::text AS parent_template_name
+FROM job_templates AS rt
+JOIN organizations AS o ON o.id = rt.org_id
+LEFT JOIN job_templates AS t ON t.org_id = rt.org_id AND t.id = $1
+LEFT JOIN job_templates AS pt ON pt.org_id = rt.org_id AND pt.id = $2
+WHERE rt.org_id = $3 AND rt.id = $4
+`
+
+type NotifyTemplateContextParams struct {
+	TemplateID       uuid.UUID `json:"template_id"`
+	ParentTemplateID uuid.UUID `json:"parent_template_id"`
+	OrgID            uuid.UUID `json:"org_id"`
+	OwnerTemplateID  uuid.UUID `json:"owner_template_id"`
+}
+
+type NotifyTemplateContextRow struct {
+	OrgSlug            string `json:"org_slug"`
+	OrgName            string `json:"org_name"`
+	TemplateName       string `json:"template_name"`
+	ParentTemplateName string `json:"parent_template_name"`
+}
+
+// The names a message about a manual run carries: the run's template and,
+// for a follow-up, its parent template, read through the template whose
+// rules apply (the chain's root); that one deleted meanwhile is no row.
+func (q *Queries) NotifyTemplateContext(ctx context.Context, arg NotifyTemplateContextParams) (NotifyTemplateContextRow, error) {
+	row := q.db.QueryRow(ctx, notifyTemplateContext,
+		arg.TemplateID,
+		arg.ParentTemplateID,
+		arg.OrgID,
+		arg.OwnerTemplateID,
+	)
+	var i NotifyTemplateContextRow
+	err := row.Scan(
+		&i.OrgSlug,
+		&i.OrgName,
+		&i.TemplateName,
+		&i.ParentTemplateName,
+	)
+	return i, err
+}
+
+const notifyTemplateRuleChannels = `-- name: NotifyTemplateRuleChannels :many
+SELECT n.channel_id
+FROM template_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = $1 AND n.template_id = $2 AND c.enabled
+  AND n.events && $3::text[]
+ORDER BY n.channel_id
+`
+
+type NotifyTemplateRuleChannelsParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TemplateID uuid.UUID `json:"template_id"`
+	Categories []string  `json:"categories"`
+}
+
+// The enabled channels a template's rules route any of the categories to.
+func (q *Queries) NotifyTemplateRuleChannels(ctx context.Context, arg NotifyTemplateRuleChannelsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, notifyTemplateRuleChannels, arg.OrgID, arg.TemplateID, arg.Categories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notifyTriggerContext = `-- name: NotifyTriggerContext :one
+SELECT o.slug AS org_slug, o.name AS org_name, tr.name AS trigger_name,
+       COALESCE(t.name, '')::text AS template_name, COALESCE(pt.name, '')::text AS parent_template_name
+FROM job_triggers AS tr
+JOIN organizations AS o ON o.id = tr.org_id
+LEFT JOIN job_templates AS t ON t.org_id = tr.org_id AND t.id = $1
+LEFT JOIN job_templates AS pt ON pt.org_id = tr.org_id AND pt.id = $2
+WHERE tr.org_id = $3 AND tr.id = $4
+`
+
+type NotifyTriggerContextParams struct {
+	TemplateID       uuid.UUID `json:"template_id"`
+	ParentTemplateID uuid.UUID `json:"parent_template_id"`
+	OrgID            uuid.UUID `json:"org_id"`
+	TriggerID        uuid.UUID `json:"trigger_id"`
+}
+
+type NotifyTriggerContextRow struct {
+	OrgSlug            string `json:"org_slug"`
+	OrgName            string `json:"org_name"`
+	TriggerName        string `json:"trigger_name"`
+	TemplateName       string `json:"template_name"`
+	ParentTemplateName string `json:"parent_template_name"`
+}
+
+// The names a message about a trigger's run carries: the trigger, the run's
+// template and, for a follow-up, its parent template. A template deleted
+// meanwhile reads as an empty name rather than losing the message; a
+// trigger deleted meanwhile is no row.
+func (q *Queries) NotifyTriggerContext(ctx context.Context, arg NotifyTriggerContextParams) (NotifyTriggerContextRow, error) {
+	row := q.db.QueryRow(ctx, notifyTriggerContext,
+		arg.TemplateID,
+		arg.ParentTemplateID,
+		arg.OrgID,
+		arg.TriggerID,
+	)
+	var i NotifyTriggerContextRow
+	err := row.Scan(
+		&i.OrgSlug,
+		&i.OrgName,
+		&i.TriggerName,
+		&i.TemplateName,
+		&i.ParentTemplateName,
+	)
+	return i, err
+}
+
+const notifyTriggerRuleChannels = `-- name: NotifyTriggerRuleChannels :many
+SELECT n.channel_id
+FROM trigger_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = $1 AND n.trigger_id = $2 AND c.enabled
+  AND n.events && $3::text[]
+ORDER BY n.channel_id
+`
+
+type NotifyTriggerRuleChannelsParams struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	TriggerID  uuid.UUID `json:"trigger_id"`
+	Categories []string  `json:"categories"`
+}
+
+// The enabled channels a trigger's rules route any of the categories to.
+func (q *Queries) NotifyTriggerRuleChannels(ctx context.Context, arg NotifyTriggerRuleChannelsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, notifyTriggerRuleChannels, arg.OrgID, arg.TriggerID, arg.Categories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resendNotificationDelivery = `-- name: ResendNotificationDelivery :one
