@@ -181,6 +181,7 @@ type SettingsOrgPath =
   | '/o/$org/settings/activity'
   | '/o/$org/settings/tokens'
   | '/o/$org/settings/secrets'
+  | '/o/$org/settings/notification-defaults'
   | '/o/$org/settings/notifications'
   | '/o/$org/settings/alert-routes'
   | '/o/$org/settings/rotations'
@@ -188,6 +189,7 @@ type SettingsOrgPath =
   | '/o/$org/settings/organizations'
   | '/o/$org/settings/mail'
   | '/o/$org/settings/language'
+  | '/o/$org/settings/instance-notification-defaults'
   | '/o/$org/settings/backups'
   | '/o/$org/settings/shared/repos'
   | '/o/$org/settings/shared/templates'
@@ -278,6 +280,7 @@ export function SettingsNav({ nav }: { nav: SettingsNavProps }) {
         {orgLink('/o/$org/settings/activity', t.settings.tabs.activity)}
         {orgLink('/o/$org/settings/tokens', t.settings.tabs.tokens)}
         {orgLink('/o/$org/settings/secrets', t.settings.tabs.secrets)}
+        {orgLink('/o/$org/settings/notification-defaults', t.notifyDefaults.tab)}
       </NavGroup>
       {nav.showAlerting && (
         <NavGroup label={t.settings.nav.alerting}>
@@ -292,6 +295,7 @@ export function SettingsNav({ nav }: { nav: SettingsNavProps }) {
           {orgLink('/o/$org/settings/organizations', t.settings.tabs.organizations)}
           {orgLink('/o/$org/settings/mail', t.settings.tabs.mail)}
           {orgLink('/o/$org/settings/language', t.language.instance.tab)}
+          {orgLink('/o/$org/settings/instance-notification-defaults', t.notifyDefaults.tab)}
           {orgLink('/o/$org/settings/backups', t.backups.tab)}
           {orgLink('/o/$org/settings/shared/repos', t.settings.tabs.sharedRepos)}
           {orgLink('/o/$org/settings/shared/templates', t.settings.tabs.sharedTemplates)}

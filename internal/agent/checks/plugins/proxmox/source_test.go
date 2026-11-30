@@ -90,3 +90,27 @@ func TestPveshTimeoutKillsItsChildren(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// TestGetRefusesAnUnsafePvesh: as root (a guard set) a pvesh that fails
+// the guard is not run, and the error names it and why.
+func TestGetRefusesAnUnsafePvesh(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	p := fakePvesh(t, `touch `+marker)
+	src := execSource{pvesh: p, safe: func(string) error { return errors.New("/usr is owned by uid 501, not by root") }}
+	_, err := src.Get(context.Background(), "/cluster/resources")
+	want := "pvesh at " + p + " is not safe to run as root (/usr is owned by uid 501, not by root)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("Get = %v; want %q", err, want)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the unsafe pvesh ran")
+	}
+	// A guard that passes runs it.
+	src.safe = func(string) error { return nil }
+	if _, err := src.Get(context.Background(), "/cluster/resources"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("the vetted pvesh did not run")
+	}
+}

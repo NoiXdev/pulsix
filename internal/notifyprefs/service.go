@@ -54,6 +54,9 @@ type Store interface {
 	Delete(ctx context.Context, layer Layer, org, user, group uuid.UUID, c Cell) error
 	// SeedInstallation writes the installation rows that are missing.
 	SeedInstallation(ctx context.Context, rules []Rule) error
+	// Defaults is the installation's rows and, unless org is uuid.Nil,
+	// that organization's default rows (backlog 4.44d).
+	Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error)
 }
 
 // Service reads and writes the matrix.

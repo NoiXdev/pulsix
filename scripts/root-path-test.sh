@@ -15,21 +15,41 @@ lib="$repo/deploy/agent/macos/pkg/pathcheck.sh"
 # shellcheck source=/dev/null # pathcheck.sh is checked on its own
 . "$lib"
 
-case_name=postinstall_uses_it
-# shellcheck disable=SC2016 # the literal text of the scripts is searched
-grep -Fq '. "$scripts/pathcheck.sh"' "$repo/deploy/agent/macos/pkg/postinstall" || bad "postinstall does not source the check"
-# shellcheck disable=SC2016 # the literal text of the scripts is searched
-grep -Fq 'root_only_path "$bin_dir"' "$repo/deploy/agent/macos/pkg/postinstall" || bad "postinstall does not check its binary directory"
-# shellcheck disable=SC2016 # the literal text of the scripts is searched
-grep -Fq 'root_only_path "$BIN_DIR"' "$repo/deploy/install.sh" || bad "install.sh does not check its binary directory"
-
 fail=0
 bad() {
 	echo "root-path-test: $case_name: $*" >&2
 	fail=1
 }
 
+case_name=postinstall_uses_it
+# shellcheck disable=SC2016 # the literal text of the scripts is searched
+grep -Fq '. "$scripts/pathcheck.sh"' "$repo/deploy/agent/macos/pkg/postinstall" || bad "postinstall does not source the check"
+# The directories are made through make_root_dir, which refuses a planted
+# symbolic link before any chown or chmod (backlog 7.125 fix round 2).
+# shellcheck disable=SC2016 # the literal text of the scripts is searched
+for want in 'make_root_dir "$bin_dir"' 'make_root_dir "$helper_dir"' 'helper_dir="$bin_dir/bin"'; do
+	grep -Fq "$want" "$repo/deploy/agent/macos/pkg/postinstall" || bad "postinstall lacks: $want"
+done
+# shellcheck disable=SC2016 # the literal text of the scripts is searched
+for want in 'make_root_dir "$BIN_DIR"' 'make_root_dir "$HELPER_DIR"' 'HELPER_DIR="/Library/PulsixAgent/bin"'; do
+	grep -Fq "$want" "$repo/deploy/install.sh" || bad "install.sh lacks: $want"
+done
+# Nothing chowns or chmods those directories outside make_root_dir.
+for f in "$repo/deploy/agent/macos/pkg/postinstall" "$repo/deploy/install.sh"; do
+	# shellcheck disable=SC2016 # the literal text of the scripts is searched
+	if grep -En '^[[:space:]]*(chown|chmod) .*"\$(bin_dir|helper_dir|BIN_DIR|HELPER_DIR)"' "$f"; then
+		bad "$f changes a directory's owner or mode outside make_root_dir"
+	fi
+done
+
 me="$(id -u)"
+
+stat_mode() {
+	case "$(uname -s)" in
+	Darwin) stat -f '%Lp' "$1" ;;
+	*) stat -c '%a' "$1" ;;
+	esac
+}
 
 # A base whose every ancestor passes for this user: temp dirs under /tmp
 # do not (sticky, world-writable), so try a few places.
@@ -47,9 +67,11 @@ done
 trap '[ -z "$base" ] || rm -rf "$base"' EXIT
 
 case_name=same_function_in_install_sh
-fn() { sed -n '/^root_only_path() {$/,/^}$/p' "$1"; }
-[ -n "$(fn "$lib")" ] || bad "no root_only_path in $lib"
-[ "$(fn "$lib")" = "$(fn "$repo/deploy/install.sh")" ] || bad "install.sh's root_only_path differs from pathcheck.sh's"
+fn() { sed -n "/^$2() {\$/,/^}\$/p" "$1"; }
+for f in root_only_path make_root_dir; do
+	[ -n "$(fn "$lib" "$f")" ] || bad "no $f in $lib"
+	[ "$(fn "$lib" "$f")" = "$(fn "$repo/deploy/install.sh" "$f")" ] || bad "install.sh's $f differs from pathcheck.sh's"
+done
 
 case_name=root_path
 root_only_path / || bad "/ refused"
@@ -90,6 +112,15 @@ else
 
 	case_name=missing
 	root_only_path "$base/nope" "$me" 2> /dev/null && bad "a missing directory passed"
+
+	case_name=make_root_dir_refuses_a_link
+	mkdir "$base/target"
+	chmod 700 "$base/target"
+	ln -s "$base/target" "$base/planted"
+	out="$(make_root_dir "$base/planted" 2>&1)" && bad "a planted link was accepted"
+	case "$out" in *"is a symbolic link"*) ;; *) bad "message: $out" ;; esac
+	[ "$(stat_mode "$base/target")" = 700 ] || bad "the link's target was chmodded: $(stat_mode "$base/target")"
+	[ -L "$base/planted" ] || bad "the link was replaced"
 fi
 
 if [ "$fail" -ne 0 ]; then

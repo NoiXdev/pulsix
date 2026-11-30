@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 // The manager's bounds on one node's inventory (internal/virt): the plugin
@@ -85,7 +86,10 @@ type plugin struct {
 }
 
 // New returns the plugin, reading the real node through pvesh.
-func New() checks.Plugin { return &plugin{src: execSource{pvesh: pveshPath}, now: time.Now} }
+// As root, pvesh must pass the root-only path check before every call.
+func New() checks.Plugin {
+	return &plugin{src: execSource{pvesh: pveshPath, safe: rootpath.ForProcess()}, now: time.Now}
+}
 
 func (p *plugin) Name() string { return "proxmox" }
 

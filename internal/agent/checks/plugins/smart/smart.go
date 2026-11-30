@@ -57,6 +57,7 @@ import (
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 const (
@@ -84,14 +85,20 @@ type smartPlugin struct {
 // New returns the smart plugin wired to the smartctl found on the host.
 func New() checks.Plugin {
 	busy := newInflight()
+	l := hostLocator()
 	return &smartPlugin{smartctl: func() (runner, error) {
-		l := locator{goos: runtime.GOOS, getenv: os.Getenv, lookPath: exec.LookPath, isAbs: filepath.IsAbs}
 		path, err := l.find()
 		if err != nil {
 			return nil, err
 		}
 		return execRunner{path: path, busy: busy}, nil
 	}, now: time.Now}
+}
+
+// hostLocator finds smartctl on this host; as root (rootpath.ForProcess)
+// only one that passes the root-only path check.
+func hostLocator() locator {
+	return locator{goos: runtime.GOOS, getenv: os.Getenv, lookPath: exec.LookPath, isAbs: filepath.IsAbs, safe: rootpath.ForProcess()}
 }
 
 // NewInstance returns a plugin with the same smartctl, bounds and clock

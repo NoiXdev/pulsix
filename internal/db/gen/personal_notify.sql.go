@@ -618,6 +618,54 @@ func (q *Queries) ListPersonalItems(ctx context.Context, arg ListPersonalItemsPa
 	return items, nil
 }
 
+const listPersonalNotifyDefaults = `-- name: ListPersonalNotifyDefaults :many
+SELECT p.layer, p.org_id, p.user_id, p.group_id, p.event, p.kind, p.enabled
+FROM personal_notify_prefs p
+WHERE p.layer = 'installation'
+   OR (p.layer = 'org' AND p.org_id = $1::uuid)
+`
+
+type ListPersonalNotifyDefaultsRow struct {
+	Layer   string      `json:"layer"`
+	OrgID   pgtype.UUID `json:"org_id"`
+	UserID  pgtype.UUID `json:"user_id"`
+	GroupID pgtype.UUID `json:"group_id"`
+	Event   string      `json:"event"`
+	Kind    string      `json:"kind"`
+	Enabled bool        `json:"enabled"`
+}
+
+// The defaults pages (backlog 4.44d): the installation layer and one
+// organization's defaults (none for uuid.Nil). Run unscoped (the
+// installation rows have no organization).
+func (q *Queries) ListPersonalNotifyDefaults(ctx context.Context, orgID uuid.UUID) ([]ListPersonalNotifyDefaultsRow, error) {
+	rows, err := q.db.Query(ctx, listPersonalNotifyDefaults, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonalNotifyDefaultsRow
+	for rows.Next() {
+		var i ListPersonalNotifyDefaultsRow
+		if err := rows.Scan(
+			&i.Layer,
+			&i.OrgID,
+			&i.UserID,
+			&i.GroupID,
+			&i.Event,
+			&i.Kind,
+			&i.Enabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonalNotifyGroups = `-- name: ListPersonalNotifyGroups :many
 SELECT id, org_id, name, priority FROM monitoring_groups
 WHERE org_id = ANY($1::uuid[])

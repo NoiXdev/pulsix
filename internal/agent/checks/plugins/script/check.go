@@ -7,18 +7,14 @@ import (
 )
 
 // fileChecker is the checker the agent runs with: it walks a path the way
-// the system will when the command runs (walk), on the platform's file
-// system (osFS, check_unix.go and check_windows.go). Only the system may
-// change a file a command runs or hands its interpreter, or what a path
-// on its way names; anyone else who could would run code as the agent.
+// the system will when the command runs. On Unix that is rootpath's walk,
+// the one implementation of the root-only rule the agent's helpers are
+// held to as well (check_unix.go, backlog 7.125); on Windows the walk
+// below on the Windows file system (check_windows.go). Only the system
+// may change a file a command runs or hands its interpreter, or what a
+// path on its way names; anyone else who could would run code as the
+// agent.
 type fileChecker struct{}
-
-func (fileChecker) Check(path string, form pathForm) error {
-	if err := judgeSyntax(path); err != nil {
-		return err
-	}
-	return contextFor("check "+path, walk(osFS{}, path, form))
-}
 
 // contextFor wraps err with what was being done, except a refusal, whose
 // text is its reason alone (checker), and errNotFile.
@@ -102,7 +98,8 @@ type walkFS interface {
 	below(p string) error
 }
 
-// walk resolves path itself, one name at a time from its root, following
+// walk is the Windows checker's walk (check_windows.go), tested on every
+// platform through a fake walkFS. It resolves path itself, one name at a time from its root, following
 // links with its own loop, and judges every directory a name is looked up
 // in: the path's own directories, the one holding each link and every one
 // a link's target passes through. With all of them safe, nobody but the

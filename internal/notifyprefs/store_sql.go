@@ -131,3 +131,21 @@ func (s *SQLStore) SeedInstallation(ctx context.Context, rules []Rule) error {
 	}
 	return nil
 }
+
+// Defaults implements Store. It runs in the caller's scope: the
+// organization's page is read bound to the organization, where row-level
+// security admits that organization's rows and, through the read-only
+// installation policy (migration 00157), the installation rows, which
+// carry no organization. The query names the two layers itself, which is
+// all that holds on the unscoped installation page.
+func (s *SQLStore) Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error) {
+	rows, err := s.q.ListPersonalNotifyDefaults(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Rule, len(rows))
+	for i, r := range rows {
+		out[i] = toRule(r.Layer, r.OrgID, r.UserID, r.GroupID, r.Event, r.Kind, r.Enabled)
+	}
+	return out, nil
+}

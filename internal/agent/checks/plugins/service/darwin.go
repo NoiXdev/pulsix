@@ -7,19 +7,33 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
-const maxStderr = 200
+const (
+	maxStderr     = 200
+	launchctlPath = "/bin/launchctl"
+)
 
 // launchctlLister reads `launchctl list` once per call and looks each label
 // up exactly in its output.
-type launchctlLister struct{}
+type launchctlLister struct {
+	// safe vets launchctl before every call (rootpath.Guard, backlog
+	// 7.125): set when the agent runs as root. nil runs it unchecked.
+	safe func(string) error
+}
 
-func newUnitLister() unitLister { return launchctlLister{} }
+func newUnitLister() unitLister { return launchctlLister{safe: rootpath.ForProcess()} }
 
-func (launchctlLister) States(ctx context.Context, units []string) (map[string]unitResult, error) {
+func (l launchctlLister) States(ctx context.Context, units []string) (map[string]unitResult, error) {
+	if l.safe != nil {
+		if err := l.safe(launchctlPath); err != nil {
+			return nil, fmt.Errorf("launchctl at %s is not safe to run as root (%w)", launchctlPath, err)
+		}
+	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "/bin/launchctl", "list")
+	cmd := exec.CommandContext(ctx, launchctlPath, "list")
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

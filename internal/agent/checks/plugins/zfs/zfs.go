@@ -100,10 +100,12 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"slices"
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 	"github.com/noixdev/pulsix/internal/checkplugins"
 )
 
@@ -140,10 +142,16 @@ type zfsPlugin struct {
 func New() checks.Plugin {
 	return zfsPlugin{
 		hasZFS: zfsLoaded,
-		run:    execRunner{find: locator{lookPath: exec.LookPath}.find, busy: newInflight()},
+		run:    execRunner{find: hostLocator().find, busy: newInflight()},
 		now:    time.Now,
 		scrubs: newScrubMemory(),
 	}
+}
+
+// hostLocator finds the ZFS programs on this host; as root
+// (rootpath.ForProcess) only ones that pass the root-only path check.
+func hostLocator() locator {
+	return locator{goos: runtime.GOOS, lookPath: exec.LookPath, safe: rootpath.ForProcess()}
 }
 
 func (zfsPlugin) Name() string { return "zfs" }
