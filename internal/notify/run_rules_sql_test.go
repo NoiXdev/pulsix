@@ -1,12 +1,14 @@
 package notify_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/notify"
 )
@@ -302,5 +304,66 @@ func TestDeepManualChainUsesTheRootTemplate(t *testing.T) {
 	}
 	if ev := got[0].ev; ev.Template.Name != "leaf" || ev.FollowUpOf == nil || ev.FollowUpOf.ID != mid || ev.FollowUpOf.Name != "mid" {
 		t.Fatalf("depth-2 event = %+v", ev)
+	}
+}
+
+// TestSharedTemplateRulesStayInTheirOrganization (fix round 1, finding 3):
+// a shared template is projected into each organization as its own
+// job_templates row, and the rules hang off that row. Organization A's
+// rules on its projection are set like any template's and never reach
+// organization B's manual run of its own projection of the same
+// definition.
+func TestSharedTemplateRulesStayInTheirOrganization(t *testing.T) {
+	w := newRunOwners(t, "run-owners-shared-a")
+	pool := w.d.Pool()
+	repo, def := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `INSERT INTO shared_repos (id, name, url, branch) VALUES ($1, 'shared-run-rules', 'https://example.test/shared.git', 'main')`, repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO shared_job_templates (id, name, shared_repo_id, playbook_path) VALUES ($1, 'shared patch', $2, 'site.yml')`, def, repo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE job_templates SET shared_template_id = $1 WHERE id = $2`, def, w.tmpl); err != nil {
+		t.Fatal(err)
+	}
+	// Organization A sets rules on its projection after it became one.
+	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, w.tmpl, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chC.ID}}}); err != nil {
+		t.Fatalf("rules on A's projection: %v", err)
+	}
+
+	// Organization B projects the same definition and has a channel, but
+	// no rules.
+	orgB := seedOrg(t, w.d, "run-owners-shared-b")
+	q := gen.New(pool)
+	inline := "- hosts: all\n  tasks: []\n"
+	pb, err := q.CreatePlaybook(ctx, gen.CreatePlaybookParams{ID: uuid.Must(uuid.NewV7()), OrgID: orgB, Inline: &inline, Source: "editor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmplB, err := q.InsertTemplate(ctx, gen.InsertTemplateParams{ID: uuid.Must(uuid.NewV7()), OrgID: orgB, Name: "shared patch", PlaybookID: db.NullUUID(&pb.ID), Scope: []byte(`{}`), ExtraVars: []byte(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE job_templates SET shared_template_id = $1 WHERE id = $2`, def, tmplB.ID); err != nil {
+		t.Fatal(err)
+	}
+	seedChannel(t, w.d, orgB)
+
+	runB := jobs.RunGroupResult{OrgID: orgB, GroupID: uuid.Must(uuid.NewV7()), FirstJobID: uuid.Must(uuid.NewV7()), TemplateID: &tmplB.ID,
+		Trigger: jobs.TriggerManual, Status: jobs.StatusFailed}
+	if err := w.d.WithWriteTx(ctx, orgB, func(ctx context.Context) error { return w.outbox.RunGroupFinished(ctx, runB) }); err != nil {
+		t.Fatal(err)
+	}
+	var inB int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM notification_deliveries WHERE event_key = $1`, "run:"+runB.GroupID.String()).Scan(&inB); err != nil {
+		t.Fatal(err)
+	}
+	if inB != 0 {
+		t.Fatalf("B's run of its projection queued %d deliveries, want none (A's rules are A's)", inB)
+	}
+	runA := w.run(jobs.TriggerManual, nil, jobs.StatusFailed, false)
+	w.finish(t, runA)
+	if got := w.queuedFor(t, runA.GroupID); len(got) != 1 || got[0].channel != w.chC.ID {
+		t.Fatalf("A's run of its projection queued %v, want C", channelsOf(got))
 	}
 }

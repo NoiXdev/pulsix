@@ -179,3 +179,32 @@ func TestTriggerNotificationRules(t *testing.T) {
 		t.Fatalf("template channel deliveries = %+v, want none for a webhook run", log.Deliveries)
 	}
 }
+
+// TestRunNotificationRulesRefuseAnotherOrganizationsChannel (fix round 1,
+// finding 3): a channel of another organization is as unknown as a random
+// id — 400, and nothing is stored — for a template's and a trigger's
+// rules alike.
+func TestRunNotificationRulesRefuseAnotherOrganizationsChannel(t *testing.T) {
+	f := newRunFixture(t, "run-rules-cross-org")
+	ownerB := f.s.SeedUser("cross-org-b@example.test", "correct horse battery")
+	foreign := f.s.SeedChannel(t, f.s.SeedOrg("run-rules-cross-org-b", ownerB))
+	resp := postJSON(t, f.operatorC, f.triggersURL(), map[string]any{
+		"kind": "template_run", "template_id": f.templateID.String(), "name": "deploy on push", "preset": "pulsix",
+	})
+	var created triggerCreated
+	decodeInto(t, resp, &created)
+	body := map[string]any{"rules": []map[string]any{{"on": "failure", "channels": []string{foreign.String()}}}}
+	for _, url := range []string{
+		f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/job-templates/" + f.templateID.String() + "/notifications",
+		f.triggersURL() + "/" + created.Trigger.ID + "/notifications",
+	} {
+		if resp := requestJSON(t, f.operatorC, http.MethodPut, url, body); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s with another organization's channel = %d, want 400", url, resp.StatusCode)
+		}
+		var rules runRulesOut
+		decodeInto(t, requestJSON(t, f.operatorC, http.MethodGet, url, nil), &rules)
+		if len(rules.Rules) != 0 {
+			t.Fatalf("%s stored %+v", url, rules)
+		}
+	}
+}
