@@ -230,12 +230,14 @@ func TestSQLStoreUpdateExtraPermissionsLastWriterWins(t *testing.T) {
 
 // TestSQLStoreRoleChangeDropsExtrasTheRoleHolds: the store drops, in the
 // same transaction as the role change, every extra the new role holds, and
-// keeps the rest (ruling R13).
+// keeps the rest, a demotion included (ruling R13). other starts as an
+// admin with a planted extra, standing in for one above the old role's
+// bar.
 func TestSQLStoreRoleChangeDropsExtrasTheRoleHolds(t *testing.T) {
 	store, q, org, viewer := extrasFixture(t)
 	ctx := db.WithOrgScope(context.Background(), org)
-	other := seedUser(t, q, "other-viewer@example.test")
-	if err := store.AddMembership(ctx, org, other, tenancy.RoleViewer); err != nil {
+	other := seedUser(t, q, "other-admin@example.test")
+	if err := store.AddMembership(ctx, org, other, tenancy.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	for _, u := range []uuid.UUID{viewer, other} {
@@ -243,16 +245,24 @@ func TestSQLStoreRoleChangeDropsExtrasTheRoleHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := store.UpdateMembershipRole(ctx, org, viewer, tenancy.RoleOperator); err != nil {
+	dropped, err := store.UpdateMembershipRole(ctx, org, viewer, tenancy.RoleOperator)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(dropped, []tenancy.Permission{tenancy.PermDevicesApprove}) {
+		t.Fatalf("promotion reported dropped %v, want [devices.approve]", dropped)
 	}
 	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); has {
 		t.Fatal("promotion to operator kept devices.approve")
 	}
-	if err := store.UpdateMembershipRole(ctx, org, other, tenancy.RoleViewer); err != nil {
+	dropped, err = store.UpdateMembershipRole(ctx, org, other, tenancy.RoleViewer)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if len(dropped) != 0 {
+		t.Fatalf("demotion reported dropped %v", dropped)
+	}
 	if has, _ := store.HasExtraPermission(ctx, org, other, tenancy.PermDevicesApprove); !has {
-		t.Fatal("a change to a role that lacks the extra dropped it")
+		t.Fatal("the demotion from admin to viewer dropped an extra the new role lacks")
 	}
 }

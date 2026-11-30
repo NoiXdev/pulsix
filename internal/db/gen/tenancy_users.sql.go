@@ -42,9 +42,10 @@ func (q *Queries) DeleteInvite(ctx context.Context, arg DeleteInviteParams) erro
 	return err
 }
 
-const deleteMemberPermissions = `-- name: DeleteMemberPermissions :exec
+const deleteMemberPermissions = `-- name: DeleteMemberPermissions :many
 DELETE FROM org_member_permissions
 WHERE org_id = $1 AND user_id = $2 AND permission = ANY ($3::text[])
+RETURNING permission
 `
 
 type DeleteMemberPermissionsParams struct {
@@ -53,11 +54,27 @@ type DeleteMemberPermissionsParams struct {
 	Permissions []string  `json:"permissions"`
 }
 
-// Drops the named extra permissions of a member: on a role change, the
-// ones the new role already holds (backlog 3.137a, ruling R13).
-func (q *Queries) DeleteMemberPermissions(ctx context.Context, arg DeleteMemberPermissionsParams) error {
-	_, err := q.db.Exec(ctx, deleteMemberPermissions, arg.OrgID, arg.UserID, arg.Permissions)
-	return err
+// Drops the named extra permissions of a member and returns the ones it
+// dropped: on a role change, the ones the new role already holds (backlog
+// 3.137a, ruling R13).
+func (q *Queries) DeleteMemberPermissions(ctx context.Context, arg DeleteMemberPermissionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteMemberPermissions, arg.OrgID, arg.UserID, arg.Permissions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var permission string
+		if err := rows.Scan(&permission); err != nil {
+			return nil, err
+		}
+		items = append(items, permission)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteMembership = `-- name: DeleteMembership :execrows

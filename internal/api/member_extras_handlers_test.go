@@ -239,6 +239,17 @@ func TestMemberExtraPermissionsInRole(t *testing.T) {
 	if got := listedExtras(t, s, c, "extras-r13-org", viewer); len(got) != 0 {
 		t.Fatalf("extras after promotion to a role that holds them = %v", got)
 	}
+	// The role change's event names the extra it dropped.
+	var trail string
+	if err := s.DB.Pool().QueryRow(t.Context(),
+		`SELECT summary || ' ' || meta::text FROM audit_events
+		  WHERE action = 'PATCH changeMemberRole' AND object_id = $1::text AND org_id = $2
+		  ORDER BY at LIMIT 1`, viewer, org).Scan(&trail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(trail, "dropped extra permissions devices.approve") || !strings.Contains(trail, `"dropped_extra_permissions": ["devices.approve"]`) {
+		t.Fatalf("changeMemberRole event = %q, want it to name the dropped extra", trail)
+	}
 	resp = requestJSON(t, c, http.MethodPatch, s.HTTP.URL+"/api/v1/orgs/extras-r13-org/members/"+viewer.String(), map[string]any{"role": "viewer"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("demote: status %d", resp.StatusCode)

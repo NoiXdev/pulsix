@@ -156,7 +156,9 @@ type Store interface {
 	ListAllOrgs(ctx context.Context, actor uuid.UUID) ([]OrgOverview, error)
 	GetMembership(ctx context.Context, orgID, userID uuid.UUID) (Role, error)
 	AddMembership(ctx context.Context, orgID, userID uuid.UUID, role Role) error
-	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error
+	// UpdateMembershipRole also drops, in the same transaction, the
+	// member's extra permissions role holds, and returns them (R13).
+	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) (dropped []Permission, err error)
 	DeleteMembership(ctx context.Context, orgID, userID uuid.UUID) error
 	CountOwners(ctx context.Context, orgID uuid.UUID) (int, error)
 	// UpdateExtraPermissions locks userID's membership in orgID, hands its

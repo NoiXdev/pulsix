@@ -191,24 +191,32 @@ func (f *fakeStore) AddMembership(_ context.Context, orgID, userID uuid.UUID, ro
 // TestSQLStoreConcurrentDemotionOfBothOwnersLeavesOneOwner for that); it
 // exists so ChangeRole's own reinterpretation of a guarded ErrNotFound as
 // ErrLastOwner has something to observe against a fake store at all.
-func (f *fakeStore) UpdateMembershipRole(_ context.Context, orgID, userID uuid.UUID, role tenancy.Role) error {
+func (f *fakeStore) UpdateMembershipRole(_ context.Context, orgID, userID uuid.UUID, role tenancy.Role) ([]tenancy.Permission, error) {
 	if err := f.take("UpdateMembershipRole"); err != nil {
-		return err
+		return nil, err
 	}
 	key := [2]uuid.UUID{orgID, userID}
 	current, ok := f.memberships[key]
 	if !ok {
-		return tenancy.ErrNotFound
+		return nil, tenancy.ErrNotFound
 	}
 	if current == tenancy.RoleOwner && role != tenancy.RoleOwner && f.countOwners(orgID) <= 1 {
-		return tenancy.ErrNotFound
+		return nil, tenancy.ErrNotFound
 	}
 	f.memberships[key] = role
-	// Like the real store, drop the extras the new role holds (R13).
+	// Like the real store, drop the extras the new role holds (R13) and
+	// report them.
+	var dropped []tenancy.Permission
 	if f.extras != nil {
-		f.extras[key] = slices.DeleteFunc(f.extras[key], func(p tenancy.Permission) bool { return tenancy.Allows(role, p) })
+		f.extras[key] = slices.DeleteFunc(f.extras[key], func(p tenancy.Permission) bool {
+			if tenancy.Allows(role, p) {
+				dropped = append(dropped, p)
+				return true
+			}
+			return false
+		})
 	}
-	return nil
+	return dropped, nil
 }
 
 // DeleteMembership mirrors the real store the same way UpdateMembershipRole
@@ -894,7 +902,7 @@ func TestLastOwnerCannotBeDemotedOrRemoved(t *testing.T) {
 	svc := tenancy.NewService(st, &fakeMailer{}, testPublicURL, time.Now)
 	owner := st.addUser("owner@x", true)
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrLastOwner) {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrLastOwner) {
 		t.Fatalf("demote: %v", err)
 	}
 	if err := svc.RemoveMember(ctx, org.ID, tenancy.RoleOwner, owner, owner); !errors.Is(err, tenancy.ErrLastOwner) {
@@ -910,10 +918,10 @@ func TestOnlyOwnerCanGrantOwner(t *testing.T) {
 	admin := st.addUser("admin@x", true)
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 	st.addMember(org.ID, admin, tenancy.RoleAdmin)
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, admin, admin, tenancy.RoleOwner); !errors.Is(err, tenancy.ErrForbidden) {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, admin, admin, tenancy.RoleOwner); !errors.Is(err, tenancy.ErrForbidden) {
 		t.Fatalf("admin self-promote: %v", err)
 	}
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleOwner); err != nil {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleOwner); err != nil {
 		t.Fatalf("owner promote: %v", err)
 	}
 }
@@ -970,10 +978,10 @@ func TestChangeRoleUsesSuppliedActorRoleNotStoreMembership(t *testing.T) {
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 	st.addMember(org.ID, target, tenancy.RoleViewer)
 
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, owner, target, tenancy.RoleOwner); !errors.Is(err, tenancy.ErrForbidden) {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, owner, target, tenancy.RoleOwner); !errors.Is(err, tenancy.ErrForbidden) {
 		t.Fatalf("admin-capped actorRole granting owner: %v, want ErrForbidden", err)
 	}
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, target, tenancy.RoleOwner); err != nil {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, target, tenancy.RoleOwner); err != nil {
 		t.Fatalf("uncapped owner actorRole granting owner: %v", err)
 	}
 }
@@ -1007,7 +1015,7 @@ func TestChangeRoleTargetNotFound(t *testing.T) {
 	owner := st.addUser("owner@x", true)
 	stranger := st.addUser("stranger@x", true)
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, stranger, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrNotFound) {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, stranger, tenancy.RoleAdmin); !errors.Is(err, tenancy.ErrNotFound) {
 		t.Fatalf("unknown target: %v, want ErrNotFound", err)
 	}
 }
@@ -1018,7 +1026,7 @@ func TestChangeRoleRejectsUnknownRole(t *testing.T) {
 	svc := tenancy.NewService(st, &fakeMailer{}, testPublicURL, time.Now)
 	owner := st.addUser("owner@x", true)
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.Role("superuser")); !errors.Is(err, tenancy.ErrForbidden) {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.Role("superuser")); !errors.Is(err, tenancy.ErrForbidden) {
 		t.Fatalf("bogus role: %v, want ErrForbidden", err)
 	}
 }
@@ -1035,7 +1043,7 @@ func TestChangeRoleNonOwnerDemotion(t *testing.T) {
 	org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 	st.addMember(org.ID, admin, tenancy.RoleAdmin)
 	st.addMember(org.ID, operator, tenancy.RoleOperator)
-	if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, admin, operator, tenancy.RoleViewer); err != nil {
+	if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleAdmin, admin, operator, tenancy.RoleViewer); err != nil {
 		t.Fatalf("admin demotes operator: %v", err)
 	}
 	role, err := svc.MembershipOf(ctx, org.ID, operator)
@@ -1382,7 +1390,7 @@ func TestStoreFailuresPropagate(t *testing.T) {
 		owner := st.addUser("owner@x", true)
 		org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 		st.failNext["GetMembership"] = boom
-		if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.RoleAdmin); !errors.Is(err, boom) {
+		if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, owner, tenancy.RoleAdmin); !errors.Is(err, boom) {
 			t.Fatalf("ChangeRole target lookup failure: %v, want %v", err, boom)
 		}
 	})
@@ -1406,7 +1414,7 @@ func TestStoreFailuresPropagate(t *testing.T) {
 		org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 		st.addMember(org.ID, admin, tenancy.RoleAdmin)
 		st.failNext["UpdateMembershipRole"] = boom
-		if err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleViewer); !errors.Is(err, boom) {
+		if _, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleViewer); !errors.Is(err, boom) {
 			t.Fatalf("UpdateMembershipRole failure: %v, want %v", err, boom)
 		}
 	})
@@ -1424,7 +1432,7 @@ func TestStoreFailuresPropagate(t *testing.T) {
 		org, _ := svc.CreateOrg(ctx, owner, "acme", "Acme")
 		st.addMember(org.ID, admin, tenancy.RoleAdmin)
 		st.failNext["UpdateMembershipRole"] = tenancy.ErrNotFound
-		err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleViewer)
+		_, err := svc.ChangeRole(ctx, org.ID, tenancy.RoleOwner, owner, admin, tenancy.RoleViewer)
 		if !errors.Is(err, tenancy.ErrNotFound) {
 			t.Fatalf("non-owner target racing to ErrNotFound: %v, want ErrNotFound", err)
 		}

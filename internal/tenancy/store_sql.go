@@ -130,9 +130,10 @@ func (s *SQLStore) AddMembership(ctx context.Context, orgID, userID uuid.UUID, r
 //
 // In the same transaction it drops the member's extra permissions that role
 // already holds (backlog 3.137a, ruling R13), so a later demotion cannot
-// bring one back to life; extras the new role lacks are kept.
-func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error {
-	return s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
+// bring one back to life, and returns the ones it dropped; extras the new
+// role lacks are kept.
+func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) (dropped []Permission, err error) {
+	err = s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
 		n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
 		if err != nil {
 			return err
@@ -148,11 +149,19 @@ func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.
 		for i, p := range held {
 			names[i] = string(p)
 		}
-		if err := s.q.DeleteMemberPermissions(ctx, gen.DeleteMemberPermissionsParams{OrgID: orgID, UserID: userID, Permissions: names}); err != nil {
+		gone, err := s.q.DeleteMemberPermissions(ctx, gen.DeleteMemberPermissionsParams{OrgID: orgID, UserID: userID, Permissions: names})
+		if err != nil {
 			return fmt.Errorf("drop extras the role holds: %w", err)
+		}
+		if len(gone) > 0 {
+			dropped = toPermissions(gone)
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return dropped, nil
 }
 
 // DeleteMembership returns ErrNotFound when no matching row existed, so a

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -182,10 +183,17 @@ func registerMemberRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, huma.Error400BadRequest("invalid user id")
 		}
-		if err := deps.Tenancy.ChangeRole(ctx, scope.OrgID, scope.Role, scope.UserID, target, tenancy.Role(in.Body.Role)); err != nil {
+		dropped, err := deps.Tenancy.ChangeRole(ctx, scope.OrgID, scope.Role, scope.UserID, target, tenancy.Role(in.Body.Role))
+		if err != nil {
 			return nil, mapTenancyErr(ctx, err)
 		}
-		setAuditObject(ctx, target.String(), "changed member role to "+in.Body.Role)
+		summary := "changed member role to " + in.Body.Role
+		if len(dropped) > 0 {
+			// The new role holds these extras, so they were dropped (R13).
+			summary += "; dropped extra permissions " + strings.Join(permNames(dropped), ", ") + " (included in the role)"
+			setAuditMeta(ctx, "dropped_extra_permissions", permNames(dropped))
+		}
+		setAuditObject(ctx, target.String(), summary)
 		return &okOutput{}, nil
 	}, withAudit("changeMemberRole", "member"))
 

@@ -203,13 +203,17 @@ func TestChangeRoleDropsExtrasTheNewRoleHolds(t *testing.T) {
 	if _, err := svc.SetExtraPermissions(ctx, org, tenancy.RoleOwner, target, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleOperator); err != nil {
+	dropped, err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleOperator)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(dropped, []tenancy.Permission{tenancy.PermDevicesApprove}) {
+		t.Fatalf("ChangeRole reported dropped %v, want [devices.approve]", dropped)
 	}
 	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); has {
 		t.Fatal("the promotion kept an extra the new role holds")
 	}
-	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer); err != nil {
+	if _, err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
 	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); has {
@@ -217,19 +221,25 @@ func TestChangeRoleDropsExtrasTheNewRoleHolds(t *testing.T) {
 	}
 }
 
-// TestChangeRoleKeepsExtrasOnDemotion: a demotion drops nothing. The stored
-// extra stands in for one above the old role's bar, which R13 makes the
-// only kind a member can hold; the new, lower role lacks it too.
+// TestChangeRoleKeepsExtrasOnDemotion: a demotion drops nothing. The member
+// starts as an admin holding a planted extra, which stands in for one above
+// the old role's bar (R13 makes that the only kind a member can hold); the
+// demotion to viewer, a role that lacks it, keeps it.
 func TestChangeRoleKeepsExtrasOnDemotion(t *testing.T) {
 	svc, st, org, target := extrasService(t)
 	owner := st.addUser("owner-demote@example.test", true)
 	st.addMember(org, owner, tenancy.RoleOwner)
+	st.memberships[[2]uuid.UUID{org, target}] = tenancy.RoleAdmin
 	st.extras = map[[2]uuid.UUID][]tenancy.Permission{{org, target}: {tenancy.PermDevicesApprove}}
 	ctx := context.Background()
-	if err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer); err != nil {
+	dropped, err := svc.ChangeRole(ctx, org, tenancy.RoleOwner, owner, target, tenancy.RoleViewer)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if len(dropped) != 0 {
+		t.Fatalf("a demotion reported dropped extras %v", dropped)
+	}
 	if has, _ := svc.HasExtraPermission(ctx, org, target, tenancy.PermDevicesApprove); !has {
-		t.Fatal("a role change dropped an extra the new role lacks")
+		t.Fatal("the demotion from admin to viewer dropped an extra the new role lacks")
 	}
 }

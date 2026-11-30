@@ -245,8 +245,10 @@ SELECT EXISTS (
 -- (backlog 3.137a), and so do they with a role change of that member.
 SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE;
 
--- name: DeleteMemberPermissions :exec
--- Drops the named extra permissions of a member: on a role change, the
--- ones the new role already holds (backlog 3.137a, ruling R13).
+-- name: DeleteMemberPermissions :many
+-- Drops the named extra permissions of a member and returns the ones it
+-- dropped: on a role change, the ones the new role already holds (backlog
+-- 3.137a, ruling R13).
 DELETE FROM org_member_permissions
-WHERE org_id = @org_id AND user_id = @user_id AND permission = ANY (@permissions::text[]);
+WHERE org_id = @org_id AND user_id = @user_id AND permission = ANY (@permissions::text[])
+RETURNING permission;
