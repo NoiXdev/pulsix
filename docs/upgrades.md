@@ -1692,7 +1692,8 @@ no proto change. It adds `personal_notify_mails` (one row per personal mail: the
 dispatcher claims from and the person's own delivery log; RLS pair, membership cascade, in a
 backup). Nothing turns e-mail on: the installation default stays off, so nobody gets mail after
 the upgrade without choosing it under My account > Notifications. A new loop on every manager
-claims due mails every 5 s (lease on the database clock, `FOR UPDATE SKIP LOCKED`) and sends them
+claims due mails every 5 s (lease on the database clock, `FOR UPDATE SKIP LOCKED`), checks the
+recipient's permissions and e-mail setting again before every attempt, and sends them
 through the installation's mail settings (the ones invitations use), retried on the
 notification outbox's backoff up to 6 attempts; the reaper keeps the rows 30 days. The settings
 document gains `ready` per delivery kind (the e-mail column is ready only while outgoing mail is
