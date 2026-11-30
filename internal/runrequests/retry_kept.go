@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/inventory/schema"
 	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/templates"
 )
@@ -17,7 +20,8 @@ import (
 // schedule request's) passes the template's override checks with secrets
 // refused and the limit held to plain host patterns, and untrusted extra
 // vars may not shadow a secret of the retry's failed hosts (2.139); a
-// person's schedule values pass the template's checks as a person's. The
+// person's schedule values pass the template's checks as a person's. No
+// value of any source may set a field that is secret now. The
 // values come back with their marks and recorded source, so the claim
 // judges them as before. nil when the run kept nothing.
 func (r *Resolver) KeptRetryOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*jobs.RunOverrides, error) {
@@ -39,6 +43,12 @@ func (r *Resolver) KeptRetryOverrides(ctx context.Context, orgID, jobID uuid.UUI
 	if err != nil {
 		return nil, mapNotFound(err)
 	}
+	// Decision C holds at the retry too (fix round 1 F5): a kept value
+	// whose field the template has made secret since the run refuses the
+	// retry, whoever set it.
+	if name := setsSecretNow(tmpl.ExtraVarsSchema, kept.ExtraVars); name != "" {
+		return nil, fmt.Errorf("%w: extra var %s is now a secret field of the template, which a kept value may not set", ErrInvalidInput, name)
+	}
 	if r.src.Overrides == nil {
 		return nil, errNoOverrideValidator
 	}
@@ -56,4 +66,23 @@ func (r *Resolver) KeptRetryOverrides(ctx context.Context, orgID, jobID uuid.UUI
 		}
 	}
 	return kept, nil
+}
+
+// setsSecretNow names the first variable (sorted) of vars that holds a
+// value for a secret-typed field of sc, at any depth; "" for none.
+func setsSecretNow(sc *schema.Schema, vars map[string]any) string {
+	if sc == nil || len(vars) == 0 {
+		return ""
+	}
+	var names []string
+	_, _ = schema.MapSecrets(sc.Fields, vars, func(path string, v any) (any, error) {
+		if parts := strings.FieldsFunc(path, func(r rune) bool { return r == '.' || r == '[' }); len(parts) > 0 {
+			names = append(names, parts[0])
+		}
+		return v, nil
+	})
+	if len(names) == 0 {
+		return ""
+	}
+	return slices.Min(names)
 }

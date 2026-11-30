@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/inventory/schema"
 	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/templates"
@@ -137,5 +138,26 @@ func TestRetryOverridesFallsBackToKeptValues(t *testing.T) {
 	ov, err = w.svc.RetryOverrides(ctx, w.org, job)
 	if err != nil || ov == nil || ov.ExtraVars["version"] != "1.2" || w.val.keptCalls != 0 {
 		t.Fatalf("request's values = %+v, %v (kept asked %d times)", ov, err, w.val.keptCalls)
+	}
+}
+
+// TestKeptRetryOverridesRefuseAFieldNowSecret is fix round 1 F5: a kept
+// value whose field the template has made secret since the run refuses
+// the retry naming the variable, whatever its source — a person's
+// schedule value too — and never echoes the value.
+func TestKeptRetryOverridesRefuseAFieldNowSecret(t *testing.T) {
+	ctx, org, job := context.Background(), id(), id()
+	for name, ov := range map[string]*jobs.RunOverrides{
+		"person's schedule": {ExtraVars: map[string]any{"version": "1.2-s3cret"}, KeepForRetry: true},
+		"webhook":           {ExtraVars: map[string]any{"version": "1.2-s3cret"}, Untrusted: true, UntrustedSource: jobs.UntrustedFromWebhook, KeepForRetry: true},
+	} {
+		w := newWorld()
+		tm := w.tmpls.fakeTemplates[w.x]
+		tm.ExtraVarsSchema = &schema.Schema{Fields: []schema.Field{{Name: "tag", Type: schema.TypeString}, {Name: "version", Type: schema.TypeSecret}}}
+		w.tmpls.fakeTemplates[w.x] = tm
+		_, err := w.keptResolver(&fakeKept{ov: ov}).KeptRetryOverrides(ctx, org, job)
+		if !errors.Is(err, runrequests.ErrInvalidInput) || !strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "s3cret") {
+			t.Fatalf("%s: %v, want ErrInvalidInput naming version", name, err)
+		}
 	}
 }
