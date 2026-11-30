@@ -233,7 +233,7 @@ type Job struct {
 	EnrollTokensUsed   int
 	// KeepOverrides marks a real run whose limit or extra vars a schedule
 	// or a webhook set (RunOverrides.KeepForRetry) and that sets no
-	// secret-typed field (backlog 2.55, migration 00175): set at enqueue,
+	// secret-typed field (backlog 2.55, migration 00153): set at enqueue,
 	// never changed after. When such a run ends failed or error, its
 	// sealed payload is kept for a retry until OverridesKeptUntil.
 	KeepOverrides bool

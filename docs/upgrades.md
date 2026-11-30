@@ -1552,7 +1552,7 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
-Retry failed keeping a triggered run's overrides (backlog 2.55) adds migration 00175 and no proto
+Retry failed keeping a triggered run's overrides (backlog 2.55) adds migration 00153 and no proto
 change: four columns on `jobs`, `keep_overrides` (boolean, default false),
 `overrides_kept_until` and `overrides_kept_cap` (timestamptz) and `overrides_source_ref` (uuid, no
 foreign key), and a partial index for the sweep. Nothing is backfilled,
@@ -2801,7 +2801,7 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
-- **Retry failed keeps a triggered run's values for a week (backlog 2.55, migration 00175):**
+- **Retry failed keeps a triggered run's values for a week (backlog 2.55, migration 00153):**
   retrying the failed hosts of a schedule's or webhook's run, as a real run or a dry run, repeats
   that run's limit and extra vars, judged as before (a webhook's stay untrusted), for seven days
   after the run failed (a retry of a retry does not extend that week); after that, once the

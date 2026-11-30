@@ -2,13 +2,13 @@
 
 **Goal:** close backlog row 2.55 (`grep -nE "^\| 2\.55 " docs/BACKLOG.md`): retrying the failed hosts of a schedule's or webhook's run (real retry and `/retry-failed/dry-run`) reuses that run's limit and extra vars with the same untrusted-source judgement, instead of the template's own values.
 
-**Architecture:** a real (not dry) run whose overrides came from a schedule or a webhook is marked at enqueue (`jobs.keep_overrides`). When such a run ends `failed` or `error`, the terminal transition keeps its sealed payload instead of wiping it and stamps `overrides_kept_until = finished_at + 7 days`; every other terminal job is wiped as before. The reaper wipes kept payloads past their time. A retry asks `runrequests.Service.RetryOverrides` what it repeats: an approved run request's extra vars first (unchanged), else the job's kept overrides, opened in manager memory, checked again against the template and the failed hosts, and re-sealed into the retry job's own payload. The API exposes only `overrides_kept_until`; the run view says "keeps this run's values until …". Migration 00175 (two columns on `jobs`).
+**Architecture:** a real (not dry) run whose overrides came from a schedule or a webhook is marked at enqueue (`jobs.keep_overrides`). When such a run ends `failed` or `error`, the terminal transition keeps its sealed payload instead of wiping it and stamps `overrides_kept_until = finished_at + 7 days`; every other terminal job is wiped as before. The reaper wipes kept payloads past their time. A retry asks `runrequests.Service.RetryOverrides` what it repeats: an approved run request's extra vars first (unchanged), else the job's kept overrides, opened in manager memory, checked again against the template and the failed hosts, and re-sealed into the retry job's own payload. The API exposes only `overrides_kept_until`; the run view says "keeps this run's values until …". Migration 00153 (two columns on `jobs`).
 
 **Spec:** the backlog row (owner request 2026-11-30). Builds on 2.150 (`2026-11-30-run-confirm-dry-run-2.150.md`: `untrusted_source` sealed with the overrides, retry dry runs) and spec 2026-11-25 A (a run request's retry repeats its extra vars, `runrequests.RetryRunOverrides`).
 
 ## Global Constraints
 - Go layering per `CLAUDE.md`; targeted `go test -race -timeout 900s ./internal/<pkg>/...`, `internal/api` with `-timeout 1800s -run …`; `golangci-lint run` and `gofmt -s -l` on touched packages; sqlc via `make sqlc`, OpenAPI client via `web/scripts/api-gen.sh`.
-- Migration 00175 is additive; the backup fixture's jobs row sets both new columns; no new table, so no new RLS policy (jobs keeps its own).
+- Migration 00153 is additive; the backup fixture's jobs row sets both new columns; no new table, so no new RLS policy (jobs keeps its own).
 - No time compares at ns precision against Postgres: tests compare with a tolerance.
 - SPA: `src/ui` presentational only; en + de; `npx vitest run <files>`, `npm run lint`, `npx tsc --noEmit`.
 
@@ -47,7 +47,7 @@
 6. The API never serves the values (`TestRetryFailedKeepsWebhookOverrides`); a run past its time or with a secret field retries with the template's values (`TestRetryFailedWithoutKeptValuesUsesTheTemplates`).
 
 ## Task 1: Migration, store, enqueue mark
-**Files:** `internal/db/migrations/00175_jobs_kept_overrides.sql`, `internal/db/queries/jobs.sql`, `internal/jobs/{run_request.go,service.go,store_sql*.go,kept_overrides.go}`, backup fixture.
+**Files:** `internal/db/migrations/00153_jobs_kept_overrides.sql`, `internal/db/queries/jobs.sql`, `internal/jobs/{run_request.go,service.go,store_sql*.go,kept_overrides.go}`, backup fixture.
 - [x] Tests: `TestEnqueueKeepOverrides` (schedule/webhook real run marked; manual, dry run, no values unmarked), `TestEnqueueKeepOverridesSecretField`. Commit `feat(jobs): mark runs whose overrides a retry may keep`.
 
 ## Task 2: Terminal keep, sweep, read
