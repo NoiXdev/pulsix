@@ -16,6 +16,7 @@ import { useCancelRun } from './useCancelRun.ts';
 import { CommitId } from './CommitId.tsx';
 import { RetryStartDialog } from './start/RetryStartDialog.tsx';
 import { useT } from '../../i18n/useT.ts';
+import { useFormat } from '../../i18n/format.ts';
 
 const NONE = '—';
 
@@ -29,6 +30,7 @@ const NONE = '—';
  */
 export function RunSidebar({ org, job, status, canRun }: { org: string; job: JobDetail; status: string; canRun: boolean }) {
   const t = useT();
+  const fmt = useFormat();
   const toast = useToast();
   const cancel = useCancelRun(org, job.id);
   const dismiss = useDismissFollowUps(org, job.id);
@@ -42,7 +44,7 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
   // What a retry repeats of a schedule's or webhook's run — its own values
   // while the failed run keeps them (backlog 2.55), else the template's —
   // said next to the button, where the operator decides.
-  const retryValues = retryNote(job, t, retryable);
+  const retryValues = retryNote(job, t, fmt, retryable);
 
   const parent = job.chain?.parent ?? null;
   const hasPending = (job.chain?.follow_ups ?? []).some((f) => f.state === 'pending');

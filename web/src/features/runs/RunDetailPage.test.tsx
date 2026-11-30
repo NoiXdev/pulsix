@@ -220,7 +220,8 @@ describe('RunDetailPage', () => {
     renderPage();
     const retry = await screen.findByRole('button', { name: 'Retry failed' });
     const note = screen.getByText(/this run's limit and extra vars/);
-    expect(note).toHaveTextContent(`kept until ${until.slice(0, 16).replace('T', ' ')}`);
+    // In the person's own time zone and language (fix round 1 F10).
+    expect(note).toHaveTextContent(`kept until ${new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}`);
     expect(retry).toHaveAccessibleDescription(note.textContent ?? '');
     expect(screen.queryByText(/template's own limit and extra vars/)).not.toBeInTheDocument();
     await user.click(retry);

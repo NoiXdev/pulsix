@@ -2,6 +2,7 @@ import { useDryRunRetryFailed, useRetryEnrollment, useRetryFailedJobs } from '..
 import type { JobDetail } from '../../../api/types.ts';
 import type { RunStartFact } from '../../../ui/run-start.tsx';
 import { useT } from '../../../i18n/useT.ts';
+import { useFormat } from '../../../i18n/format.ts';
 import { failedHostCount } from '../status.ts';
 import { keptRefusal, retryNote } from '../retryValues.ts';
 import { RunStartDialog } from './RunStartDialog.tsx';
@@ -18,6 +19,7 @@ import { useOpenStartedRun } from './useOpenStartedRun.ts';
  */
 export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobDetail; onClose: () => void }) {
   const t = useT();
+  const fmt = useFormat();
   const s = t.runs.start;
   const retry = useRetryFailedJobs(org, job.id);
   const dryRun = useDryRunRetryFailed(org, job.id);
@@ -30,7 +32,7 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
   facts.push({ label: s.failedHosts, value: <span className="font-mono">{failedHostCount(job.stats)}</span> });
   if (enrolHosts.length > 0) facts.push({ label: s.enrols, value: <span className="font-mono">{enrolHosts.map((h) => h.name).join(', ')}</span> });
   // The dialog opens only from an enabled Retry failed.
-  const values = retryNote(job, t, true);
+  const values = retryNote(job, t, fmt, true);
   const hasFollowUps = (job.chain?.follow_ups ?? []).length > 0;
 
   return (

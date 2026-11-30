@@ -157,7 +157,7 @@ type jobDetailDTO struct {
 	// OverridesKeptUntil says until when a failed schedule or webhook run
 	// keeps its limit and extra vars for Retry failed (backlog 2.55). The
 	// values themselves are never served.
-	OverridesKeptUntil *time.Time `json:"overrides_kept_until,omitempty" doc:"Until when Retry failed repeats the limit and extra vars the schedule or webhook gave this failed run; afterwards a retry uses the template's own. Absent when the run kept none"`
+	OverridesKeptUntil *time.Time `json:"overrides_kept_until,omitempty" doc:"Until when Retry failed repeats the limit and extra vars the schedule or webhook gave this failed run. The values are kept while this time is in the future; the field stays set afterwards as a record, and a time in the past means they were wiped then (expired, or their schedule or trigger was deleted) and a retry uses the template's own. Absent when the run kept none"`
 }
 
 // jobEnrollTokensDTO is how many enrollment tokens a run's claims minted

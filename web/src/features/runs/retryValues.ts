@@ -1,6 +1,8 @@
 import { ApiError } from '../../api/client.ts';
 import type { JobDetail } from '../../api/types.ts';
+import type { Format } from '../../i18n/format.ts';
 import type { Messages } from '../../i18n/types.ts';
+import { serverNow } from '../../lib/serverClock.ts';
 
 /**
  * retryNote says what Retry failed repeats of a run (backlog 2.55): the
@@ -14,11 +16,15 @@ import type { Messages } from '../../i18n/types.ts';
 export function retryNote(
   job: Pick<JobDetail, 'trigger' | 'overrides_kept_until'>,
   t: Messages,
+  fmt: Format,
   retryable: boolean,
-  now: number = Date.now(),
+  now: number = serverNow(),
 ): string | null {
+  // A kept time in the past means the values are gone (the API keeps the
+  // time as a record); it is judged on the server's clock and shown in
+  // the person's own zone (fix round 1 F10).
   const until = job.overrides_kept_until;
-  if (retryable && until && Date.parse(until) > now) return t.runs.detail.retryKeptNote(until.slice(0, 16).replace('T', ' '));
+  if (retryable && until && Date.parse(until) > now) return t.runs.detail.retryKeptNote(fmt.dateTime(until, { dateStyle: 'medium', timeStyle: 'short' }));
   if (job.trigger === 'schedule' || job.trigger === 'webhook') return t.runs.detail.retryNote(job.trigger);
   return null;
 }
