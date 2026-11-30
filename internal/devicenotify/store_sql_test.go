@@ -19,6 +19,7 @@ import (
 	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/oncall"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 )
 
 var bg = context.Background()
@@ -335,5 +336,26 @@ func TestDeviceNotifierSecondSaveAnnouncesNothing(t *testing.T) {
 	w.tick(t)
 	if got := w.deliveries(t); len(got) != 1 {
 		t.Fatalf("a second save re-announced: %+v", got)
+	}
+}
+
+// TestDeviceNotifierQueuesThePersonalNotice (backlog 4.44a): newly waiting
+// devices are handed to the personal notifications in the pass's
+// transaction, counted, with the link to the waiting list, also without a
+// channel setting.
+func TestDeviceNotifierQueuesThePersonalNotice(t *testing.T) {
+	w := newWorld(t, "dn-personal")
+	w.notifier.SetPersonal(personalnotify.NewQueue(w.d))
+	w.device(t)
+	w.device(t)
+	w.tick(t)
+	w.tick(t)
+	var n, devices int
+	var link string
+	if err := w.d.Pool().QueryRow(bg, `SELECT count(*), max((subject->>'devices')::int), max(link) FROM personal_notify_queue WHERE org_id = $1 AND event = 'device_waiting'`, w.org).Scan(&n, &devices, &link); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || devices != 2 || link != "agents#waiting" {
+		t.Fatalf("personal notices = %d (devices %d, link %q), want one for two devices", n, devices, link)
 	}
 }

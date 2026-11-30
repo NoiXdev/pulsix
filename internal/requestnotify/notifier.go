@@ -13,7 +13,9 @@ import (
 
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/notify"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/oncall"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/runrequests"
 )
 
@@ -93,6 +95,13 @@ type NoticeStore interface {
 	SettingsIn(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (Settings, error)
 }
 
+// PersonalQueue takes the personal notice of a waiting request
+// (personalnotify.Queue, backlog 4.44a); the personal notifier fans it out
+// to the members who may approve.
+type PersonalQueue interface {
+	Enqueue(ctx context.Context, orgID uuid.UUID, n personalnotify.Notice) error
+}
+
 // Notifier announces run requests that wait for approval and follows up
 // their end, on the channels the organization's setting names.
 type Notifier struct {
@@ -100,10 +109,15 @@ type Notifier struct {
 	requests  Requests
 	outbox    Outbox
 	rotations Rotations
+	personal  PersonalQueue
 	publicURL string
 	now       func() time.Time
 	log       *slog.Logger
 }
+
+// SetPersonal hands every request this notifier announces to the personal
+// notifications too, whatever the organization's channel setting says.
+func (n *Notifier) SetPersonal(p PersonalQueue) { n.personal = p }
 
 // NewNotifier wires the notifier; nil now and log take defaults.
 func NewNotifier(store NoticeStore, requests Requests, outbox Outbox, rotations Rotations, publicURL string, now func() time.Time, log *slog.Logger) *Notifier {
@@ -177,6 +191,9 @@ func (n *Notifier) Decided(ctx context.Context, orgID, id uuid.UUID) {
 // database's clock, is announced nowhere.
 func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	ctx = db.WithOrgScope(ctx, ref.OrgID)
+	if n.personal != nil {
+		n.announcePersonally(ctx, ref)
+	}
 	s, err := n.store.Settings(ctx, ref.OrgID)
 	if err != nil {
 		return fmt.Errorf("read the setting: %w", err)
@@ -217,6 +234,34 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 		}
 		return n.outbox.EnqueueAt(ctx, tx, ref.OrgID, waitingKey(ref.ID), ev, channels, at)
 	})
+}
+
+// announcePersonally queues the personal notice of a request that waits:
+// its kind and template and the link to it, never its reason, vars or
+// requester (4.44a plan R10, R18). It costs one request read even in an
+// organization without channels. Failures are logged; the claim stands.
+func (n *Notifier) announcePersonally(ctx context.Context, ref Ref) {
+	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
+	if err != nil {
+		n.log.ErrorContext(ctx, "run request notification: read the request for personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
+		return
+	}
+	if r.Status != runrequests.StatusPending && r.Status != runrequests.StatusExpired {
+		return
+	}
+	nt := personalnotify.Notice{Event: notifyprefs.EventRunRequestWaiting, Subject: personalnotify.Subject{RequestKind: string(r.Kind)},
+		Link: "runs/requests/" + r.ID.String()}
+	if r.TemplateID != uuid.Nil {
+		names, err := n.store.Names(ctx, r.OrgID, &r.TemplateID, nil, nil)
+		if err != nil {
+			n.log.ErrorContext(ctx, "run request notification: read the template for personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
+			return
+		}
+		nt.Subject.Template = names.Template
+	}
+	if err := n.personal.Enqueue(ctx, ref.OrgID, nt); err != nil {
+		n.log.ErrorContext(ctx, "run request notification: queue personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
+	}
 }
 
 // close follows up an announced request that ended as ref.Status says:

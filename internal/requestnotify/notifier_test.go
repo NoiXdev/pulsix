@@ -16,7 +16,9 @@ import (
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
 	"github.com/noixdev/pulsix/internal/notify"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/oncall"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/runrequests"
 )
 
@@ -418,5 +420,46 @@ func TestDecidedOutlivesTheRequestContext(t *testing.T) {
 	w.n.Decided(ctx, w.org, w.reqs.r.ID)
 	if len(w.outbox.queued) != 1 {
 		t.Fatalf("queued %+v, want the follow-up despite the cancelled request", w.outbox.queued)
+	}
+}
+
+type fakePersonal struct{ notices []personalnotify.Notice }
+
+func (f *fakePersonal) Enqueue(_ context.Context, _ uuid.UUID, n personalnotify.Notice) error {
+	f.notices = append(f.notices, n)
+	return nil
+}
+
+// TestNotifierQueuesThePersonalNoticeWithoutChannels (backlog 4.44a): a
+// waiting request reaches the personal notifications whatever the
+// channel setting says, naming its kind and template, never its reason
+// or vars; a request decided meanwhile is not queued.
+func TestNotifierQueuesThePersonalNoticeWithoutChannels(t *testing.T) {
+	w := newWorld()
+	p := &fakePersonal{}
+	w.n.SetPersonal(p)
+	w.store.settings = Settings{}
+	w.announce(t)
+	if len(p.notices) != 1 || len(w.outbox.queued) != 0 {
+		t.Fatalf("personal %+v, channels %+v", p.notices, w.outbox.queued)
+	}
+	n := p.notices[0]
+	if n.Event != notifyprefs.EventRunRequestWaiting || n.Subject != (personalnotify.Subject{RequestKind: "run", Template: "patch-all"}) ||
+		n.Link != "runs/requests/"+w.reqs.r.ID.String() {
+		t.Fatalf("notice %+v", n)
+	}
+	raw, _ := json.Marshal(n)
+	for _, leak := range []string{"SECRET-REASON", "EXTRA-VALUE", "claude-laptop"} {
+		if strings.Contains(string(raw), leak) {
+			t.Errorf("the notice carries %q: %s", leak, raw)
+		}
+	}
+	w = newWorld()
+	p = &fakePersonal{}
+	w.n.SetPersonal(p)
+	w.reqs.r.Status = runrequests.StatusApproved
+	w.announce(t)
+	if len(p.notices) != 0 {
+		t.Fatalf("a decided request queued %+v", p.notices)
 	}
 }
