@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -147,7 +148,7 @@ func (c *Client) call(ctx context.Context, l Link, path string) (wireInfo, error
 // answered, about the agent endpoint and CA the link names.
 func check(l Link, w wireInfo) (Info, error) {
 	switch {
-	case !strings.EqualFold(w.ManagerHost, l.Host()):
+	case canonicalHost(w.ManagerHost) != l.Host():
 		return Info{}, fmt.Errorf("%w: it names another host", ErrMismatch)
 	case w.AgentAddress != l.AgentAddr:
 		return Info{}, fmt.Errorf("%w: it names another agent address", ErrMismatch)
@@ -164,6 +165,26 @@ func check(l Link, w wireInfo) (Info, error) {
 		DisplayName: name, ManagerHost: l.Host(), AgentAddress: l.AgentAddr, CAFingerprint: l.CAFingerprint,
 		ServerName: w.ServerName, ProbingAllowed: w.ProbingAllowed, ExpiresAt: w.ExpiresAt,
 	}, nil
+}
+
+// canonicalHost is a host[:port] the way Link.Host names it, "" when it is
+// not a host.
+func canonicalHost(hostport string) string {
+	u, err := url.Parse("//" + hostport)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	host, err := asciiHost(u.Hostname())
+	if err != nil {
+		return ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if p := u.Port(); p != "" {
+		return host + ":" + p
+	}
+	return host
 }
 
 // CleanDisplayName makes a manager-supplied name safe to put into a

@@ -21,6 +21,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/net/idna"
 )
 
 // ErrInvalidLink marks a connect link that is not one.
@@ -127,10 +130,76 @@ func baseURL(raw string) (*url.URL, error) {
 	default:
 		return nil, invalid("the manager URL must use https")
 	}
+	host, err := asciiHost(u.Hostname())
+	if err != nil {
+		return nil, err
+	}
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		u.Host = "[" + host + "]"
+	} else {
+		u.Host = host
+	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Path = strings.TrimRight(u.Path, "/")
 	u.RawPath = ""
 	return u, nil
+}
+
+// asciiHost is the host as the confirmation names it and the agent dials
+// it: an IP address, or a DNS name in its ASCII form, internationalised
+// labels as punycode (review finding 2). A name whose labels mix scripts
+// (a Cyrillic "а" among Latin letters), carries invisible or format
+// characters, or that IDNA maps to something else than its lower-case
+// self (a full-width dot) is refused: the person confirming must see the
+// host the agent connects to.
+func asciiHost(host string) (string, error) {
+	if a, err := netip.ParseAddr(host); err == nil && a.Zone() == "" {
+		return a.String(), nil
+	}
+	lower := strings.ToLower(host)
+	ascii, err := idna.Lookup.ToASCII(lower)
+	if err != nil || !validServerName(ascii) {
+		return "", invalid("the manager's host name is not a valid host name")
+	}
+	uni, err := idna.Lookup.ToUnicode(ascii)
+	if err != nil || (uni != lower && ascii != lower) {
+		return "", invalid("the manager's host name is not in a canonical form")
+	}
+	for _, label := range strings.Split(uni, ".") {
+		if mixedScripts(label) {
+			return "", invalid("the manager's host name mixes scripts")
+		}
+	}
+	return ascii, nil
+}
+
+// mixedScripts reports a label whose letters come from more than one
+// script (digits and hyphens belong to none).
+func mixedScripts(label string) bool {
+	var first *unicode.RangeTable
+	for _, r := range label {
+		if !unicode.IsLetter(r) {
+			continue
+		}
+		var script *unicode.RangeTable
+		for _, t := range unicode.Scripts {
+			if unicode.Is(t, r) {
+				script = t
+				break
+			}
+		}
+		if script == nil {
+			return true
+		}
+		if first == nil {
+			first = script
+		} else if script != first {
+			return true
+		}
+	}
+	return false
 }
 
 // validCode is the pairing code's shape: pxp1_ and 32 bytes base64url.

@@ -82,3 +82,52 @@ func TestLoopbackHost(t *testing.T) {
 		}
 	}
 }
+
+// TestParseLinkHostsAreASCII: the host the confirmation names is always
+// its ASCII (punycode) form; a label mixing scripts, an invisible
+// character or anything IDNA refuses is not a host (review finding 2).
+func TestParseLinkHostsAreASCII(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://Rollout.Example":       "rollout.example",
+		"https://rollout.example:8443":  "rollout.example:8443",
+		"https://аррӏе.com":             "xn--80ak6aa92e.com", // all Cyrillic: shown as punycode
+		"https://müller.example":        "xn--mller-kva.example",
+		"https://xn--mller-kva.example": "xn--mller-kva.example",
+		"https://192.0.2.10":            "192.0.2.10",
+		"https://[2001:db8::1]:8443":    "[2001:db8::1]:8443",
+	} {
+		l, err := ParseLink(linkWith(raw, testCode, "a.example:8444", testCA))
+		if err != nil {
+			t.Fatalf("%q: %v", raw, err)
+		}
+		if l.Host() != want {
+			t.Fatalf("%q: host %q, want %q", raw, l.Host(), want)
+		}
+	}
+	for name, raw := range map[string]string{
+		"cyrillic a in latin": "https://аpple.com",
+		"greek o in latin":    "https://gοogle.com",
+		"zero width space":    "https://a\u200bb.example",
+		"bidi override":       "https://a\u202eb.example",
+		"invalid punycode":    "https://xn--zz.example",
+		"underscore":          "https://a_b.example",
+		"fullwidth dot spoof": "https://evil．example",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if l, err := ParseLink(linkWith(raw, testCode, "a.example:8444", testCA)); !errors.Is(err, ErrInvalidLink) {
+				t.Fatalf("ParseLink(%q) = %+v, %v; want ErrInvalidLink", raw, l, err)
+			}
+		})
+	}
+}
+
+func TestCanonicalHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"R.Example": "r.example", "müller.example:8443": "xn--mller-kva.example:8443",
+		"[2001:db8::1]:443": "[2001:db8::1]:443", "аpple.com": "", "": "",
+	} {
+		if got := canonicalHost(in); got != want {
+			t.Errorf("canonicalHost(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
