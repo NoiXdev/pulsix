@@ -21,8 +21,9 @@ type target struct {
 }
 
 // deliver fans every notice out once per delivery kind (4.44b R3), writes
-// the in-app items and queues the mails, records who was told about an
-// alert by either (R4) and forgets the told of resolved alerts.
+// the in-app items, queues the mails and the pushes (4.44c R7), records
+// who was told about an alert by any of them (4.44b R4) and forgets the
+// told of resolved alerts.
 func (p *pass) deliver(ctx context.Context) error {
 	if len(p.notices) == 0 && len(p.resolved) == 0 {
 		return nil
@@ -50,17 +51,31 @@ func (p *pass) deliver(ctx context.Context) error {
 	}
 	targets = append(targets, more...)
 
-	inApp, byMail := make([][]uuid.UUID, len(targets)), make([][]uuid.UUID, len(targets))
+	inApp, byMail, byPush := make([][]uuid.UUID, len(targets)), make([][]uuid.UUID, len(targets)), make([][]uuid.UUID, len(targets))
 	wantMail := false
+	var pushUsers []uuid.UUID
 	for i, tg := range targets {
 		inApp[i] = fanOut(tg.nt, notifyprefs.KindInApp, members, prefs, p.org, tg.groups, tg.told)
 		byMail[i] = fanOut(tg.nt, notifyprefs.KindEmail, members, prefs, p.org, tg.groups, tg.told)
 		wantMail = wantMail || len(byMail[i]) > 0
+		if p.n.push {
+			byPush[i] = fanOut(tg.nt, notifyprefs.KindPush, members, prefs, p.org, tg.groups, tg.told)
+			pushUsers = union(pushUsers, byPush[i])
+		}
 	}
 	if wantMail && !p.mailReady(ctx) {
 		clear(byMail)
 	}
-	var items, mails []delivery
+	// A push goes to the person's browsers; whoever has none gets none
+	// and is not told by it (4.44c R7).
+	browsers, err := browsersOf(ctx, p.q, pushUsers)
+	if err != nil {
+		return err
+	}
+	for i := range byPush {
+		byPush[i] = slices.DeleteFunc(byPush[i], func(u uuid.UUID) bool { return len(browsers[u]) == 0 })
+	}
+	var items, mails, pushes []delivery
 	told := map[uuid.UUID][]uuid.UUID{}
 	for i, tg := range targets {
 		nt := tg.nt
@@ -70,14 +85,20 @@ func (p *pass) deliver(ctx context.Context) error {
 		for _, u := range byMail[i] {
 			mails = append(mails, delivery{user: u, host: nt.HostID, event: nt.Event, subject: nt.Subject, link: nt.Link})
 		}
+		for _, u := range byPush[i] {
+			pushes = append(pushes, delivery{user: u, host: nt.HostID, event: nt.Event, subject: nt.Subject, link: nt.Link})
+		}
 		if tg.told == nil && nt.AlertID != uuid.Nil {
-			told[nt.AlertID] = union(inApp[i], byMail[i])
+			told[nt.AlertID] = union(union(inApp[i], byMail[i]), byPush[i])
 		}
 	}
 	if err := writeItems(ctx, p.q, p.org, items, p.now, p.n.newID); err != nil {
 		return err
 	}
 	if err := writeMails(ctx, p.q, p.org, mails, p.n.newID); err != nil {
+		return err
+	}
+	if err := writePushes(ctx, p.q, p.org, pushes, browsers, p.n.newID); err != nil {
 		return err
 	}
 	for alert, users := range told {

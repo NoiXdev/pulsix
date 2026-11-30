@@ -107,5 +107,8 @@ func (r *Reaper) Sweep(ctx context.Context) error {
 	if _, err := r.q.ReapPersonalMails(ctx, now.Add(-Retention)); err != nil {
 		return fmt.Errorf("reap the mail log: %w", err)
 	}
+	if _, err := r.q.ReapPersonalPushes(ctx, now.Add(-Retention)); err != nil {
+		return fmt.Errorf("reap the push log: %w", err)
+	}
 	return nil
 }

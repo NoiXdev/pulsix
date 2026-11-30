@@ -21,16 +21,23 @@ type RuleReader interface {
 type MailPrefsResolver struct {
 	rules  RuleReader
 	groups GroupReader
+	kind   notifyprefs.Kind
 }
 
-// NewMailPrefs wires the resolver; nil groups resolves without the group
-// layer.
+// NewMailPrefs wires the resolver for the e-mail column; nil groups
+// resolves without the group layer.
 func NewMailPrefs(rules RuleReader, groups GroupReader) *MailPrefsResolver {
-	return &MailPrefsResolver{rules: rules, groups: groups}
+	return &MailPrefsResolver{rules: rules, groups: groups, kind: notifyprefs.KindEmail}
 }
 
-// Wants implements MailPrefs: whether user's e-mail cell for event in org
-// is on now, for host's groups when the event is an alert row.
+// NewPushPrefs is the same resolver for the push column (4.44c R8).
+func NewPushPrefs(rules RuleReader, groups GroupReader) *MailPrefsResolver {
+	return &MailPrefsResolver{rules: rules, groups: groups, kind: notifyprefs.KindPush}
+}
+
+// Wants implements MailPrefs and PushPrefs: whether user's cell of the
+// resolver's kind for event in org is on now, for host's groups when the
+// event is an alert row.
 func (p *MailPrefsResolver) Wants(ctx context.Context, user, org, host uuid.UUID, event notifyprefs.Event) (bool, error) {
 	rules, err := p.rules.ForUser(ctx, user)
 	if err != nil {
@@ -42,6 +49,6 @@ func (p *MailPrefsResolver) Wants(ctx context.Context, user, org, host uuid.UUID
 			return false, fmt.Errorf("monitoring groups of host %s: %w", host, err)
 		}
 	}
-	on, _ := notifyprefs.NewPrefs(rules).Effective(user, org, groups, notifyprefs.Cell{Event: event, Kind: notifyprefs.KindEmail})
+	on, _ := notifyprefs.NewPrefs(rules).Effective(user, org, groups, notifyprefs.Cell{Event: event, Kind: p.kind})
 	return on, nil
 }

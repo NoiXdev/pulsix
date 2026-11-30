@@ -73,6 +73,9 @@ type Notifier struct {
 	// mail says whether the installation's mail is set up; nil queues no
 	// mail (4.44b R6).
 	mail notifyprefs.Readiness
+	// push queues browser pushes (4.44c); off while PULSIX_PUSH=off or
+	// the installation's push keys are unusable.
+	push bool
 
 	// heldMu guards heldAt: when each organization's held announcements
 	// were last re-checked by this manager.
@@ -97,6 +100,10 @@ func NewNotifier(d *db.DB, src AlertSource, groups GroupReader, now func() time.
 // SetMail lets the notifier queue personal mails while r says the
 // installation's mail is set up. Call it while wiring, before Run.
 func (n *Notifier) SetMail(r notifyprefs.Readiness) { n.mail = r }
+
+// SetPush lets the notifier queue browser pushes (4.44c R13). Call it
+// while wiring, before Run.
+func (n *Notifier) SetPush(on bool) { n.push = on }
 
 // Run ticks every interval (DefaultInterval when zero) until ctx ends; a
 // panic in a tick is logged and the next tick runs.
