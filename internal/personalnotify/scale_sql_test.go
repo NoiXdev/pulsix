@@ -154,7 +154,7 @@ func (s *sqlTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndD
 
 // TestTheCandidateScanUsesTheRecordedIndex (fix round 1, F2): the
 // candidate query, as sqlc sends it, can range-scan alert_events by
-// recorded_at (00157) instead of reading the table. Sequential scans are
+// recorded_at (00156) instead of reading the table. Sequential scans are
 // switched off so the planner shows whether an index fits at all on a
 // table this small.
 func TestTheCandidateScanUsesTheRecordedIndex(t *testing.T) {

@@ -170,7 +170,7 @@ DELETE FROM personal_notify_queue WHERE created_at < @before;
 -- name: PersonalNotifyCandidates :many
 -- The organizations a tick passes, beside those with held announcements:
 -- alert events recorded since the cursor (less its margin) and not yet
--- decided — a range scan of alert_events_recorded_idx (00157), never the
+-- decided — a range scan of alert_events_recorded_idx (00156), never the
 -- history since the upgrade —, organizations whose last pass left events
 -- undecided, and queued notices (device notices only once due). No limit:
 -- one organization's volume cannot keep another out (fix round 1, F2).

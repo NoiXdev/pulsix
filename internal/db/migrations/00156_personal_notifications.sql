@@ -154,10 +154,19 @@ CREATE TABLE personal_notify_cursor (
 -- When an event was written, as opposed to `at`, the state's own time,
 -- which can lie far in the past. NULL for every event written before this
 -- migration, so the personal pass, which reads only recent events, never
--- announces history. Both changes are catalogue-only; its indexes are
--- built without blocking alert writes by 00157.
+-- announces history. Both changes are catalogue-only. The two partial
+-- indexes the notifier reads by — recorded_at alone for the installation-
+-- wide scan since its cursor, (org_id, recorded_at) for one organization's
+-- pass — start empty, but building them reads alert_events once under a
+-- SHARE lock, holding alert writes for that scan (as 00079 did for jobs;
+-- docs/upgrades.md). CONCURRENTLY was tried and dropped: outside a
+-- transaction it waits for every other transaction, including a second
+-- manager's session waiting in pg_advisory_lock for the migration lock,
+-- a cycle through Go that Postgres cannot detect (fix round 2, N1).
 ALTER TABLE alert_events ADD COLUMN recorded_at timestamptz;
 ALTER TABLE alert_events ALTER COLUMN recorded_at SET DEFAULT now();
+CREATE INDEX alert_events_recorded_idx ON alert_events (recorded_at) WHERE recorded_at IS NOT NULL;
+CREATE INDEX alert_events_org_recorded_idx ON alert_events (org_id, recorded_at) WHERE recorded_at IS NOT NULL;
 
 -- +goose StatementBegin
 DO $$
@@ -176,6 +185,8 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose Down
+DROP INDEX alert_events_org_recorded_idx;
+DROP INDEX alert_events_recorded_idx;
 ALTER TABLE alert_events DROP COLUMN recorded_at;
 DROP TABLE personal_notify_cursor;
 DROP TABLE personal_notify_org_state;
