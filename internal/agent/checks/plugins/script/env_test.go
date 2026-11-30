@@ -8,9 +8,11 @@ import (
 )
 
 // TestCommandEnvFiltersPathAsRoot: with a guard (the agent runs as root)
-// the Unix PATH keeps only directories that pass it, in order; with none
-// left it is a path that names nothing, never empty (an empty element is
-// the working directory). Windows is unchanged.
+// a Mac's PATH is only the system directories macOS protects
+// (/usr/local left out whoever owns it), other Unix systems keep the
+// directories of unixPath that pass, in order; with none left it is a
+// path that names nothing, never empty (an empty element is the working
+// directory). Windows is unchanged.
 func TestCommandEnvFiltersPathAsRoot(t *testing.T) {
 	lookup := func(string) (string, bool) { return "", false }
 	userOwned := func(dir string) error {
@@ -19,20 +21,35 @@ func TestCommandEnvFiltersPathAsRoot(t *testing.T) {
 		}
 		return nil
 	}
-	want := []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
-	for _, goos := range []string{"darwin", "linux"} {
-		if got := commandEnv(goos, lookup, userOwned); !slices.Equal(got, want) {
-			t.Errorf("%s: %q, want %q", goos, got, want)
+	pass := func(string) error { return nil }
+	for _, tc := range []struct {
+		goos    string
+		safeDir func(string) error
+		want    string
+	}{
+		{"linux", userOwned, "PATH=/usr/sbin:/usr/bin:/sbin:/bin"},
+		{"linux", pass, "PATH=" + unixPath},
+		{"freebsd", userOwned, "PATH=/usr/sbin:/usr/bin:/sbin:/bin"},
+		{"darwin", pass, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"},
+		{"darwin", userOwned, "PATH=/usr/bin:/bin:/usr/sbin:/sbin"},
+		{"darwin", nil, "PATH=" + unixPath}, // not root: as before
+	} {
+		want := []string{tc.want, "LANG=C", "LC_ALL=C"}
+		if got := commandEnv(tc.goos, lookup, tc.safeDir); !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", tc.goos, got, want)
 		}
 	}
-	var asked []string
-	none := func(dir string) error { asked = append(asked, dir); return errors.New("refused") }
-	if got := commandEnv("darwin", lookup, none); !slices.Equal(got, []string{"PATH=/nonexistent", "LANG=C", "LC_ALL=C"}) {
-		t.Errorf("nothing passes: %q", got)
+	for goos, dirs := range map[string]string{"linux": unixPath, "darwin": darwinRootPath} {
+		var asked []string
+		none := func(dir string) error { asked = append(asked, dir); return errors.New("refused") }
+		if got := commandEnv(goos, lookup, none); !slices.Equal(got, []string{"PATH=/nonexistent", "LANG=C", "LC_ALL=C"}) {
+			t.Errorf("%s, nothing passes: %q", goos, got)
+		}
+		if !slices.Equal(asked, strings.Split(dirs, ":")) {
+			t.Errorf("%s: asked %q, want every entry of %q", goos, asked, dirs)
+		}
 	}
-	if !slices.Equal(asked, strings.Split(unixPath, ":")) {
-		t.Errorf("asked %q, want every entry of %q", asked, unixPath)
-	}
+	none := func(string) error { return errors.New("refused") }
 	vars := map[string]string{"SystemRoot": `C:\Windows`}
 	winLookup := func(k string) (string, bool) { v, ok := vars[k]; return v, ok }
 	if got, plain := commandEnv("windows", winLookup, none), commandEnv("windows", winLookup, nil); !slices.Equal(got, plain) {

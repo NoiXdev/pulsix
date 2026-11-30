@@ -37,6 +37,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -86,14 +87,19 @@ type scriptPlugin struct {
 	check    checker
 	checking *inflight
 	// interpreters makes the file checks also check a program's #!
-	// interpreters (interpreter.go): set when the agent runs as root.
+	// interpreters and what env runs (interpreter.go): set when the agent
+	// runs as root.
 	interpreters bool
+	// commandPath is the PATH a command runs with (env.go), where env
+	// looks its command up; nil means unixPath.
+	commandPath func() string
 }
 
 // New returns the script plugin: commands run as real processes
 // (exec.go) after the file checker passed their files (check.go). As root
-// (backlog 7.125) a command's PATH keeps only root-only directories and
-// a script's #! interpreter must pass the checker too.
+// (backlog 7.125) a command's PATH is narrowed to root-only directories
+// (commandPath; on a Mac the system directories alone), and a script's #!
+// interpreter and the command env runs must pass the checker too.
 func New() checks.Plugin {
 	guard := rootpath.ForProcess()
 	r := newExecRunner()
@@ -102,6 +108,7 @@ func New() checks.Plugin {
 	}
 	p := newPlugin(r, fileChecker{})
 	p.interpreters = guard != nil
+	p.commandPath = func() string { return commandPath(runtime.GOOS, r.safeDir) }
 	return p
 }
 

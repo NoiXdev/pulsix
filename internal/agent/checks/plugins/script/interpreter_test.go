@@ -5,6 +5,7 @@ package script
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,10 +30,13 @@ func TestShebang(t *testing.T) {
 		{"# !/bin/sh\n", "", false},
 		{"#!" + strings.Repeat("x", 300), "", true}, // runs to the end of the head: too long to vet
 	} {
-		interp, ok := shebang([]byte(tc.head))
+		interp, _, ok := shebangLine([]byte(tc.head))
 		if interp != tc.interp || ok != tc.ok {
-			t.Errorf("shebang(%q) = %q, %v; want %q, %v", tc.head, interp, ok, tc.interp, tc.ok)
+			t.Errorf("shebangLine(%q) = %q, %v; want %q, %v", tc.head, interp, ok, tc.interp, tc.ok)
 		}
+	}
+	if _, args, _ := shebangLine([]byte("#!/usr/bin/env  -S python3 -u\nprint(1)\n")); !slices.Equal(args, []string{"-S", "python3", "-u"}) {
+		t.Errorf("args = %q", args)
 	}
 }
 
@@ -71,7 +75,14 @@ func TestInterpreterCheckedAsRoot(t *testing.T) {
 		chain = append(chain, deep)
 	}
 
-	files := map[string]error{brewBash: userOwned, "/usr/bin/env": nil, "/bin/sh": nil}
+	// env's command is looked up on the command PATH: a directory holding
+	// a python3 the checker passes.
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	python := script(t, bin, "python3", "\x7fELF")
+	files := map[string]error{brewBash: userOwned, "/usr/bin/env": nil, "/bin/sh": nil, python: nil}
 	for _, p := range append([]string{brew, env, rel, binary, missing, long, inner, outer}, chain...) {
 		files[p] = nil
 	}
@@ -79,7 +90,7 @@ func TestInterpreterCheckedAsRoot(t *testing.T) {
 		desc, prog, want string
 	}{
 		{"homebrew interpreter", brew, brew + ": interpreter " + brewBash + ": its directory is owned by uid 501, not by root"},
-		{"env passes; PATH does the rest", env, ""},
+		{"env and the command it finds pass", env, ""},
 		{"relative interpreter", rel, rel + ": interpreter bash is not an absolute path"},
 		{"no #! line", binary, ""},
 		{"missing interpreter", missing, missing + ": interpreter /usr/bin/nothing-here: " + errNotFile.Error()},
@@ -91,6 +102,7 @@ func TestInterpreterCheckedAsRoot(t *testing.T) {
 		t.Run(tc.desc, func(t *testing.T) {
 			p := newPlugin(exitedWith(0, ""), &fakeChecker{files: files})
 			p.interpreters = true
+			p.commandPath = func() string { return bin }
 			if got := p.checkFiles([]string{tc.prog}); got != tc.want {
 				t.Fatalf("checkFiles = %q, want %q", got, tc.want)
 			}
@@ -111,5 +123,112 @@ func TestInterpreterUnreadableProgram(t *testing.T) {
 	p.interpreters = true
 	if got, want := p.checkFiles([]string{gone}), gone+": its interpreter could not be checked"; got != want {
 		t.Fatalf("checkFiles = %q, want %q", got, want)
+	}
+}
+
+// TestEnvCommand: the command env runs, from its arguments; options and
+// a PATH assignment are not followed.
+func TestEnvCommand(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		name string
+		at   int
+		ok   bool
+	}{
+		{[]string{"python3"}, "python3", 0, true},
+		{[]string{"python3", "-u", "/x.py"}, "python3", 0, true},
+		{[]string{"FOO=1", "LANG=C", "node"}, "node", 2, true},
+		{[]string{"--", "node"}, "node", 1, true},
+		{nil, "", 0, true},
+		{[]string{"FOO=1"}, "", 0, true},
+		{[]string{"-S", "python3 -u"}, "", 0, false},
+		{[]string{"-i", "node"}, "", 0, false},
+		{[]string{"-P", "/opt/bin", "node"}, "", 0, false},
+		{[]string{"--split-string=node"}, "", 0, false},
+		{[]string{"PATH=/home/u/bin", "node"}, "", 0, false},
+	} {
+		name, at, ok := envCommand(tc.args)
+		if name != tc.name || ok != tc.ok || (ok && name != "" && at != tc.at) {
+			t.Errorf("envCommand(%q) = %q, %d, %v; want %q, %d, %v", tc.args, name, at, ok, tc.name, tc.at, tc.ok)
+		}
+	}
+}
+
+// TestEnvNameCheckedAsRoot: as root, the command env finds on the
+// command's PATH, from a #!/usr/bin/env line or a program that is env
+// itself, must pass the checker like an interpreter; a PATH directory
+// that passed says nothing about the file in it (a link from a root-owned
+// /usr/local/bin into a user's application).
+func TestEnvNameCheckedAsRoot(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/env"); err != nil {
+		t.Skip("no /usr/bin/env here")
+	}
+	dir := t.TempDir()
+	bin1, bin2 := filepath.Join(dir, "bin1"), filepath.Join(dir, "bin2")
+	for _, d := range []string{bin1, bin2} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	userOwned := refuse("owned by uid 501, not by root")
+	intoUserApp := refuse("a directory on its way is owned by uid 501, not by root")
+	node := script(t, bin1, "node", "\x7fELF")
+	docker := script(t, bin1, "docker", "\x7fELF")
+	python := script(t, bin1, "python3", "\x7fELF")
+	wrapped := script(t, bin1, "wrapped", "#!/opt/homebrew/bin/bash\n")
+	plain1 := filepath.Join(bin1, "plain")
+	if err := os.WriteFile(plain1, []byte("x"), 0o644); err != nil { // not executable: skipped, as execvp does
+		t.Fatal(err)
+	}
+	plain2 := script(t, bin2, "plain", "\x7fELF")
+	files := map[string]error{
+		"/usr/bin/env": nil, "/opt/homebrew/bin/bash": userOwned, "/opt/homebrew/bin/node": userOwned,
+		node: userOwned, docker: intoUserApp, python: nil, wrapped: nil, plain1: userOwned, plain2: nil,
+	}
+	scripts := map[string]string{}
+	for name, line := range map[string]string{
+		"node": "/usr/bin/env node", "python": "/usr/bin/env python3", "assign": "/usr/bin/env FOO=1 python3",
+		"split": "/usr/bin/env -S python3 -u", "path": "/usr/bin/env PATH=/tmp python3", "missing": "/usr/bin/env nothing-here",
+		"bare": "/usr/bin/env", "abs": "/usr/bin/env /opt/homebrew/bin/node", "rel": "/usr/bin/env bin/node",
+		"wrapped": "/usr/bin/env wrapped", "plain": "/usr/bin/env plain",
+	} {
+		scripts[name] = script(t, dir, name, "#!"+line+"\n")
+		files[scripts[name]] = nil
+	}
+	envRuns := func(s, p, reason string) string { return s + ": env runs " + p + ": " + reason }
+	for _, tc := range []struct {
+		desc  string
+		argv  []string
+		names []string
+		want  string
+	}{
+		{"#! env, user-owned name", []string{scripts["node"]}, nil, envRuns(scripts["node"], node, "owned by uid 501, not by root")},
+		{"#! env, safe name", []string{scripts["python"]}, nil, ""},
+		{"#! env with an assignment", []string{scripts["assign"]}, nil, ""},
+		{"#! env -S", []string{scripts["split"]}, nil, scripts["split"] + ": env options are not followed"},
+		{"#! env PATH=", []string{scripts["path"]}, nil, scripts["path"] + ": env with a PATH assignment is not followed"},
+		{"#! env, name not on the PATH", []string{scripts["missing"]}, nil, scripts["missing"] + ": env finds no nothing-here on the command PATH"},
+		{"#! env alone", []string{scripts["bare"]}, nil, ""},
+		{"#! env, absolute name", []string{scripts["abs"]}, nil, envRuns(scripts["abs"], "/opt/homebrew/bin/node", "owned by uid 501, not by root")},
+		{"#! env, relative name with a slash", []string{scripts["rel"]}, nil, scripts["rel"] + ": env runs bin/node, which is not an absolute path"},
+		{"#! env, name is a script with a user interpreter", []string{scripts["wrapped"]}, nil, scripts["wrapped"] + ": interpreter /opt/homebrew/bin/bash: owned by uid 501, not by root"},
+		{"#! env, first executable match wins", []string{scripts["plain"]}, nil, ""},
+		{"program env, link into a user app", []string{"/usr/bin/env", "docker", "ps"}, nil, envRuns("/usr/bin/env", docker, "a directory on its way is owned by uid 501, not by root")},
+		{"program env, safe", []string{"/usr/bin/env", "python3", "/etc/x.py"}, nil, ""},
+		{"program env, bound name", []string{"/usr/bin/env", "node"}, []string{"", "tool"}, valueRefused("tool")},
+		{"program env, bound name not found", []string{"/usr/bin/env", "nothing-here"}, []string{"", "tool"}, valueRefused("tool")},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			p := newPlugin(exitedWith(0, ""), &fakeChecker{files: files})
+			p.interpreters = true
+			p.commandPath = func() string { return bin1 + ":" + bin2 }
+			if got := p.checkFilesNamed(tc.argv, tc.names); got != tc.want {
+				t.Fatalf("checkFiles = %q, want %q", got, tc.want)
+			}
+			p.interpreters = false
+			if got := p.checkFilesNamed(tc.argv, tc.names); got != "" {
+				t.Fatalf("not as root: checkFiles = %q, want it passed", got)
+			}
+		})
 	}
 }

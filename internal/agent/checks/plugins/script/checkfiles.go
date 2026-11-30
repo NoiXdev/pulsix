@@ -84,7 +84,7 @@ func (p *scriptPlugin) checkFilesNamed(argv, names []string) (refusal string) {
 		return prog + ": " + textUncheckedProgram
 	}
 	if p.interpreters {
-		if refusal := p.checkInterpreters(prog); refusal != "" {
+		if refusal := p.checkInterpreters(argv, names); refusal != "" {
 			return refusal
 		}
 	}
