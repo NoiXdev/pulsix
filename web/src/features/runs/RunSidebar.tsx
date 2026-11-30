@@ -42,7 +42,7 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
   // What a retry repeats of a schedule's or webhook's run — its own values
   // while the failed run keeps them (backlog 2.55), else the template's —
   // said next to the button, where the operator decides.
-  const retryValues = retryNote(job, t);
+  const retryValues = retryNote(job, t, retryable);
 
   const parent = job.chain?.parent ?? null;
   const hasPending = (job.chain?.follow_ups ?? []).some((f) => f.state === 'pending');

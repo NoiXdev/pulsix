@@ -228,6 +228,26 @@ describe('RunDetailPage', () => {
     expect(within(ask).getByText(/this run's limit and extra vars/)).toBeInTheDocument();
   });
 
+  // Fix round 1 F1: the server keeps nothing for a run with no failed
+  // host, and the run view never says "kept until" beside a Retry failed
+  // it cannot press.
+  it('never says kept until beside a disabled retry', async () => {
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': {
+        job: detail({
+          status: 'error', stats: {}, trigger: 'webhook', trigger_ref: '0197c0cc-0000-7000-8000-00000000000d',
+          actor_name: undefined, overrides_kept_until: new Date(Date.now() + 3600_000).toISOString(),
+        }).job,
+      },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Retry failed' })).toBeDisabled();
+    expect(screen.queryByText(/this run's limit and extra vars/)).not.toBeInTheDocument();
+  });
+
   it('says a webhook run whose kept values expired is retried with the template values', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     mockApi({

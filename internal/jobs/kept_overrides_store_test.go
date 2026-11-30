@@ -32,6 +32,11 @@ func (w *atomicWorld) insertKeptRun(t *testing.T, keep, check bool) Job {
 	return j
 }
 
+// failedStats are a run's stats that name the world's host failed.
+func (w *atomicWorld) failedStats() json.RawMessage {
+	return json.RawMessage(`{"failed_hosts":["` + w.host.String() + `"],"unreachable_hosts":[]}`)
+}
+
 // keptUntil reads a job's overrides_kept_until and finished_at.
 func (w *atomicWorld) keptUntil(t *testing.T, id uuid.UUID) (until, finished *time.Time) {
 	t.Helper()
@@ -48,24 +53,32 @@ func (w *atomicWorld) keptUntil(t *testing.T, id uuid.UUID) (until, finished *ti
 // or is cancelled, an unmarked one and a dry run are wiped as before.
 func TestTerminateKeepsRetryOverrides(t *testing.T) {
 	w := newAtomicWorld(t, "jobs-kept-overrides")
+	failed := json.RawMessage(`{"failed_hosts":["` + w.host.String() + `"],"unreachable_hosts":[]}`)
+	unreachable := json.RawMessage(`{"failed_hosts":[],"unreachable_hosts":["` + w.host.String() + `"]}`)
 	cases := []struct {
 		name        string
 		keep, check bool
 		status      Status
+		stats       json.RawMessage
 		kept        bool
 	}{
-		{"failed", true, false, StatusFailed, true},
-		{"error", true, false, StatusError, true},
-		{"succeeded", true, false, StatusSucceeded, false},
-		{"cancelled", true, false, StatusCancelled, false},
-		{"not marked", false, false, StatusFailed, false},
-		{"dry run", true, true, StatusFailed, false},
+		{"failed", true, false, StatusFailed, failed, true},
+		{"error", true, false, StatusError, failed, true},
+		{"unreachable only", true, false, StatusFailed, unreachable, true},
+		{"succeeded", true, false, StatusSucceeded, failed, false},
+		{"cancelled", true, false, StatusCancelled, failed, false},
+		{"not marked", false, false, StatusFailed, failed, false},
+		{"dry run", true, true, StatusFailed, failed, false},
+		// Fix round 1 F1: nothing to retry, nothing kept.
+		{"error without stats", true, false, StatusError, nil, false},
+		{"no failed host", true, false, StatusFailed, json.RawMessage(`{"failed_hosts":[],"unreachable_hosts":[]}`), false},
+		{"failed hosts not a list", true, false, StatusFailed, json.RawMessage(`{"failed_hosts":"web1"}`), false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			j := w.insertKeptRun(t, c.keep, c.check)
 			if _, err := w.q.terminate(context.Background(), terminalTransition{
-				jobID: j.ID, status: c.status, from: []Status{StatusQueued},
+				jobID: j.ID, status: c.status, stats: c.stats, from: []Status{StatusQueued},
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +109,7 @@ func TestSweepWipesExpiredKeptOverrides(t *testing.T) {
 	expired := w.insertKeptRun(t, true, false)
 	current := w.insertKeptRun(t, true, false)
 	for _, j := range []Job{expired, current} {
-		if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, from: []Status{StatusQueued}}); err != nil {
+		if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
 			t.Fatal(err)
 		}
 	}

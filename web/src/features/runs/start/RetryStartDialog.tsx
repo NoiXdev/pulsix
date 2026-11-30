@@ -29,7 +29,8 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
   if (job.template) facts.push({ label: s.template, value: <span className="font-mono">{job.template.name}</span> });
   facts.push({ label: s.failedHosts, value: <span className="font-mono">{failedHostCount(job.stats)}</span> });
   if (enrolHosts.length > 0) facts.push({ label: s.enrols, value: <span className="font-mono">{enrolHosts.map((h) => h.name).join(', ')}</span> });
-  const values = retryNote(job, t);
+  // The dialog opens only from an enabled Retry failed.
+  const values = retryNote(job, t, true);
   const hasFollowUps = (job.chain?.follow_ups ?? []).length > 0;
 
   return (
