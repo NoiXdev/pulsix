@@ -41,7 +41,7 @@ export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, foo
       {(doc.events ?? []).map((event) => {
         const cells = (doc.cells ?? []).filter((c) => c.event === event);
         const label = s.events[event as keyof typeof s.events];
-        const hint = d.offeredTo[event];
+        const hint = event in d.offeredTo ? d.offeredTo[event as keyof typeof d.offeredTo] : undefined;
         return (
           <SettingsRow
             key={event}
@@ -52,7 +52,7 @@ export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, foo
                 {cells.map((c) => (
                   <span key={c.kind} className="block" data-testid={`resolves-${event}-${c.kind}`}>
                     {kinds.length > 1 ? `${s.kinds[c.kind]}: ` : ''}
-                    {d.resolves(c.effective, d.sources[c.source] ?? c.source)}
+                    {d.resolves(c.effective, c.source === 'org' || c.source === 'installation' ? d.sources[c.source] : c.source)}
                   </span>
                 ))}
               </>

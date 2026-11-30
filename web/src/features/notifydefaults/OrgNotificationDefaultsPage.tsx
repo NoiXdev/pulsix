@@ -27,7 +27,11 @@ export function OrgNotificationDefaultsPage() {
   const defaults = useOrgNotificationDefaults(org);
   const save = useSetOrgNotificationDefault(org);
 
+  // The page needs both the defaults and the caller's role there; either
+  // failing shows its error instead of waiting forever.
+  const orgGuard = useQueryGuard(orgInfo);
   const guard = useQueryGuard(defaults);
+  if (orgGuard) return orgGuard;
   if (guard) return guard;
   if (!defaults.data || !orgInfo.data) return <QueryLoading />;
   const canWrite = may(orgInfo.data.org.role, 'org.manage');

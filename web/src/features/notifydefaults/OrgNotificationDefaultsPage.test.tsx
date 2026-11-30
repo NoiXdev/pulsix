@@ -88,6 +88,15 @@ describe('OrgNotificationDefaultsPage', () => {
     expect(screen.queryByRole('group', { name: /^Browser/ })).toBeNull();
   });
 
+  it('shows an error when the organization cannot be read', async () => {
+    mockApi({
+      'GET /api/v1/orgs/acme': () => new Response(JSON.stringify({ detail: 'not a member' }), { status: 403, headers: { 'Content-Type': 'application/json' } }),
+      'GET /api/v1/orgs/acme/settings/notification-defaults': DOC,
+    });
+    renderRoutes([{ path: '/settings/notification-defaults', component: OrgNotificationDefaultsPage }], '/o/acme/settings/notification-defaults');
+    expect(await screen.findByText('You do not have access')).toBeInTheDocument();
+  });
+
   it('speaks German', async () => {
     setup('admin', DOC, 'de');
     expect(await screen.findByTestId('resolves-alert_critical-in_app')).toHaveTextContent('Aus · von dieser Organisation festgelegt');

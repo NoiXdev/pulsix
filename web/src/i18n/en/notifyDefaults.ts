@@ -18,11 +18,11 @@ export const enNotifyDefaults = {
   sources: {
     org: 'set by this organization',
     installation: 'default of this installation',
-  } as Record<string, string>,
+  },
   offeredTo: {
     run_request_waiting: 'Offered to members who may approve runs.',
     device_waiting: 'Offered to members who may approve devices.',
     alert_resolved: 'Only for alerts the member was told about.',
-  } as Record<string, string>,
+  },
   saveFailed: 'The default could not be saved',
 };
