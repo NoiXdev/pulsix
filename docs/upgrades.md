@@ -1552,6 +1552,25 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+Retry failed keeping a triggered run's overrides (backlog 2.55) adds migration 00175 and no proto
+change: two columns on `jobs`, `keep_overrides` (boolean, default false) and
+`overrides_kept_until` (timestamptz), and a partial index for the sweep. Nothing is backfilled,
+so a run that ended before the upgrade keeps nothing. A real run whose limit or extra vars a
+schedule or a webhook set, and that sets no secret-typed field of its template, is marked at
+enqueue; when it ends failed or error its sealed payload is kept, under its own key, until
+`finished_at` plus seven days, and the reaper wipes it then. The payload is part of the jobs row,
+so a backup taken in that week carries it sealed, like a queued job's payload; a restore keeps
+the kept time and the next sweep wipes what has passed it. API addition: `overrides_kept_until` on
+the job detail; the values are never served. A retry whose kept values the template no longer
+allows is refused with 422 naming the variable. **Skew:** an older manager wipes every terminal
+payload, so a run it finishes keeps nothing and its retry uses the template's values as before;
+it does not write `keep_overrides`, so a run it enqueues is never kept. An older manager retrying
+a run a newer one kept ignores the kept values (template values, as before) and never sweeps; a
+newer manager's sweep wipes them on time, and a newer manager never reads a kept payload past its
+time whether or not the sweep ran. A downgrade in place keeps working; the columns are harmless to
+an older manager, and payloads kept at the downgrade stay sealed at rest until a newer manager
+sweeps them (or, at the latest, until the job row goes with its organization).
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2778,6 +2797,13 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Retry failed keeps a triggered run's values for a week (backlog 2.55, migration 00175):**
+  retrying the failed hosts of a schedule's or webhook's run, as a real run or a dry run, repeats
+  that run's limit and extra vars, judged as before (a webhook's stay untrusted), for seven days
+  after the run failed; after that, and for a run whose values set a secret-typed field, the
+  retry uses the template's own values as before. The run view says which applies and until
+  when. A retry is refused (422) when a kept value is no longer allowed, for example because the
+  template made the variable secret.
 - **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
   a template (from the templates list, the template page, the playbook page or a host), Retry
   failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that

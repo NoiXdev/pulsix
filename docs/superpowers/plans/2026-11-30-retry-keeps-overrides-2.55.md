@@ -30,25 +30,25 @@
 1. A succeeded, cancelled or dry run wipes its payload at the end; a kept failed run keeps it with an expiry (`TestTerminateKeepsRetryOverrides`).
 2. A run that set a secret-typed field keeps nothing (`TestEnqueueKeepOverridesSecretField`).
 3. The sweep wipes a kept payload past its time and only then (`TestSweepWipesExpiredKeptOverrides`); a retry past the time reads nothing even unswept (`TestKeptOverridesExpired`).
-4. Retry and retry dry run of a webhook run carry its extra vars, limit and webhook source (`TestRetryFailedKeepsWebhookOverrides`, `TestRetryFailedDryRunKeepsOverrides`).
-5. A kept untrusted value that now shadows a secret, or targets a field that became secret, refuses the retry with 422 (`TestKeptRetryOverridesRefusals`).
-6. The API never serves the values (`TestJobDetailKeptUntil`).
+4. Retry and retry dry run of a webhook run carry its extra vars, limit and webhook source (`TestRetryFailedKeepsWebhookOverrides`, `TestRetryFailedIntoKeepsAndGatesOnTheKeptLimit`).
+5. A kept untrusted value that now shadows a secret, or targets a field that became secret, refuses the retry with 422 (`TestKeptRetryOverridesRefusals`, and through the API in `TestRetryFailedKeepsWebhookOverrides`).
+6. The API never serves the values (`TestRetryFailedKeepsWebhookOverrides`); a run past its time or with a secret field retries with the template's values (`TestRetryFailedWithoutKeptValuesUsesTheTemplates`).
 
 ## Task 1: Migration, store, enqueue mark
 **Files:** `internal/db/migrations/00175_jobs_kept_overrides.sql`, `internal/db/queries/jobs.sql`, `internal/jobs/{run_request.go,service.go,store_sql*.go,kept_overrides.go}`, backup fixture.
-- Tests: `TestEnqueueKeepOverrides` (schedule/webhook real run marked; manual, dry run, no values unmarked), `TestEnqueueKeepOverridesSecretField`. Commit `feat(jobs): mark runs whose overrides a retry may keep`.
+- [x] Tests: `TestEnqueueKeepOverrides` (schedule/webhook real run marked; manual, dry run, no values unmarked), `TestEnqueueKeepOverridesSecretField`. Commit `feat(jobs): mark runs whose overrides a retry may keep`.
 
 ## Task 2: Terminal keep, sweep, read
 **Files:** `internal/jobs/{rotation.go (clearPayload),reaper.go,kept_overrides.go}`.
-- Tests: `TestTerminateKeepsRetryOverrides`, `TestSweepWipesExpiredKeptOverrides`, `TestKeptOverrides` / `TestKeptOverridesExpired`. Commit `feat(jobs): keep a failed triggered run's overrides for its retry`.
+- [x] Tests: `TestTerminateKeepsRetryOverrides`, `TestSweepWipesExpiredKeptOverrides`, `TestKeptOverrides` / `TestKeptOverridesExpired`. Commit `feat(jobs): keep a failed triggered run's overrides for its retry`.
 
 ## Task 3: Retry repeats kept values
 **Files:** `internal/jobs/service.go` (`RetryFailedInto` gate and keep), `internal/runrequests/{retry_overrides.go,retry_kept.go,ports.go,sources.go}`, `internal/schedules/service.go`, `internal/triggers/settle.go`, `internal/app/app.go`.
-- Tests: runrequests `TestKeptRetryOverrides`, `TestKeptRetryOverridesRefusals`; API `TestRetryFailedKeepsWebhookOverrides`, `TestRetryFailedDryRunKeepsOverrides`. Commit `feat(runrequests,api): retry a triggered run with its kept overrides`.
+- [x] Tests: runrequests `TestKeptRetryOverrides`, `TestKeptRetryOverridesRefusals`, `TestRetryOverridesFallsBackToKeptValues`; API `TestRetryFailedKeepsWebhookOverrides`, `TestRetryFailedWithoutKeptValuesUsesTheTemplates`. Commit `feat(runrequests,api): retry a triggered run with its kept overrides`.
 
 ## Task 4: API field, client, GUI
-**Files:** `internal/api/job_handlers.go`, generated client, `RunSidebar.tsx`, `RetryStartDialog.tsx`, i18n en/de, tests.
-- Commit `feat(web): say when a retry keeps the run's values`.
+**Files:** `internal/api/job_handlers.go`, generated client, `retryValues.ts` (`retryNote`), `RunSidebar.tsx`, `RetryStartDialog.tsx`, i18n en/de, `RunDetailPage.test.tsx`.
+- [x] Commit `feat(web): say when a retry keeps the run's values`.
 
 ## Task 5: Docs
-- Backlog 2.55 → done; `docs/upgrades.md`. Commit `docs: backlog 2.55 done`.
+- [x] Backlog 2.55 → done; `docs/upgrades.md`. Commit `docs: backlog 2.55 done`.
