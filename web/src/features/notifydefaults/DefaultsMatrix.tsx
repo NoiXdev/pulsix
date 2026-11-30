@@ -18,6 +18,10 @@ export interface DefaultsMatrixProps {
    * default is an administrator's deliberate choice that sends mail to
    * everyone who has not chosen otherwise (controller ruling, 4.44d). */
   emailHint: string;
+  /** Said above the matrix while the browser column is shown: a browser
+   * default reaches everyone who turned browser notifications on in a
+   * browser and has not chosen otherwise (backlog 4.44c R19). */
+  pushHint: string;
   footer?: ReactNode;
   onChange: (event: SetNotifyDefault['event'], kind: SetNotifyDefault['kind'], value: Value) => void;
 }
@@ -29,7 +33,7 @@ export interface DefaultsMatrixProps {
  * Delivery kinds the installation does not deliver are not shown, as on
  * the person's own page (4.44a R4).
  */
-export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, emailHint, footer, onChange }: DefaultsMatrixProps) {
+export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, emailHint, pushHint, footer, onChange }: DefaultsMatrixProps) {
   const t = useT();
   const s = t.inbox.settings;
   const d = t.notifyDefaults;
@@ -45,6 +49,11 @@ export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, ema
       {kinds.includes('email') && (
         <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted-foreground" data-testid="email-default-hint">
           {emailHint}
+        </p>
+      )}
+      {kinds.includes('push') && (
+        <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted-foreground" data-testid="push-default-hint">
+          {pushHint}
         </p>
       )}
       {(doc.events ?? []).map((event) => {

@@ -16,6 +16,7 @@ import { deFleet } from './fleet.ts';
 import { deHosts } from './hosts.ts';
 import { deInbox } from './inbox.ts';
 import { deNotifyDefaults } from './notifyDefaults.ts';
+import { dePush } from './push.ts';
 import { deInstance } from './instance.ts';
 import { deInventory } from './inventory.ts';
 import { deLanguage } from './language.ts';
@@ -88,6 +89,7 @@ export const de: Messages = {
   hosts: deHosts,
   inbox: deInbox,
   notifyDefaults: deNotifyDefaults,
+  push: dePush,
   instance: deInstance,
   inventory: deInventory,
   language: deLanguage,

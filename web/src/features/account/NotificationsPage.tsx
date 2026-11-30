@@ -16,6 +16,8 @@ import {
 } from '../../api/hooks/usePersonalNotifications.ts';
 import { useT } from '../../i18n/useT.ts';
 import { RecentMailsCard } from './RecentMailsCard.tsx';
+import { PushCard } from '../push/PushCard.tsx';
+import { RecentPushesCard } from '../push/RecentPushesCard.tsx';
 
 const PERSON = 'person';
 const WHOLE_ORG = '';
@@ -31,6 +33,8 @@ const WHOLE_ORG = '';
  * installation's mail settings — is shown, says so and stays off (4.44b
  * R6): only "on" is locked, so a person can still turn a cell off or back
  * to inherit (fix round 1, F6); with e-mail delivered, the person's recent e-mails are listed below.
+ * With browser push available (4.44c), the browsers card and the recent
+ * browser notifications are shown too.
  * Each change saves at once.
  */
 export function NotificationsPage() {
@@ -168,7 +172,9 @@ export function NotificationsPage() {
               })
             )}
           </SettingsCard>
+          {kinds.includes('push') && <PushCard />}
           {kinds.includes('email') && <RecentMailsCard />}
+          {kinds.includes('push') && <RecentPushesCard />}
         </>
       )}
     </SettingsPage>
