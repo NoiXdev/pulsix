@@ -170,3 +170,69 @@ func TestConsoleUserOrRoot(t *testing.T) {
 		t.Fatal("another user admitted")
 	}
 }
+
+// TestListenHandoffNeedsAPrivateDirectory: the socket lives in a directory
+// the agent's user owns and only it can write, made 0755 when missing; a
+// symlink is refused and a directory others could write is made 0755
+// again, so nobody can swap the socket for a link between bind and chmod
+// (review finding 5).
+func TestListenHandoffNeedsAPrivateDirectory(t *testing.T) {
+	s, _ := newTestService(t, &fakePairer{})
+	base := filepath.Dir(shortSocket(t))
+	allow := func(uint32) bool { return true }
+
+	fresh := filepath.Join(base, "run")
+	h, err := s.ListenHandoff(filepath.Join(fresh, "s"), allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	if fi, err := os.Lstat(fresh); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("directory = %v, %v", fi, err)
+	}
+	// Reused as it is.
+	h, err = s.ListenHandoff(filepath.Join(fresh, "s"), allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+
+	open := filepath.Join(base, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	h, err = s.ListenHandoff(filepath.Join(open, "s"), allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	if fi, err := os.Lstat(open); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Fatalf("an open directory stayed open: %v, %v", fi, err)
+	}
+
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(fresh, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListenHandoff(filepath.Join(link, "s"), allow); err == nil {
+		t.Fatal("followed a symlinked directory")
+	}
+
+	// A symlink where the socket goes is not removed or followed.
+	target := filepath.Join(base, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(fresh, "s")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ListenHandoff(filepath.Join(fresh, "s"), allow); err == nil {
+		t.Fatal("replaced a symlink")
+	}
+	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("the link's target changed: %v, %v", fi, err)
+	}
+}

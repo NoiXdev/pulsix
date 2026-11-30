@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -56,9 +59,11 @@ func (s *Service) answer(link string) handoffAnswer {
 }
 
 // DefaultHandoffSocket is where the agent listens for the URL handler
-// while it awaits pairing (plan R3). /var/run is root's to write, so no
-// one else can put a socket there first.
-const DefaultHandoffSocket = "/var/run/pulsix-agent-pair.sock"
+// while it awaits pairing (plan R3). /var/run itself is writable by group
+// daemon on macOS, so the socket lives in a directory of its own that the
+// agent creates root-owned and 0755 and checks before every bind (review
+// finding 5).
+const DefaultHandoffSocket = "/var/run/pulsix-agent/pair.sock"
 
 // handoffTimeout bounds one hand-off: the preview inside takes at most
 // callTimeout.
@@ -78,6 +83,11 @@ type HandoffServer struct {
 // production). A socket left behind by an earlier run is replaced;
 // anything else at path is refused.
 func (s *Service) ListenHandoff(path string, allow func(uid uint32) bool) (*HandoffServer, error) {
+	if err := privateDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	// Inside a directory only the agent's user can write, nothing can
+	// swap the socket for a link between the checks below.
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&os.ModeSocket == 0 {
 			return nil, fmt.Errorf("%s exists and is not a socket", path)
@@ -89,6 +99,10 @@ func (s *Service) ListenHandoff(path string, allow func(uid uint32) bool) (*Hand
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		return nil, fmt.Errorf("listen on %s: %w", path, err)
+	}
+	if fi, err := os.Lstat(path); err != nil || fi.Mode()&os.ModeSocket == 0 {
+		_ = ln.Close()
+		return nil, fmt.Errorf("%s is not the socket just made", path)
 	}
 	if err := os.Chmod(path, 0o666); err != nil { //nolint:gosec // every local user may ask; the peer's uid decides
 		_ = ln.Close()
@@ -139,6 +153,38 @@ func (h *HandoffServer) handle(conn *net.UnixConn) {
 		return
 	}
 	reply(h.svc.answer(req.Link))
+}
+
+// privateDir makes sure dir is a real directory (no symlink) the agent's
+// user owns, mode 0755: created when missing, its mode set through the
+// opened directory (never through a path a link could redirect), and
+// refused when it belongs to someone else or was swapped meanwhile.
+func privateDir(dir string) error {
+	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	f, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+	if err != nil {
+		return fmt.Errorf("%s is not a directory of its own: %w", dir, err)
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("inspect %s: %w", dir, err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || !fi.IsDir() || int(st.Uid) != os.Geteuid() {
+		return fmt.Errorf("%s belongs to another user", dir)
+	}
+	if fi.Mode().Perm() != 0o755 {
+		if err := f.Chmod(0o755); err != nil {
+			return fmt.Errorf("protect %s: %w", dir, err)
+		}
+	}
+	if lfi, err := os.Lstat(dir); err != nil || !os.SameFile(fi, lfi) {
+		return fmt.Errorf("%s changed while it was checked", dir)
+	}
+	return nil
 }
 
 // Close stops the socket, removes it and waits for the hand-offs in
