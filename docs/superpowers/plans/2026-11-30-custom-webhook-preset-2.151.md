@@ -2,14 +2,14 @@
 
 **Goal:** close backlog row 2.151 (`grep -nE "^\| 2\.151 " docs/BACKLOG.md`): a webhook trigger sender preset `custom` whose auth (`hmac`/`token`), signature header, signature prefix and (with `hmac`) timestamp header are the trigger's own settings, so a sender that signs like Pulsix under its own header names (the a3b hub: `X-Hub-Signature-256: sha256=<hex HMAC of "<ts>.<body>">` with `X-Hub-Timestamp`) can trigger runs. Fixed presets unchanged.
 
-**Architecture:** `internal/triggers` resolves a trigger's signature arrangement per trigger (`Trigger.spec()`): the fixed preset's (`preset()`, unchanged) or, for `custom`, one built from three new `Trigger`/`Input` fields. `verify`, `Auth()`, `SignatureHeader()`, the new `SignaturePrefix()` and the test delivery's signing go through it. Migration 00185 widens the preset CHECK and adds `job_triggers.signature_prefix`; the store writes and, for `custom` only, reads back `auth`, `signature_header`, `signature_prefix`. API, trigger requests (picture), MCP tools and the SPA form, card, snippets and request picture carry the fields.
+**Architecture:** `internal/triggers` resolves a trigger's signature arrangement per trigger (`Trigger.spec()`): the fixed preset's (`preset()`, unchanged) or, for `custom`, one built from three new `Trigger`/`Input` fields. `verify`, `Auth()`, `SignatureHeader()`, the new `SignaturePrefix()` and the test delivery's signing go through it. Migration 00152 widens the preset CHECK and adds `job_triggers.signature_prefix`; the store writes and, for `custom` only, reads back `auth`, `signature_header`, `signature_prefix`. API, trigger requests (picture), MCP tools and the SPA form, card, snippets and request picture carry the fields.
 
 **Spec:** the owner's implementer brief of 2026-11-30 (its "Decided" section binding); backlog row 2.151.
 
 ## Global Constraints
 - Go layering per `CLAUDE.md`; `go test -race -timeout 900s ./internal/<pkg>/...`, `internal/api` with `-timeout 1800s -run …`; `golangci-lint run` + `gofmt -s -l` on touched packages; sqlc and the OpenAPI client regenerated, never hand-edited.
 - Fixed presets behave and validate exactly as today; their existing tests stay untouched and green.
-- Migration additive (widen a CHECK, add a column with a constant default); self-contained, number 00185.
+- Migration additive (widen a CHECK, add a column with a constant default); self-contained, number 00152.
 - SPA: en + de; `npx vitest run <files>`, `npm run lint`, `npx tsc --noEmit`.
 
 ## Rulings
@@ -43,7 +43,7 @@
 - [x] Tests first: `TestVerifyCustom` (hub accepted, case-insensitive prefix, every rejection of the brief, token right/wrong), `TestSignCustomRoundTrip`, `TestCustomPresetValidation`, `TestCheckSenderFixedPresetRefusesCustomFields`, canonical storage. Commit `feat(triggers): custom sender preset`.
 
 ## Task 2: Migration and store
-**Files:** `internal/db/migrations/00185_trigger_custom_preset.sql`, `internal/db/queries/triggers.sql`, sqlc, `store_sql.go`, `store_sql_test.go`, `internal/backup/fixture_test.go`.
+**Files:** `internal/db/migrations/00152_trigger_custom_preset.sql`, `internal/db/queries/triggers.sql`, sqlc, `store_sql.go`, `store_sql_test.go`, `internal/backup/fixture_test.go`.
 - [x] `TestStoreCustomPresetRoundTrip`; backup tests. Commit `feat(triggers,db): store the custom preset's settings`.
 
 ## Task 3: API, trigger requests, MCP

@@ -1552,7 +1552,7 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
-The webhook trigger sender preset `custom` (backlog 2.151) adds migration 00185 and no proto
+The webhook trigger sender preset `custom` (backlog 2.151) adds migration 00152 and no proto
 change: the `job_triggers_preset_check` CHECK is dropped and re-added with `custom` (widen-only;
 every stored row passes, the re-added CHECK scans the small trigger table once) and a column
 `job_triggers.signature_prefix` (text, NOT NULL DEFAULT `''`; a catalog change that rewrites
@@ -2800,7 +2800,7 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
-- **Webhook triggers have a custom sender preset (backlog 2.151, migration 00185):** a trigger
+- **Webhook triggers have a custom sender preset (backlog 2.151, migration 00152):** a trigger
   can take its own signature header, prefix and, for HMAC, timestamp header, or a token in a
   header of its choice, for senders that sign like Pulsix under other header names. Existing
   triggers are unchanged. The trigger form now shows the replay protection header only where the
