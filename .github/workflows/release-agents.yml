@@ -20,9 +20,12 @@
 # notarizes the darwin agents once, before the image is built, and the
 # image embeds that signed file. A signature cannot be rebuilt, so this
 # workflow takes the same file from the release run's darwin-agents-signed
-# artifact and swaps it in with scripts/agent-prebuilt.sh, which checks it
-# was signed from exactly the bytes built here; the byte-identity proof
-# against the image below then covers the signed files too. A backfill of
+# artifact and swaps it in with scripts/agent-prebuilt.sh, which requires
+# the complete darwin set, made for this tag, and has machosigcheck prove
+# each file is exactly the binary built here plus an embedded Developer ID
+# signature of the NoiXdev team (a live run also refuses unsigned files);
+# the byte-identity proof against the image below then covers the signed
+# files too. A backfill of
 # such a release needs that run's id (prebuilt_run_id; the artifact is kept
 # 90 days). Without it the darwin binaries built here are unsigned, differ
 # from the image's, and the proof fails before anything is attached.
@@ -194,11 +197,24 @@ jobs:
           run-id: ${{ inputs.prebuilt_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The tag's own copy, the one its image build ran: the same check,
-      # that each signed file was signed from exactly the bytes built here.
+      # The tag's own copy, the one its image build ran, with the same
+      # Mach-O check built from the tag: each signed file must be exactly
+      # the binary built here plus a valid-looking Developer ID signature.
+      # Outside a dry run every darwin binary must be signed.
       - name: Embed the signed macOS agents
         if: ${{ inputs.prebuilt_artifact != '' || inputs.prebuilt_run_id != '' }}
-        run: sh scripts/agent-prebuilt.sh "$RUNNER_TEMP/prebuilt" internal/agentdist/dist
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/machosigcheck" ./internal/agentdist/cmd/machosigcheck
+          require=""
+          if [ "$DRY_RUN" != "true" ]; then
+            require="--require-signed"
+          fi
+          # shellcheck disable=SC2086 # empty or one flag
+          sh scripts/agent-prebuilt.sh $require --checker "$RUNNER_TEMP/machosigcheck" --tag "$TAG" \
+            "$RUNNER_TEMP/prebuilt" internal/agentdist/dist
 
       # Proves the binaries were built the way the manager image builds its
       # own: no VCS stamp, -trimpath, static, and the Go the Dockerfile

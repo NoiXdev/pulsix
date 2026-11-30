@@ -1,5 +1,5 @@
 #!/bin/sh
-# agent-prebuilt.sh — swap prebuilt (signed) agent binaries into a dist.
+# agent-prebuilt.sh — swap the signed macOS agents into a dist.
 #
 # The macOS agents are signed and notarized on a macOS runner before the
 # manager image is built (backlog 3.48), because a signature with a secure
@@ -10,40 +10,80 @@
 # release-agents.yml through the same artifact; both run this after
 # agent-binaries.sh built the full dist.
 #
-# A prebuilt directory holds, per binary:
+# A prebuilt directory holds:
 #
-#   pulsix-agent-<os>-<arch>                  the signed binary
-#   pulsix-agent-<os>-<arch>.sha256           "<hash>  <name>" of it
-#   pulsix-agent-<os>-<arch>.unsigned.sha256  "<hash>  <name>" of the
-#                                             binary it was signed from
+#   release-tag                                  the tag the agents were built for
+#   pulsix-agent-darwin-<arch>                   the signed binary
+#   pulsix-agent-darwin-<arch>.sha256            "<hash>  <name>" of it
+#   pulsix-agent-darwin-<arch>.unsigned.sha256   "<hash>  <name>" of the
+#                                                binary the signing job signed
 #
-# A binary is swapped in only when that unsigned checksum equals the
-# checksum of the dist's own build of the same name: the signed file is
-# then a signature over exactly the bytes this build produced, from the
-# same source, Go and version. Everything is checked before anything is
-# replaced. Without signing credentials the "signed" binary is the build
-# itself, and the swap changes nothing.
+# Before anything is replaced, every one of these must hold:
 #
-# No prebuilt directory is not an error: a local or CI image build has
-# none and keeps the binaries agent-binaries.sh built.
+#   - release-tag is the tag this build stamps (--tag); a mismatch names
+#     both, since it means the signing run predicted another tag;
+#   - every darwin binary in the dist has a prebuilt counterpart, and
+#     nothing else is prebuilt;
+#   - each .unsigned.sha256 equals the dist's own build of that name (the
+#     signing job built the same bytes, from the same source, Go and tag);
+#   - each signed file matches its .sha256, and the Mach-O check
+#     (machosigcheck, internal/agentdist/machosig) proves it is the dist's
+#     own build plus an embedded signature: hardened runtime, not ad-hoc,
+#     a CMS signature blob, the NoiXdev team, and code directory hashes
+#     over exactly those bytes. It does not verify the CMS signature
+#     itself; Gatekeeper and the notary service do that.
 #
-# Usage: scripts/agent-prebuilt.sh <prebuilt-dir> <dist-dir>
+# A prebuilt file identical to the dist's build is what a dry run without
+# signing credentials hands over; it changes nothing and is accepted
+# unless --require-signed (a live release) is given. No prebuilt
+# directory is a no-op for a local or CI image build, and an error with
+# --require-signed.
+#
+# Usage: scripts/agent-prebuilt.sh [--require-signed] --checker <machosigcheck> --tag <tag> <prebuilt-dir> <dist-dir>
 # POSIX sh: this runs in the manager image's build stage (busybox ash).
 set -eu
 
-if [ "$#" -ne 2 ]; then
-	echo "usage: agent-prebuilt.sh <prebuilt-dir> <dist-dir>" >&2
+# The Apple team of the NoiXdev Developer ID certificate. A signature by
+# any other team, however valid, is refused.
+team="5V8ZCK434F"
+
+usage() {
+	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> --tag <tag> <prebuilt-dir> <dist-dir>" >&2
 	exit 2
-fi
-prebuilt="$1"
-dist="$2"
+}
 
 die() {
 	echo "agent-prebuilt: $*" >&2
 	exit 1
 }
 
+require_signed=""
+checker=""
+tag=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--require-signed) require_signed=1 ;;
+	--checker)
+		[ "$#" -ge 2 ] || usage
+		checker="$2"
+		shift
+		;;
+	--tag)
+		[ "$#" -ge 2 ] || usage
+		tag="$2"
+		shift
+		;;
+	-*) usage ;;
+	*) break ;;
+	esac
+	shift
+done
+[ "$#" -eq 2 ] && [ -n "$checker" ] && [ -n "$tag" ] || usage
+prebuilt="$1"
+dist="$2"
+
 if [ ! -e "$prebuilt" ]; then
+	[ -z "$require_signed" ] || die "no $prebuilt, but signed macOS agents are required"
 	echo "agent-prebuilt: no $prebuilt, keeping the binaries built here"
 	exit 0
 fi
@@ -65,13 +105,19 @@ recorded() { # the hash a checksum file names
 	cut -d ' ' -f1 "$1" | head -n 1
 }
 
+[ -f "$prebuilt/release-tag" ] || die "$prebuilt has no release-tag"
+built_for="$(head -n 1 "$prebuilt/release-tag")"
+[ "$built_for" = "$tag" ] ||
+	die "the signed macOS agents were built for $built_for, this build is $tag (the signing run predicted another release tag)"
+
 # Validate every file first. Names are letters and digits only, so the
 # list splits safely below.
 names=""
 for path in "$prebuilt"/*; do
 	[ -e "$path" ] || continue
 	name="${path##*/}"
-	if ! printf '%s\n' "$name" | grep -Eq '^pulsix-agent-[a-z0-9]+-[a-z0-9]+((\.unsigned)?\.sha256)?$'; then
+	[ "$name" != release-tag ] || continue
+	if ! printf '%s\n' "$name" | grep -Eq '^pulsix-agent-darwin-[a-z0-9]+((\.unsigned)?\.sha256)?$'; then
 		die "unexpected file in $prebuilt: $name"
 	fi
 	case "$name" in
@@ -84,16 +130,35 @@ for path in "$prebuilt"/*; do
 			die "$name does not match its .sha256"
 		[ -f "$dist/$name" ] || die "$name has no counterpart in $dist"
 		[ "$(recorded "$path.unsigned.sha256")" = "$(hash_of "$dist/$name")" ] ||
-			die "$name was signed from another build than the one in $dist"
+			die "$name was signed from another build than the one in $dist (another Go version or source?)"
 		names="$names $name"
 		;;
 	esac
 done
 [ -n "$names" ] || die "no agent binaries in $prebuilt"
 
+# Complete: a darwin binary left out would ship unsigned next to signed ones.
+for path in "$dist"/pulsix-agent-darwin-*; do
+	[ -e "$path" ] || continue
+	name="${path##*/}"
+	case "$name" in *.sha256) continue ;; esac
+	[ -f "$prebuilt/$name" ] || die "$name has no signed copy in $prebuilt"
+done
+
 for name in $names; do
+	if cmp -s "$prebuilt/$name" "$dist/$name"; then
+		[ -z "$require_signed" ] || die "$name is not signed"
+		echo "agent-prebuilt: $name is unsigned (no signing credentials), keeping it"
+		continue
+	fi
+	"$checker" -team "$team" "$prebuilt/$name" "$dist/$name" ||
+		die "$name is not this build plus a valid signature"
+done
+
+for name in $names; do
+	cmp -s "$prebuilt/$name" "$dist/$name" && continue
 	cp "$prebuilt/$name" "$dist/$name"
 	chmod 0755 "$dist/$name"
 	(cd "$dist" && $sha256 "$name" > "$name.sha256")
-	echo "agent-prebuilt: embedded the prebuilt $name"
+	echo "agent-prebuilt: embedded the signed $name"
 done

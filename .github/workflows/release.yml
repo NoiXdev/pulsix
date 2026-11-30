@@ -85,15 +85,19 @@ jobs:
   # is built. A signature with a secure timestamp is not reproducible, so
   # the image and the release asset can only be the same bytes if one
   # signed file goes to both: the shared release job downloads it into its
-  # build context (context_artifact), the image's build swaps it in after
-  # proving it was signed from the image's own build
-  # (scripts/agent-prebuilt.sh), and release-agents.yml does the same before
-  # its byte-identity proof against the published image.
+  # build context (context_artifact), and the image's build swaps it in
+  # (scripts/agent-prebuilt.sh) only after machosigcheck proved it is the
+  # image's own build plus an embedded signature (hardened runtime, the
+  # NoiXdev team, a CMS blob, code directory hashes over exactly those
+  # bytes; the CMS signature itself is verified by Apple, not here).
+  # release-agents.yml does the same before its byte-identity proof
+  # against the published image.
   #
   # The agents carry the release tag, which the shared job computes only
   # later, so this job computes it the same way, from the same commit and
-  # inputs. A wrong prediction cannot ship: the image's build would see a
-  # binary signed from other bytes than its own and fail before any push.
+  # inputs, and the signing job ships it in the artifact (release-tag). A
+  # wrong prediction cannot ship: the image's build compares it with its
+  # VERSION and fails before any push, naming both tags.
   # Built here on Linux like release-agents.yml builds its copies, whose
   # bytes are already proven equal to the image's.
   darwin-agents:
@@ -124,6 +128,12 @@ jobs:
           bump: ${{ inputs.bump }}
           prerelease: ${{ inputs.prerelease_id != 'none' && inputs.prerelease_id || '' }}
           version-file: version.json
+
+      - name: Record the predicted tag
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          echo "Agents built and signed for the predicted release tag \`$TAG\`." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Go version of the manager image
         id: go
@@ -156,16 +166,27 @@ jobs:
           retention-days: 1
 
   # Signs and notarizes them the way macSCP's release does, with the
-  # organization's Developer ID certificate and App Store Connect API key.
+  # NoiXdev Developer ID certificate and App Store Connect API key.
   # A live release without those secrets fails here, before anything is
   # pushed. A dry run without them (a fork) passes the binaries on unsigned,
   # which the image build then embeds unchanged, as before 3.48.
+  #
+  # The five secrets must be environment secrets of the `release`
+  # environment, not organization or repository secrets: those reach every
+  # workflow on every branch, and anyone able to push a workflow could read
+  # the Developer ID key. Only this job reads them, and only because it
+  # runs in that environment, whose deployment rule admits main and v* tags.
+  #   MACOS_CERTIFICATE           the .p12 (Developer ID Application and
+  #                               Installer), base64-encoded
+  #   MACOS_CERTIFICATE_PASSWORD  its password
+  #   APPLE_API_KEY               the App Store Connect API key (.p8),
+  #                               base64-encoded
+  #   APPLE_API_KEY_ID            its key ID
+  #   APPLE_API_ISSUER            its issuer ID
   sign-darwin-agents:
     needs: [guard, darwin-agents]
     runs-on: macos-latest
     timeout-minutes: 60
-    # It holds the signing secrets, so it runs in the release environment
-    # like the shared release job.
     environment: release
     permissions:
       contents: read
@@ -219,17 +240,20 @@ jobs:
           } >> "$GITHUB_ENV"
 
       # The checksums agent-binaries.sh wrote name the unsigned bytes; kept
-      # as .unsigned.sha256 they let the image build prove each signed file
-      # was signed from exactly its own build. Then sign in place (a live
-      # release requires the credentials, a dry run skips without them) and
-      # hand over the binaries with their new checksums.
+      # as .unsigned.sha256 they let the image build tell "built from other
+      # bytes" (another tag or Go) apart from a bad signature. Then sign in
+      # place (a live release requires the credentials, a dry run skips
+      # without them) and hand over the binaries with their new checksums
+      # and the tag they were built for.
       - name: Sign and notarize
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          TAG: ${{ needs.darwin-agents.outputs.tag }}
         run: |
           dist="$RUNNER_TEMP/dist"
           out="$RUNNER_TEMP/prebuilt"
           mkdir "$out"
+          echo "$TAG" > "$out/release-tag"
           for sum in "$dist"/pulsix-agent-darwin-*.sha256; do
             name="${sum##*/}"
             cp "$sum" "$out/${name%.sha256}.unsigned.sha256"
@@ -263,8 +287,9 @@ jobs:
     # product without a pin bump in each (owner decision 2026-11-10, which
     # supersedes backlog 7.16's pin). What guards the credentials instead is
     # the `release` environment below: its deployment rule admits only main,
-    # and the registry and webhook secrets live on it, so only these jobs
-    # receive them.
+    # and the registry and webhook secrets must live on it as environment
+    # secrets (not organization or repository secrets, which every workflow
+    # on every branch receives), so only these jobs receive them.
     uses: NoiXdev/github-workflows/.github/workflows/create_docker_changelog_version_release.yaml@main
     with:
       bump: ${{ inputs.bump }}

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# agent-prebuilt-test.sh — proves scripts/agent-prebuilt.sh swaps prebuilt
-# (signed) agent binaries into a dist only when each one was signed from
-# exactly the binary that dist holds: its recorded unsigned checksum must
-# match the dist's own build, and its own checksum must match its bytes.
-# Anything off fails before a single file is replaced, and a dist without
-# a prebuilt directory is left alone.
+# agent-prebuilt-test.sh — proves scripts/agent-prebuilt.sh swaps the
+# signed macOS agents into a dist only when the set is complete, was made
+# for this release tag and from this build, and the Mach-O check
+# (machosigcheck, here a fake that records its arguments) accepts each
+# file as this build plus a signature. Anything off fails before a single
+# file is replaced; a dist without a prebuilt directory is left alone
+# unless signed files are required.
 #
 # Usage: scripts/agent-prebuilt-test.sh
 
@@ -20,6 +21,18 @@ else
 	sha256_of() { shasum -a 256 "$1" | cut -d ' ' -f1; }
 fi
 
+checker="$work/machosigcheck"
+cat > "$checker" <<'FAKE'
+#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+[ -z "${FAKE_CHECK_FAIL:-}" ] || { echo "machosigcheck: $3: not the unsigned build plus a signature" >&2; exit 1; }
+FAKE
+chmod +x "$checker"
+export FAKE_LOG="$work/checker.log"
+
+tag=v1.2.0-rc.1
+team=5V8ZCK434F
+
 fail=0
 bad() {
 	echo "agent-prebuilt-test: $case_name: $*" >&2
@@ -29,6 +42,8 @@ bad() {
 setup() {
 	rm -rf "$work/dist" "$work/prebuilt"
 	mkdir "$work/dist"
+	: > "$FAKE_LOG"
+	unset FAKE_CHECK_FAIL
 }
 
 dist_pair() { # <name> <bytes>: the dist's own build
@@ -37,13 +52,14 @@ dist_pair() { # <name> <bytes>: the dist's own build
 }
 
 # prebuilt <name> <signed-bytes> <unsigned-bytes>: a signed binary, its
-# checksum, and the checksum of the binary it was signed from.
+# checksum, the checksum of the binary it was signed from, and the tag.
 prebuilt() {
 	mkdir -p "$work/prebuilt"
 	printf '%s' "$2" > "$work/prebuilt/$1"
 	(cd "$work/prebuilt" && printf '%s  %s\n' "$(sha256_of "$1")" "$1" > "$1.sha256")
 	printf '%s' "$3" > "$work/unsigned"
 	printf '%s  %s\n' "$(sha256_of "$work/unsigned")" "$1" > "$work/prebuilt/$1.unsigned.sha256"
+	echo "$tag" > "$work/prebuilt/release-tag"
 }
 
 snapshot() {
@@ -53,9 +69,10 @@ snapshot() {
 	done
 }
 
+# run_script [flags...]: the prebuilt and dist dirs come last.
 run_script() {
 	status=0
-	out="$("$script" "$work/prebuilt" "$work/dist" 2>&1)" || status=$?
+	out="$("$script" --checker "$checker" --tag "$tag" "$@" "$work/prebuilt" "$work/dist" 2>&1)" || status=$?
 }
 
 want_fail() {
@@ -68,6 +85,12 @@ want_ok() {
 want_untouched() {
 	[ "$(snapshot)" = "$before" ] || bad "the dist changed"
 }
+want_message() {
+	case "$out" in *"$1"*) ;; *) bad "message does not say '$1': $out" ;; esac
+}
+want_no_check() {
+	[ ! -s "$FAKE_LOG" ] || bad "ran the Mach-O check: $(cat "$FAKE_LOG")"
+}
 
 arm=pulsix-agent-darwin-arm64
 intel=pulsix-agent-darwin-amd64
@@ -79,13 +102,27 @@ dist_pair "$arm" "arm build"
 dist_pair "$linux" "linux build"
 prebuilt "$arm" "arm build+signature" "arm build"
 linux_before="$(cat "$work/dist/$linux" "$work/dist/$linux.sha256")"
-run_script
+run_script --require-signed
 want_ok
 [ "$(cat "$work/dist/$arm")" = "arm build+signature" ] || bad "did not embed the signed binary"
 [ "$(cat "$work/dist/$arm.sha256")" = "$(sha256_of "$work/dist/$arm")  $arm" ] ||
 	bad "the checksum is not the signed binary's: $(cat "$work/dist/$arm.sha256")"
 [ "$(cat "$work/dist/$linux" "$work/dist/$linux.sha256")" = "$linux_before" ] || bad "touched the linux binary"
-[ "$(find "$work/dist" -name '*.unsigned.sha256' | wc -l)" -eq 0 ] || bad "left an unsigned checksum in the dist"
+[ -z "$(find "$work/dist" -name '*.unsigned.sha256' -o -name release-tag)" ] || bad "left bookkeeping files in the dist"
+# The check ran against the dist's own build, before it was replaced.
+[ "$(cat "$FAKE_LOG")" = "-team $team $work/prebuilt/$arm $work/dist/$arm" ] ||
+	bad "the Mach-O check was not run as expected: $(cat "$FAKE_LOG")"
+
+case_name=checker_refuses
+setup
+export FAKE_CHECK_FAIL=1
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+other code" "arm build"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "not the unsigned build plus a signature"
 
 case_name=no_prebuilt_dir
 setup
@@ -93,6 +130,14 @@ dist_pair "$arm" "arm build"
 before="$(snapshot)"
 run_script
 want_ok
+want_untouched
+
+case_name=no_prebuilt_dir_required
+setup
+dist_pair "$arm" "arm build"
+before="$(snapshot)"
+run_script --require-signed
+want_fail
 want_untouched
 
 case_name=unsigned_skip_mode
@@ -104,6 +149,51 @@ before="$(snapshot)"
 run_script
 want_ok
 want_untouched
+want_no_check
+
+case_name=unsigned_when_required
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build" "arm build"
+before="$(snapshot)"
+run_script --require-signed
+want_fail
+want_untouched
+want_message "not signed"
+
+case_name=incomplete_set
+setup
+dist_pair "$arm" "arm build"
+dist_pair "$intel" "intel build"
+prebuilt "$arm" "arm build+signature" "arm build"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "$intel"
+
+case_name=tag_mismatch
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+echo v1.2.0-rc.2 > "$work/prebuilt/release-tag"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "v1.2.0-rc.2"
+want_message "$tag"
+
+case_name=missing_release_tag
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+rm "$work/prebuilt/release-tag"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "has no release-tag"
 
 case_name=signed_from_another_build
 setup
@@ -113,7 +203,8 @@ before="$(snapshot)"
 run_script
 want_fail
 want_untouched
-case "$out" in *"$arm"*) ;; *) bad "message does not name $arm: $out" ;; esac
+want_message "$arm"
+want_no_check
 
 case_name=signed_checksum_mismatch
 setup
@@ -134,7 +225,7 @@ before="$(snapshot)"
 run_script
 want_fail
 want_untouched
-case "$out" in *".unsigned.sha256 next to it"*) ;; *) bad "message does not name the missing file: $out" ;; esac
+want_message ".unsigned.sha256 next to it"
 
 case_name=missing_checksum
 setup
@@ -146,6 +237,28 @@ run_script
 want_fail
 want_untouched
 
+case_name=orphan_checksum
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+cp "$work/prebuilt/$arm.sha256" "$work/prebuilt/$intel.sha256"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "has no binary next to it"
+
+case_name=orphan_unsigned_checksum
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+cp "$work/prebuilt/$arm.unsigned.sha256" "$work/prebuilt/$intel.unsigned.sha256"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "has no binary next to it"
+
 case_name=not_in_dist
 setup
 dist_pair "$linux" "linux build"
@@ -154,16 +267,44 @@ before="$(snapshot)"
 run_script
 want_fail
 want_untouched
-case "$out" in *"no counterpart"*) ;; *) bad "message does not say the dist lacks it: $out" ;; esac
+want_message "no counterpart"
+
+case_name=not_darwin
+setup
+dist_pair "$linux" "linux build"
+prebuilt "$linux" "linux build+signature" "linux build"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
 
 case_name=empty_prebuilt_dir
 setup
 dist_pair "$arm" "arm build"
 mkdir "$work/prebuilt"
+echo "$tag" > "$work/prebuilt/release-tag"
 before="$(snapshot)"
 run_script
 want_fail
 want_untouched
+
+case_name=prebuilt_is_a_file
+setup
+dist_pair "$arm" "arm build"
+echo hi > "$work/prebuilt"
+before="$(snapshot)"
+run_script
+want_fail
+want_untouched
+want_message "not a directory"
+
+case_name=dist_missing
+setup
+rm -rf "$work/dist"
+prebuilt "$arm" "arm build+signature" "arm build"
+run_script
+want_fail
+want_message "does not exist"
 
 case_name=foreign_file
 setup
@@ -193,15 +334,19 @@ dist_pair "$arm" "arm build"
 dist_pair "$intel" "intel build"
 prebuilt "$arm" "arm build+signature" "arm build"
 prebuilt "$intel" "intel build+signature" "intel build"
-run_script
+run_script --require-signed
 want_ok
 [ "$(cat "$work/dist/$arm")" = "arm build+signature" ] || bad "did not embed $arm"
 [ "$(cat "$work/dist/$intel")" = "intel build+signature" ] || bad "did not embed $intel"
+[ "$(wc -l < "$FAKE_LOG")" -eq 2 ] || bad "expected two Mach-O checks: $(cat "$FAKE_LOG")"
 
 case_name=usage
-status=0
-out="$("$script" 2>&1)" || status=$?
-[ "$status" -eq 2 ] || bad "expected exit 2 without arguments, got $status: $out"
+for args in "" "--checker $checker --tag $tag onlyone" "--tag $tag a b" "--checker $checker a b" "--bogus a b"; do
+	status=0
+	# shellcheck disable=SC2086 # the argument list is split on purpose
+	out="$("$script" $args 2>&1)" || status=$?
+	[ "$status" -eq 2 ] || bad "expected exit 2 for '$args', got $status: $out"
+done
 
 if [ "$fail" -ne 0 ]; then
 	exit 1
