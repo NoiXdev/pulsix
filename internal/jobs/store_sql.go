@@ -145,6 +145,7 @@ func createJobParams(j Job, payload json.RawMessage) gen.CreateJobParams {
 		TriggerRef: db.NullUUID(j.TriggerRef), HostsExcluded: int32(j.HostsExcluded), //nolint:gosec // a host count, bounded by the scope
 		CheckMode: j.CheckMode, DryRun: encodeDryRun(j.DryRun), PinnedCommit: nullText(j.PinnedCommit),
 		PinnedRepoID: db.NullUUID(j.PinnedRepoID), EnrollHostIds: j.EnrollHostIDs, KeepOverrides: j.KeepOverrides,
+		OverridesKeptCap: db.NullTime(j.OverridesKeptCap), OverridesSourceRef: db.NullUUID(j.OverridesSourceRef),
 	}
 }
 

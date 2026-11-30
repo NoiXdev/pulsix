@@ -11,16 +11,50 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 )
 
-// insertKeptRun inserts one queued run job marked keep_overrides (or not)
-// whose payload is sealed overrides, check mode as given.
+// seedTrigger inserts a webhook trigger (with the playbook and template it
+// runs) and returns its id: the source kept values come from.
+func (w *atomicWorld) seedTrigger(t *testing.T) uuid.UUID {
+	t.Helper()
+	scoped := db.WithOrgScope(context.Background(), w.org)
+	playbook, template, trigger := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO playbooks (id, org_id, inline, source) VALUES ($1, $2, 'x', 'editor')`, []any{playbook, w.org}},
+		{`INSERT INTO job_templates (id, org_id, name, playbook_id, scope) VALUES ($1, $2, $3, $4, '{}')`, []any{template, w.org, "t-" + template.String(), playbook}},
+		{`INSERT INTO job_triggers (id, org_id, kind, template_id, name, preset, auth, signature_header, secret, rate_limit)
+		  VALUES ($1, $2, 'template_run', $3, $4, 'pulsix', 'hmac', 'X-Signature', '\x04', '{}')`, []any{trigger, w.org, template, "hook-" + trigger.String()}},
+	} {
+		if _, err := w.d.Exec(scoped, stmt.sql, stmt.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return trigger
+}
+
+// insertKeptRun inserts one queued run job of a webhook trigger that
+// exists, marked keep_overrides (or not), whose payload is sealed
+// overrides, check mode as given.
 func (w *atomicWorld) insertKeptRun(t *testing.T, keep, check bool) Job {
 	t.Helper()
+	ref := w.seedTrigger(t)
+	return w.insertKeptRunFrom(t, keep, check, ref, nil)
+}
+
+// insertKeptRunFrom is insertKeptRun with the source ref and the cap a
+// retry inherits (nil: none).
+func (w *atomicWorld) insertKeptRunFrom(t *testing.T, keep, check bool, ref uuid.UUID, keptCap *time.Time) Job {
+	t.Helper()
 	templateID := uuid.Must(uuid.NewV7())
-	ref := uuid.Must(uuid.NewV7())
 	j := Job{
 		ID: uuid.Must(uuid.NewV7()), OrgID: w.org, ZoneID: testZone(t, w.d, w.org), Kind: KindRun, TemplateID: &templateID,
 		HostIDs: []uuid.UUID{w.host}, Status: StatusQueued, RunGroupID: uuid.Must(uuid.NewV7()),
 		CreatedAt: time.Now(), Trigger: TriggerWebhook, TriggerRef: &ref, KeepOverrides: keep, CheckMode: check,
+		OverridesKeptCap: keptCap,
+	}
+	if keep {
+		j.OverridesSourceRef = &ref
 	}
 	payload, err := json.Marshal(RunOverrides{ExtraVars: map[string]any{"branch": "main"}, Untrusted: true, UntrustedSource: UntrustedFromWebhook})
 	if err != nil {
@@ -153,5 +187,37 @@ func TestReaperSweepWipesExpiredKeptOverrides(t *testing.T) {
 	}
 	if _, payload := w.jobState(t, j.ID); payload {
 		t.Fatal("the reaper's sweep left an expired kept payload")
+	}
+}
+
+// TestRetryKeepsNoLongerThanTheRunItRetries is fix round 1 F4: a retry
+// keeping repeated values keeps them until the cap it inherited at the
+// latest, and keeps nothing once the cap has passed, so a chain of retries
+// holds them at most KeptOverridesFor after its first failure.
+func TestRetryKeepsNoLongerThanTheRunItRetries(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-cap")
+	ref := w.seedTrigger(t)
+	var capAt time.Time
+	if err := w.d.Pool().QueryRow(context.Background(), `SELECT now() + interval '1 hour'`).Scan(&capAt); err != nil {
+		t.Fatal(err)
+	}
+	capped := w.insertKeptRunFrom(t, true, false, ref, &capAt)
+	if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: capped.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if until, _ := w.keptUntil(t, capped.ID); until == nil || until.Sub(capAt).Abs() > time.Millisecond {
+		t.Fatalf("kept until %v, want the inherited cap %v", until, capAt)
+	}
+
+	passed := capAt.Add(-2 * time.Hour)
+	late := w.insertKeptRunFrom(t, true, false, ref, &passed)
+	if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: late.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if until, _ := w.keptUntil(t, late.ID); until != nil {
+		t.Fatalf("kept until %v past its cap", until)
+	}
+	if _, payload := w.jobState(t, late.ID); payload {
+		t.Fatal("a retry past its cap kept its payload")
 	}
 }

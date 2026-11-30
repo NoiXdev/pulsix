@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -58,6 +59,12 @@ type RunOverrides struct {
 	// webhook's values, and a retry repeating kept ones. Not sealed: the
 	// enqueue decides with the template (keepsOverrides) and marks the job.
 	KeepForRetry bool `json:"-"`
+	// KeptUntil and KeptFrom are set on kept values a retry repeats
+	// (Service.KeptOverrides): until when the run they come from keeps
+	// them — the retry keeps them no longer (fix round 1 F4) — and the
+	// schedule or trigger they came from (F8). Not sealed.
+	KeptUntil *time.Time `json:"-"`
+	KeptFrom  *uuid.UUID `json:"-"`
 }
 
 func (o *RunOverrides) empty() bool {

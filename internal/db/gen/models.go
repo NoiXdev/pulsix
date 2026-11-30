@@ -602,6 +602,8 @@ type Job struct {
 	EnrollTokensMinted      int32              `json:"enroll_tokens_minted"`
 	KeepOverrides           bool               `json:"keep_overrides"`
 	OverridesKeptUntil      pgtype.Timestamptz `json:"overrides_kept_until"`
+	OverridesKeptCap        pgtype.Timestamptz `json:"overrides_kept_cap"`
+	OverridesSourceRef      pgtype.UUID        `json:"overrides_source_ref"`
 }
 
 type JobEvent struct {

@@ -47,6 +47,12 @@ func TestEnqueueKeepOverrides(t *testing.T) {
 				if j.KeepOverrides != c.want || f.store.jobs[j.ID].j.KeepOverrides != c.want {
 					t.Fatalf("keep overrides = %v (stored %v), want %v", j.KeepOverrides, f.store.jobs[j.ID].j.KeepOverrides, c.want)
 				}
+				// The first run of a chain has no cap; a kept one names its
+				// schedule or trigger (fix round 1 F4, F8).
+				if stored := f.store.jobs[j.ID].j; stored.OverridesKeptCap != nil || (stored.OverridesSourceRef != nil) != c.want ||
+					(c.want && *stored.OverridesSourceRef != ref) {
+					t.Fatalf("cap %v source %v, want no cap and source %v when kept", stored.OverridesKeptCap, stored.OverridesSourceRef, ref)
+				}
 			}
 		})
 	}
@@ -192,6 +198,15 @@ func TestRetryFailedIntoKeepsAndGatesOnTheKeptLimit(t *testing.T) {
 	}
 	if !out[0].KeepOverrides || out[0].Trigger != jobs.TriggerManual {
 		t.Fatalf("retry job = %+v, want a manual run keeping its values", out[0])
+	}
+	// Fix round 1 F4, F8: the retry keeps them no longer than the run it
+	// retries, and they still come from that run's webhook trigger.
+	stored := f.store.jobs[out[0].ID].j
+	if stored.OverridesKeptCap == nil || !stored.OverridesKeptCap.Equal(until) {
+		t.Fatalf("retry's cap = %v, want the retried run's kept time %v", stored.OverridesKeptCap, until)
+	}
+	if orig := f.store.jobs[id].j; stored.OverridesSourceRef == nil || *stored.OverridesSourceRef != *orig.TriggerRef {
+		t.Fatalf("retry's source = %v, want the webhook trigger %v", stored.OverridesSourceRef, orig.TriggerRef)
 	}
 	sealed := openOverrides(t, f, out[0])
 	if sealed.Limit == nil || *sealed.Limit != "db*" || sealed.ExtraVars["branch"] != "main" || !sealed.Untrusted || sealed.UntrustedSource != jobs.UntrustedFromWebhook {

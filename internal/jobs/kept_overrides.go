@@ -5,6 +5,7 @@
 package jobs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -76,7 +77,8 @@ func (s *Service) KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*R
 		return nil, fmt.Errorf("decode kept overrides: %w", err)
 	}
 	out := &RunOverrides{Limit: ov.Limit, ExtraVars: ov.ExtraVars, Untrusted: ov.Untrusted,
-		UntrustedVars: ov.UntrustedVars, UntrustedLimit: ov.UntrustedLimit, KeepForRetry: true}
+		UntrustedVars: ov.UntrustedVars, UntrustedLimit: ov.UntrustedLimit, KeepForRetry: true,
+		KeptUntil: j.OverridesKeptUntil, KeptFrom: cmp.Or(j.OverridesSourceRef, j.TriggerRef)}
 	if out.varsUntrusted() || out.limitUntrusted() {
 		// The retry is a manual run: the source decides how the claim
 		// judges the values, so one the payload lacks comes from the

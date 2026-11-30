@@ -241,6 +241,15 @@ type Job struct {
 	// KeptOverridesFor); nil when nothing was kept. A retry never reads
 	// the payload past it (Service.KeptOverrides).
 	OverridesKeptUntil *time.Time
+	// OverridesKeptCap is the latest OverridesKeptUntil may be: the kept
+	// time of the run a retry repeats the values of (fix round 1 F4), so a
+	// chain of retries keeps them at most KeptOverridesFor after its first
+	// failure; nil for the chain's first run.
+	OverridesKeptCap *time.Time
+	// OverridesSourceRef is the schedule or webhook trigger kept values
+	// came from, inherited by the retries that repeat them; when it is
+	// deleted, the reaper wipes what its runs kept (fix round 1 F8).
+	OverridesSourceRef *uuid.UUID
 	ClaimedAt          *time.Time
 	StartedAt          *time.Time
 	FinishedAt         *time.Time
@@ -744,6 +753,10 @@ func (s *Service) enqueueRunScope(ctx context.Context, orgID, templateID uuid.UU
 			HostsExcluded: excluded, CheckMode: req.Overrides.check(), DryRun: req.Overrides.dryRun(), PinnedCommit: req.PinnedCommit,
 			PinnedRepoID: pinnedRepo(req.PinnedCommit, req.pinnedRepo), EnrollHostIDs: req.EnrollHostIDs,
 			KeepOverrides: req.keepOverrides,
+		}
+		if req.keepOverrides {
+			j.OverridesKeptCap = req.Overrides.KeptUntil
+			j.OverridesSourceRef = cmp.Or(req.Overrides.KeptFrom, req.TriggerRef)
 		}
 		payload, err := s.runPayload(j, req.Overrides)
 		if err != nil {

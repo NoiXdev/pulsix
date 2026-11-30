@@ -8,6 +8,15 @@
 -- payload stays sealed under the job's own key; nothing else is stored.
 ALTER TABLE jobs ADD COLUMN keep_overrides boolean NOT NULL DEFAULT false;
 ALTER TABLE jobs ADD COLUMN overrides_kept_until timestamptz;
+-- A retry that repeats kept values keeps them no longer than the run it
+-- retries did: overrides_kept_cap is that run's overrides_kept_until, so a
+-- chain of retries holds the values at most KeptOverridesFor after the
+-- first failure. NULL: no cap (the first run of the chain).
+ALTER TABLE jobs ADD COLUMN overrides_kept_cap timestamptz;
+-- The schedule or webhook trigger the kept values came from, inherited by
+-- retries that repeat them: deleting it ends what its runs kept (the
+-- reaper's sweep). No foreign key: a job outlives what started it.
+ALTER TABLE jobs ADD COLUMN overrides_source_ref uuid;
 
 -- The reaper's sweep finds the kept payloads past their time.
 CREATE INDEX jobs_overrides_kept_until_idx ON jobs (overrides_kept_until)
@@ -15,5 +24,7 @@ CREATE INDEX jobs_overrides_kept_until_idx ON jobs (overrides_kept_until)
 
 -- +goose Down
 DROP INDEX jobs_overrides_kept_until_idx;
+ALTER TABLE jobs DROP COLUMN overrides_source_ref;
+ALTER TABLE jobs DROP COLUMN overrides_kept_cap;
 ALTER TABLE jobs DROP COLUMN overrides_kept_until;
 ALTER TABLE jobs DROP COLUMN keep_overrides;

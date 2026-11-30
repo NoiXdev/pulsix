@@ -63,6 +63,7 @@ func toJob(r gen.Job) Job {
 		PinnedCommit: deref(r.PinnedCommit), PinnedRepoID: db.UUIDPtr(r.PinnedRepoID), EnrollHostIDs: r.EnrollHostIds,
 		EnrollTokensMinted: int(r.EnrollTokensMinted),
 		KeepOverrides:      r.KeepOverrides, OverridesKeptUntil: db.TimePtr(r.OverridesKeptUntil),
+		OverridesKeptCap: db.TimePtr(r.OverridesKeptCap), OverridesSourceRef: db.UUIDPtr(r.OverridesSourceRef),
 	}
 }
 
@@ -99,7 +100,7 @@ func toJobDetail(r gen.GetJobRow) Job {
 		CreatedAt: r.CreatedAt, Attempts: r.Attempts, DependsOn: r.DependsOn, RotationCredentialID: r.RotationCredentialID,
 		ResolvedVaultIdentities: r.ResolvedVaultIdentities, CancelStopsPlay: r.CancelStopsPlay, CheckMode: r.CheckMode, DryRun: r.DryRun,
 		PinnedCommit: r.PinnedCommit, PinnedRepoID: r.PinnedRepoID, EnrollHostIds: r.EnrollHostIds,
-		KeepOverrides: r.KeepOverrides, OverridesKeptUntil: r.OverridesKeptUntil,
+		KeepOverrides: r.KeepOverrides, OverridesKeptUntil: r.OverridesKeptUntil, OverridesKeptCap: r.OverridesKeptCap, OverridesSourceRef: r.OverridesSourceRef,
 		EnrollTokensMinted: r.EnrollTokensMinted,
 	})
 	j.ActorName, j.WorkerName, j.TemplateName = deref(r.ActorName), deref(r.WorkerName), deref(r.TemplateName)

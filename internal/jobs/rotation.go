@@ -621,13 +621,16 @@ func (q *SQLQueue) cancelDependents(ctx context.Context, jobID uuid.UUID, status
 // ended failed or error with at least one failed or unreachable host in
 // its stats (else nothing can be retried, fix round 1 F1) keeps its sealed
 // overrides for a retry of those hosts until finished_at +
-// KeptOverridesFor; the reaper wipes them then (SweepKeptOverrides). A
-// later clear leaves a payload in its window.
+// KeptOverridesFor — a retry repeating kept values no later than the
+// kept time of the run it retries (overrides_kept_cap, fix round 1 F4) —
+// and the reaper wipes them then (SweepKeptOverrides). A later clear
+// leaves a payload in its window.
 func (q *SQLQueue) clearPayload(ctx context.Context, jobID uuid.UUID) error {
 	if _, err := q.db.Exec(ctx,
-		`UPDATE jobs SET overrides_kept_until = finished_at + make_interval(secs => $2)
+		`UPDATE jobs SET overrides_kept_until = LEAST(finished_at + make_interval(secs => $2), overrides_kept_cap)
 		 WHERE id = $1 AND kind = 'run' AND keep_overrides AND NOT check_mode
 		   AND payload IS NOT NULL AND finished_at IS NOT NULL AND overrides_kept_until IS NULL
+		   AND (overrides_kept_cap IS NULL OR overrides_kept_cap > finished_at)
 		   AND status IN ('failed','error')
 		   AND (CASE WHEN jsonb_typeof(stats->'failed_hosts') = 'array' THEN jsonb_array_length(stats->'failed_hosts') ELSE 0 END
 		      + CASE WHEN jsonb_typeof(stats->'unreachable_hosts') = 'array' THEN jsonb_array_length(stats->'unreachable_hosts') ELSE 0 END) > 0`,
