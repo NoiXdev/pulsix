@@ -13,14 +13,17 @@
 // directory a group may write (macOS's root:admin 775 /Applications) is
 // refused, because every process of an admin user may write it without a
 // password. Only owner and mode bits are read; access control lists are
-// not seen. A directory or file on a FUSE file system (Linux) is refused
-// whatever it reports, since its server, which a user may run, makes its
-// owners up. Windows is out of scope: its rights are access lists, and
+// not seen. A directory or file on a file system a user mounted is
+// refused whatever it reports, since its server or image makes its owners
+// up: on Linux any FUSE mount, on macOS any mount whose owner (statfs's
+// f_owner, "mounted by") is not root. Windows is out of scope: its rights are access lists, and
 // ForProcess never returns a guard there.
 package rootpath
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 )
 
@@ -28,13 +31,15 @@ import (
 var ErrUnsafe = errors.New("not root-only")
 
 // UnsafeError is a refusal: Path, the file or directory that fails the
-// rule, and Reason, why ("is owned by uid 501, not by root").
+// rule, Reason, why ("owned by uid 501, not by root"), and Role, the part
+// it plays for the path checked.
 type UnsafeError struct {
 	Path   string
 	Reason string
+	Role   Role
 }
 
-func (e *UnsafeError) Error() string { return e.Path + " " + e.Reason }
+func (e *UnsafeError) Error() string { return e.Path + " is " + e.Reason }
 
 // Is makes an UnsafeError match ErrUnsafe.
 func (*UnsafeError) Is(target error) bool { return target == ErrUnsafe }
@@ -58,5 +63,27 @@ func ForProcess() Guard {
 
 // Check checks path, an absolute path to a regular file or a directory,
 // against the rule on the real file system. A path that names nothing is
-// an error wrapping fs.ErrNotExist, not an UnsafeError.
+// an error wrapping fs.ErrNotExist, not an UnsafeError; a device, fifo or
+// socket is an UnsafeError.
 func Check(path string) error { return check(osFS{}, path) }
+
+// Inspect walks path on the real file system as Check does and says what
+// it names once every place on the way passed: a regular file and a
+// directory passed themselves too, while for Missing and Other only the
+// directories on the way were judged (the script checker's rules, which
+// let an argument that names no file through).
+func Inspect(path string) (Kind, error) { return inspect(osFS{}, path) }
+
+// check is Check on fsys.
+func check(fsys fileSystem, path string) error {
+	kind, err := inspect(fsys, path)
+	switch {
+	case err != nil:
+		return err
+	case kind == Missing:
+		return fmt.Errorf("%s: %w", path, fs.ErrNotExist)
+	case kind == Other:
+		return &UnsafeError{Path: path, Reason: "not a regular file or a directory", Role: RoleFile}
+	}
+	return nil
+}

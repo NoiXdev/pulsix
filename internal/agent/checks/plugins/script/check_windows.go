@@ -82,6 +82,13 @@ const textTrailingDot = "names ending in a dot or a space are not supported"
 // in it.
 const textDeviceForm = "paths in device form are not supported"
 
+func (fileChecker) Check(path string, form pathForm) error {
+	if err := judgeSyntax(path); err != nil {
+		return err
+	}
+	return contextFor("check "+path, walk(osFS{}, path, form))
+}
+
 // judgeSyntax decides a path that starts with two separators by its
 // syntax alone, without a stat (windowsPathKindOf): a network path and a
 // file path in device form are refused, a device or namespace path too

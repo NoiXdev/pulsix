@@ -8,43 +8,80 @@ import (
 	"strings"
 )
 
-// maxLinks bounds the links one check follows, as Linux's MAXSYMLINKS
+// maxLinks bounds the links one walk follows, as Linux's MAXSYMLINKS
 // does: a longer chain, or a loop, cannot be checked.
 const maxLinks = 40
 
 var (
 	errTooManyLinks = errors.New("too many links on the way, or a loop")
-	errNotDir       = errors.New("not a directory")
 	errNotAbsolute  = errors.New("not an absolute path")
-	errEmptyLink    = errors.New("a link with an empty target")
 )
 
-// entry is what check reads of a name without following it.
+// Kind is what a path names once every place on its way passed.
+type Kind int
+
+const (
+	// File: a regular file, which passed too.
+	File Kind = iota
+	// Dir: a directory, which passed as the directory the path names.
+	Dir
+	// Missing: nothing. A name on the way or the last one does not exist,
+	// a name on the way is no directory, a link leads nowhere (an empty
+	// target too), or the last name is too long for any file system. The
+	// directory it is missing in passed, so nobody but root can put
+	// anything there.
+	Missing
+	// Other: a device, a fifo or a socket.
+	Other
+)
+
+// Role is the part a refused place plays for the path.
+type Role int
+
+const (
+	// RoleWay: a directory a name on the way is looked up in.
+	RoleWay Role = iota
+	// RoleHolder: the directory the path's last name is looked up in: the
+	// one holding the file, or the link the path ends in.
+	RoleHolder
+	// RoleNamed: the directory the path names.
+	RoleNamed
+	// RoleFile: the regular file the path names.
+	RoleFile
+)
+
+// entry is what the walk reads of a name without following it.
 type entry struct {
 	uid  uint32
 	mode fs.FileMode
 }
 
-// fileSystem is what check reads, per platform (osFS) or faked in tests.
+// fileSystem is what the walk reads, per platform (osFS) or faked in tests.
 type fileSystem interface {
+	// lstat reads p without following it; a name that names nothing
+	// (missing, below a non-directory, a last name too long for any file
+	// system) is an error wrapping fs.ErrNotExist.
 	lstat(p string) (entry, error)
 	readlink(p string) (string, error)
-	// userMounted reports whether p, a directory or regular file, lies on
-	// a file system a user may mount (FUSE).
-	userMounted(p string) (bool, error)
+	// mount says why the file system p (a directory or a regular file)
+	// lies on cannot vouch for its owners, "" when it can: a mount a user
+	// made, whose server or image reports owners as it likes.
+	mount(p string) (string, error)
 }
 
-// check resolves path itself, one name at a time from the root,
+// inspect resolves path itself, one name at a time from the root,
 // following links with its own loop, and judges every directory a name
 // is looked up in (the path's own directories, the one holding each link,
 // every one a link's target passes through) and what the path names in
-// the end. With all of them root-only, nobody but root can change what
-// the path names between the check and the run. A ".." climbs from where
-// the walk is, so after a link from where the link led, as the kernel
-// does.
-func check(fsys fileSystem, path string) error {
+// the end: a regular file, or a directory as the one it names. With all
+// of them root-only, nobody but root can change what the path names
+// between the check and its use. A ".." climbs from where the walk is, so
+// after a link from where the link led, as the kernel does. A directory
+// is judged before a name is looked up in it, so the directory a name is
+// missing in has passed when Missing is returned.
+func inspect(fsys fileSystem, path string) (Kind, error) {
 	if !strings.HasPrefix(path, "/") {
-		return fmt.Errorf("%s: %w", path, errNotAbsolute)
+		return 0, fmt.Errorf("%s: %w", path, errNotAbsolute)
 	}
 	w := walker{fs: fsys, passed: map[string]bool{}}
 	queue := names(path)
@@ -59,25 +96,33 @@ func check(fsys fileSystem, path string) error {
 			}
 			continue
 		}
-		if err := w.judge(join(stack), entry{}, false); err != nil {
-			return err
+		last := len(queue) == 0
+		role := RoleWay
+		if last {
+			role = RoleHolder
+		}
+		if err := w.judgeDir(join(stack), role); err != nil {
+			return 0, err
 		}
 		p := join(append(slices.Clip(stack), name))
 		e, err := fsys.lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return Missing, nil
+		}
 		if err != nil {
-			return err
+			return 0, err
 		}
 		switch m := e.mode; {
 		case m&fs.ModeSymlink != 0:
 			if hops++; hops > maxLinks {
-				return fmt.Errorf("%s: %w", path, errTooManyLinks)
+				return 0, fmt.Errorf("%s: %w", path, errTooManyLinks)
 			}
 			target, err := fsys.readlink(p)
 			if err != nil {
-				return err
+				return 0, err
 			}
 			if target == "" {
-				return fmt.Errorf("%s: %w", p, errEmptyLink)
+				return Missing, nil
 			}
 			if strings.HasPrefix(target, "/") {
 				stack = nil
@@ -85,16 +130,15 @@ func check(fsys fileSystem, path string) error {
 			queue = append(names(target), queue...)
 		case m.IsDir():
 			stack = append(stack, name)
+		case !last:
+			return Missing, nil // below a file or device: the kernel answers ENOTDIR
 		case m.IsRegular():
-			if len(queue) > 0 {
-				return fmt.Errorf("%s: %w", p, errNotDir)
-			}
-			return w.judge(p, e, true)
+			return File, w.judge(p, e, RoleFile)
 		default:
-			return &UnsafeError{Path: p, Reason: "is not a regular file or a directory"}
+			return Other, nil
 		}
 	}
-	return w.judge(join(stack), entry{}, false)
+	return Dir, w.judgeDir(join(stack), RoleNamed)
 }
 
 // names splits a path into its names, dropping empty ones and ".".
@@ -110,39 +154,43 @@ func names(p string) []string {
 
 func join(stack []string) string { return "/" + strings.Join(stack, "/") }
 
-// walker remembers the directories that passed during one check, so one
-// met again (the root after an absolute link) is read once.
+// walker remembers the directories that passed during one walk, so one
+// met again (the root after an absolute link) is read once. The rule does
+// not depend on a directory's role, so a pass holds for every role; a
+// directory is refused at its first judgement, with that role.
 type walker struct {
 	fs     fileSystem
 	passed map[string]bool
 }
 
-// judge applies the rule to p. A file comes with the entry its lookup
-// read (known); a directory is read here, once per check.
-func (w *walker) judge(p string, e entry, known bool) error {
-	if !known {
-		if w.passed[p] {
-			return nil
-		}
-		var err error
-		if e, err = w.fs.lstat(p); err != nil {
-			return err
-		}
+func (w *walker) judgeDir(dir string, role Role) error {
+	if w.passed[dir] {
+		return nil
 	}
-	mounted, err := w.fs.userMounted(p)
+	e, err := w.fs.lstat(dir)
+	if err != nil {
+		return err
+	}
+	if err := w.judge(dir, e, role); err != nil {
+		return err
+	}
+	w.passed[dir] = true
+	return nil
+}
+
+// judge applies the rule to p, read as e.
+func (w *walker) judge(p string, e entry, role Role) error {
+	mount, err := w.fs.mount(p)
 	if err != nil {
 		return err
 	}
 	switch {
-	case mounted:
-		return &UnsafeError{Path: p, Reason: "is on a user-mountable file system"}
+	case mount != "":
+		return &UnsafeError{Path: p, Reason: mount, Role: role}
 	case e.uid != 0:
-		return &UnsafeError{Path: p, Reason: fmt.Sprintf("is owned by uid %d, not by root", e.uid)}
+		return &UnsafeError{Path: p, Reason: fmt.Sprintf("owned by uid %d, not by root", e.uid), Role: role}
 	case e.mode.Perm()&0o022 != 0:
-		return &UnsafeError{Path: p, Reason: "is writable by group or others"}
-	}
-	if !known {
-		w.passed[p] = true
+		return &UnsafeError{Path: p, Reason: "writable by group or others", Role: role}
 	}
 	return nil
 }

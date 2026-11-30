@@ -4,9 +4,11 @@ package rootpath
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -88,5 +90,28 @@ func TestForProcess(t *testing.T) {
 	g := ForProcess()
 	if (os.Geteuid() == 0) != (g != nil) {
 		t.Fatalf("ForProcess() = %v as euid %d", g != nil, os.Geteuid())
+	}
+}
+
+// TestLookupError: a missing name, a name below a non-directory and a
+// last name too long for any file system name nothing; a path too long
+// as a whole, or one the agent may not read, could not be checked.
+func TestLookupError(t *testing.T) {
+	long := "/opt/" + strings.Repeat("a", nameMax+1)
+	for _, tc := range []struct {
+		p       string
+		err     error
+		missing bool
+	}{
+		{"/opt/x", fs.ErrNotExist, true},
+		{"/opt/x", syscall.ENOTDIR, true},
+		{"/opt/x", syscall.ENAMETOOLONG, false},
+		{long, syscall.ENAMETOOLONG, true},
+		{"/opt/x", fs.ErrPermission, false},
+	} {
+		got := lookupError(tc.p, &fs.PathError{Op: "lstat", Path: tc.p, Err: tc.err})
+		if errors.Is(got, fs.ErrNotExist) != tc.missing || got == nil {
+			t.Errorf("lookupError(%.20s…, %v) = %v, want missing %v", tc.p, tc.err, got, tc.missing)
+		}
 	}
 }

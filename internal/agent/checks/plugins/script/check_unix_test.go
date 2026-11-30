@@ -12,48 +12,22 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
-func TestJudgeUnixFile(t *testing.T) {
-	cases := []struct {
-		name string
-		file unixFile
-		want string // "" passes
+func TestUnixReason(t *testing.T) {
+	for _, tc := range []struct {
+		role rootpath.Role
+		want string
 	}{
-		{"root, closed", unixFile{uid: 0, mode: 0o755}, ""},
-		{"execute for the owner only", unixFile{uid: 0, mode: 0o700}, ""},
-		{"no execute bit is no refusal", unixFile{uid: 0, mode: 0o644}, ""},
-		{"setuid is no write right", unixFile{uid: 0, mode: fs.ModeSetuid | 0o755}, ""},
-		{"owned by a user", unixFile{uid: 1000, mode: 0o755}, "owned by uid 1000, not by root"},
-		{"group-writable", unixFile{uid: 0, mode: 0o775}, "writable by group or others"},
-		{"other-writable", unixFile{uid: 0, mode: 0o757}, "writable by group or others"},
-		// A user may mount a FUSE server on a file they own and report
-		// root as its owner.
-		{"on a user-mountable file system", unixFile{uid: 0, mode: 0o644, userMounted: true}, "on a user-mountable file system"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertRefusal(t, judgeUnixFile(tc.file), tc.want)
-		})
-	}
-}
-
-func TestJudgeUnixDir(t *testing.T) {
-	cases := []struct {
-		name string
-		dir  unixFile
-		want string // "" passes
-	}{
-		{"root, closed", unixFile{uid: 0, mode: fs.ModeDir | 0o755}, ""},
-		{"owned by a user", unixFile{uid: 1000, mode: fs.ModeDir | 0o755}, "its directory is owned by uid 1000, not by root"},
-		{"group-writable", unixFile{uid: 0, mode: fs.ModeDir | 0o775}, "its directory is writable by group or others"},
-		{"sticky world-writable", unixFile{uid: 0, mode: fs.ModeDir | fs.ModeSticky | 0o777}, "its directory is writable by group or others"},
-		{"on a user-mountable file system", unixFile{uid: 0, mode: fs.ModeDir | 0o755, userMounted: true}, "its directory is on a user-mountable file system"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			assertRefusal(t, judgeUnixDir(tc.dir, "its directory"), tc.want)
-		})
+		{rootpath.RoleFile, "owned by uid 1000, not by root"},
+		{rootpath.RoleHolder, "its directory is owned by uid 1000, not by root"},
+		{rootpath.RoleWay, "a directory on its way is owned by uid 1000, not by root"},
+		{rootpath.RoleNamed, "the directory it names is owned by uid 1000, not by root"},
+	} {
+		u := &rootpath.UnsafeError{Path: "/x", Reason: "owned by uid 1000, not by root", Role: tc.role}
+		assertRefusal(t, refuse(unixReason(u)), tc.want)
 	}
 }
 
@@ -252,33 +226,9 @@ func TestFileCheckerStandardStreams(t *testing.T) {
 // names no file; nobody can create it.
 func TestFileCheckerOverlongName(t *testing.T) {
 	rootOwnedAndClosed(t, "/")
-	p := "/" + strings.Repeat("a", nameMax+1)
+	p := "/" + strings.Repeat("a", 256) // longer than NAME_MAX
 	if err := (fileChecker{}).Check(p, formExact); !errors.Is(err, errNotFile) || errors.Is(err, errRefused) {
 		t.Fatalf("Check(an overlong name) = %v, want errNotFile", err)
-	}
-}
-
-// TestUnixLookupError: a missing name names no file; a path too long as a
-// whole could not be checked, unless its last name alone is too long to
-// exist.
-func TestUnixLookupError(t *testing.T) {
-	long := "/opt/" + strings.Repeat("a", nameMax+1)
-	cases := []struct {
-		p       string
-		err     error
-		notFile bool
-	}{
-		{"/opt/x", fs.ErrNotExist, true},
-		{"/opt/x", syscall.ENOTDIR, true},
-		{"/opt/x", syscall.ENAMETOOLONG, false},
-		{long, syscall.ENAMETOOLONG, true},
-		{"/opt/x", fs.ErrPermission, false},
-	}
-	for _, tc := range cases {
-		got := unixLookupError(tc.p, &fs.PathError{Op: "lstat", Path: tc.p, Err: tc.err})
-		if errors.Is(got, errNotFile) != tc.notFile || got == nil {
-			t.Errorf("unixLookupError(%.20s…, %v) = %v, want errNotFile %v", tc.p, tc.err, got, tc.notFile)
-		}
 	}
 }
 

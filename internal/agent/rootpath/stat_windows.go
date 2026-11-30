@@ -8,6 +8,6 @@ var errWindows = errors.New("root-only paths are not checked on Windows")
 
 type osFS struct{}
 
-func (osFS) lstat(string) (entry, error)      { return entry{}, errWindows }
-func (osFS) readlink(string) (string, error)  { return "", errWindows }
-func (osFS) userMounted(string) (bool, error) { return false, errWindows }
+func (osFS) lstat(string) (entry, error)     { return entry{}, errWindows }
+func (osFS) readlink(string) (string, error) { return "", errWindows }
+func (osFS) mount(string) (string, error)    { return "", errWindows }
