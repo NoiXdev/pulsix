@@ -146,6 +146,8 @@ func (s *Sessions) create(ctx context.Context, userID uuid.UUID, mfaComplete, pa
 // reset (see CompleteVerifiedSession). A renewal queued behind a reset then
 // finds its session ended.
 //
+// The browser push subscriptions bound to oldID move to the new session.
+//
 // oldID that is not a live session of userID, or is locked, is ErrNotFound
 // and nothing changes; so is one a concurrent renewal already replaced
 // (RevokeReplacedSession matches it once).
@@ -167,6 +169,12 @@ func (s *Sessions) Replace(ctx context.Context, userID, oldID uuid.UUID, passwor
 	r, err := s.create(ctx, userID, true, passwordOnly)
 	if err != nil {
 		return RenewedSession{}, fmt.Errorf("open the renewed session: %w", err)
+	}
+	// The browser push subscriptions of the old session follow it, so
+	// signing out of the renewed session still removes them (backlog 4.44c
+	// R6).
+	if err := s.q.MovePushSubscriptionsToSession(ctx, gen.MovePushSubscriptionsToSessionParams{OldSession: oldID, NewSession: r.ID}); err != nil {
+		return RenewedSession{}, fmt.Errorf("move the browser push subscriptions: %w", err)
 	}
 	return r, nil
 }

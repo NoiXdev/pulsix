@@ -208,3 +208,28 @@ func TestEmbeddedIPv4(t *testing.T) {
 		}
 	}
 }
+
+// TestPolicyWithPrivateBlocked: a policy for destinations a person names
+// (browser push, backlog 4.44c R10) refuses private ranges as well, also
+// embedded in IPv6, unless the allowlist re-admits them; the plain policy
+// keeps allowing them.
+func TestPolicyWithPrivateBlocked(t *testing.T) {
+	strict := outbound.NewPolicy(nil, nil).WithPrivateBlocked()
+	for _, a := range []string{"10.1.2.3", "172.16.0.1", "192.168.1.1", "100.64.0.1", "fd12::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "127.0.0.1"} {
+		if err := strict.Check(netip.MustParseAddr(a)); !errors.Is(err, outbound.ErrBlocked) {
+			t.Errorf("%s: %v, want blocked", a, err)
+		}
+		if a != "127.0.0.1" {
+			if err := outbound.NewPolicy(nil, nil).Check(netip.MustParseAddr(a)); err != nil {
+				t.Errorf("%s refused by the plain policy: %v", a, err)
+			}
+		}
+	}
+	if err := strict.Check(netip.MustParseAddr("142.250.1.1")); err != nil {
+		t.Errorf("a public address: %v", err)
+	}
+	allowed := outbound.NewPolicy([]netip.Prefix{netip.MustParsePrefix("10.9.0.0/16")}, nil).WithPrivateBlocked()
+	if err := allowed.Check(netip.MustParseAddr("10.9.1.1")); err != nil {
+		t.Errorf("an allowlisted private address: %v", err)
+	}
+}
