@@ -131,3 +131,16 @@ func (s *SQLStore) SeedInstallation(ctx context.Context, rules []Rule) error {
 	}
 	return nil
 }
+
+// Defaults implements Store.
+func (s *SQLStore) Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error) {
+	rows, err := s.q.ListPersonalNotifyDefaults(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Rule, len(rows))
+	for i, r := range rows {
+		out[i] = toRule(r.Layer, r.OrgID, r.UserID, r.GroupID, r.Event, r.Kind, r.Enabled)
+	}
+	return out, nil
+}

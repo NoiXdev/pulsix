@@ -291,3 +291,12 @@ WHERE i.org_id = @org_id AND i.id = v.id;
 DELETE FROM personal_notify_alert_announced n
 USING alerts a
 WHERE a.org_id = n.org_id AND a.id = n.alert_id AND a.closed_at IS NOT NULL AND n.announced_at < @before;
+
+-- name: ListPersonalNotifyDefaults :many
+-- The defaults pages (backlog 4.44d): the installation layer and one
+-- organization's defaults (none for uuid.Nil). Run unscoped (the
+-- installation rows have no organization).
+SELECT p.layer, p.org_id, p.user_id, p.group_id, p.event, p.kind, p.enabled
+FROM personal_notify_prefs p
+WHERE p.layer = 'installation'
+   OR (p.layer = 'org' AND p.org_id = @org_id::uuid);

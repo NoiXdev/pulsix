@@ -267,3 +267,76 @@ func TestSQLDocumentOffersWhatTheRoleAllows(t *testing.T) {
 		t.Fatalf("groups = %+v", gs)
 	}
 }
+
+// TestSQLDefaultsReadOnlyTheLayers: the defaults matrix of an
+// organization reads the installation and that organization's defaults,
+// never another organization's or a person's cells.
+func TestSQLDefaultsReadOnlyTheLayers(t *testing.T) {
+	f, svc := setup(t)
+	org, other := f.org("dflt"), f.org("dflt-other")
+	alice := f.user("dflt@example.test")
+	f.member(org, alice, "admin")
+	warn := notifyprefs.Cell{Event: notifyprefs.EventAlertWarning, Kind: notifyprefs.KindInApp}
+	if _, err := svc.PutDefault(bg, other, warn, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetCell(bg, alice, notifyprefs.Scope{Layer: notifyprefs.LayerUserOrg, OrgID: org}, warn, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	v, err := svc.Defaults(bg, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range v.Cells {
+		if c.Cell == warn && (c.Value != notifyprefs.ValueInherit || c.Effective || c.Source.Layer != notifyprefs.LayerInstallation) {
+			t.Fatalf("warning cell = %+v", c)
+		}
+	}
+	if _, err := svc.PutDefault(bg, org, warn, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	if v, err = svc.Defaults(bg, org); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range v.Cells {
+		if c.Cell == warn && (c.Value != notifyprefs.ValueOn || !c.Effective || c.Source.Layer != notifyprefs.LayerOrg) {
+			t.Fatalf("warning cell after the write = %+v", c)
+		}
+	}
+	inst, err := svc.Defaults(bg, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range inst.Cells {
+		if c.Value == notifyprefs.ValueInherit || c.Source.Layer != notifyprefs.LayerInstallation {
+			t.Fatalf("installation cell = %+v", c)
+		}
+	}
+}
+
+// TestDefaultsDoNotOverrideThePerson: a default is not a lock — a
+// person's own cell still wins over the organization's and the
+// installation's defaults (spec non-goal "forced organization settings").
+func TestDefaultsDoNotOverrideThePerson(t *testing.T) {
+	f, svc := setup(t)
+	org := f.org("nolock")
+	alice := f.user("nolock@example.test")
+	f.member(org, alice, "operator")
+	crit := notifyprefs.Cell{Event: notifyprefs.EventAlertCritical, Kind: notifyprefs.KindInApp}
+	if err := svc.SetCell(bg, alice, notifyprefs.Scope{Layer: notifyprefs.LayerUser}, crit, notifyprefs.ValueOn); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PutDefault(bg, org, crit, notifyprefs.ValueOff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.PutDefault(bg, uuid.Nil, crit, notifyprefs.ValueOff); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := notifyprefs.LoadForOrg(bg, gen.New(f.d), org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on, src := notifyprefs.NewPrefs(rules).Effective(alice, org, nil, crit); !on || src.Layer != notifyprefs.LayerUser {
+		t.Fatalf("person's cell under defaults: %v from %v", on, src)
+	}
+}
