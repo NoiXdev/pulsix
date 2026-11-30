@@ -149,18 +149,23 @@ func TestValidateLink(t *testing.T) {
 		t.Fatalf("empty tags: %+v, %v", l, err)
 	}
 	for name, mutate := range map[string]func(*LinkInput){
-		"no name":           func(in *LinkInput) { in.Name = " " },
-		"long name":         func(in *LinkInput) { in.Name = strings.Repeat("n", 65) },
-		"control in name":   func(in *LinkInput) { in.Name = "a\tb" },
-		"no display name":   func(in *LinkInput) { in.DisplayName = "" },
-		"long display name": func(in *LinkInput) { in.DisplayName = strings.Repeat("d", 101) },
-		"no zone":           func(in *LinkInput) { in.ZoneID = uuid.Nil },
-		"no devices":        func(in *LinkInput) { in.MaxDevices = 0 },
-		"too many devices":  func(in *LinkInput) { in.MaxDevices = MaxDevices + 1 },
-		"past expiry":       func(in *LinkInput) { in.ExpiresAt = now },
-		"far expiry":        func(in *LinkInput) { in.ExpiresAt = now.Add(MaxLifetime + time.Hour) },
-		"bad tag key":       func(in *LinkInput) { in.Tags = &[]Tag{{Key: "Bad Key", Value: "x"}} },
-		"reserved tag key":  func(in *LinkInput) { in.Tags = &[]Tag{{Key: "host.kind", Value: "x"}} },
+		"no name":                       func(in *LinkInput) { in.Name = " " },
+		"long name":                     func(in *LinkInput) { in.Name = strings.Repeat("n", 65) },
+		"control in name":               func(in *LinkInput) { in.Name = "a\tb" },
+		"bidi override in display name": func(in *LinkInput) { in.DisplayName = "Acme\u202e moc.live" },
+		"bidi isolate in display name":  func(in *LinkInput) { in.DisplayName = "Acme\u2066x\u2069" },
+		"zero-width joiner in name":     func(in *LinkInput) { in.Name = "st\u200daff" },
+		"left-to-right mark in name":    func(in *LinkInput) { in.Name = "staff\u200e" },
+		"private use in display name":   func(in *LinkInput) { in.DisplayName = "Acme\ue000" },
+		"no display name":               func(in *LinkInput) { in.DisplayName = "" },
+		"long display name":             func(in *LinkInput) { in.DisplayName = strings.Repeat("d", 101) },
+		"no zone":                       func(in *LinkInput) { in.ZoneID = uuid.Nil },
+		"no devices":                    func(in *LinkInput) { in.MaxDevices = 0 },
+		"too many devices":              func(in *LinkInput) { in.MaxDevices = MaxDevices + 1 },
+		"past expiry":                   func(in *LinkInput) { in.ExpiresAt = now },
+		"far expiry":                    func(in *LinkInput) { in.ExpiresAt = now.Add(MaxLifetime + time.Hour) },
+		"bad tag key":                   func(in *LinkInput) { in.Tags = &[]Tag{{Key: "Bad Key", Value: "x"}} },
+		"reserved tag key":              func(in *LinkInput) { in.Tags = &[]Tag{{Key: "host.kind", Value: "x"}} },
 		"too many tags": func(in *LinkInput) {
 			tags := make([]Tag, MaxTags+1)
 			for i := range tags {

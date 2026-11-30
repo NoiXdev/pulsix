@@ -139,7 +139,11 @@ func (s *Service) validate(in LinkInput) (Link, error) {
 }
 
 // checkText reports a problem with a name field: empty, too long, or
-// carrying a control character.
+// carrying a control character, a format character (Unicode Cf: the bidi
+// overrides and isolates, zero-width joiners, direction marks) or a
+// private-use one. The display name is what the device's confirmation
+// shows beside the manager's host, so nothing may reorder or hide that
+// text (fix round 1, finding 10).
 func checkText(field, v string, limit int) string {
 	if v == "" {
 		return field + " is required"
@@ -149,6 +153,9 @@ func checkText(field, v string, limit int) string {
 	}
 	if strings.IndexFunc(v, unicode.IsControl) >= 0 {
 		return field + " must not contain control characters"
+	}
+	if strings.IndexFunc(v, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Co) }) >= 0 {
+		return field + " must not contain invisible formatting or direction characters"
 	}
 	return ""
 }
