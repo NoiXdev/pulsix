@@ -70,6 +70,14 @@ ARG VERSION=dev
 # and a host could not install an agent from this image. The script is
 # POSIX sh on purpose: this base has busybox ash, no bash.
 RUN sh scripts/agent-binaries.sh "${VERSION}"
+# A release signs and notarizes the macOS agents on a macOS runner first
+# (backlog 3.48) and puts them into the build context at
+# internal/agentdist/prebuilt: a timestamped signature is not
+# reproducible, so the image has to embed that very file for it to match
+# the release asset. They replace the binaries just built only when each
+# was signed from exactly the same bytes. Without the directory (a local
+# or CI build) this changes nothing.
+RUN sh scripts/agent-prebuilt.sh internal/agentdist/prebuilt internal/agentdist/dist
 # CGO_ENABLED=0 for a fully static binary the distroless "static" base can
 # run with no libc. -trimpath removes this build's absolute source paths
 # from the binary; -s -w strip the symbol table and DWARF debug info both

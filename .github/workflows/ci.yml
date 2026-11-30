@@ -122,6 +122,8 @@ jobs:
           scripts/release-agent-assets-test.sh
           # Signing and notarizing the macOS agents (backlog 3.48) needs a Mac and Apple credentials; its fake-tool test runs here.
           scripts/macos-sign-agents-test.sh
+          # The image build and release-agents.yml swap the signed macOS agents in with this script.
+          scripts/agent-prebuilt-test.sh
           # The assistant connect script (personal tokens per organization, --org) against a fake claude and curl.
           scripts/assistant-mcp-test.sh
 
