@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -122,5 +124,106 @@ func TestSQLStoreExtrasAreIsolatedPerOrgByRLS(t *testing.T) {
 	other := db.WithOrgScope(context.Background(), uuid.Must(uuid.NewV7()))
 	if has, err := store.HasExtraPermission(other, org, viewer, tenancy.PermDevicesApprove); err != nil || has {
 		t.Fatalf("extra seen from another organization's scope = %v, %v", has, err)
+	}
+}
+
+// TestSQLStoreUpdateExtraPermissions: the update hands decide the locked
+// membership's role and the held set, writes its answer and echoes the
+// stored set; decide's error writes nothing.
+func TestSQLStoreUpdateExtraPermissions(t *testing.T) {
+	store, q, org, viewer := extrasFixture(t)
+	ctx := db.WithOrgScope(context.Background(), org)
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+
+	var sawRole tenancy.Role
+	ch, err := store.UpdateExtraPermissions(ctx, org, viewer, func(role tenancy.Role, held []tenancy.Permission) ([]tenancy.Permission, error) {
+		sawRole = role
+		if len(held) != 0 {
+			t.Errorf("held before any grant = %v", held)
+		}
+		return approve, nil
+	})
+	if err != nil || sawRole != tenancy.RoleViewer {
+		t.Fatalf("grant: %v, role %q", err, sawRole)
+	}
+	if !slices.Equal(ch.Granted, approve) || len(ch.Revoked) != 0 || !slices.Equal(ch.Now, approve) {
+		t.Fatalf("grant change = %+v", ch)
+	}
+
+	refused := errors.New("refused")
+	if _, err := store.UpdateExtraPermissions(ctx, org, viewer, func(tenancy.Role, []tenancy.Permission) ([]tenancy.Permission, error) {
+		return nil, refused
+	}); !errors.Is(err, refused) {
+		t.Fatalf("decide's error: %v", err)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); !has {
+		t.Fatal("a refused update changed the set")
+	}
+
+	stranger := seedUser(t, q, "stranger-update@example.test")
+	if _, err := store.UpdateExtraPermissions(ctx, org, stranger, func(tenancy.Role, []tenancy.Permission) ([]tenancy.Permission, error) {
+		t.Error("decide called for a non-member")
+		return nil, nil
+	}); !errors.Is(err, tenancy.ErrNotFound) {
+		t.Fatalf("non-member: %v, want ErrNotFound", err)
+	}
+}
+
+// TestSQLStoreUpdateExtraPermissionsLastWriterWins: a second update waits
+// for the first one's lock on the membership, so it sees the first one's
+// write as held and its own write is the one that stays (review finding 6).
+func TestSQLStoreUpdateExtraPermissionsLastWriterWins(t *testing.T) {
+	store, _, org, viewer := extrasFixture(t)
+	ctx := db.WithOrgScope(context.Background(), org)
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+
+	firstIn, releaseFirst := make(chan struct{}), make(chan struct{})
+	// Released on every way out, so a failing test never leaves the first
+	// update parked on its connection.
+	release := sync.OnceFunc(func() { close(releaseFirst) })
+	defer release()
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := store.UpdateExtraPermissions(ctx, org, viewer, func(tenancy.Role, []tenancy.Permission) ([]tenancy.Permission, error) {
+			close(firstIn)
+			<-releaseFirst
+			return approve, nil
+		})
+		firstDone <- err
+	}()
+	<-firstIn
+
+	type result struct {
+		held []tenancy.Permission
+		ch   tenancy.ExtraChange
+		err  error
+	}
+	secondDone := make(chan result, 1)
+	go func() {
+		var r result
+		r.ch, r.err = store.UpdateExtraPermissions(ctx, org, viewer, func(_ tenancy.Role, held []tenancy.Permission) ([]tenancy.Permission, error) {
+			r.held = held
+			return nil, nil
+		})
+		secondDone <- r
+	}()
+	select {
+	case r := <-secondDone:
+		t.Fatalf("the second update finished while the first held the membership: %+v", r)
+	case <-time.After(300 * time.Millisecond):
+	}
+	release()
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	r := <-secondDone
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if !slices.Equal(r.held, approve) || !slices.Equal(r.ch.Revoked, approve) || len(r.ch.Now) != 0 {
+		t.Fatalf("second update saw held %v, change %+v; want it to see and revoke the first one's grant", r.held, r.ch)
+	}
+	if has, _ := store.HasExtraPermission(ctx, org, viewer, tenancy.PermDevicesApprove); has {
+		t.Fatal("the first writer's grant survived the later write")
 	}
 }

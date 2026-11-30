@@ -333,6 +333,25 @@ func (q *Queries) ListPendingInvites(ctx context.Context, arg ListPendingInvites
 	return items, nil
 }
 
+const lockMembershipRole = `-- name: LockMembershipRole :one
+SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE
+`
+
+type LockMembershipRoleParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+// The member's role, with their membership row locked until the
+// transaction ends: extra-permission updates of one member serialize on it
+// (backlog 3.137a), and so do they with a role change of that member.
+func (q *Queries) LockMembershipRole(ctx context.Context, arg LockMembershipRoleParams) (OrgRole, error) {
+	row := q.db.QueryRow(ctx, lockMembershipRole, arg.OrgID, arg.UserID)
+	var role OrgRole
+	err := row.Scan(&role)
+	return role, err
+}
+
 const peekInvite = `-- name: PeekInvite :one
 SELECT i.id, i.org_id, i.email, i.role, i.token_hash, i.invited_by, i.expires_at, i.accepted_at, i.created_at FROM invites AS i
 WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.expires_at > $2::timestamptz

@@ -238,3 +238,9 @@ SELECT EXISTS (
   SELECT 1 FROM org_member_permissions
   WHERE org_id = $1 AND user_id = $2 AND permission = $3
 );
+
+-- name: LockMembershipRole :one
+-- The member's role, with their membership row locked until the
+-- transaction ends: extra-permission updates of one member serialize on it
+-- (backlog 3.137a), and so do they with a role change of that member.
+SELECT role FROM org_memberships WHERE org_id = $1 AND user_id = $2 FOR UPDATE;

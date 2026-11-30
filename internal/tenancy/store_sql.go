@@ -18,14 +18,17 @@ import (
 // SQLStore implements Store with sqlc queries, mirroring auth.SQLStore's
 // seam: the service never imports gen or pgx directly, so it can be driven
 // from the in-memory fake in service_test.go as well as the real database.
-type SQLStore struct{ q *gen.Queries }
+type SQLStore struct {
+	d *db.DB
+	q *gen.Queries
+}
 
 // NewSQLStore builds the store on d itself, never on its raw pool: *db.DB
 // runs each statement inside the organization bound to the request context
 // (db.WithOrgScope), which is what makes row-level security enforce the
 // tenant boundary for memberships and invitations independently of each
 // query's own WHERE clause.
-func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d)} }
+func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{d: d, q: gen.New(d)} }
 
 // uniqueViolationCode is the PostgreSQL error code for a unique constraint
 // violation (organizations.slug here).

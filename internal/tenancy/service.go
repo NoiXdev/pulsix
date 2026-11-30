@@ -155,12 +155,14 @@ type Store interface {
 	UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error
 	DeleteMembership(ctx context.Context, orgID, userID uuid.UUID) error
 	CountOwners(ctx context.Context, orgID uuid.UUID) (int, error)
-	// ReplaceExtraPermissions makes perms userID's whole set of extra
-	// permissions in orgID and reports what it granted and revoked, both
-	// computed by the write itself. ErrNotFound when userID is not a
-	// member.
-	ReplaceExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, perms []Permission) (granted, revoked []Permission, err error)
-	ListExtraPermissions(ctx context.Context, orgID, userID uuid.UUID) ([]Permission, error)
+	// UpdateExtraPermissions locks userID's membership in orgID, hands its
+	// role and the extras it holds to decide, makes decide's answer the
+	// whole set, and returns what that granted and revoked and the stored
+	// set afterwards, all in one transaction: updates of one member
+	// serialize on the membership, so the last writer wins and each sees
+	// the one before. ErrNotFound when userID is not a member; decide's
+	// error writes nothing and comes back unchanged.
+	UpdateExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, decide func(role Role, held []Permission) ([]Permission, error)) (ExtraChange, error)
 	HasExtraPermission(ctx context.Context, orgID, userID uuid.UUID, perm Permission) (bool, error)
 	ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)

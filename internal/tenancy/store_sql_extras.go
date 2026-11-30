@@ -41,6 +41,35 @@ func (s *SQLStore) ReplaceExtraPermissions(ctx context.Context, orgID, userID uu
 	return granted, revoked, nil
 }
 
+// UpdateExtraPermissions implements Store.UpdateExtraPermissions in one
+// write transaction that locks the membership row first.
+func (s *SQLStore) UpdateExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, decide func(role Role, held []Permission) ([]Permission, error)) (ExtraChange, error) {
+	var ch ExtraChange
+	err := s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
+		role, err := s.q.LockMembershipRole(ctx, gen.LockMembershipRoleParams{OrgID: orgID, UserID: userID})
+		if err != nil {
+			return mapErr(err)
+		}
+		held, err := s.ListExtraPermissions(ctx, orgID, userID)
+		if err != nil {
+			return err
+		}
+		want, err := decide(Role(role), held)
+		if err != nil {
+			return err
+		}
+		if ch.Granted, ch.Revoked, err = s.ReplaceExtraPermissions(ctx, orgID, userID, want); err != nil {
+			return err
+		}
+		ch.Now, err = s.ListExtraPermissions(ctx, orgID, userID)
+		return err
+	})
+	if err != nil {
+		return ExtraChange{}, err
+	}
+	return ch, nil
+}
+
 // ListExtraPermissions returns userID's extra permissions in orgID, in name
 // order.
 func (s *SQLStore) ListExtraPermissions(ctx context.Context, orgID, userID uuid.UUID) ([]Permission, error) {

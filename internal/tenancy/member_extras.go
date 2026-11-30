@@ -8,8 +8,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// ExtraChange is what SetExtraPermissions did: the permissions it granted
-// and revoked, and the member's set afterwards (never nil).
+// ExtraChange is what an update of a member's extra permissions did: the
+// permissions it granted and revoked, and the member's stored set
+// afterwards (never nil from SetExtraPermissions).
 type ExtraChange struct {
 	Granted []Permission
 	Revoked []Permission
@@ -34,23 +35,19 @@ func (s *Service) SetExtraPermissions(ctx context.Context, orgID uuid.UUID, acto
 			return ExtraChange{}, fmt.Errorf("%w: %q is not a permission a member can hold on top of their role", ErrInvalidInput, p)
 		}
 	}
-	if _, err := s.store.GetMembership(ctx, orgID, target); err != nil {
-		return ExtraChange{}, err
-	}
-	held, err := s.store.ListExtraPermissions(ctx, orgID, target)
-	if err != nil {
-		return ExtraChange{}, err
-	}
-	for _, p := range want {
-		if !slices.Contains(held, p) && !Allows(actorRole, p) {
-			return ExtraChange{}, fmt.Errorf("%w: only a member whose role includes %s can grant it", ErrForbidden, p)
+	ch, err := s.store.UpdateExtraPermissions(ctx, orgID, target, func(_ Role, held []Permission) ([]Permission, error) {
+		for _, p := range want {
+			if !slices.Contains(held, p) && !Allows(actorRole, p) {
+				return nil, fmt.Errorf("%w: only a member whose role includes %s can grant it", ErrForbidden, p)
+			}
 		}
-	}
-	granted, revoked, err := s.store.ReplaceExtraPermissions(ctx, orgID, target, want)
+		return want, nil
+	})
 	if err != nil {
 		return ExtraChange{}, err
 	}
-	return ExtraChange{Granted: granted, Revoked: revoked, Now: want}, nil
+	ch.Now = grantableOnly(ch.Now)
+	return ch, nil
 }
 
 // HasExtraPermission reports whether userID holds perm as an extra in

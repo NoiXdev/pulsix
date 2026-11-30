@@ -12,39 +12,40 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
-// The fake store's extra permissions mirror the table: a write for a
-// non-member is ErrNotFound, and the result is the difference it made.
-func (f *fakeStore) ReplaceExtraPermissions(_ context.Context, orgID, userID uuid.UUID, perms []tenancy.Permission) (granted, revoked []tenancy.Permission, err error) {
-	if err := f.take("ReplaceExtraPermissions"); err != nil {
-		return nil, nil, err
+// The fake store's extra permissions mirror the table: an update of a
+// non-member is ErrNotFound, decide's error writes nothing, and the result
+// is the difference the write made plus the stored set.
+func (f *fakeStore) UpdateExtraPermissions(_ context.Context, orgID, userID uuid.UUID, decide func(tenancy.Role, []tenancy.Permission) ([]tenancy.Permission, error)) (tenancy.ExtraChange, error) {
+	if err := f.take("UpdateExtraPermissions"); err != nil {
+		return tenancy.ExtraChange{}, err
 	}
 	key := [2]uuid.UUID{orgID, userID}
-	if _, ok := f.memberships[key]; !ok && len(perms) > 0 {
-		return nil, nil, tenancy.ErrNotFound
+	role, ok := f.memberships[key]
+	if !ok {
+		return tenancy.ExtraChange{}, tenancy.ErrNotFound
 	}
-	before := f.extras[key]
+	before := slices.Clone(f.extras[key])
+	want, err := decide(role, slices.Clone(before))
+	if err != nil {
+		return tenancy.ExtraChange{}, err
+	}
+	var ch tenancy.ExtraChange
 	for _, p := range before {
-		if !slices.Contains(perms, p) {
-			revoked = append(revoked, p)
+		if !slices.Contains(want, p) {
+			ch.Revoked = append(ch.Revoked, p)
 		}
 	}
-	for _, p := range perms {
+	for _, p := range want {
 		if !slices.Contains(before, p) {
-			granted = append(granted, p)
+			ch.Granted = append(ch.Granted, p)
 		}
 	}
 	if f.extras == nil {
 		f.extras = map[[2]uuid.UUID][]tenancy.Permission{}
 	}
-	f.extras[key] = slices.Clone(perms)
-	return granted, revoked, nil
-}
-
-func (f *fakeStore) ListExtraPermissions(_ context.Context, orgID, userID uuid.UUID) ([]tenancy.Permission, error) {
-	if err := f.take("ListExtraPermissions"); err != nil {
-		return nil, err
-	}
-	return slices.Clone(f.extras[[2]uuid.UUID{orgID, userID}]), nil
+	f.extras[key] = slices.Clone(want)
+	ch.Now = slices.Clone(want)
+	return ch, nil
 }
 
 func (f *fakeStore) HasExtraPermission(_ context.Context, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
