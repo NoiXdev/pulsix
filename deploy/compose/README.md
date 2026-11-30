@@ -370,8 +370,10 @@ error naming the variable instead of probing.
 ### Rollout links
 
 A rollout link (Agents page) lets an organization's staff enrol their own
-Windows and Mac computers: the link opens a public page with the download and
-a "Connect this device" button. The links are built with
+computers: the link opens a public page with the installer and a "Connect
+this device" button. Rollout links become available once a release ships the
+signed installer for staff computers; until then the Agents page says so. The
+links are built with
 `PULSIX_ROLLOUT_PUBLIC_URL`, else `PULSIX_PUBLIC_URL`, and that address must
 be `https` (plain `http` only on `localhost`); the agent endpoint
 (`PULSIX_GRPC_LISTEN`) must be on too.

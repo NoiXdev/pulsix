@@ -1569,16 +1569,21 @@ serves `/rollout/…`; set: only that listener does, and it serves nothing else)
 `PULSIX_ROLLOUT_PUBLIC_URL` (falls back to `PULSIX_PUBLIC_URL`; validated the same way) and
 `PULSIX_ROLLOUT_TLS_CERT`/`_KEY` (both or neither, only with the listener). A manager with
 `PULSIX_ROLLOUT_LISTEN` whose rollout address is not `https` (or `http` on a loopback host)
-refuses to start. Rollout links need that https address and the agent endpoint
-(`PULSIX_GRPC_LISTEN`); without them the Agents page says why and no link can be created. API
+refuses to start; the listener sends HSTS when it terminates TLS itself. A capability edit
+(`PATCH …/hosts/{id}/capabilities`, a host update, an assistant's `update_host`) that would turn
+a waiting device's monitoring or management on, or change its kind, is now a 409. The request log
+redacts `/rollout/l/{token}`. Rollout links need that https address, the agent endpoint
+(`PULSIX_GRPC_LISTEN`) and a signed installer for staff computers, which this release does not
+ship yet: rollout reports itself unavailable (`no_installer`), the Agents page says so, and no
+link can be created until a later release brings the installer. API
 additions, all additive: `GET /api/v1/orgs/{org}/rollout` (hosts.read), `GET`/`POST
 …/rollout-links` and `POST …/rollout-links/{id}/revoke` (hosts.write), `GET …/rollout-devices`
-and, in a signed-in session, `POST …/rollout-devices/{hostId}/approve` and `…/reject`
-(devices.approve, by role or extra), `GET`/`PUT …/device-notifications` (channels.read,
+and `POST …/rollout-devices/{hostId}/approve` and `…/reject` (devices.approve, by role or extra,
+in a signed-in session or with a personal API token; never an organization or assistant token), `GET`/`PUT …/device-notifications` (channels.read,
 channels.write), `extra_permissions` on `GET /api/v1/orgs/{org}`, the two event kinds in the
 delivery log and the `devices` section of a webhook's default body with its `devices.*`
 placeholders; the public routes are `/rollout/l/{token}`, `/rollout/l/{token}/connect`,
-`/rollout/download/darwin/{arch}`, `/rollout/assets/rollout.js` and
+`/rollout/download/{os}/{arch}` (404 until a signed installer ships), `/rollout/assets/rollout.js` and
 `/rollout/v1/pairing/{preview,exchange}`. **Skew:** an older manager still running during a
 rolling upgrade does not know `rollout_link_id`: if it serves the agent endpoint, it would enrol
 a link's token as an ordinary monitored server host, past the link's device limit and approval.
