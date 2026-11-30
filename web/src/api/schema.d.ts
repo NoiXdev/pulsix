@@ -3138,6 +3138,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/rollout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org rollout */
+        get: operations["get-api-v1-orgs-by-org-rollout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rollout-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org rollout devices */
+        get: operations["get-api-v1-orgs-by-org-rollout-devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rollout-devices/{hostId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org rollout devices by host ID approve */
+        post: operations["approveDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rollout-devices/{hostId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org rollout devices by host ID reject */
+        post: operations["rejectDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rollout-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org rollout links */
+        get: operations["get-api-v1-orgs-by-org-rollout-links"];
+        put?: never;
+        /** Post API v1 orgs by org rollout links */
+        post: operations["createRolloutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rollout-links/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org rollout links by ID revoke */
+        post: operations["revokeRolloutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/rules": {
         parameters: {
             query?: never;
@@ -7692,6 +7795,8 @@ export interface components {
         OrgDTO: {
             /** Format: date-time */
             created_at: string;
+            /** @description Permissions the caller holds here beyond the role (extra permissions), as this credential carries them */
+            extra_permissions?: string[] | null;
             id: string;
             name: string;
             role: string;
@@ -8946,6 +9051,115 @@ export interface components {
             readonly $schema?: string;
             new_password: string;
             token: string;
+        };
+        RolloutLinkBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RolloutLinkBody.json
+             */
+            readonly $schema?: string;
+            /** @description Whether devices may check other hosts once their user agrees; default false */
+            allow_probing?: boolean;
+            /** @description The name the rollout page and the device's confirmation show, for example the customer's company */
+            display_name: string;
+            /**
+             * Format: date-time
+             * @description When the link stops working; at most 365 days ahead
+             */
+            expires_at: string;
+            /**
+             * Format: int64
+             * @description How many devices the link enrols at most
+             */
+            max_devices: number;
+            /** @description A name for the link; the default tag rollout=<name> uses it */
+            name: string;
+            /** @description Whether a device waits for approval before it is monitored; default true */
+            needs_approval?: boolean;
+            /** @description Tags for every enrolled device; omitted gives rollout=<name>, an empty list none */
+            tags?: components["schemas"]["RolloutTagDTO"][];
+            /** @description The zone the devices land in */
+            zone_id: string;
+        };
+        RolloutLinkDTO: {
+            /** @description Whether the device's user is asked to let it check other hosts on their network */
+            allow_probing: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Devices enrolled through the link, rejected ones included
+             */
+            devices_enrolled: number;
+            /** @description What the rollout page and the device's confirmation show */
+            display_name: string;
+            /** Format: date-time */
+            expires_at: string;
+            id: string;
+            /** Format: int64 */
+            max_devices: number;
+            name: string;
+            needs_approval: boolean;
+            /** Format: date-time */
+            revoked_at?: string;
+            /** @enum {string} */
+            state: "active" | "expired" | "full" | "revoked";
+            /** @description Tags every device the link enrols gets */
+            tags: components["schemas"]["RolloutTagDTO"][] | null;
+            /** @description The link to hand out */
+            url: string;
+            /**
+             * Format: int64
+             * @description Devices waiting for approval
+             */
+            waiting: number;
+            zone_id: string;
+            zone_name: string;
+        };
+        RolloutLinkOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RolloutLinkOutputBody.json
+             */
+            readonly $schema?: string;
+            link: components["schemas"]["RolloutLinkDTO"];
+        };
+        RolloutLinksOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RolloutLinksOutputBody.json
+             */
+            readonly $schema?: string;
+            links: components["schemas"]["RolloutLinkDTO"][] | null;
+        };
+        RolloutStatusDTO: {
+            /** @description Whether rollout links work on this manager */
+            available: boolean;
+            /** @description The address rollout links are built with */
+            base_url: string;
+            /**
+             * @description Why not: no public address, an address that is not https, or the agent endpoint switched off
+             * @enum {string}
+             */
+            reason?: "no_public_url" | "not_https" | "no_agent_endpoint";
+            /** @description Whether a port of their own serves the rollout pages; false means the web interface's port serves them */
+            separate_listener: boolean;
+        };
+        RolloutStatusOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RolloutStatusOutputBody.json
+             */
+            readonly $schema?: string;
+            rollout: components["schemas"]["RolloutStatusDTO"];
+        };
+        RolloutTagDTO: {
+            key: string;
+            value: string;
         };
         RotationStartOutputBody: {
             /**
@@ -10473,6 +10687,35 @@ export interface components {
         VaultIdentityDTO: {
             credential_id: string;
             label: string;
+        };
+        WaitingDeviceDTO: {
+            /** Format: date-time */
+            enrolled_at: string;
+            host_id: string;
+            link_id: string;
+            link_name: string;
+            name: string;
+            /** @description The system the device's agent reported; empty until it did */
+            os: string;
+            os_version: string;
+        };
+        WaitingDeviceOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/WaitingDeviceOutputBody.json
+             */
+            readonly $schema?: string;
+            device: components["schemas"]["WaitingDeviceDTO"];
+        };
+        WaitingDevicesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/WaitingDevicesOutputBody.json
+             */
+            readonly $schema?: string;
+            devices: components["schemas"]["WaitingDeviceDTO"][] | null;
         };
         Warning: {
             group?: string;
@@ -19276,6 +19519,230 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RepoSyncOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-rollout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutStatusOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-rollout-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingDevicesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    approveDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingDeviceOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    rejectDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                hostId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingDeviceOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-rollout-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutLinksOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createRolloutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RolloutLinkBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutLinkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    revokeRolloutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RolloutLinkOutputBody"];
                 };
             };
             /** @description Error */

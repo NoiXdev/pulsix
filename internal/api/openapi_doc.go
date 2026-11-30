@@ -15,6 +15,7 @@ import (
 	"github.com/noixdev/pulsix/internal/auth"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/mail"
+	"github.com/noixdev/pulsix/internal/rollout"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/setup"
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -66,6 +67,7 @@ func stubDeps() Deps {
 		Mailer:      &mail.SMTP{},
 		Assistant:   &assistant.Service{},
 		RunRequests: &runrequests.Service{},
+		Rollout:     &rollout.Service{},
 	}
 }
 

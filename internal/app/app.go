@@ -670,7 +670,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		cfg.MasterKey, rollout.WithStreams(agentStreams))
 	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
 	rolloutWeb := rolloutweb.New(rolloutweb.Deps{
-		Service: rolloutSvc, Audit: rolloutAuditor{systemAuditor{auditRec}}, Binaries: agentdist.Files(),
+		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec), Binaries: agentdist.Files(),
 		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})
 	// Without its own listener the main one serves the rollout routes

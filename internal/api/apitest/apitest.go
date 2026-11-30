@@ -64,6 +64,8 @@ import (
 	"github.com/noixdev/pulsix/internal/probes"
 	"github.com/noixdev/pulsix/internal/repos"
 	"github.com/noixdev/pulsix/internal/requestnotify"
+	"github.com/noixdev/pulsix/internal/rollout"
+	"github.com/noixdev/pulsix/internal/rolloutweb"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/schedules"
@@ -252,6 +254,11 @@ type Server struct {
 	// for an Option that needs to rebuild a Deps field that carries it
 	// (e.g. WithRestrictiveNotifyPolicy).
 	PublicURL string
+	// Rollout is the rollout links' service (backlog 3.137b), and Agents
+	// the agent registry whose claims hand a link's token to it, for
+	// fixtures that enrol a device through a link.
+	Rollout *rollout.Service
+	Agents  *agents.Service
 }
 
 // HostReadCounter counts hosts.Store reads by method name. Safe for
@@ -821,6 +828,12 @@ func New(t *testing.T, opts ...Option) *Server {
 	agentsSvc := agents.NewService(agents.NewSQLStore(d), agents.WithProvisioner(app.NewAgentHostProvisioner(hostsSvc)),
 		agents.WithCA(testCA))
 	jobsQueue.SetEnrollment(app.NewJobEnrollmentTokens(agentsSvc), auditRec)
+	// Rollout links (backlog 3.137b), wired as app.Build wires them; the
+	// test server's loopback address is an acceptable rollout base URL.
+	s.Rollout = rollout.NewService(rollout.NewSQLStore(d), agentsSvc, testCA, app.NewRolloutHosts(hostsSvc),
+		rollout.Endpoint{BaseURL: publicURL, AgentAddress: "localhost:8444"}, testMasterKey)
+	agentsSvc.SetRollout(app.NewRolloutEnroller(s.Rollout))
+	s.Agents = agentsSvc
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
 		Tokens:      auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
@@ -896,6 +909,8 @@ func New(t *testing.T, opts ...Option) *Server {
 		// The run request notification setting (backlog 2.117); its
 		// notifier is not started here, like the other tickers.
 		RunRequestNotify: requestnotify.NewService(requestnotify.NewSQLStore(d)),
+		Rollout:          s.Rollout,
+		RolloutWeb:       rolloutweb.New(rolloutweb.Deps{Service: s.Rollout, Audit: app.NewRolloutAuditor(auditRec)}),
 		Backups:          s.newBackups(),
 		// What an enrollment snippet names; tests that need the worker
 		// endpoint disabled clear it through an option.

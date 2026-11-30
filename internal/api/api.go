@@ -764,6 +764,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerScheduleNotifyRoutes(orgScoped, deps)     // /orgs/{org}/schedules/{id}/notifications
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
 	registerRunRequestNotifyRoutes(orgScoped, deps)   // /orgs/{org}/run-request-notifications
+	registerRolloutRoutes(orgScoped, deps)            // /orgs/{org}/rollout, /orgs/{org}/rollout-links..., /orgs/{org}/rollout-devices...
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
 	registerOrgSettingsRoutes(orgScoped, deps)        // /orgs/{org}/settings/jobs
 	registerAssistantSettingsRoutes(orgScoped, deps)  // /orgs/{org}/settings/assistant

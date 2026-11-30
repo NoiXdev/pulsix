@@ -33,6 +33,10 @@ type orgDTO struct {
 	Name      string    `json:"name"`
 	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
+	// ExtraPermissions are the permissions the caller holds here as extras
+	// beyond the role, as this credential carries them (backlog 3.137b,
+	// R15); only GET /orgs/{org} fills it.
+	ExtraPermissions []string `json:"extra_permissions,omitempty" doc:"Permissions the caller holds here beyond the role (extra permissions), as this credential carries them"`
 }
 
 type orgOutput struct {
@@ -122,6 +126,7 @@ func registerOrgScopedRoutes(hapi huma.API, deps Deps) {
 		}
 		out := &orgOutput{}
 		out.Body.Org = toOrgDTO(scope.Org, scope.Role)
+		out.Body.Org.ExtraPermissions = callerExtras(ctx, deps, in.Org, scope.Role)
 		return out, nil
 	})
 
@@ -139,6 +144,23 @@ func registerOrgScopedRoutes(hapi huma.API, deps Deps) {
 		out.Body.Org = toOrgDTO(org, scope.Role)
 		return out, nil
 	}, withAudit("updateOrganization", "organization"))
+}
+
+// callerExtras lists the grantable permissions the role lacks and an extra
+// gives this caller with this credential, by asking requireOrg itself, so
+// the answer follows the same credential rules (extrasApply) the routes
+// apply. The lookups are cached on the request.
+func callerExtras(ctx context.Context, deps Deps, orgSlug string, role tenancy.Role) []string {
+	var out []string
+	for _, p := range tenancy.GrantableExtras() {
+		if tenancy.Allows(role, p) {
+			continue
+		}
+		if s, err := requireOrg(ctx, deps, orgSlug, p); err == nil && s.ViaExtra {
+			out = append(out, string(p))
+		}
+	}
+	return out
 }
 
 func toOrgDTO(o tenancy.Org, role tenancy.Role) orgDTO {

@@ -14,9 +14,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/agents"
+	"github.com/noixdev/pulsix/internal/audit"
 	"github.com/noixdev/pulsix/internal/grpcsrv"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/rollout"
+	"github.com/noixdev/pulsix/internal/rolloutweb"
 )
 
 // rolloutHosts adapts hosts.Service to rollout.Hosts.
@@ -80,6 +82,12 @@ func (e rolloutEnroller) EnrolDevice(ctx context.Context, orgID, linkID uuid.UUI
 // rolloutAuditor records a link's pairing exchange as the system event
 // rollout.pair (plan R16); a failure is logged, the exchange stands.
 type rolloutAuditor struct{ rec grpcsrv.SystemAuditor }
+
+// NewRolloutAuditor builds the adapter on the audit recorder (also used
+// by internal/api/apitest).
+func NewRolloutAuditor(rec *audit.Recorder) rolloutweb.Auditor {
+	return rolloutAuditor{systemAuditor{rec}}
+}
 
 // RecordPairing implements rolloutweb.Auditor.
 func (a rolloutAuditor) RecordPairing(ctx context.Context, orgID, linkID uuid.UUID, from netip.Addr) {
