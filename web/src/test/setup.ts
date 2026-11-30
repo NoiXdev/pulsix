@@ -54,6 +54,9 @@ const openModalDialogs: HTMLDialogElement[] = [];
 HTMLDialogElement.prototype.showModal = function () {
   this.setAttribute('open', '');
   openModalDialogs.push(this);
+  // The dialog focusing steps: a descendant with the `autofocus` attribute
+  // takes the focus (ui/run-start.tsx sets it on Cancel).
+  this.querySelector<HTMLElement>('[autofocus]')?.focus();
 };
 HTMLDialogElement.prototype.close = function () {
   this.removeAttribute('open');

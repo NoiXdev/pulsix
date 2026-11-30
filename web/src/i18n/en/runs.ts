@@ -120,6 +120,45 @@ export const enRuns = {
     none: 'No templates yet.',
     failed: 'Starting the template failed',
   },
+  /** Starting a run: the question every run start asks first, with what
+   * will run and the choice of a dry run (backlog 2.150). */
+  start: {
+    title: (name: string) => `Start ${name}?`,
+    template: 'Template',
+    host: 'Host',
+    enrols: 'Enrols the agent on',
+    failedHosts: 'Failed hosts',
+    limit: 'Limit',
+    extraVars: 'Extra vars',
+    scheduleLabel: 'Schedule',
+    triggerLabel: 'Trigger',
+    deliveries: 'Collected deliveries',
+    dryRun: 'A dry run runs the playbook in check mode: Ansible reports what it would change and changes nothing, except tasks marked to run anyway.',
+    dryRunNoFollowUps: 'A dry run starts no follow-ups.',
+    dryRunNoAgents: 'A dry run enrols no agent.',
+    started: (name: string) => `Run of ${name} started`,
+    dryRunStarted: (name: string) => `Dry run of ${name} started`,
+    failed: 'Starting the run failed',
+    previewFailed: 'Could not read which hosts the run enrols the agent on; start it as a dry run or try again.',
+    noDryRun: {
+      adhoc: 'A shell command has no dry run: check mode skips it, so a dry run would show nothing.',
+      repoSync: 'A repository sync has no dry run.',
+    },
+    retry: {
+      title: 'Retry the failed hosts?',
+      started: 'Retry started',
+      dryRunStarted: 'Dry run of the failed hosts started',
+    },
+    schedule: {
+      title: (name: string) => `Run ${name} now?`,
+      dryRunNote: 'A dry run is not one of the schedule\'s runs: its history and notifications do not show it.',
+    },
+    trigger: {
+      title: (name: string) => `Start the collected run of ${name} now?`,
+      dryRunNote: 'A dry run leaves the collected run waiting: it still starts at its time.',
+      values: 'The values come from the collected deliveries.',
+    },
+  },
   events: {
     empty: 'No events yet.',
     label: 'Run events',

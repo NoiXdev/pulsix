@@ -57,6 +57,14 @@ function renderDialog(onClose = () => undefined) {
   return router;
 }
 
+/** The dialog's Start run, once it can be pressed (the enrollment preview
+ * has been read). */
+async function startRunButton(dialog: HTMLElement) {
+  const run = within(dialog).getByRole('button', { name: 'Start run' });
+  await waitFor(() => expect(run).toBeEnabled());
+  return run;
+}
+
 describe('RunTemplateDialog', () => {
   it('lists the templates, runs the chosen one on this host and opens the run', async () => {
     const user = userEvent.setup();
@@ -74,10 +82,11 @@ describe('RunTemplateDialog', () => {
     });
 
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
-    const run = within(dialog).getByRole('button', { name: 'Run' });
-    expect(run).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Start as dry run' })).toBeDisabled();
     await pickOption(within(dialog), 'Template', 'patch-all');
-    await user.click(run);
+    expect(within(dialog).getByText('web-01', { selector: 'dd *' })).toBeInTheDocument();
+    await user.click(await startRunButton(dialog));
 
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(posted).toEqual({ host_id: 'h1' });
@@ -104,7 +113,7 @@ describe('RunTemplateDialog', () => {
     const list = await within(dialog).findByRole('list', { name: 'Chosen follow-ups' });
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['patch-all']);
     await user.click(within(dialog).getByRole('button', { name: 'Remove patch-all' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await user.click(await startRunButton(dialog));
     await screen.findByText('RUN VIEW');
     expect(posted).toEqual({ host_id: 'h1', follow_ups: [] });
   });
@@ -126,7 +135,7 @@ describe('RunTemplateDialog', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
     await pickOption(within(dialog), 'Template', 'deploy-site');
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await user.click(await startRunButton(dialog));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('host is not among the template targets');
     expect(screen.getByRole('dialog', { name: 'Run template on web-01' })).toBeInTheDocument();
@@ -134,9 +143,7 @@ describe('RunTemplateDialog', () => {
     expect(closed).toBe(false);
 
     // A refusal ends the attempt: the lock a successful run keeps is lifted.
-    const run = within(dialog).getByRole('button', { name: 'Run' });
-    expect(run).toBeEnabled();
-    await user.click(run);
+    await user.click(await startRunButton(dialog));
     await waitFor(() => expect(posts).toBe(2));
   });
 
@@ -146,10 +153,10 @@ describe('RunTemplateDialog', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
     expect(await within(dialog).findByText('No templates yet.')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeDisabled();
   });
 
-  it('starts one run however often Run is pressed while navigation is pending', async () => {
+  it('starts one run however often Start run is pressed while navigation is pending', async () => {
     const user = userEvent.setup();
     let posts = 0;
     mockApi({
@@ -165,7 +172,7 @@ describe('RunTemplateDialog', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
     await pickOption(within(dialog), 'Template', 'deploy-site');
-    const run = within(dialog).getByRole('button', { name: 'Run' });
+    const run = await startRunButton(dialog);
     await user.click(run);
     await user.click(run);
     await user.click(run);
@@ -184,7 +191,7 @@ describe('RunTemplateDialog', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
     await pickOption(within(dialog), 'Template', 'deploy-site');
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await user.click(await startRunButton(dialog));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('host is not among the template targets');
 
     await pickOption(within(dialog), 'Template', 'patch-all');
@@ -192,10 +199,10 @@ describe('RunTemplateDialog', () => {
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  // Spec 2026-11-25 B, controller ruling C: a template with agent
-  // enrollment asks first whether this host gets an agent, and sends the
-  // confirmed hosts; cancelling starts nothing.
-  it('asks to confirm the agent enrollment of a template that enrols agents, and sends the confirmed hosts', async () => {
+  // Spec 2026-11-25 B: a template with agent enrollment names the hosts
+  // the run enrols the agent on (backlog 2.150: a line of this dialog, no
+  // second one), and Start run sends exactly those.
+  it('names the hosts a template that enrols agents enrols, and sends them', async () => {
     const user = userEvent.setup();
     let posted: unknown;
     let previewQuery = '';
@@ -214,17 +221,38 @@ describe('RunTemplateDialog', () => {
     renderDialog();
     const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
     await pickOption(within(dialog), 'Template', 'install-agent');
-
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
-    const ask = await screen.findByRole('dialog', { name: 'Enrol agents' });
-    expect(ask).toHaveTextContent('Will enrol agents on: web-01.');
-    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
-    expect(posted).toBeUndefined();
-
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Enrol agents' })).getByRole('button', { name: 'Start and enrol' }));
+    expect(await within(dialog).findByText('Enrols the agent on')).toBeInTheDocument();
+    expect(within(dialog).getByText('A dry run enrols no agent.')).toBeInTheDocument();
+    await user.click(await startRunButton(dialog));
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(previewQuery).toBe('h1');
     expect(posted).toEqual({ host_id: 'h1', enroll_host_ids: ['h1'] });
+  });
+
+  it('starts a dry run on this host with check_mode only, and Cancel sends nothing', async () => {
+    const user = userEvent.setup();
+    const posts: unknown[] = [];
+    let closed = 0;
+    const withFollowUps = { ...template('t1', 'deploy-site'), follow_ups: [{ template_id: 't2', template_name: 'patch-all', position: 0 }] };
+    mockApi({
+      'GET /api/v1/orgs/acme/job-templates': { templates: [withFollowUps, template('t2', 'patch-all')] },
+      'POST /api/v1/orgs/acme/job-templates/t1/run': (req: MockRequest) => {
+        posts.push(req.body);
+        return new Response(JSON.stringify({ jobs: [job] }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+      },
+    });
+    renderDialog(() => {
+      closed += 1;
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Run template on web-01' });
+    await pickOption(within(dialog), 'Template', 'deploy-site');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(closed).toBe(1);
+    expect(posts).toEqual([]);
+
+    expect(within(dialog).getByText('A dry run starts no follow-ups.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
+    expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+    expect(posts).toEqual([{ host_id: 'h1', check_mode: true }]);
   });
 });

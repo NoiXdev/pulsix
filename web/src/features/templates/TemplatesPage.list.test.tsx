@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { findRunStart, pressStart } from '../../test/runStart.ts';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { renderListPage } from '../../test/renderListPage.tsx';
 import { pickOption } from '../../test/pickOption.ts';
@@ -52,7 +53,7 @@ describe('TemplatesPage list', () => {
     expect(router.state.location.search).toMatchObject({ sort: 'name', order: 'asc' });
   });
 
-  it('has no inline buttons; the row menu runs the template, and a template with follow-ups opens its dialog', async () => {
+  it('has no inline buttons; the row menu asks before it runs the template', async () => {
     const user = userEvent.setup();
     const started: string[] = [];
     setup({}, started);
@@ -61,6 +62,9 @@ describe('TemplatesPage list', () => {
     await openRowMenu(user, 'tpl30');
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open', 'Run', 'Variables', 'Triggers', 'Schedules', 'Edit', 'Delete']);
     await user.click(screen.getByRole('menuitem', { name: 'Run' }));
+    const dialog = await findRunStart('tpl30');
+    expect(started).toHaveLength(0);
+    await pressStart(dialog);
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(started).toHaveLength(1);
   });
@@ -71,7 +75,7 @@ describe('TemplatesPage list', () => {
     await screen.findByText('1–25 of 30 templates');
     await openRowMenu(user, 'tpl30');
     await user.click(screen.getByRole('menuitem', { name: 'Run' }));
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(await within(await findRunStart('tpl30')).findByRole('list', { name: 'Chosen follow-ups' })).toBeInTheDocument();
   });
 
   it('Delete opens the same confirmation', async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { findRunStart, pressStart } from '../../test/runStart.ts';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { acceptConfirm } from '../../test/confirmDialog.ts';
 import { pageRoutes, renderTemplatePage, template } from './templatePageTestKit.tsx';
@@ -9,7 +10,7 @@ const header = async () => within(await screen.findByTestId('template-header'));
 const started = (id: string) => ({ jobs: [{ id, zone_id: 'z1', kind: 'run', status: 'queued', run_group_id: 'rg1', trigger: 'manual', created_at: '' }] });
 
 describe('TemplateHeader actions', () => {
-  it('runs the template and opens the run', async () => {
+  it('asks first, then runs the template and opens the run', async () => {
     const user = userEvent.setup();
     let posted: unknown = 'none';
     mockApi(
@@ -21,12 +22,30 @@ describe('TemplateHeader actions', () => {
     );
     const { router } = renderTemplatePage();
     await user.click((await header()).getByRole('button', { name: 'Run' }));
+    const dialog = await findRunStart('deploy-site');
+    expect(posted).toBe('none');
+    await pressStart(dialog);
     expect(await screen.findByText(/RUN PAGE job-9/)).toBeInTheDocument();
     expect(posted).toBeNull();
     expect(router.state.location.pathname).toBe('/o/acme/runs/job-9');
   });
 
-  it('asks to confirm the hosts a run enrols the agent on, and sends them', async () => {
+  it('starts a dry run from the Run question, and Cancel starts nothing', async () => {
+    const user = userEvent.setup();
+    const posted: unknown[] = [];
+    mockApi(pageRoutes({ over: { 'POST /api/v1/orgs/acme/job-templates/t1/run': (req: MockRequest) => (posted.push(req.body), started('job-9')) } }));
+    renderTemplatePage();
+    await user.click((await header()).getByRole('button', { name: 'Run' }));
+    await user.click(within(await findRunStart('deploy-site')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Start deploy-site?' })).toBeNull());
+    expect(posted).toEqual([]);
+    await user.click((await header()).getByRole('button', { name: 'Run' }));
+    await pressStart(await findRunStart('deploy-site'), true);
+    expect(await screen.findByText(/RUN PAGE job-9/)).toBeInTheDocument();
+    expect(posted).toEqual([{ check_mode: true }]);
+  });
+
+  it('names the hosts a run enrols the agent on in the question, and sends them', async () => {
     const user = userEvent.setup();
     let posted: unknown = 'none';
     mockApi(
@@ -40,15 +59,15 @@ describe('TemplateHeader actions', () => {
     );
     renderTemplatePage();
     await user.click((await header()).getByRole('button', { name: 'Run' }));
-    const ask = await screen.findByRole('dialog', { name: 'Enrol agents' });
-    expect(ask).toHaveTextContent('Will enrol agents on: web-2.');
+    const dialog = await findRunStart('deploy-site');
+    expect(await within(dialog).findByText('web-2', { selector: 'dd *' })).toBeInTheDocument();
     expect(posted).toBe('none');
-    await user.click(within(ask).getByRole('button', { name: 'Start and enrol' }));
+    await pressStart(dialog);
     expect(await screen.findByText(/RUN PAGE job-9/)).toBeInTheDocument();
     expect(posted).toEqual({ enroll_host_ids: ['h2'] });
   });
 
-  it('asks for the follow-ups of a template that has some before it runs', async () => {
+  it('shows the follow-ups of a template that has some in the question', async () => {
     const user = userEvent.setup();
     mockApi(
       pageRoutes({
@@ -58,7 +77,8 @@ describe('TemplateHeader actions', () => {
     );
     renderTemplatePage();
     await user.click((await header()).getByRole('button', { name: 'Run' }));
-    expect(await screen.findByRole('dialog', { name: 'Run deploy-site' })).toBeInTheDocument();
+    const dialog = await findRunStart('deploy-site');
+    expect(await within(dialog).findByRole('list', { name: 'Chosen follow-ups' })).toHaveTextContent('notify');
   });
 
   it("opens the playbook's Dry run tab", async () => {

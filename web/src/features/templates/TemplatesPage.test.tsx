@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider, useSearch } from '@tanstack/react-router';
 import { ToastProvider } from '../../ui/toast.tsx';
+import { findRunStart, pressStart } from '../../test/runStart.ts';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { pickOption } from '../../test/pickOption.ts';
 import { TemplatesPage } from './TemplatesPage.tsx';
@@ -194,10 +195,11 @@ describe('TemplatesPage', () => {
     });
     renderPage();
     await chooseRowAction(user, 'deploy-site', 'Run');
+    await pressStart(await findRunStart('deploy-site'));
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
   });
 
-  it('asks before running a template that has follow-ups, and runs one without directly', async () => {
+  it('asks before running a template that has follow-ups, and sends none when unchanged', async () => {
     const user = userEvent.setup();
     let posted: unknown = 'none';
     const withFollowUps = template({ follow_ups: [{ template_id: 't2', template_name: 'patch-all', position: 0 }] });
@@ -215,18 +217,18 @@ describe('TemplatesPage', () => {
     });
     renderPage();
     await chooseRowAction(user, 'deploy-site', 'Run');
-    const dialog = await screen.findByRole('dialog', { name: 'Run deploy-site' });
+    const dialog = await findRunStart('deploy-site');
     expect(posted).toBe('none');
     await within(dialog).findByText('patch-all');
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await pressStart(dialog);
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(posted).toBeNull();
   });
 
-  // Spec 2026-11-25 B, controller ruling C: a template with agent
-  // enrollment and follow-ups asks to confirm the hosts first, then for
-  // the follow-ups, and sends the confirmed hosts.
-  it('asks to confirm the agent enrollment before running a template that enrols agents', async () => {
+  // Spec 2026-11-25 B: a template with agent enrollment and follow-ups
+  // names the hosts it enrols in the same question as the follow-ups
+  // (backlog 2.150), and sends those hosts.
+  it('names the agent enrollment hosts in the run question of a template that enrols agents', async () => {
     const user = userEvent.setup();
     let posted: unknown = 'none';
     const enrolling = template({ agent_enrollment: true, follow_ups: [{ template_id: 't2', template_name: 'patch-all', position: 0 }] });
@@ -244,13 +246,11 @@ describe('TemplatesPage', () => {
     });
     renderPage();
     await chooseRowAction(user, 'deploy-site', 'Run');
-    const ask = await screen.findByRole('dialog', { name: 'Enrol agents' });
-    expect(ask).toHaveTextContent('Will enrol agents on: web-2, web-3.');
-    await user.click(within(ask).getByRole('button', { name: 'Start and enrol' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Run deploy-site' });
+    const dialog = await findRunStart('deploy-site');
+    expect(await within(dialog).findByText('web-2, web-3')).toBeInTheDocument();
     expect(posted).toBe('none');
     await within(dialog).findByText('patch-all');
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await pressStart(dialog);
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
     expect(posted).toEqual({ enroll_host_ids: ['h2', 'h3'] });
   });

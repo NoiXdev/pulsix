@@ -9,12 +9,20 @@ import { editorPlaybook, renderAt, routes, template } from './playbookPageTestKi
 const problem = (status: number, detail: string) =>
   new Response(JSON.stringify({ status, detail }), { status, headers: { 'Content-Type': 'application/json' } });
 
-const runRoute = (started: string[], id: string) => ({
-  [`POST /api/v1/orgs/acme/job-templates/${id}/run`]: () => {
+const runRoute = (started: string[], id: string, bodies: unknown[] = []) => ({
+  [`POST /api/v1/orgs/acme/job-templates/${id}/run`]: (req: MockRequest) => {
     started.push(id);
+    bodies.push(req.body);
     return { jobs: [{ id: 'j9' }] };
   },
 });
+
+/** Presses the dialog's Start run once it can be pressed. */
+async function startRun(dialog: HTMLElement) {
+  const run = within(dialog).getByRole('button', { name: 'Start run' });
+  await waitFor(() => expect(run).toBeEnabled());
+  await userEvent.setup().click(run);
+}
 
 describe('PlaybookPage Run…', () => {
   it('opens the picker with the one template chosen, and runs nothing until asked', async () => {
@@ -27,9 +35,27 @@ describe('PlaybookPage Run…', () => {
     expect(within(dialog).getByLabelText('Template')).toHaveValue('Deploy web');
     expect(within(dialog).queryByText(/unsaved changes/)).not.toBeInTheDocument();
     expect(started).toEqual([]);
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await startRun(dialog);
     await waitFor(() => expect(started).toEqual(['t1']));
     expect(await screen.findByText('RUN')).toBeInTheDocument();
+  });
+
+  it('starts the chosen template as a dry run, and Cancel starts nothing', async () => {
+    const user = userEvent.setup();
+    const started: string[] = [];
+    const bodies: unknown[] = [];
+    mockApi(routes('operator', runRoute(started, 't1', bodies)));
+    renderAt('/o/acme/playbooks/p1');
+    await user.click(await screen.findByRole('button', { name: 'Run…' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Run Install nginx' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run Install nginx' })).toBeNull());
+    expect(started).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Run…' }));
+    dialog = await screen.findByRole('dialog', { name: 'Run Install nginx' });
+    await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
+    await waitFor(() => expect(bodies).toEqual([{ check_mode: true }]));
   });
 
   it('lets the person pick when several templates use the playbook', async () => {
@@ -44,9 +70,9 @@ describe('PlaybookPage Run…', () => {
     renderAt('/o/acme/playbooks/p1');
     await user.click(await screen.findByRole('button', { name: 'Run…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Run Install nginx' });
-    expect(within(dialog).getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Start run' })).toBeDisabled();
     await pickOption(within(dialog), 'Template', 'Deploy staging');
-    await user.click(within(dialog).getByRole('button', { name: 'Run' }));
+    await startRun(dialog);
     await waitFor(() => expect(started).toEqual(['t2']));
   });
 

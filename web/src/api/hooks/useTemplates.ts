@@ -73,6 +73,19 @@ export function fetchTemplateEnrollment(org: string, id: string, hostId?: string
   );
 }
 
+/** useTemplateEnrollment is fetchTemplateEnrollment as a query, read
+ * fresh each time a run start opens (never from a cache: a template
+ * switched to enrolling since must still be confirmed). */
+export function useTemplateEnrollment(org: string, id: string, hostId?: string) {
+  return useQuery({
+    queryKey: ['template-enrollment', org, id, hostId ?? ''],
+    queryFn: () => fetchTemplateEnrollment(org, id, hostId),
+    enabled: !!org && !!id,
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
 /** useRunTemplateById starts a template's run (202, { jobs: [...] }, one
  * per involved zone sharing a run group) so the SPA can navigate to the run
  * view. With `hostId` the run is narrowed to that one host; the field is
