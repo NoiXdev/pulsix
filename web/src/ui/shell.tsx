@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Bell, Lock, MoreHorizontal, Search } from 'lucide-react';
+import { Lock, MoreHorizontal, Search } from 'lucide-react';
 import { PulsixMark } from './PulsixMark.tsx';
 import { Select } from './Select.tsx';
 import { AccountNav, OrgNav, SettingsNav } from './shell-nav.tsx';
@@ -77,6 +77,9 @@ export interface AppShellProps {
   /** A strip in the normal flow between the header and the page (e.g. the
    * new-version banner); it takes its own space. */
   notice?: ReactNode;
+  /** The notification bell at the right of the top bar (backlog 1.12a);
+   * nothing is drawn without it. */
+  bell?: ReactNode;
   /** Present: the sidebar shows the settings navigation instead of the
    * organization switcher and navigation. */
   settingsNav?: ShellSettingsNav;
@@ -123,7 +126,7 @@ function initials(name: string): string {
  * descendant of /o/$org/settings, which is exactly the set of routes the
  * mockup groups under it.
  */
-export function AppShell({ org, orgs, onSelectOrg, onCreateOrg, onLockSession, crumbs, user, onLogout, version, pendingRunRequests, notice, settingsNav, children }: AppShellProps) {
+export function AppShell({ org, orgs, onSelectOrg, onCreateOrg, onLockSession, crumbs, user, onLogout, version, pendingRunRequests, notice, bell, settingsNav, children }: AppShellProps) {
   const navigate = useNavigate();
   const t = useT();
   const [search, setSearch] = useState('');
@@ -286,13 +289,9 @@ export function AppShell({ org, orgs, onSelectOrg, onCreateOrg, onLockSession, c
               <Lock size={16} />
             </button>
           )}
-          <button
-            type="button"
-            aria-label={t.shell.notifications}
-            className="relative flex h-[34px] w-[34px] items-center justify-center rounded-md border border-border bg-card text-muted-foreground"
-          >
-            <Bell size={16} />
-          </button>
+          {/* Backlog 1.12a: the bell is drawn by the route layout (it
+              reads the person's notifications, which src/ui may not). */}
+          {bell}
         </header>
 
         {notice}

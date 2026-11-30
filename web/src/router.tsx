@@ -7,6 +7,7 @@ import { OrgLayout } from './routes/OrgLayout.tsx';
 import { AccountLayout } from './routes/AccountLayout.tsx';
 import { AccountSecurityPage } from './features/account/AccountSecurityPage.tsx';
 import { AppearancePage } from './features/account/AppearancePage.tsx';
+import { NotificationsPage } from './features/account/NotificationsPage.tsx';
 import { ProfilePage } from './features/account/ProfilePage.tsx';
 import { MyActivityPage } from './features/account/MyActivityPage.tsx';
 import { PersonalTokensPage } from './features/account/PersonalTokensPage.tsx';
@@ -150,6 +151,11 @@ const accountAppearanceRoute = createRoute({
   getParentRoute: () => accountRoute,
   path: '/appearance',
   component: AppearancePage,
+});
+const accountNotificationsRoute = createRoute({
+  getParentRoute: () => accountRoute,
+  path: '/notifications',
+  component: NotificationsPage,
 });
 const accountProfileRoute = createRoute({ getParentRoute: () => accountRoute, path: '/profile', component: ProfilePage });
 const accountTokensRoute = createRoute({
@@ -428,7 +434,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   inviteRoute,
   legacyInviteRoute,
-  accountRoute.addChildren([accountIndexRoute, accountSecurityRoute, accountAppearanceRoute, accountProfileRoute, accountTokensRoute, accountActivityRoute]),
+  accountRoute.addChildren([accountIndexRoute, accountSecurityRoute, accountAppearanceRoute, accountNotificationsRoute, accountProfileRoute, accountTokensRoute, accountActivityRoute]),
   enrolRoute,
   lockPinRoute,
   changePasswordRoute,

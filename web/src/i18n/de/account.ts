@@ -7,6 +7,7 @@ export const deAccount: Messages['account'] = {
     roleIn: (role: string, org: string) => `${role} · ${org}`,
     security: 'Sicherheit',
     appearance: 'Darstellung',
+    notifications: 'Benachrichtigungen',
     profile: 'Profil',
     tokens: 'API-Tokens',
     activity: 'Meine Aktivität',

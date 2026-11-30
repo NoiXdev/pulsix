@@ -233,6 +233,10 @@ export function AccountNav({ nav }: { nav: AccountNavProps }) {
           <Palette size={16} />
           <span className="flex-1">{t.account.nav.appearance}</span>
         </Link>
+        <Link to="/account/notifications" {...NAV_LINK_PROPS}>
+          <Bell size={16} />
+          <span className="flex-1">{t.account.nav.notifications}</span>
+        </Link>
         <Link to="/account/profile" {...NAV_LINK_PROPS}>
           <UserRound size={16} />
           <span className="flex-1">{t.account.nav.profile}</span>

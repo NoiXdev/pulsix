@@ -13,6 +13,7 @@ export const enAccount = {
     roleIn: (role: string, org: string) => `${role} · ${org}`,
     security: 'Security',
     appearance: 'Appearance',
+    notifications: 'Notifications',
     profile: 'Profile',
     tokens: 'API tokens',
     activity: 'My activity',

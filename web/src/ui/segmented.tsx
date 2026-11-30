@@ -13,6 +13,9 @@ export interface SegmentedProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
+  /** The group's accessible name when the visible legend alone is
+   * ambiguous (several groups on one page share it). */
+  accessibleLabel?: string;
 }
 
 /**
@@ -21,10 +24,10 @@ export interface SegmentedProps<T extends string> {
  * arrow keys move the choice, a screen reader announces "radio, 1 of 3",
  * and a disabled ancestor <fieldset> disables it like any other input.
  */
-export function Segmented<T extends string>({ label, options, value, onChange, disabled }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, options, value, onChange, disabled, accessibleLabel }: SegmentedProps<T>) {
   const name = useId();
   return (
-    <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-1">
+    <fieldset disabled={disabled} aria-label={accessibleLabel} className="flex min-w-0 flex-col gap-1">
       <legend className="mb-1 text-[11px] font-medium text-muted-foreground">{label}</legend>
       <div className="inline-flex self-start rounded-md border border-border bg-background p-0.5">
         {options.map((o) => {

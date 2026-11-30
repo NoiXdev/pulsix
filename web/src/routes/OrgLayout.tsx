@@ -27,6 +27,7 @@ import { sessionState } from '../lib/sessionState.ts';
 import { PendingSessionRedirect } from './PendingSessionRedirect.tsx';
 import { CreateOrgDialog } from '../features/orgs/CreateOrgDialog.tsx';
 import { useOrgTabAttention } from '../features/browsertab/useOrgTabAttention.ts';
+import { NotificationBell } from '../features/inbox/NotificationBell.tsx';
 
 /** OrgLayout is the route-connected wrapper around the pure AppShell
  * component (src/ui/shell.tsx): it resolves the current org, the user's
@@ -152,6 +153,7 @@ export function OrgLayout() {
       onLogout={signOut}
       version={setupStatus.data?.version}
       pendingRunRequests={pendingRunRequests}
+      bell={<NotificationBell org={orgSlug} />}
     >
       <Outlet />
       {lockAction.dialog}
