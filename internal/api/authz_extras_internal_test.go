@@ -62,6 +62,9 @@ type extrasWorld struct {
 	tokens *auth.Tokens
 	pts    *personaltokens.SQLStore
 	org    tenancy.Org
+	// other is a second organization where holder is a viewer without
+	// the extra.
+	other  tenancy.Org
 	holder uuid.UUID
 	plain  uuid.UUID
 	// operator holds devices.approve by role and as a stored extra (planted
@@ -105,6 +108,12 @@ func newExtrasWorld(t *testing.T) extrasWorld {
 	// Planted through the store: since R13 the service refuses an extra the
 	// role holds. The row stands in for a future extra above operator.
 	if _, _, err := st.ReplaceExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, w.operator, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+		t.Fatal(err)
+	}
+	if w.other, err = ten.CreateOrg(ctx, owner, "globex", "Globex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMembership(ctx, w.other.ID, w.holder, tenancy.RoleViewer); err != nil {
 		t.Fatal(err)
 	}
 	w.tokens = auth.NewTokens(auth.NewSQLTokenStore(d), time.Now)
@@ -156,10 +165,37 @@ func (w extrasWorld) personalTokenAt(t *testing.T, user uuid.UUID, limit tenancy
 	return plain
 }
 
+// personalTokenBoth mints a personal API token of user granted at viewer
+// for both organizations.
+func (w extrasWorld) personalTokenBoth(t *testing.T, user uuid.UUID) string {
+	t.Helper()
+	plain, hash, err := auth.MintPersonalSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := auth.PersonalToken{ID: uuid.Must(uuid.NewV7()), UserID: user, Name: "laptop", Kind: auth.TokenKindAPI, CreatedAt: time.Now()}
+	ctx := context.Background()
+	if _, err := w.pts.InsertToken(ctx, tok, hash); err != nil {
+		t.Fatal(err)
+	}
+	for _, org := range []uuid.UUID{w.org.ID, w.other.ID} {
+		if err := w.pts.InsertGrant(ctx, tok.ID, user, org, tenancy.RoleViewer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return plain
+}
+
 // ctxFor is the context requireOrg sees for a request of user with the
 // given bearer credential (none: a signed-in session), resolved by the real
 // bearer middleware and bound to the organization like orgScopeMiddleware.
 func (w extrasWorld) ctxFor(t *testing.T, user uuid.UUID, bearer string) context.Context {
+	t.Helper()
+	return w.ctxIn(t, w.org, user, bearer)
+}
+
+// ctxIn is ctxFor for a request about org.
+func (w extrasWorld) ctxIn(t *testing.T, org tenancy.Org, user uuid.UUID, bearer string) context.Context {
 	t.Helper()
 	ctx := auth.WithPrincipal(context.Background(), auth.Principal{UserID: user, MFAComplete: true})
 	if bearer != "" {
@@ -178,8 +214,8 @@ func (w extrasWorld) ctxFor(t *testing.T, user uuid.UUID, bearer string) context
 	// endpoint and switch checks, so its refusal comes from the
 	// role-or-extra step itself (review finding 2). The mark means nothing
 	// to any other credential.
-	ctx = auth.WithAssistantEndpoint(db.WithOrgScope(ctx, w.org.ID))
-	return context.WithValue(ctx, orgRouteKey{}, &orgRoute{slug: w.org.Slug, org: w.org})
+	ctx = auth.WithAssistantEndpoint(db.WithOrgScope(ctx, org.ID))
+	return context.WithValue(ctx, orgRouteKey{}, &orgRoute{slug: org.Slug, org: org})
 }
 
 // assistantOn is the organization's assistant switch, always on.
@@ -231,6 +267,31 @@ func TestRequireOrgExtras(t *testing.T) {
 			var se *huma.ErrorModel
 			if !errors.As(err, &se) || se.Status != http.StatusForbidden || se.Detail != "insufficient role" {
 				t.Fatalf("requireOrg(%s) = %v, want 403 insufficient role", c.perm, err)
+			}
+		})
+	}
+}
+
+// TestRequireOrgExtrasStayInTheirOrganization: holder's extra in one
+// organization opens nothing in another where they are a viewer without it,
+// neither for their session nor for a personal token granted for both
+// (review finding 3).
+func TestRequireOrgExtrasStayInTheirOrganization(t *testing.T) {
+	w := newExtrasWorld(t)
+	tok := w.personalTokenBoth(t, w.holder)
+	for _, bearer := range []string{"", tok} {
+		name := "session"
+		if bearer != "" {
+			name = "personal token"
+		}
+		t.Run(name, func(t *testing.T) {
+			if _, err := requireOrg(w.ctxIn(t, w.org, w.holder, bearer), w.deps, w.org.Slug, tenancy.PermDevicesApprove); err != nil {
+				t.Fatalf("in the organization of the extra: %v, want allowed", err)
+			}
+			_, err := requireOrg(w.ctxIn(t, w.other, w.holder, bearer), w.deps, w.other.Slug, tenancy.PermDevicesApprove)
+			var se *huma.ErrorModel
+			if !errors.As(err, &se) || se.Status != http.StatusForbidden {
+				t.Fatalf("in the other organization: %v, want 403", err)
 			}
 		})
 	}
