@@ -301,3 +301,50 @@ func TestRequireOrgExtrasStayInTheirOrganization(t *testing.T) {
 		})
 	}
 }
+
+// TestRequireOrgScopeSaysWhenAnExtraOpened: Scope.ViaExtra tells a handler
+// that an extra, not the role, opened the route (review finding 7).
+func TestRequireOrgScopeSaysWhenAnExtraOpened(t *testing.T) {
+	w := newExtrasWorld(t)
+	cases := []struct {
+		name string
+		user uuid.UUID
+		perm tenancy.Permission
+		want bool
+	}{
+		{"extra", w.holder, tenancy.PermDevicesApprove, true},
+		{"role", w.holder, tenancy.PermHostsRead, false},
+		{"role holds the grantable permission", w.operator, tenancy.PermDevicesApprove, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			scope, err := requireOrg(w.ctxFor(t, c.user, ""), w.deps, w.org.Slug, c.perm)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scope.ViaExtra != c.want {
+				t.Fatalf("ViaExtra = %v, want %v", scope.ViaExtra, c.want)
+			}
+		})
+	}
+}
+
+// TestRequireOrgCachesTheExtraPerRequest: a second check in the same
+// request answers from the request's cache; the next request asks again.
+func TestRequireOrgCachesTheExtraPerRequest(t *testing.T) {
+	w := newExtrasWorld(t)
+	ctx := w.ctxFor(t, w.holder, "")
+	if _, err := requireOrg(ctx, w.deps, w.org.Slug, tenancy.PermDevicesApprove); err != nil {
+		t.Fatal(err)
+	}
+	// Revoked behind the request's back: only a cached answer still opens.
+	if _, err := w.deps.Tenancy.SetExtraPermissions(db.WithOrgScope(context.Background(), w.org.ID), w.org.ID, tenancy.RoleOwner, w.holder, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := requireOrg(ctx, w.deps, w.org.Slug, tenancy.PermDevicesApprove); err != nil {
+		t.Fatalf("second check in the same request: %v, want the cached answer", err)
+	}
+	if _, err := requireOrg(w.ctxFor(t, w.holder, ""), w.deps, w.org.Slug, tenancy.PermDevicesApprove); err == nil {
+		t.Fatal("a new request used another request's cached extra")
+	}
+}

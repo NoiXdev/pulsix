@@ -30,6 +30,14 @@ type Scope struct {
 	TokenID   *uuid.UUID
 	TokenKind auth.TokenKind
 	Areas     []tenancy.Area
+	// ViaExtra reports that the member's extra permission (backlog
+	// 3.137a), not the role, opened the route. Role stays the effective
+	// role either way, so a handler must never re-check scope.Role against
+	// the permission requireOrg was asked for, nor against any grantable
+	// one (tenancy.Grantable): it would refuse exactly the members the
+	// extra is for. Ask requireOrg again instead; within one request the
+	// extra's lookup is cached.
+	ViaExtra bool
 }
 
 // requireOrg resolves the org named by orgSlug and checks that the calling
@@ -120,8 +128,9 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 		}
 		kind = ts.Kind
 	}
+	viaExtra := false
 	if !tenancy.Allows(role, perm) {
-		allowed, err := extraAllows(ctx, deps, extrasApply(p.TokenID, ts, hasToken, member, role), org.ID, p.UserID, perm)
+		allowed, err := extraAllows(ctx, deps, route, extrasApply(p.TokenID, ts, hasToken, member, role), org.ID, p.UserID, perm)
 		if err != nil {
 			slog.ErrorContext(ctx, "authorize extra permission", "err", err)
 			return Scope{}, huma.Error500InternalServerError("internal error")
@@ -129,6 +138,7 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 		if !allowed {
 			return Scope{}, huma.Error403Forbidden("insufficient role")
 		}
+		viaExtra = true
 	}
 	if hasToken && ts.Kind == auth.TokenKindAssistant {
 		// 8. An assistant token (spec 2026-11-16 assistant access) only
@@ -170,7 +180,7 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 	// actor on a recorded event impossible to get wrong or forget: there is
 	// no separate step to skip.
 	setAuditScope(ctx, &org.ID, p.UserID)
-	return Scope{OrgID: org.ID, UserID: p.UserID, Role: role, Org: org, TokenID: p.TokenID, TokenKind: kind, Areas: areas}, nil
+	return Scope{OrgID: org.ID, UserID: p.UserID, Role: role, Org: org, TokenID: p.TokenID, TokenKind: kind, Areas: areas, ViaExtra: viaExtra}, nil
 }
 
 // extraAllows reports whether the caller's extra permissions open perm
@@ -178,12 +188,21 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 // agent rollout link, goal 1). Only a permission on the allow-list is
 // looked up, so every other refusal costs no query, and an extra opens
 // exactly the permission it names. carries is extrasApply's answer for the
-// request's credential.
-func extraAllows(ctx context.Context, deps Deps, carries bool, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
+// request's credential. The answer is cached on the request's route, so
+// requireOrgAny or a second check in the same request asks the store once.
+func extraAllows(ctx context.Context, deps Deps, route *orgRoute, carries bool, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
 	if !carries || !tenancy.Grantable(perm) {
 		return false, nil
 	}
-	return deps.Tenancy.HasExtraPermission(ctx, orgID, userID, perm)
+	if has, ok := route.cachedExtra(userID, perm); ok {
+		return has, nil
+	}
+	has, err := deps.Tenancy.HasExtraPermission(ctx, orgID, userID, perm)
+	if err != nil {
+		return false, err
+	}
+	route.cacheExtra(userID, perm, has)
+	return has, nil
 }
 
 // extrasApply reports whether the request's credential carries the
