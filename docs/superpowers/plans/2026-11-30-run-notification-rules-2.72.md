@@ -9,7 +9,7 @@
 ## Global Constraints
 - Layers per `CLAUDE.md`: handlers decode, call `notify.Service`, encode; no SQL outside stores and the outbox.
 - Tests: `go test -race -timeout 900s ./internal/{notify,backup}/...`, `./internal/notify/presets/...`; `./internal/api/...` with `-timeout 1800s -run`; never `go test ./...`, `make test` or `internal/e2e`. Channels never dial out (rules tests only queue deliveries). No exact time compares.
-- Migration **00170**, additive, self-contained (the controller may renumber it); RLS pair, composite foreign keys; backup fixture rows for both tables.
+- Migration **00151**, additive, self-contained (the controller may renumber it); RLS pair, composite foreign keys; backup fixture rows for both tables.
 - sqlc via `make sqlc`, SPA client via `scripts/api-gen.sh`. SPA: en + de strings, no data fetching in `web/src/ui`.
 
 ## Rulings
@@ -34,7 +34,7 @@
 - Text: title falls back to the trigger and template names (`TestComposeRunTitleFallsBack`, `TestRenderRunOfATriggerAndAManualRun`, preset goldens `run_webhook`, `run_manual`).
 
 ## Task 1: schema
-**Files:** `internal/db/migrations/00170_run_notification_rules.sql`, `internal/db/queries/notifications.sql`, sqlc output, `internal/backup/fixture_test.go`.
+**Files:** `internal/db/migrations/00151_run_notification_rules.sql`, `internal/db/queries/notifications.sql`, sqlc output, `internal/backup/fixture_test.go`.
 - Queries: `List/Delete/Insert{Trigger,Template}Notification(s)`, `Notify{Trigger,Template}RuleChannels`, `NotifyTriggerContext`, `NotifyTemplateContext`.
 - Commit `feat(db): notification rules for triggers and templates`.
 
@@ -62,7 +62,7 @@
 - Commit `feat(web): notification rules on triggers and templates`.
 
 ## Task 7: docs
-- Backlog 2.72 → done; `docs/upgrades.md` (migration 00170, skew). Commit `docs: backlog 2.72 done`.
+- Backlog 2.72 → done; `docs/upgrades.md` (migration 00151, skew). Commit `docs: backlog 2.72 done`.
 
 ## Fix round 1 (review of 2026-11-30)
 - **R12 (finding 1, coordinator's ruling: keep) A retry's follow-ups keep the original chain's rule set.** A retry is manual and reports under its template's rules (R4), but `RetryFailedInto` copies the original group's `run_follow_ups` with their `root_trigger`, `root_ref` and `path`, so the follow-ups it starts report under the original root's owner (R5): a retried webhook run's follow-ups under the trigger, a retried manual run's under the original root template, a retried scheduled run's under the schedule (as before 2.72). — Why: the same semantics schedule chains already have, and no stored chain context changes. — Cost if wrong: walking `trigger_ref` up to the retry as root later, which changes the schedule case too. The template and trigger hints say so. Pinned by `TestRetryFollowUpsKeepTheOriginalChainsRules`.

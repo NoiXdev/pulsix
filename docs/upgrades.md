@@ -1552,8 +1552,8 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
-Notification rules for webhook-triggered and manual runs (backlog 2.72) add migration 00170 and no
-proto change. 00170 adds two org-scoped tables in `schedule_notifications`' merged shape,
+Notification rules for webhook-triggered and manual runs (backlog 2.72) add migration 00151 and no
+proto change. 00151 adds two org-scoped tables in `schedule_notifications`' merged shape,
 `trigger_notifications` (composite foreign key to `job_triggers`) and `template_notifications`
 (composite foreign key to `job_templates`), each with a composite foreign key to
 `notification_channels`, all cascading, a CHECK that limits `events` to `failure`, `change` and
