@@ -47,12 +47,20 @@ describe('trigger snippets', () => {
     expect(`sha256=${sig}`).toBe('sha256=8eb06763befd995619a252a08d42ce80d243b1588c433d41e23063a87ade614b');
   });
 
-  it('uses no prefix for a custom trigger without one, and escapes one for the shell', () => {
+  it('uses no prefix for a custom trigger without one', () => {
     const plain = snippets({ ...base, preset: 'custom', auth: 'hmac', signature_header: 'X-Signature' }, en);
     expect(plain.curl).toContain('X-Signature: $sig');
     const token = snippets({ ...base, preset: 'custom', auth: 'token', signature_header: 'Authorization', signature_prefix: 'Token ' }, en);
     expect(token.curl).toContain('Authorization: Token $SECRET');
-    const odd = snippets({ ...base, preset: 'custom', auth: 'token', signature_header: 'X-Key', signature_prefix: '$(id)"`\\' }, en);
-    expect(odd.curl).toContain('X-Key: \\$(id)\\"\\`\\\\$SECRET');
+  });
+
+  // Fix round 1: a prefix with shell syntax is a single-quoted word, so
+  // "!" (bash history expansion inside double quotes), "$", backticks and
+  // quotes stay literal when the snippet is pasted into a shell.
+  it('single-quotes a prefix with shell syntax', () => {
+    const bang = snippets({ ...base, preset: 'custom', auth: 'hmac', signature_header: 'X-Sig', signature_prefix: 'v1!' }, en);
+    expect(bang.curl).toContain(`-H "X-Sig: "'v1!'"$sig"`);
+    const odd = snippets({ ...base, preset: 'custom', auth: 'token', signature_header: 'X-Key', signature_prefix: `a!b$c'd"\`` }, en);
+    expect(odd.curl).toContain(`-H "X-Key: "'a!b$c'\\''d"\`'"$SECRET"`);
   });
 });

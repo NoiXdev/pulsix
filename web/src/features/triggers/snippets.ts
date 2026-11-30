@@ -18,11 +18,17 @@ export interface Snippets {
   gitea: string;
 }
 
-/** shellQuoted escapes text for a double-quoted shell word: a custom
- * prefix is any printable ASCII, so `"`, `$`, a backtick or a backslash in
- * it must stay text when the snippet is pasted into a shell. */
-function shellQuoted(text: string): string {
-  return text.replace(/[\\"$`]/g, (c) => `\\${c}`);
+/** headerValue is the double-quoted shell text of a header line whose
+ * value is prefix followed by the shell variable ref (`$sig`, `$SECRET`).
+ * A custom prefix may hold any printable ASCII, and inside double quotes
+ * `$`, backticks, backslashes and (in an interactive bash) `!` would still
+ * be expanded, so a prefix with anything beyond letters, digits, spaces
+ * and `=._:/+,-` becomes a single-quoted word of its own, a `'` in it
+ * written as `'\''` (fix round 1). The plain prefixes of the fixed presets
+ * stay as they read. */
+function headerValue(header: string, prefix: string, ref: string): string {
+  if (/^[A-Za-z0-9 =._:/+,-]*$/.test(prefix)) return `"${header}: ${prefix}${ref}"`;
+  return `"${header}: "'${prefix.replace(/'/g, `'\\''`)}'"${ref}"`;
 }
 
 /** snippets renders copy-ready sender configurations. The secret is never
@@ -46,16 +52,15 @@ export function snippets(t: SnippetInput, m: Messages): Snippets {
       `curl -X POST ${JSON.stringify(t.url)} \\`,
       `  -H 'Content-Type: application/json' \\`,
       ...(ts ? [`  -H "${ts}: $ts" \\`] : []),
-      `  -H "${t.signature_header}: ${shellQuoted(prefix)}$sig" \\`,
+      `  -H ${headerValue(t.signature_header, prefix, '$sig')} \\`,
       `  --data "$body"`,
     ].join('\n');
   } else {
     const prefix = custom ? (t.signature_prefix ?? '') : (t.signature_prefix ?? (t.signature_header === 'Authorization' ? 'Bearer ' : ''));
-    const value = `${shellQuoted(prefix)}$SECRET`;
     curl = [
       `curl -X POST ${JSON.stringify(t.url)} \\`,
       `  -H 'Content-Type: application/json' \\`,
-      `  -H "${t.signature_header}: ${value}" \\`,
+      `  -H ${headerValue(t.signature_header, prefix, '$SECRET')} \\`,
       `  --data '{"ref":"refs/heads/main"}'`,
     ].join('\n');
   }
