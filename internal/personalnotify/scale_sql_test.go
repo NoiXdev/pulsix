@@ -187,8 +187,15 @@ func TestTheCandidateScanUsesTheRecordedIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := strings.Join(lines, "\n")
-	if !strings.Contains(plan, "alert_events_recorded_idx") {
-		t.Fatalf("the candidate scan does not use alert_events_recorded_idx:\n%s", plan)
+	// Either index on recorded_at serves the range scan; which one the
+	// planner prefers depends on the statistics of the moment, so the test
+	// pins only that one of them is used and alert_events is never read in
+	// full.
+	if !strings.Contains(plan, "alert_events_recorded_idx") && !strings.Contains(plan, "alert_events_org_recorded_idx") {
+		t.Fatalf("the candidate scan uses no recorded_at index:\n%s", plan)
+	}
+	if strings.Contains(plan, "Seq Scan on alert_events") {
+		t.Fatalf("the candidate scan reads alert_events in full:\n%s", plan)
 	}
 }
 
