@@ -277,3 +277,30 @@ func TestRetryFollowUpsKeepTheOriginalChainsRules(t *testing.T) {
 		t.Fatalf("the retry's follow-up event = %+v", ev)
 	}
 }
+
+// TestDeepManualChainUsesTheRootTemplate (fix round 1, finding 2): a
+// depth-2 follow-up of a manual chain reports under the ROOT template's
+// rules (path[0]), not the parent's (path[len-1]), though the event names
+// the parent as follow_up_of.
+func TestDeepManualChainUsesTheRootTemplate(t *testing.T) {
+	w := newRunOwners(t, "run-owners-deep")
+	// The middle template (the parent of the follow-up) has its own rules:
+	// failure → D.
+	child := uuid.Must(uuid.NewV7())
+	_, mid, _ := w.seedFollowUp(t, "mid", "manual", nil, w.tmpl, nil)
+	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, mid, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chD.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	rowID, leaf, parentGroup := w.seedFollowUp(t, "leaf", "manual", nil, mid, &child)
+	if _, err := w.d.Pool().Exec(ctx, `UPDATE run_follow_ups SET depth = 2, path = ARRAY[$1, $2]::uuid[] WHERE id = $3`, w.tmpl, mid, rowID); err != nil {
+		t.Fatal(err)
+	}
+	w.finish(t, w.chained(child, parentGroup, leaf, jobs.StatusFailed))
+	got := w.queuedFor(t, child)
+	if len(got) != 1 || got[0].channel != w.chC.ID {
+		t.Fatalf("depth-2 follow-up queued %v, want C (the root template's), not D (the parent's)", channelsOf(got))
+	}
+	if ev := got[0].ev; ev.Template.Name != "leaf" || ev.FollowUpOf == nil || ev.FollowUpOf.ID != mid || ev.FollowUpOf.Name != "mid" {
+		t.Fatalf("depth-2 event = %+v", ev)
+	}
+}
