@@ -24,6 +24,9 @@
 - **R9 SPA snippet:** the curl snippet signs with the trigger's `signature_prefix` (falling back to the old header heuristic when absent); the vector is pinned in Go (`TestVerifyCustomHub`), the snippet test pins the layout (prefix, both header names, `<ts>.<body>`). — Why: the snippet is shell text; Vitest cannot run `openssl`. — Cost if wrong: none for the server.
 - **R10 The SPA form shows the timestamp header for `pulsix` and `custom`+`hmac` only** (today also github/gitea, which the server refuses). — Why: brief; showing an input the server always refuses is a bug.
 
+## Rulings, fix round 1 (review `2.151-review.md`)
+- **R11 The deny list also refuses the hop-by-hop headers a proxy strips** (`Te`, `Trailer`, `Upgrade`, `Keep-Alive`, `Proxy-Authorization`, `Proxy-Connection`, `Proxy-Authenticate`); `User-Agent` and `Referer` stay allowed. — Why: controller's ruling (finding 2): a trigger waiting for a header that never reaches Pulsix could never authenticate, so it is refused when saved. — Cost if wrong: a sender that really uses one of them behind no proxy needs another header.
+
 ## Review Focus
 1. The hub delivery is accepted through the real HTTP path, its variants rejected with the uniform answer (`TestHookCustomPresetHub` in `internal/api`; unit `TestVerifyCustom`).
 2. Fixed presets: unchanged verify and validation (existing `auth_test.go`, `service_test.go` untouched; `TestCheckSenderFixedPresetRefusesCustomFields`).

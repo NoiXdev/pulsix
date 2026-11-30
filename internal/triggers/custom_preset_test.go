@@ -200,6 +200,9 @@ func TestCheckSenderCustom(t *testing.T) {
 		{Preset: PresetCustom, CustomAuth: AuthToken, CustomSignatureHeader: "Authorization", CustomSignaturePrefix: "Bearer "},
 		{Preset: PresetCustom, CustomAuth: AuthToken, CustomSignatureHeader: "X-Token"},
 		{Preset: PresetCustom, CustomAuth: AuthHMAC, CustomSignatureHeader: "X-Sig", CustomSignaturePrefix: strings.Repeat("a", 32)},
+		// Neither is stripped by a proxy; both stay allowed (fix round 1).
+		{Preset: PresetCustom, CustomAuth: AuthToken, CustomSignatureHeader: "User-Agent"},
+		{Preset: PresetCustom, CustomAuth: AuthHMAC, CustomSignatureHeader: "Referer"},
 	} {
 		if _, err := checkSender(in); err != nil {
 			t.Fatalf("checkSender(%+v) = %v, want accepted", in, err)
@@ -226,6 +229,15 @@ func TestCheckSenderCustom(t *testing.T) {
 		{"Connection", func(in *Input) { in.CustomSignatureHeader = "Connection" }},
 		{"Forwarded", func(in *Input) { in.CustomSignatureHeader = "Forwarded" }},
 		{"X-Real-Ip", func(in *Input) { in.CustomSignatureHeader = "X-Real-IP" }},
+		// Hop-by-hop headers a proxy strips before Pulsix sees them: a
+		// trigger that waits for one could never authenticate (fix round 1).
+		{"Te", func(in *Input) { in.CustomSignatureHeader = "te" }},
+		{"Trailer", func(in *Input) { in.CustomSignatureHeader = "Trailer" }},
+		{"Upgrade", func(in *Input) { in.CustomSignatureHeader = "Upgrade" }},
+		{"Keep-Alive", func(in *Input) { in.CustomSignatureHeader = "keep-alive" }},
+		{"Proxy-Authorization", func(in *Input) { in.CustomSignatureHeader = "Proxy-Authorization" }},
+		{"Proxy-Connection", func(in *Input) { in.CustomSignatureHeader = "proxy-connection" }},
+		{"Proxy-Authenticate", func(in *Input) { in.CustomSignatureHeader = "Proxy-Authenticate" }},
 		{"prefix with a line break", func(in *Input) { in.CustomSignaturePrefix = "sha256=\n" }},
 		{"prefix with a tab", func(in *Input) { in.CustomSignaturePrefix = "a\tb" }},
 		{"prefix not ASCII", func(in *Input) { in.CustomSignaturePrefix = "sig·" }},

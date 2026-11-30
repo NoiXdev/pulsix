@@ -82,12 +82,17 @@ func checkSender(in Input) (Input, error) {
 	return in, nil
 }
 
-// reservedHeader reports whether a proxy sets or rewrites the header, or
-// it carries something else, so it cannot carry a signature. name is in
-// canonical form. Authorization stays allowed: a token travels there.
+// reservedHeader reports whether a proxy sets, rewrites or strips the
+// header, or it carries something else, so it cannot carry a signature.
+// The hop-by-hop headers (Te, Trailer, Upgrade, Keep-Alive and the Proxy-
+// ones) never reach Pulsix behind a reverse proxy, so a trigger waiting for
+// one could never authenticate (fix round 1). name is in canonical form.
+// Authorization stays allowed: a token travels there. User-Agent and
+// Referer stay allowed as well (owner's ruling).
 func reservedHeader(name string) bool {
 	switch name {
-	case "Host", "Cookie", "Content-Length", "Content-Type", "Transfer-Encoding", "Connection", "Forwarded", "X-Real-Ip":
+	case "Host", "Cookie", "Content-Length", "Content-Type", "Transfer-Encoding", "Connection", "Forwarded", "X-Real-Ip",
+		"Te", "Trailer", "Upgrade", "Keep-Alive", "Proxy-Authorization", "Proxy-Connection", "Proxy-Authenticate":
 		return true
 	}
 	return strings.HasPrefix(name, "X-Forwarded-")
