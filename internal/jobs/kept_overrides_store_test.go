@@ -15,22 +15,36 @@ import (
 // runs) and returns its id: the source kept values come from.
 func (w *atomicWorld) seedTrigger(t *testing.T) uuid.UUID {
 	t.Helper()
+	return w.seedSource(t, `INSERT INTO job_triggers (id, org_id, kind, template_id, name, preset, auth, signature_header, secret, rate_limit)
+		  VALUES ($1, $2, 'template_run', $3, $4, 'pulsix', 'hmac', 'X-Signature', '\x04', '{}')`)
+}
+
+// seedSchedule is seedTrigger for a schedule.
+func (w *atomicWorld) seedSchedule(t *testing.T) uuid.UUID {
+	t.Helper()
+	return w.seedSource(t, `INSERT INTO schedules (id, org_id, template_id, name, mode, cron, timezone, guards)
+		  VALUES ($1, $2, $3, $4, 'cron', '0 3 * * *', 'UTC', '{}')`)
+}
+
+// seedSource inserts a playbook, a template and, with insert ($1 id, $2
+// org, $3 template, $4 name), what runs it; it returns the latter's id.
+func (w *atomicWorld) seedSource(t *testing.T, insert string) uuid.UUID {
+	t.Helper()
 	scoped := db.WithOrgScope(context.Background(), w.org)
-	playbook, template, trigger := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	playbook, template, source := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	for _, stmt := range []struct {
 		sql  string
 		args []any
 	}{
 		{`INSERT INTO playbooks (id, org_id, inline, source) VALUES ($1, $2, 'x', 'editor')`, []any{playbook, w.org}},
 		{`INSERT INTO job_templates (id, org_id, name, playbook_id, scope) VALUES ($1, $2, $3, $4, '{}')`, []any{template, w.org, "t-" + template.String(), playbook}},
-		{`INSERT INTO job_triggers (id, org_id, kind, template_id, name, preset, auth, signature_header, secret, rate_limit)
-		  VALUES ($1, $2, 'template_run', $3, $4, 'pulsix', 'hmac', 'X-Signature', '\x04', '{}')`, []any{trigger, w.org, template, "hook-" + trigger.String()}},
+		{insert, []any{source, w.org, template, "src-" + source.String()}},
 	} {
 		if _, err := w.d.Exec(scoped, stmt.sql, stmt.args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return trigger
+	return source
 }
 
 // insertKeptRun inserts one queued run job of a webhook trigger that
@@ -219,5 +233,46 @@ func TestRetryKeepsNoLongerThanTheRunItRetries(t *testing.T) {
 	}
 	if _, payload := w.jobState(t, late.ID); payload {
 		t.Fatal("a retry past its cap kept its payload")
+	}
+}
+
+// TestSweepWipesKeptOverridesOfADeletedSource is fix round 1 F8: once the
+// webhook trigger or schedule kept values came from is deleted, the
+// reaper's sweep wipes what its runs and their retries kept and ends their
+// kept time; a source that still exists keeps its runs' values.
+func TestSweepWipesKeptOverridesOfADeletedSource(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-source")
+	trigger, schedule, other := w.seedTrigger(t), w.seedSchedule(t), w.seedTrigger(t)
+	byTrigger := w.insertKeptRunFrom(t, true, false, trigger, nil)
+	bySchedule := w.insertKeptRunFrom(t, true, false, schedule, nil)
+	kept := w.insertKeptRunFrom(t, true, false, other, nil)
+	for _, j := range []Job{byTrigger, bySchedule, kept} {
+		if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.d.Pool().Exec(context.Background(), `DELETE FROM job_triggers WHERE id = $1`, trigger); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(context.Background(), `DELETE FROM schedules WHERE id = $1`, schedule); err != nil {
+		t.Fatal(err)
+	}
+	var now time.Time
+	if err := w.d.Pool().QueryRow(context.Background(), `SELECT now()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.q.SweepKeptOverrides(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for name, j := range map[string]Job{"deleted trigger": byTrigger, "deleted schedule": bySchedule} {
+		if _, payload := w.jobState(t, j.ID); payload {
+			t.Fatalf("%s: the kept payload survived", name)
+		}
+		if until, _ := w.keptUntil(t, j.ID); until == nil || until.After(now.Add(time.Minute)) {
+			t.Fatalf("%s: kept until %v, want it ended", name, until)
+		}
+	}
+	if _, payload := w.jobState(t, kept.ID); !payload {
+		t.Fatal("the sweep wiped a run whose trigger still exists")
 	}
 }

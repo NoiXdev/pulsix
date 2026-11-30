@@ -89,16 +89,28 @@ func (s *Service) KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*R
 }
 
 // SweepKeptOverrides wipes every kept run payload whose time has passed
-// (backlog 2.55 R1) and reports how many it wiped; overrides_kept_until
-// stays as the record of what was kept. The reaper runs it on every pass,
-// org-unscoped like its other scans.
+// (backlog 2.55 R1), and every one whose schedule or webhook trigger has
+// been deleted since (fix round 1 F8), ending its kept time then; it
+// reports how many it wiped. overrides_kept_until stays as the record of
+// what was kept: a time in the past means the values are gone. The reaper
+// runs it on every pass, org-unscoped like its other scans.
 func (q *SQLQueue) SweepKeptOverrides(ctx context.Context) (int64, error) {
-	tag, err := q.db.Pool().Exec(ctx,
+	now := q.now()
+	expired, err := q.db.Pool().Exec(ctx,
 		`UPDATE jobs SET payload = NULL
 		 WHERE overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND overrides_kept_until <= $1`,
-		q.now())
+		now)
 	if err != nil {
 		return 0, fmt.Errorf("wipe expired kept run overrides: %w", err)
 	}
-	return tag.RowsAffected(), nil
+	orphaned, err := q.db.Pool().Exec(ctx,
+		`UPDATE jobs SET payload = NULL, overrides_kept_until = LEAST(overrides_kept_until, $1)
+		 WHERE overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND overrides_source_ref IS NOT NULL
+		   AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.id = jobs.overrides_source_ref)
+		   AND NOT EXISTS (SELECT 1 FROM job_triggers t WHERE t.id = jobs.overrides_source_ref)`,
+		now)
+	if err != nil {
+		return 0, fmt.Errorf("wipe kept run overrides of a deleted schedule or trigger: %w", err)
+	}
+	return expired.RowsAffected() + orphaned.RowsAffected(), nil
 }
