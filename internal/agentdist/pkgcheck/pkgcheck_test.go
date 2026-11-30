@@ -1,12 +1,17 @@
 package pkgcheck
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	pt "github.com/noixdev/pulsix/internal/agentdist/pkgcheck/pkgchecktest"
 )
@@ -18,73 +23,180 @@ var testAgents = map[string][]byte{
 	"pulsix-agent-darwin-amd64": []byte("intel agent bytes"),
 }
 
+var (
+	chainOnce sync.Once
+	theChain  pt.Chain
+)
+
+// testChain is one synthetic Developer ID chain for the package's tests
+// (RSA keys are slow to make).
+func testChain(t *testing.T) pt.Chain {
+	t.Helper()
+	chainOnce.Do(func() { theChain = pt.NewChain(t, team, "", "") })
+	return theChain
+}
+
+// trustOf trusts a synthetic chain's root and intermediate.
+func trustOf(t *testing.T, c pt.Chain) *Trust {
+	t.Helper()
+	tr := &Trust{Roots: x509.NewCertPool(), Intermediates: x509.NewCertPool()}
+	for pool, der := range map[*x509.CertPool][]byte{tr.Roots: c.Root, tr.Intermediates: c.Intermediate} {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pool.AddCert(cert)
+	}
+	return tr
+}
+
+func scripts() []byte { return pt.Scripts("arm agent bytes", "intel agent bytes") }
+
 func TestVerify(t *testing.T) {
-	installer := pt.Cert(t, "Developer ID Installer: Example ("+team+")", team)
-	signed, err := Verify(pt.Build(pt.Spec{Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), Cert: installer}), testAgents, Policy{Team: team, RequireSigned: true})
+	c := testChain(t)
+	p := Policy{Team: team, RequireSigned: true, Trust: trustOf(t, c)}
+	signed, err := Verify(pt.Build(c.Spec(scripts())), testAgents, p)
 	if err != nil || !signed {
 		t.Fatalf("signed package = %v, %v", signed, err)
 	}
-	unsigned := pt.Build(pt.Spec{Scripts: pt.Scripts("arm agent bytes", "intel agent bytes")})
+	unsigned := pt.Build(pt.Spec{Scripts: scripts()})
 	if signed, err := Verify(unsigned, testAgents, Policy{Team: team}); err != nil || signed {
 		t.Fatalf("unsigned package = %v, %v", signed, err)
 	}
-	if _, err := Verify(unsigned, testAgents, Policy{Team: team, RequireSigned: true}); !errors.Is(err, ErrInvalid) {
+	if _, err := Verify(unsigned, testAgents, p); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unsigned when required = %v", err)
 	}
 }
 
-// TestVerifyFormats: xar's zlib encoding and SHA-256 checksums read too.
+// TestVerifyFormats: xar's zlib encoding and SHA-256 checksums (signed
+// over a SHA-256 DigestInfo) read too.
 func TestVerifyFormats(t *testing.T) {
-	installer := pt.Cert(t, "Developer ID Installer: Example ("+team+")", team)
-	scripts := pt.Scripts("arm agent bytes", "intel agent bytes")
-	for name, spec := range map[string]pt.Spec{
-		"zlib":        {Scripts: scripts, Cert: installer, Zlib: true},
-		"sha256":      {Scripts: scripts, Cert: installer, SHA256: true},
-		"zlib sha256": {Scripts: scripts, Cert: installer, Zlib: true, SHA256: true},
+	c := testChain(t)
+	for name, edit := range map[string]func(*pt.Spec){
+		"zlib":        func(s *pt.Spec) { s.Zlib = true },
+		"sha256":      func(s *pt.Spec) { s.SHA256 = true },
+		"zlib sha256": func(s *pt.Spec) { s.Zlib, s.SHA256 = true, true },
 	} {
-		if signed, err := Verify(pt.Build(spec), testAgents, Policy{Team: team}); err != nil || !signed {
+		spec := c.Spec(scripts())
+		edit(&spec)
+		if signed, err := Verify(pt.Build(spec), testAgents, Policy{Team: team, Trust: trustOf(t, c)}); err != nil || !signed {
 			t.Fatalf("%s = %v, %v", name, signed, err)
 		}
 	}
 }
 
-func TestVerifyRefuses(t *testing.T) {
-	installer := pt.Cert(t, "Developer ID Installer: Example ("+team+")", team)
-	for name, pkg := range map[string][]byte{
-		"not xar": []byte("PK\x03\x04 a zip"),
-		"other agent bytes": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip(pt.CPIO([][2]string{
-			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "something else"}}))}),
-		"missing agent": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip(pt.CPIO([][2]string{
-			{"./pulsix-agent-darwin-arm64", "arm agent bytes"}}))}),
-		"extra agent": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip(pt.CPIO([][2]string{
-			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
-			{"./pulsix-agent-darwin-riscv", "?"}}))}),
-		"nested agent": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip(pt.CPIO([][2]string{
-			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
-			{"./x/pulsix-agent-darwin-arm64", "?"}}))}),
-		"toc checksum":     pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), BreakTOCSum: true}),
-		"file checksum":    pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), BreakFileSum: true}),
-		"no scripts":       pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), ScriptsName: "Payload"}),
-		"scripts not gzip": pt.Build(pt.Spec{Cert: installer, Scripts: pt.CPIO(nil)}),
-		"scripts not cpio": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip([]byte("070701 newc is not odc"))}),
-		"application cert": pt.Build(pt.Spec{Cert: pt.Cert(t, "Developer ID Application: Example ("+team+")", team), Scripts: pt.Scripts("arm agent bytes", "intel agent bytes")}),
-		"other team":       pt.Build(pt.Spec{Cert: pt.Cert(t, "Developer ID Installer: Other (ABCDE12345)", "ABCDE12345"), Scripts: pt.Scripts("arm agent bytes", "intel agent bytes")}),
-		"garbage cert":     pt.Build(pt.Spec{Cert: []byte("not der"), Scripts: pt.Scripts("arm agent bytes", "intel agent bytes")}),
-		"cms only":         pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), SignatureStyle: "CMS"}),
-		"no certificate":   pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), NoCerts: true}),
-		"zlib broken sum":  pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes"), Zlib: true, BreakFileSum: true}),
-		"duplicate agent": pt.Build(pt.Spec{Cert: installer, Scripts: pt.Gzip(pt.CPIO([][2]string{
-			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
-			{"pulsix-agent-darwin-arm64", "arm agent bytes"}}))}),
-		"truncated":          pt.Build(pt.Spec{Cert: installer, Scripts: pt.Scripts("arm agent bytes", "intel agent bytes")})[:200],
-		"bad header lengths": append([]byte("xar!\x00\x1c\x00\x01\xff\xff\xff\xff\xff\xff\xff\xff"), make([]byte, 20)...),
+// TestVerifyRefusesSignatures: the RSA signature must verify over the TOC
+// checksum with the leaf's key, and the leaf must chain through a trusted
+// Developer ID intermediate to a trusted root (review finding 6).
+func TestVerifyRefusesSignatures(t *testing.T) {
+	c := testChain(t)
+	trust := trustOf(t, c)
+	other := pt.NewChain(t, team, "", "")
+	app := pt.NewChain(t, team, "Developer ID Application: Example ("+team+")", "")
+	foreign := pt.NewChain(t, "ABCDE12345", "", "")
+	withSpec := func(edit func(*pt.Spec)) []byte {
+		s := c.Spec(scripts())
+		edit(&s)
+		return pt.Build(s)
+	}
+	for name, tc := range map[string]struct {
+		pkg   []byte
+		trust *Trust
+	}{
+		"signature broken":       {withSpec(func(s *pt.Spec) { s.BreakSignature = true }), trust},
+		"signed by another key":  {withSpec(func(s *pt.Spec) { s.Key = other.Key }), trust},
+		"unsigned signature":     {withSpec(func(s *pt.Spec) { s.Key = nil }), trust},
+		"self-signed leaf":       {withSpec(func(s *pt.Spec) { s.Cert = pt.Cert(t, "Developer ID Installer: Example ("+team+")", team) }), trust},
+		"untrusted chain":        {pt.Build(other.Spec(scripts())), trust},
+		"application leaf":       {pt.Build(app.Spec(scripts())), trustOf(t, app)},
+		"other team":             {pt.Build(foreign.Spec(scripts())), trustOf(t, foreign)},
+		"apple trust, test root": {pt.Build(c.Spec(scripts())), nil},
+		"cms only":               {withSpec(func(s *pt.Spec) { s.SignatureStyle = "CMS" }), trust},
+		"no certificate":         {withSpec(func(s *pt.Spec) { s.NoCerts = true }), trust},
+		"garbage cert":           {withSpec(func(s *pt.Spec) { s.Cert = []byte("not der") }), trust},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := Verify(pkg, testAgents, Policy{Team: team}); !errors.Is(err, ErrInvalid) {
+			if _, err := Verify(tc.pkg, testAgents, Policy{Team: team, Trust: tc.trust}); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("Verify = %v, want ErrInvalid", err)
 			}
 		})
 	}
+}
+
+// TestAppleTrust: the bundled certificates are Apple's: both Developer ID
+// intermediates chain to Apple Root CA.
+func TestAppleTrust(t *testing.T) {
+	tr := AppleTrust()
+	for _, name := range []string{"certs/developer-id-ca.pem", "certs/developer-id-ca-g2.pem"} {
+		b, err := certFiles.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(b)
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(cert.Subject.CommonName, "Developer ID Certification Authority") {
+			t.Fatalf("%s is %q", name, cert.Subject.CommonName)
+		}
+		if _, err := cert.Verify(x509.VerifyOptions{Roots: tr.Roots, CurrentTime: cert.NotBefore.Add(time.Hour), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+			t.Fatalf("%s does not chain to Apple Root CA: %v", name, err)
+		}
+	}
+}
+
+func TestVerifyRefuses(t *testing.T) {
+	c := testChain(t)
+	signed := func(sc []byte, edit ...func(*pt.Spec)) []byte {
+		s := c.Spec(sc)
+		for _, e := range edit {
+			e(&s)
+		}
+		return pt.Build(s)
+	}
+	for name, pkg := range map[string][]byte{
+		"not xar": []byte("PK\x03\x04 a zip"),
+		"other agent bytes": signed(pt.Gzip(pt.CPIO([][2]string{
+			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "something else"}}))),
+		"missing agent": signed(pt.Gzip(pt.CPIO([][2]string{{"./pulsix-agent-darwin-arm64", "arm agent bytes"}}))),
+		"extra agent": signed(pt.Gzip(pt.CPIO([][2]string{
+			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
+			{"./pulsix-agent-darwin-riscv", "?"}}))),
+		"nested agent": signed(pt.Gzip(pt.CPIO([][2]string{
+			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
+			{"./x/pulsix-agent-darwin-arm64", "?"}}))),
+		"toc checksum":     signed(scripts(), func(s *pt.Spec) { s.BreakTOCSum = true }),
+		"file checksum":    signed(scripts(), func(s *pt.Spec) { s.BreakFileSum = true }),
+		"no scripts":       signed(scripts(), func(s *pt.Spec) { s.ScriptsName = "Payload" }),
+		"scripts not gzip": signed(pt.CPIO(nil)),
+		"scripts not cpio": signed(pt.Gzip([]byte("070701 newc is not odc"))),
+		"zlib broken sum":  signed(scripts(), func(s *pt.Spec) { s.Zlib, s.BreakFileSum = true, true }),
+		"duplicate agent": signed(pt.Gzip(pt.CPIO([][2]string{
+			{"./pulsix-agent-darwin-amd64", "intel agent bytes"}, {"./pulsix-agent-darwin-arm64", "arm agent bytes"},
+			{"pulsix-agent-darwin-arm64", "arm agent bytes"}}))),
+		"truncated":          signed(scripts())[:200],
+		"bad header lengths": append([]byte("xar!\x00\x1c\x00\x01\xff\xff\xff\xff\xff\xff\xff\xff"), make([]byte, 20)...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Verify(pkg, testAgents, Policy{Team: team, Trust: trustOf(t, c)}); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Verify = %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
+// FuzzVerify: no input makes the check panic or hang (review finding 6).
+func FuzzVerify(f *testing.F) {
+	c := pt.NewChain(f, team, "", "")
+	f.Add(pt.Build(c.Spec(scripts())))
+	f.Add(pt.Build(pt.Spec{Scripts: scripts(), Zlib: true, SHA256: true}))
+	f.Add(pt.Build(pt.Spec{Scripts: pt.Gzip(pt.CPIO([][2]string{{"./pulsix-agent-darwin-arm64", "a"}}))}))
+	f.Add([]byte("xar!\x00\x1c\x00\x01"))
+	tr := &Trust{Roots: x509.NewCertPool(), Intermediates: x509.NewCertPool()}
+	f.Fuzz(func(t *testing.T, pkg []byte) {
+		_, _ = Verify(pkg, testAgents, Policy{Team: team, Trust: tr})
+	})
 }
 
 // TestVerifyRealPackage builds an unsigned package with Apple's own tools

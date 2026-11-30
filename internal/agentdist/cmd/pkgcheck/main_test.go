@@ -23,7 +23,9 @@ func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	const team = "5V8ZCK434F"
 	scripts := pt.Scripts("arm", "intel")
-	signed := write(t, dir, "signed.pkg", pt.Build(pt.Spec{Scripts: scripts, Cert: pt.Cert(t, "Developer ID Installer: X ("+team+")", team)}))
+	// Signed by a synthetic Developer ID chain: the command trusts only
+	// Apple's, so it refuses this one (the pass is pkgcheck's own tests).
+	signed := write(t, dir, "signed.pkg", pt.Build(pt.NewChain(t, team, "", "").Spec(scripts)))
 	unsigned := write(t, dir, "unsigned.pkg", pt.Build(pt.Spec{Scripts: scripts}))
 	arm := write(t, dir, "pulsix-agent-darwin-arm64", []byte("arm"))
 	intel := write(t, dir, "pulsix-agent-darwin-amd64", []byte("intel"))
@@ -37,11 +39,10 @@ func TestRun(t *testing.T) {
 		code int
 		out  string
 	}{
-		{"signed", []string{"-team", team, signed, arm, intel}, 0, "is signed by team"},
-		{"signed required", []string{"-team", team, "-require-signed", signed, arm, intel}, 0, "is signed"},
+		{"not Apple's chain", []string{"-team", team, signed, arm, intel}, 1, "does not chain to a Developer ID authority"},
 		{"unsigned", []string{"-team", team, unsigned, arm, intel}, exitUnsigned, "not signed"},
 		{"unsigned required", []string{"-team", team, "-require-signed", unsigned, arm, intel}, 1, "not signed"},
-		{"other agent", []string{"-team", team, signed, otherArm, intel}, 1, "not the one built here"},
+		{"other agent", []string{"-team", team, unsigned, otherArm, intel}, 1, "not the one built here"},
 		{"other team", []string{"-team", "ABCDE12345", signed, arm, intel}, 1, "team"},
 		{"missing file", []string{"-team", team, filepath.Join(dir, "nope"), arm}, 1, "nope"},
 		{"missing agent file", []string{"-team", team, signed, filepath.Join(dir, "nope")}, 1, "nope"},

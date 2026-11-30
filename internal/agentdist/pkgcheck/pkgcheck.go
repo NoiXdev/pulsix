@@ -9,23 +9,33 @@
 //     recorded checksum;
 //   - the component's Scripts archive holds exactly the darwin agents the
 //     image itself embeds, byte for byte, and no other agent binary;
-//   - the table of contents carries an RSA signature whose leaf
-//     certificate is a "Developer ID Installer" certificate of the given
-//     team.
+//   - the table of contents carries an RSA signature that verifies, with
+//     the leaf certificate's key, over the TOC's checksum (PKCS #1 v1.5
+//     over its DigestInfo, as xar and productbuild sign);
+//   - the leaf is a "Developer ID Installer" certificate of the given team
+//     that chains through one of Apple's Developer ID Certification
+//     Authorities (G1, G2) to Apple Root CA, all bundled in certs/ and
+//     pinned: the chain the package carries is not trusted on its own.
 //
-// The signature's cryptography, its certificate chain, the stapled ticket
-// and the app's bytes are not verified here; Installer, Gatekeeper and the
-// notary service do that. The check binds what Apple signed and notarized
-// to the agents built here.
+// Not verified here (review finding 6, accepted): the CMS signature next
+// to the RSA one (the same key over the same checksum; a CMS parser is
+// not in the standard library), revocation, the stapled ticket and the
+// app's bytes. Installer, Gatekeeper and the notary service check those.
+// The chain is checked as of the leaf's issue, since a package is checked
+// for what was signed, not for when the release is backfilled.
 package pkgcheck
 
 import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"crypto"
+	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // xar names SHA-1 checksums; they are compared, not trusted for security
 	"crypto/sha256"
 	"crypto/x509"
+	"embed"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -37,6 +47,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Limits against a hostile file.
@@ -59,6 +70,33 @@ type Policy struct {
 	Team string
 	// RequireSigned refuses an unsigned package.
 	RequireSigned bool
+	// Trust is what the signature must chain to; nil is AppleTrust.
+	Trust *Trust
+}
+
+// Trust is a root pool and the only intermediates a chain may use.
+type Trust struct {
+	Roots, Intermediates *x509.CertPool
+}
+
+//go:embed certs/*.pem
+var certFiles embed.FS
+
+// AppleTrust is Apple Root CA and the Developer ID Certification
+// Authorities (G1, G2), as bundled in certs/: public certificates, checked
+// against the copy macOS ships when they were added.
+func AppleTrust() *Trust {
+	pool := func(names ...string) *x509.CertPool {
+		p := x509.NewCertPool()
+		for _, n := range names {
+			b, err := certFiles.ReadFile("certs/" + n)
+			if err != nil || !p.AppendCertsFromPEM(b) {
+				panic("pkgcheck: bundled certificate " + n + " is unusable")
+			}
+		}
+		return p
+	}
+	return &Trust{Roots: pool("apple-root-ca.pem"), Intermediates: pool("developer-id-ca.pem", "developer-id-ca-g2.pem")}
 }
 
 // ErrInvalid marks a package that fails the check.
@@ -98,7 +136,11 @@ func Verify(pkg []byte, agents map[string][]byte, p Policy) (signed bool, err er
 			return false, invalid("the package carries an unexpected %s", name)
 		}
 	}
-	signed, err = a.checkSignature(p.Team)
+	trust := p.Trust
+	if trust == nil {
+		trust = AppleTrust()
+	}
+	signed, err = a.checkSignature(p.Team, trust)
 	if err != nil {
 		return false, err
 	}
@@ -112,6 +154,9 @@ func Verify(pkg []byte, agents map[string][]byte, p Policy) (signed bool, err er
 type xar struct {
 	toc  tocDoc
 	heap []byte
+	// tocSum is the TOC's checksum the signature covers, sumAlg its hash.
+	tocSum []byte
+	sumAlg crypto.Hash
 }
 
 type tocDoc struct {
@@ -191,6 +236,11 @@ func openXar(b []byte) (*xar, error) {
 	h.Write(compressed)
 	if !bytes.Equal(h.Sum(nil), sum) {
 		return nil, invalid("the table of contents does not match its checksum")
+	}
+	a.tocSum = sum
+	a.sumAlg = crypto.SHA1
+	if strings.EqualFold(a.toc.Checksum.Style, "sha256") {
+		a.sumAlg = crypto.SHA256
 	}
 	return a, nil
 }
@@ -338,9 +388,15 @@ func cpioEntry(b []byte) (name string, mode int64, data, rest []byte, err error)
 	return string(nameBytes[:len(nameBytes)-1]), mode, b[start : start+filesize], b[start+filesize:], nil
 }
 
+// appleArc is Apple's OID arc; Developer ID certificates mark some of
+// their own extensions critical, which Go does not know.
+var appleArc = asn1.ObjectIdentifier{1, 2, 840, 113635}
+
 // checkSignature reports whether the TOC is signed and, if so, that the
-// leaf is a Developer ID Installer certificate of team.
-func (a *xar) checkSignature(team string) (bool, error) {
+// RSA signature verifies over the TOC checksum with the leaf's key, and
+// that the leaf is a Developer ID Installer certificate of team chaining
+// to trust.
+func (a *xar) checkSignature(team string, trust *Trust) (bool, error) {
 	s := a.toc.Signature
 	if s == nil {
 		return false, nil
@@ -348,7 +404,8 @@ func (a *xar) checkSignature(team string) (bool, error) {
 	if s.Style != "RSA" {
 		return false, invalid("unsupported signature %q", s.Style)
 	}
-	if _, err := a.slice(s.Offset, s.Size); err != nil {
+	sig, err := a.slice(s.Offset, s.Size)
+	if err != nil {
 		return false, err
 	}
 	if len(s.Certs) == 0 {
@@ -367,6 +424,28 @@ func (a *xar) checkSignature(team string) (bool, error) {
 	}
 	if len(leaf.Subject.OrganizationalUnit) != 1 || leaf.Subject.OrganizationalUnit[0] != team {
 		return false, invalid("signed by team %v, not %s", leaf.Subject.OrganizationalUnit, team)
+	}
+	pub, ok := leaf.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return false, invalid("the signing certificate has no RSA key")
+	}
+	if err := rsa.VerifyPKCS1v15(pub, a.sumAlg, a.tocSum, sig); err != nil {
+		return false, invalid("the signature does not verify over the table of contents")
+	}
+	// Only Apple's own critical extensions are let through; anything
+	// else still fails the chain check.
+	var unknown []asn1.ObjectIdentifier
+	for _, oid := range leaf.UnhandledCriticalExtensions {
+		if len(oid) <= len(appleArc) || !oid[:len(appleArc)].Equal(appleArc) {
+			unknown = append(unknown, oid)
+		}
+	}
+	leaf.UnhandledCriticalExtensions = unknown
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots: trust.Roots, Intermediates: trust.Intermediates,
+		CurrentTime: leaf.NotBefore.Add(time.Minute), KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+	}); err != nil {
+		return false, invalid("the signing certificate does not chain to a Developer ID authority: %v", err)
 	}
 	return true, nil
 }

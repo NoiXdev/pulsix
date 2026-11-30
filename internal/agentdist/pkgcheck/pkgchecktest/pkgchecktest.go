@@ -9,9 +9,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // the format's checksum
 	"crypto/sha256"
 	"crypto/x509"
@@ -80,6 +82,14 @@ type Spec struct {
 	// SignatureStyle replaces "RSA"; NoCerts leaves the KeyInfo empty.
 	SignatureStyle string
 	NoCerts        bool
+	// Key signs the TOC checksum the way productbuild does (RSA,
+	// PKCS #1 v1.5 over the checksum's DigestInfo); nil leaves the
+	// signature zero. BreakSignature flips one of its bytes.
+	Key            *rsa.PrivateKey
+	BreakSignature bool
+	// Chain follows Cert in the KeyInfo (DER), as productbuild includes
+	// the intermediate and the root.
+	Chain [][]byte
 }
 
 func sum(b []byte, sha256sum bool) []byte {
@@ -104,17 +114,24 @@ func Build(s Spec) []byte {
 	if s.SHA256 {
 		style, sumLen = "sha256", 32
 	}
+	sigLen := 256
+	if s.Key != nil {
+		sigLen = s.Key.Size()
+	}
 	var heap bytes.Buffer
 	heap.Write(make([]byte, sumLen)) // the TOC checksum, filled in below
 	sig := ""
 	if s.Cert != nil {
 		certs := ""
 		if !s.NoCerts {
-			certs = "<X509Certificate>" + base64.StdEncoding.EncodeToString(s.Cert) + "</X509Certificate><X509Certificate>bm90IGEgY2VydA==</X509Certificate>"
+			certs = "<X509Certificate>" + base64.StdEncoding.EncodeToString(s.Cert) + "</X509Certificate>"
+			for _, c := range s.Chain {
+				certs += "<X509Certificate>" + base64.StdEncoding.EncodeToString(c) + "</X509Certificate>"
+			}
 		}
-		sig = fmt.Sprintf(`<signature style="%s"><offset>%d</offset><size>256</size><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data>%s</X509Data></KeyInfo></signature>`,
-			s.SignatureStyle, heap.Len(), certs)
-		heap.Write(make([]byte, 256))
+		sig = fmt.Sprintf(`<signature style="%s"><offset>%d</offset><size>%d</size><KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#"><X509Data>%s</X509Data></KeyInfo></signature>`,
+			s.SignatureStyle, heap.Len(), sigLen, certs)
+		heap.Write(make([]byte, sigLen))
 	}
 	stored, encoding := s.Scripts, "application/octet-stream"
 	if s.Zlib {
@@ -134,7 +151,22 @@ func Build(s Spec) []byte {
 		style, sumLen, sig, len(stored), encoding, off, len(s.Scripts), style, fileSum, s.ScriptsName, s.ScriptsName)
 	ctoc := zlibbed([]byte(toc))
 	h := heap.Bytes()
-	copy(h, sum(ctoc, s.SHA256))
+	tocSum := sum(ctoc, s.SHA256)
+	copy(h, tocSum)
+	if s.Cert != nil && s.Key != nil {
+		alg := crypto.SHA1
+		if s.SHA256 {
+			alg = crypto.SHA256
+		}
+		signature, err := rsa.SignPKCS1v15(rand.Reader, s.Key, alg, tocSum)
+		if err != nil {
+			panic(err)
+		}
+		if s.BreakSignature {
+			signature[len(signature)-1] ^= 0xff
+		}
+		copy(h[sumLen:], signature)
+	}
 	if s.BreakTOCSum {
 		h[0] ^= 0xff
 	}
@@ -160,7 +192,7 @@ func Scripts(arm, intel string) []byte {
 
 // Cert is a self-signed certificate with the given common name and
 // organizational unit (a team ID on Apple's certificates).
-func Cert(t *testing.T, cn, ou string) []byte {
+func Cert(t testing.TB, cn, ou string) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -173,4 +205,62 @@ func Cert(t *testing.T, cn, ou string) []byte {
 		t.Fatal(err)
 	}
 	return der
+}
+
+// Chain is a synthetic Developer ID chain: a root, a "Developer ID
+// Certification Authority" intermediate and a "Developer ID Installer"
+// leaf of team, with the leaf's RSA key. The leaf carries Apple's critical
+// Developer ID Installer extension, as real ones do.
+type Chain struct {
+	Root, Intermediate, Leaf []byte
+	Key                      *rsa.PrivateKey
+}
+
+// NewChain builds a Chain; leafCN and intermediateCN default to the
+// Developer ID names.
+func NewChain(t testing.TB, team, leafCN, intermediateCN string) Chain {
+	t.Helper()
+	if leafCN == "" {
+		leafCN = "Developer ID Installer: Example (" + team + ")"
+	}
+	if intermediateCN == "" {
+		intermediateCN = "Developer ID Certification Authority"
+	}
+	newKey := func() *rsa.PrivateKey {
+		k, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	rootKey, interKey, leafKey := newKey(), newKey(), newKey()
+	notBefore := time.Now().Add(-time.Hour)
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Test Root CA"},
+		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageCertSign}
+	inter := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: intermediateCN},
+		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true,
+		KeyUsage: x509.KeyUsageCertSign}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: leafCN, OrganizationalUnit: []string{team}},
+		NotBefore: notBefore, NotAfter: notBefore.Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature,
+		ExtraExtensions: []pkix.Extension{{Id: []int{1, 2, 840, 113635, 100, 6, 1, 14}, Critical: true, Value: []byte{5, 0}}}}
+	sign := func(tmpl, parent *x509.Certificate, pub *rsa.PublicKey, key *rsa.PrivateKey) []byte {
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, pub, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	return Chain{
+		Root:         sign(root, root, &rootKey.PublicKey, rootKey),
+		Intermediate: sign(inter, root, &interKey.PublicKey, rootKey),
+		Leaf:         sign(leaf, inter, &leafKey.PublicKey, interKey),
+		Key:          leafKey,
+	}
+}
+
+// Spec is an RSA-signed package of scripts by this chain, with the chain
+// in its KeyInfo.
+func (c Chain) Spec(scripts []byte) Spec {
+	return Spec{Scripts: scripts, Cert: c.Leaf, Key: c.Key, Chain: [][]byte{c.Intermediate, c.Root}}
 }
