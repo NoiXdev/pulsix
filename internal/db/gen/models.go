@@ -600,6 +600,8 @@ type Job struct {
 	PinnedRepoID            pgtype.UUID        `json:"pinned_repo_id"`
 	EnrollHostIds           []uuid.UUID        `json:"enroll_host_ids"`
 	EnrollTokensMinted      int32              `json:"enroll_tokens_minted"`
+	KeepOverrides           bool               `json:"keep_overrides"`
+	OverridesKeptUntil      pgtype.Timestamptz `json:"overrides_kept_until"`
 }
 
 type JobEvent struct {

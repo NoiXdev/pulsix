@@ -231,6 +231,16 @@ type Job struct {
 	// tokens themselves are never read back.
 	EnrollTokensMinted int
 	EnrollTokensUsed   int
+	// KeepOverrides marks a real run whose limit or extra vars a schedule
+	// or a webhook set (RunOverrides.KeepForRetry) and that sets no
+	// secret-typed field (backlog 2.55, migration 00175): set at enqueue,
+	// never changed after. When such a run ends failed or error, its
+	// sealed payload is kept for a retry until OverridesKeptUntil.
+	KeepOverrides bool
+	// OverridesKeptUntil is when a kept payload is wiped (finished_at +
+	// KeptOverridesFor); nil when nothing was kept. A retry never reads
+	// the payload past it (Service.KeptOverrides).
+	OverridesKeptUntil *time.Time
 	ClaimedAt          *time.Time
 	StartedAt          *time.Time
 	FinishedAt         *time.Time
@@ -733,6 +743,7 @@ func (s *Service) enqueueRunScope(ctx context.Context, orgID, templateID uuid.UU
 			TriggerRef: req.TriggerRef, ActorID: req.Actor, CreatedAt: now,
 			HostsExcluded: excluded, CheckMode: req.Overrides.check(), DryRun: req.Overrides.dryRun(), PinnedCommit: req.PinnedCommit,
 			PinnedRepoID: pinnedRepo(req.PinnedCommit, req.pinnedRepo), EnrollHostIDs: req.EnrollHostIDs,
+			KeepOverrides: req.keepOverrides,
 		}
 		payload, err := s.runPayload(j, req.Overrides)
 		if err != nil {
@@ -1249,7 +1260,7 @@ func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, acto
 	// Only an approved retry request keys a retry: its re-approval refuses
 	// a covered zone that grew (backlog 2.142).
 	req := RunRequest{Trigger: TriggerManual, Actor: actor, PinnedCommit: cmp.Or(j.PinnedCommit, approved.PinnedCommit), Overrides: overrides,
-		EnrollHostIDs: approved.EnrollHostIDs, RefuseCoveredZoneGrowth: idempotencyKey != ""}
+		EnrollHostIDs: approved.EnrollHostIDs, RefuseCoveredZoneGrowth: idempotencyKey != "", keepOverrides: keepsOverrides(tmpl, overrides)}
 	if err := checkPin(tmpl, req); err != nil {
 		return nil, err
 	}
@@ -1257,7 +1268,10 @@ func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, acto
 		return nil, err
 	}
 	req.pinnedRepo = tmpl.PlaybookRepo
-	return s.enqueueRunScope(ctx, orgID, tmpl.ID, render.Scope{HostIDs: retry}, tmpl.Limit, req, group, alreadyDone)
+	// A retry repeating a run's kept limit gates on it: it replaced the
+	// template's in that run, so the failed hosts lie inside it (backlog
+	// 2.55); every other retry gates on the template's own limit.
+	return s.enqueueRunScope(ctx, orgID, tmpl.ID, render.Scope{HostIDs: retry}, effectiveLimit(tmpl.Limit, overrides), req, group, alreadyDone)
 }
 
 // RetryTargets is RetryFailed's checks without the enqueue: the template
