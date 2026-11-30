@@ -113,7 +113,7 @@ type CreateRolloutLinkParams struct {
 }
 
 // Rollout links, pairing codes and the devices a link enrolled (backlog
-// 3.137b, migration 00151). A link is "open" while it is not revoked, not
+// 3.137b, migration 00154). A link is "open" while it is not revoked, not
 // expired by the database's clock and below its device limit; every public
 // path asks the database for that judgement, never the manager's clock.
 func (q *Queries) CreateRolloutLink(ctx context.Context, arg CreateRolloutLinkParams) (RolloutLink, error) {

@@ -1553,13 +1553,13 @@ trigger, which for a trigger's dry run means the stricter run-request rules (the
 runs).
 
 Rollout links, the rollout page, its own listener, device approval and device notifications
-(backlog 3.137b) add migrations 00151 and 00152 and no proto change. 00151 adds three org-scoped
+(backlog 3.137b) add migrations 00154 and 00155 and no proto change. 00154 adds three org-scoped
 tables, `rollout_links`, `rollout_pairings` and `rollout_devices` (the row-level security pair,
 composite foreign keys that cascade with the organization, the zone, the link and the host), and
 a nullable `agent_enrollments.rollout_link_id` with its foreign key and a partial index; nothing
 is backfilled. The Agents page's token list leaves out a link's tokens, and a device a link
 enrolled is never chosen as a probe vantage while it waits for approval, nor at all when its link
-does not allow probing. 00152 adds `device_notify_settings`, `device_notify_channels` and
+does not allow probing. 00155 adds `device_notify_settings`, `device_notify_channels` and
 `device_notify_state` (the shape of 00146), a partial index on `rollout_devices`, and widens
 `notification_deliveries_event_kind_check` with `devices.waiting` and `devices.cleared`. A backup
 carries every new table and the column; a link's URL is derived from the master key, so a restore

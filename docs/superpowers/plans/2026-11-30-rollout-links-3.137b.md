@@ -8,7 +8,7 @@
 
 ## Global Constraints
 - Layers per `CLAUDE.md`; `rollout` and `agents` know each other only through ports wired in `internal/app` (no import cycle). Clock and randomness injected.
-- Migrations 00151 (rollout) and 00152 (device notifications), additive; RLS pair with `FORCE` and composite FKs on every new table; a backup fixture row per new table; `internal/backup` tests run.
+- Migrations 00154 (rollout) and 00155 (device notifications), additive; RLS pair with `FORCE` and composite FKs on every new table; a backup fixture row per new table; `internal/backup` tests run.
 - Tests: `go test -race -timeout 900s ./internal/{rollout,rolloutweb,devicenotify,agents,agentapi,notify,config,backup,db,hosts,app}/...`, `./internal/notify/presets/...`; `internal/api` with `-timeout 1800s -run`. No test dials a real service; times are compared truncated or with a tolerance.
 - sqlc via `make sqlc`, the SPA client via `web/scripts/api-gen.sh`. SPA: en + de, `src/ui` without data fetching, vitest on touched files, lint, tsc.
 - Public texts (the rollout page, user docs notes) never name the tech stack. No MCP tool.
@@ -48,13 +48,13 @@
 - Notifications batch and follow up (`TestDeviceNotifierBatches`, `TestDeviceNotifierFollowsUpWhenEmpty`, `TestSQLDeviceNotifyTwoManagers`).
 
 ## Tasks
-1. **Schema** — `00151_rollout_links.sql`, `queries/rollout.sql`, `ListProbeCapableAgents` and `ListPendingAgentEnrollments` (no rollout tokens) changes, sqlc, backup fixture rows. Commit `feat(db): rollout links, pairings and devices`.
+1. **Schema** — `00154_rollout_links.sql`, `queries/rollout.sql`, `ListProbeCapableAgents` and `ListPendingAgentEnrollments` (no rollout tokens) changes, sqlc, backup fixture rows. Commit `feat(db): rollout links, pairings and devices`.
 2. **rollout domain** — `internal/rollout/{link.go,token.go,pairing.go,devices.go,names.go,service.go,store_sql.go}` + tests (unit with fakes; SQL on testdb). Commit `feat(rollout): links, pairing exchange and device approval`.
 3. **Claim hook** — `agents.Token.RolloutLinkID`, `agents.RolloutEnroller`, `ClaimResult.Rollout`; `agentapi` audit summary; app adapters. Tests `TestClaimTokenHandsALinkTokenToRollout`, SQL claim through a link. Commit `feat(agents): enrol a rollout link's device through the link`.
 4. **Public routes** — `internal/rolloutweb` (handler, templates, i18n, assets, downloads, limiter) + tests. Commit `feat(rolloutweb): the rollout page, connect page and pairing calls`.
 5. **Config, listener, wiring** — `internal/config` (`Rollout*`), `cmd/manager` second server, `internal/app` wiring, `api.Deps`. Commit `feat(config,app): the rollout listener`.
 6. **REST API** — `internal/api/rollout_handlers.go` + tests; `orgDTO.extra_permissions`; OpenAPI client. Commit `feat(api): rollout links, waiting devices and approval`.
-7. **Notifications** — `internal/notify` kinds, `00152_device_notifications.sql`, `internal/devicenotify`, REST `…/device-notifications`, wiring. Commit `feat(notify,devicenotify): announce devices that wait for approval`.
+7. **Notifications** — `internal/notify` kinds, `00155_device_notifications.sql`, `internal/devicenotify`, REST `…/device-notifications`, wiring. Commit `feat(notify,devicenotify): announce devices that wait for approval`.
 8. **SPA** — hooks, `RolloutLinksCard`, `WaitingDevicesCard`, `DeviceNotifyCard`, i18n, tests. Commit `feat(web): rollout links and device approval`.
 9. **Docs** — backlog 3.137b row, 3.137 note, `docs/upgrades.md`. Commit `docs: backlog 3.137b done`.
 
@@ -64,7 +64,7 @@
 - **R21 (finding 3)** The request log redacts `/rollout/l/{token}` in every spelling (`/rollout/l/[redacted]`) and the query of any other `/rollout/` path. Pinned by `TestRedactRolloutLinkURI`, `TestRequestLoggerNeverRecordsARolloutToken`.
 - **R22 (finding 4)** While a device waits, the hosts service refuses to turn its monitoring or management on or to change its kind on every path (409 `ErrAwaitingApproval`); the approval passes because it runs in the transaction that marks the device approved. Pinned by `TestWaitingDeviceRefusesCapabilityEdits`, `TestWaitingDeviceCapabilitiesRefused`, `TestAssistantCannotMonitorAWaitingDevice`.
 - **R23 (finding 5, replaces R14's session rule; owner decision 5)** Approve and reject take a signed-in session or the member's personal API token (the 3.137a cap rule applies, so a token capped below the member's role carries no extras); organization tokens and every assistant token are refused whatever their role. Pinned by `TestDeviceApprovalCredentials`.
-- **R24 (finding 6)** A link's zone foreign key and a device's link foreign key no longer cascade: a zone a link names cannot be deleted (no route deletes zones today; the organization removes everything). 00151 edited in place (not on main). Pinned by `TestSQLZoneKeepsItsLinks`.
+- **R24 (finding 6)** A link's zone foreign key and a device's link foreign key no longer cascade: a zone a link names cannot be deleted (no route deletes zones today; the organization removes everything). 00154 edited in place (not on main). Pinned by `TestSQLZoneKeepsItsLinks`.
 - **R25 (finding 7)** Saving a device notification setting that reaches someone counts the waiting devices anew, so the backlog is announced. Pinned by `TestDeviceNotifierAnnouncesTheBacklogOnceSetUp`.
 - **R26 (finding 8)** HSTS when the listener terminates TLS; the certificate reloader checks the files at most every 5 s and does not reparse a broken pair until a file changes. Pinned by `TestHSTSOnlyOverTLS`, `TestCertReloaderPicksUpARenewal`.
 - **Finding 9:** `TestRolloutHandlersOnePublicDoor`, `TestMainListenerServesNoRolloutWithItsOwnListener`, `TestRolloutLimiterHonoursOnlyTrustedProxies`, `TestSQLExchangeRefusesALiveCodeOfADeadLink`, `TestSQLApproveReplacesTheResolveGeneration`.

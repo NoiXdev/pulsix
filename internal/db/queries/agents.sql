@@ -4,7 +4,7 @@ VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(zone_id), sqlc.narg(host_id), s
 RETURNING *;
 
 -- name: ListPendingAgentEnrollments :many
--- A rollout link's tokens (00151) are the link's business, minted by a
+-- A rollout link's tokens (00154) are the link's business, minted by a
 -- pairing exchange for one device; the Agents page's token list leaves
 -- them out.
 SELECT * FROM agent_enrollments
@@ -347,7 +347,7 @@ WHERE cert_serial = sqlc.arg(serial)
 -- name: ListProbeCapableAgents :many
 -- The organization's agents that report probes_supported, with their last
 -- heartbeat and their reported heartbeat interval; the service applies the
--- online rule. A device a rollout link enrolled (00151) is left out while
+-- online rule. A device a rollout link enrolled (00154) is left out while
 -- it waits for approval, and for good when its link does not allow probing
 -- (backlog 3.137b, owner decision 1): it is never a probe vantage.
 SELECT a.host_id, a.last_seen, a.heartbeat_interval_s FROM host_agents a

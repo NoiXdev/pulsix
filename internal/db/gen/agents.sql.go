@@ -424,7 +424,7 @@ type ListPendingAgentEnrollmentsParams struct {
 	Now   time.Time `json:"now"`
 }
 
-// A rollout link's tokens (00151) are the link's business, minted by a
+// A rollout link's tokens (00154) are the link's business, minted by a
 // pairing exchange for one device; the Agents page's token list leaves
 // them out.
 func (q *Queries) ListPendingAgentEnrollments(ctx context.Context, arg ListPendingAgentEnrollmentsParams) ([]AgentEnrollment, error) {
@@ -480,7 +480,7 @@ type ListProbeCapableAgentsRow struct {
 
 // The organization's agents that report probes_supported, with their last
 // heartbeat and their reported heartbeat interval; the service applies the
-// online rule. A device a rollout link enrolled (00151) is left out while
+// online rule. A device a rollout link enrolled (00154) is left out while
 // it waits for approval, and for good when its link does not allow probing
 // (backlog 3.137b, owner decision 1): it is never a probe vantage.
 func (q *Queries) ListProbeCapableAgents(ctx context.Context, orgID uuid.UUID) ([]ListProbeCapableAgentsRow, error) {

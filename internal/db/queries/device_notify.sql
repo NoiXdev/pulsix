@@ -1,4 +1,4 @@
--- Device notifications (backlog 3.137b, migration 00152): the
+-- Device notifications (backlog 3.137b, migration 00155): the
 -- organization's setting and the notifier's state.
 
 -- name: GetDeviceNotifySettings :one

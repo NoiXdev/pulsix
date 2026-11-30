@@ -53,7 +53,7 @@ CREATE INDEX rollout_pairings_link_idx ON rollout_pairings (org_id, link_id, exp
 
 -- One row per host a link enrolled. approved_at NULL is a device waiting
 -- for approval; deleting the host (a rejection deletes it) removes the row.
--- notified_at is when a device notification first counted it (00152).
+-- notified_at is when a device notification first counted it (00155).
 CREATE TABLE rollout_devices (
   org_id      uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   host_id     uuid NOT NULL,
