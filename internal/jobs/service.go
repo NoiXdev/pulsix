@@ -459,6 +459,13 @@ type Store interface {
 	// idempotency key claimed and created at least one run job in; nil when
 	// the key is unclaimed or its claim created no job.
 	StartedRunGroup(ctx context.Context, orgID uuid.UUID, idempotencyKey string) (*uuid.UUID, error)
+	// EndKeptOverrides wipes the overrides a failed run kept for its retry
+	// and ends their kept time now (backlog 2.55 fix round 2 N2).
+	EndKeptOverrides(ctx context.Context, orgID, id uuid.UUID) error
+	// EndOrphanedKeptOverrides does the same only when the schedule or
+	// trigger the values came from no longer exists, and reports whether
+	// it did (fix round 2 N1).
+	EndOrphanedKeptOverrides(ctx context.Context, orgID, id uuid.UUID) (bool, error)
 }
 
 // Claim is one claimed job ready to ship to a worker, with the binding

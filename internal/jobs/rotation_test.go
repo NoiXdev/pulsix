@@ -179,6 +179,14 @@ func (s *rotationOnlyStore) StartedRunGroup(context.Context, uuid.UUID, string) 
 	return nil, errors.New("StartedRunGroup not implemented by rotationOnlyStore")
 }
 
+func (s *rotationOnlyStore) EndKeptOverrides(context.Context, uuid.UUID, uuid.UUID) error {
+	return errors.New("EndKeptOverrides not implemented by rotationOnlyStore")
+}
+
+func (s *rotationOnlyStore) EndOrphanedKeptOverrides(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, errors.New("EndOrphanedKeptOverrides not implemented by rotationOnlyStore")
+}
+
 func (s *rotationOnlyStore) GroupSummaries(context.Context, uuid.UUID, []uuid.UUID) (map[uuid.UUID]GroupSummary, error) {
 	return nil, nil
 }
@@ -549,7 +557,11 @@ func TestEnqueueRotationAtomicGroupInsert(t *testing.T) {
 // per-row inserts.
 type plainRotationStore struct{}
 
-func (plainRotationStore) CreateJob(context.Context, Job, json.RawMessage) error { return nil }
+func (plainRotationStore) CreateJob(context.Context, Job, json.RawMessage) error        { return nil }
+func (plainRotationStore) EndKeptOverrides(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (plainRotationStore) EndOrphanedKeptOverrides(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return false, nil
+}
 func (plainRotationStore) GetJob(context.Context, uuid.UUID, uuid.UUID) (Job, error) {
 	return Job{}, ErrNotFound
 }

@@ -291,3 +291,52 @@ func TestKeptRunNamesItsSource(t *testing.T) {
 		t.Fatal("a kept run without a source was stored")
 	}
 }
+
+// TestKeptOverridesOfADeletedSourceAreNotRead is fix round 2 N1: the
+// retry's read checks that the schedule or trigger the values came from
+// still exists; once it is gone, nothing is kept and the payload is wiped
+// and its kept time ended right there, without waiting for the sweep.
+func TestKeptOverridesOfADeletedSourceAreNotRead(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-read-source")
+	svc := NewService(NewSQLStore(w.d), w.q, fakeTemplates{}, nil, nil, nil, fakeBox{}, time.Now, nil)
+	scoped := db.WithOrgScope(context.Background(), w.org)
+	trigger := w.seedTrigger(t)
+	j := w.insertKeptRunFrom(t, true, false, trigger, nil)
+	if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if ov, err := svc.KeptOverrides(scoped, w.org, j.ID); err != nil || ov == nil || ov.ExtraVars["branch"] != "main" {
+		t.Fatalf("while the trigger exists: %+v, %v", ov, err)
+	}
+	if _, err := w.d.Pool().Exec(context.Background(), `DELETE FROM job_triggers WHERE id = $1`, trigger); err != nil {
+		t.Fatal(err)
+	}
+	if ov, err := svc.KeptOverrides(scoped, w.org, j.ID); err != nil || ov != nil {
+		t.Fatalf("after the trigger is deleted: %+v, %v; want nothing kept", ov, err)
+	}
+	if _, payload := w.jobState(t, j.ID); payload {
+		t.Fatal("the read left the payload of a deleted trigger's run")
+	}
+	if until, _ := w.keptUntil(t, j.ID); until == nil || until.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("kept until %v, want it ended", until)
+	}
+}
+
+// TestEndKeptOverrides is fix round 2 N2's store half: ending a job's
+// kept values wipes its payload and ends its kept time.
+func TestEndKeptOverrides(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-end")
+	j := w.insertKeptRun(t, true, false)
+	if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewSQLStore(w.d).EndKeptOverrides(db.WithOrgScope(context.Background(), w.org), w.org, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, payload := w.jobState(t, j.ID); payload {
+		t.Fatal("the payload survived its end")
+	}
+	if until, _ := w.keptUntil(t, j.ID); until == nil || until.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("kept until %v, want it ended", until)
+	}
+}

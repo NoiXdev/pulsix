@@ -74,6 +74,17 @@ func (s *Service) KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*R
 	if j.Kind != KindRun || j.OverridesKeptUntil == nil || !s.now().Before(*j.OverridesKeptUntil) || len(j.Payload) == 0 {
 		return nil, nil
 	}
+	// A deleted schedule or trigger ends what its runs kept here and now,
+	// not only at the reaper's next sweep (fix round 2 N1).
+	if j.OverridesSourceRef != nil {
+		gone, err := s.store.EndOrphanedKeptOverrides(ctx, orgID, jobID)
+		if err != nil {
+			return nil, err
+		}
+		if gone {
+			return nil, nil
+		}
+	}
 	plain, err := openSealedPayload(s.box, j)
 	if err != nil {
 		return nil, err
@@ -96,6 +107,39 @@ func (s *Service) KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*R
 	return out, nil
 }
 
+// EndKeptOverrides ends what a failed run kept for its retry (fix round 2
+// N2): a value the retry may no longer repeat is not kept either.
+func (s *Service) EndKeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) error {
+	return s.store.EndKeptOverrides(ctx, orgID, jobID)
+}
+
+// keptOrphaned is the condition a kept payload's schedule or trigger is
+// gone under (SweepKeptOverrides, EndOrphanedKeptOverrides).
+const keptOrphaned = `overrides_source_ref IS NOT NULL
+	AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.id = jobs.overrides_source_ref)
+	AND NOT EXISTS (SELECT 1 FROM job_triggers t WHERE t.id = jobs.overrides_source_ref)`
+
+// EndKeptOverrides implements Store.
+func (s *SQLStore) EndKeptOverrides(ctx context.Context, orgID, id uuid.UUID) error {
+	if _, err := s.d.Exec(ctx,
+		`UPDATE jobs SET payload = NULL, overrides_kept_until = LEAST(overrides_kept_until, now())
+		 WHERE org_id = $1 AND id = $2 AND overrides_kept_until IS NOT NULL`, orgID, id); err != nil {
+		return fmt.Errorf("end kept run overrides: %w", err)
+	}
+	return nil
+}
+
+// EndOrphanedKeptOverrides implements Store.
+func (s *SQLStore) EndOrphanedKeptOverrides(ctx context.Context, orgID, id uuid.UUID) (bool, error) {
+	tag, err := s.d.Exec(ctx,
+		`UPDATE jobs SET payload = NULL, overrides_kept_until = LEAST(overrides_kept_until, now())
+		 WHERE org_id = $1 AND id = $2 AND overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND `+keptOrphaned, orgID, id)
+	if err != nil {
+		return false, fmt.Errorf("end kept run overrides of a deleted source: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // SweepKeptOverrides wipes every kept run payload whose time has passed
 // (backlog 2.55 R1), and every one whose schedule or webhook trigger has
 // been deleted since (fix round 1 F8), ending its kept time then; it
@@ -113,9 +157,7 @@ func (q *SQLQueue) SweepKeptOverrides(ctx context.Context) (int64, error) {
 	}
 	orphaned, err := q.db.Pool().Exec(ctx,
 		`UPDATE jobs SET payload = NULL, overrides_kept_until = LEAST(overrides_kept_until, $1)
-		 WHERE overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND overrides_source_ref IS NOT NULL
-		   AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.id = jobs.overrides_source_ref)
-		   AND NOT EXISTS (SELECT 1 FROM job_triggers t WHERE t.id = jobs.overrides_source_ref)`,
+		 WHERE overrides_kept_until IS NOT NULL AND payload IS NOT NULL AND `+keptOrphaned,
 		now)
 	if err != nil {
 		return 0, fmt.Errorf("wipe kept run overrides of a deleted schedule or trigger: %w", err)
