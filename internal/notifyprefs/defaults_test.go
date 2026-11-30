@@ -164,3 +164,44 @@ func TestPutDefault(t *testing.T) {
 		t.Fatalf("store writes = %d, want 5 (no-ops skipped, the built-in value included)", store.puts)
 	}
 }
+
+// TestDefaultsViewWithEmail (4.44b with 4.44d): with e-mail delivered,
+// both layers list an e-mail cell per event beside in app, every e-mail
+// default resolves to off (the organization's as inherit, the
+// installation's as off), and the kind says whether it is ready, as on
+// the person's page.
+func TestDefaultsViewWithEmail(t *testing.T) {
+	org := uuid.Must(uuid.NewV7())
+	svc := NewService(&defaultsStore{}, KindInApp, KindEmail)
+	ready := false
+	svc.SetReadiness(KindEmail, ReadinessFunc(func(context.Context) (bool, error) { return ready, nil }))
+	for _, tc := range []struct {
+		name  string
+		org   uuid.UUID
+		value Value
+	}{{"organization", org, ValueInherit}, {"installation", uuid.Nil, ValueOff}} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, r := range []bool{false, true} {
+				ready = r
+				v, err := svc.Defaults(context.Background(), tc.org)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(v.Cells) != 14 {
+					t.Fatalf("cells = %d, want 7 events × 2 kinds", len(v.Cells))
+				}
+				for _, k := range v.Kinds {
+					if k.Kind == KindEmail && (!k.Available || k.Ready != r) {
+						t.Fatalf("e-mail kind = %+v with ready %v", k, r)
+					}
+				}
+				for _, e := range Events() {
+					c := cellIn(t, v, Cell{e, KindEmail})
+					if c.Value != tc.value || c.Effective || c.Source.Layer != LayerInstallation {
+						t.Fatalf("e-mail %s = %+v", e, c)
+					}
+				}
+			}
+		})
+	}
+}

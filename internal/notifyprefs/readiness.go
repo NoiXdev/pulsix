@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 )
 
 // ErrNotReady: the delivery kind is shown but cannot deliver right now
@@ -43,6 +44,27 @@ func (s *Service) Ready(ctx context.Context, k Kind) (bool, error) {
 		return false, fmt.Errorf("is %s ready: %w", k, err)
 	}
 	return ok, nil
+}
+
+// kindInfos is every column, whether it is delivered and whether it can
+// deliver now, for the person's page and the defaults pages alike. A kind
+// whose readiness cannot be read is shown as not ready, as the pass treats
+// it, rather than taking the page down (4.44b fix round 1, F4); writing on
+// is still refused there.
+func (s *Service) kindInfos(ctx context.Context) []KindInfo {
+	var out []KindInfo
+	for _, k := range Kinds() {
+		info := KindInfo{Kind: k, Available: s.Available(k)}
+		if info.Available {
+			ready, err := s.Ready(ctx, k)
+			if err != nil {
+				slog.WarnContext(ctx, "personal notification settings: delivery kind readiness unreadable, shown as not ready", "kind", string(k), "err", err)
+			}
+			info.Ready = ready && err == nil
+		}
+		out = append(out, info)
+	}
+	return out
 }
 
 // checkReady refuses turning a cell of a kind on that cannot deliver.

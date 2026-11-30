@@ -55,4 +55,25 @@ describe('InstanceNotificationDefaultsPage', () => {
     });
     expect(await screen.findByText('Turning e-mail on here sends mail to every person who has not chosen otherwise.')).toBeInTheDocument();
   });
+
+  it('shows the e-mail column as the merged API sends it: every e-mail default off, with the hint', async () => {
+    // The shape GET returns with e-mail delivered (4.44b): both kinds per
+    // event, e-mail ready, every e-mail cell off at the installation.
+    const events = ['alert_critical', 'run_failed'];
+    setup({
+      kinds: [
+        { kind: 'in_app', available: true, ready: true },
+        { kind: 'email', available: true, ready: true },
+        { kind: 'push', available: false, ready: false },
+      ],
+      events,
+      cells: events.flatMap((e) => [cell(e, e === 'alert_critical' ? 'on' : 'off'), { ...cell(e, 'off'), kind: 'email' }]),
+    });
+    expect(await screen.findByTestId('email-default-hint')).toHaveTextContent('sends mail to every person who has not chosen otherwise');
+    for (const e of events) {
+      expect(screen.getByTestId(`resolves-${e}-email`)).toHaveTextContent('E-mail: Off · default of this installation');
+    }
+    const mail = screen.getByRole('group', { name: 'E-mail: Run failed' });
+    expect(within(mail).getByRole('radio', { name: 'Off' })).toBeChecked();
+  });
 });

@@ -40,7 +40,7 @@ func toNotifyDefaults(v notifyprefs.DefaultsView) *notifyDefaultsOutput {
 	scope := toNotifyScope(notifyprefs.ScopeView{Events: v.Events, Cells: v.Cells})
 	out := &notifyDefaultsOutput{Body: NotifyDefaultsDTO{Events: scope.Events, Cells: scope.Cells, Kinds: make([]NotifyKindDTO, len(v.Kinds))}}
 	for i, k := range v.Kinds {
-		out.Body.Kinds[i] = NotifyKindDTO{Kind: string(k.Kind), Available: k.Available}
+		out.Body.Kinds[i] = NotifyKindDTO{Kind: string(k.Kind), Available: k.Available, Ready: k.Ready}
 	}
 	return out
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -159,21 +158,7 @@ func (s *Service) Document(ctx context.Context, user uuid.UUID) (Document, error
 			return Document{}, fmt.Errorf("read monitoring groups: %w", err)
 		}
 	}
-	doc := Document{}
-	for _, k := range Kinds() {
-		info := KindInfo{Kind: k, Available: s.Available(k)}
-		if info.Available {
-			// A kind whose readiness cannot be read is shown as not
-			// ready, as the pass treats it, rather than taking the whole
-			// page down (4.44b fix round 1, F4); SetCell still refuses on.
-			ready, rerr := s.Ready(ctx, k)
-			if rerr != nil {
-				slog.WarnContext(ctx, "personal notification settings: delivery kind readiness unreadable, shown as not ready", "kind", string(k), "err", rerr)
-			}
-			info.Ready = ready && rerr == nil
-		}
-		doc.Kinds = append(doc.Kinds, info)
-	}
+	doc := Document{Kinds: s.kindInfos(ctx)}
 	var anywhere []Event
 	for _, e := range Events() {
 		for _, m := range ms {

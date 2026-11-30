@@ -21,6 +21,7 @@ type defaultsDoc struct {
 	Kinds []struct {
 		Kind      string `json:"kind"`
 		Available bool   `json:"available"`
+		Ready     bool   `json:"ready"`
 	} `json:"kinds"`
 	Events []string `json:"events"`
 	Cells  []struct {
@@ -49,6 +50,53 @@ func (d defaultsDoc) cell(t *testing.T, event, kind string) (value, source strin
 	return "", "", false
 }
 
+// kind is the document's entry for kind.
+func (d defaultsDoc) kind(t *testing.T, kind string) (available, ready bool) {
+	t.Helper()
+	for _, k := range d.Kinds {
+		if k.Kind == kind {
+			return k.Available, k.Ready
+		}
+	}
+	t.Fatalf("no kind %s in %+v", kind, d.Kinds)
+	return false, false
+}
+
+// cellsOf counts the document's cells of kind.
+func (d defaultsDoc) cellsOf(kind string) int {
+	n := 0
+	for _, c := range d.Cells {
+		if c.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// assertDeliveredKinds: in app and e-mail (4.44b) have a cell per event,
+// push (plan 3) none, and every e-mail default resolves to off at the
+// given layer — nobody gets mail without choosing it.
+func assertDeliveredKinds(t *testing.T, d defaultsDoc, emailValue string) {
+	t.Helper()
+	if len(d.Events) != 7 || d.cellsOf("in_app") != 7 || d.cellsOf("email") != 7 || d.cellsOf("push") != 0 {
+		t.Fatalf("document = %+v", d)
+	}
+	if a, _ := d.kind(t, "in_app"); !a {
+		t.Fatal("in app not available")
+	}
+	if a, r := d.kind(t, "email"); !a || !r {
+		t.Fatalf("e-mail available %v, ready %v; want both with mail set up", a, r)
+	}
+	if a, _ := d.kind(t, "push"); a {
+		t.Fatal("push available")
+	}
+	for _, e := range d.Events {
+		if v, src, on := d.cell(t, e, "email"); v != emailValue || src != "installation" || on {
+			t.Fatalf("e-mail default for %s = %s %s %v, want %s, installation, off", e, v, src, on, emailValue)
+		}
+	}
+}
+
 func countDefaultsAudit(t *testing.T, s *apitest.Server, action string) int {
 	t.Helper()
 	var n int
@@ -59,7 +107,7 @@ func countDefaultsAudit(t *testing.T, s *apitest.Server, action string) int {
 }
 
 // TestNotificationDefaultsRoutes: an organization admin reads every event
-// with the in-app column only, writes a default and sees it resolve over
+// with the in-app and e-mail columns (e-mail off by default), writes a default and sees it resolve over
 // the installation's; inherit falls back; each change is audited once, a
 // no-op not at all; a viewer reads but cannot write; another
 // organization's admin reaches nothing; bad cells are refused (plan R1,
@@ -80,9 +128,7 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 		t.Fatalf("GET: %d %s", resp.StatusCode, raw)
 	}
 	doc := decodeDefaults(t, raw)
-	if len(doc.Events) != 7 || len(doc.Cells) != 7 || len(doc.Kinds) != 3 || !doc.Kinds[0].Available || doc.Kinds[1].Available || doc.Kinds[2].Available {
-		t.Fatalf("document = %+v", doc)
-	}
+	assertDeliveredKinds(t, doc, "inherit")
 	if v, src, on := doc.cell(t, "alert_critical", "in_app"); v != "inherit" || src != "installation" || !on {
 		t.Fatalf("critical before = %s %s %v", v, src, on)
 	}
@@ -118,15 +164,21 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 	}
 
 	for name, tc := range map[string]map[string]any{
-		"e-mail is not available": {"event": "alert_critical", "kind": "email", "value": "on"},
-		"push is not available":   {"event": "alert_critical", "kind": "push", "value": "on"},
-		"an unknown event":        {"event": "alert_maybe", "kind": "in_app", "value": "on"},
-		"an unknown value":        {"event": "alert_critical", "kind": "in_app", "value": "maybe"},
-		"an unknown key":          {"event": "alert_critical", "kind": "in_app", "value": "on", "extra": 1},
+		"push is not available": {"event": "alert_critical", "kind": "push", "value": "on"},
+		"an unknown event":      {"event": "alert_maybe", "kind": "in_app", "value": "on"},
+		"an unknown value":      {"event": "alert_critical", "kind": "in_app", "value": "maybe"},
+		"an unknown key":        {"event": "alert_critical", "kind": "in_app", "value": "on", "extra": 1},
 	} {
 		if resp, raw := put(c, tc); resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s, want 422", name, resp.StatusCode, raw)
 		}
+	}
+
+	// An organization's e-mail default is the administrator's deliberate
+	// choice (4.44d ruling) and resolves for members who set nothing.
+	resp, raw = put(c, map[string]any{"event": "run_failed", "kind": "email", "value": "on"})
+	if v, src, on := decodeDefaults(t, raw).cell(t, "run_failed", "email"); resp.StatusCode != http.StatusOK || v != "on" || src != "org" || !on {
+		t.Fatalf("e-mail default on = %d %s %s %v", resp.StatusCode, v, src, on)
 	}
 
 	v := s.LoginAs(viewer)
@@ -177,10 +229,11 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 	}
 	doc := decodeDefaults(t, raw)
 	for _, cell := range doc.Cells {
-		if cell.Value == "inherit" || cell.Source != "installation" || cell.Kind != "in_app" {
+		if cell.Value == "inherit" || cell.Source != "installation" {
 			t.Fatalf("installation cell = %+v", cell)
 		}
 	}
+	assertDeliveredKinds(t, doc, "off")
 	if v, _, on := doc.cell(t, "run_failed", "in_app"); v != "off" || on {
 		t.Fatalf("run_failed default = %s %v", v, on)
 	}

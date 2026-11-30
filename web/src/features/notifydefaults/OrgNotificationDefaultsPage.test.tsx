@@ -92,6 +92,27 @@ describe('OrgNotificationDefaultsPage', () => {
     expect(screen.getByText('Turning e-mail on here sends mail to every member who has not chosen otherwise.')).toBeInTheDocument();
   });
 
+  it('shows the e-mail column as the merged API sends it: e-mail inherits off, with the hint', async () => {
+    // The shape GET returns with e-mail delivered (4.44b): both kinds per
+    // event, e-mail ready, every e-mail cell inheriting the installation's
+    // off.
+    setup('admin', {
+      kinds: [
+        { kind: 'in_app', available: true, ready: true },
+        { kind: 'email', available: true, ready: true },
+        { kind: 'push', available: false, ready: false },
+      ],
+      events: DOC.events,
+      cells: DOC.cells.flatMap((c) => [c, cell(c.event, 'inherit', false, 'installation', 'email')]),
+    });
+    expect(await screen.findByTestId('email-default-hint')).toHaveTextContent('sends mail to every member who has not chosen otherwise');
+    for (const e of DOC.events) {
+      expect(screen.getByTestId(`resolves-${e}-email`)).toHaveTextContent('E-mail: Off · default of this installation');
+    }
+    const mail = screen.getByRole('group', { name: 'E-mail: Run failed' });
+    expect(within(mail).getByRole('radio', { name: 'Inherit' })).toBeChecked();
+  });
+
   it('shows an error when the organization cannot be read', async () => {
     mockApi({
       'GET /api/v1/orgs/acme': () => new Response(JSON.stringify({ detail: 'not a member' }), { status: 403, headers: { 'Content-Type': 'application/json' } }),

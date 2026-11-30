@@ -30,10 +30,7 @@ func (s *Service) Defaults(ctx context.Context, org uuid.UUID) (DefaultsView, er
 	}
 	p := NewPrefs(rules)
 	layer := defaultsLayer(org)
-	v := DefaultsView{Events: Events()}
-	for _, k := range Kinds() {
-		v.Kinds = append(v.Kinds, KindInfo{Kind: k, Available: s.Available(k)})
-	}
+	v := DefaultsView{Kinds: s.kindInfos(ctx), Events: Events()}
 	for _, e := range v.Events {
 		for _, k := range s.available {
 			c := Cell{e, k}
