@@ -3,10 +3,10 @@ package http
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/noixdev/pulsix/internal/probe/assert"
 	"golang.org/x/net/html"
@@ -302,15 +302,20 @@ func TestSelectAllOnARealPage(t *testing.T) {
 	}
 }
 
+// divChains is n sibling chains of depth nested divs.
+func divChains(depth, n int) string {
+	return strings.Repeat(strings.Repeat("<div>", depth)+strings.Repeat("</div>", depth), n)
+}
+
 // TestSelectAllBoundsHostilePages: pages built to make matching costly —
 // deep nesting under many compounds, many siblings, a huge class list
 // read by repeated classes, a huge attribute compared again and again,
 // tens of thousands of attributes, many comma parts — finish or stop
-// with errHTMLTooMuch quickly at the real budgets: the walk is linear.
+// with errHTMLTooMuch at the real budgets. The budgets are the work
+// bound; TestSelectAllChargesLinearly pins that the steps they count grow
+// linearly with the page.
 func TestSelectAllBoundsHostilePages(t *testing.T) {
-	chain := func(depth, n int) string {
-		return strings.Repeat(strings.Repeat("<div>", depth)+strings.Repeat("</div>", depth), n)
-	}
+	chain := divChains
 	huge := `<div title="` + strings.Repeat("ab", 300_000) + `"></div>`
 	for _, h := range []struct {
 		name, page, sel string
@@ -341,16 +346,68 @@ func TestSelectAllBoundsHostilePages(t *testing.T) {
 		t.Run(h.name, func(t *testing.T) {
 			doc := htmlOf(t, h.page)
 			left := int64(htmlCheckBudget)
-			start := time.Now()
 			_, problem := selectAll(context.Background(), doc, selectorOf(t, h.sel), htmlSelectBudget, &left)
 			if want := map[bool]string{true: errHTMLTooMuch, false: ""}[h.tooMuch]; problem != want {
 				t.Fatalf("%q = %q, want %q", h.sel, problem, want)
 			}
-			// The bound catches work that grows with the square of the page,
-			// which costs minutes here. It is no benchmark: CI under -race
-			// and -cover, beside other packages, measured 5.6 s.
-			if d := time.Since(start); d > 60*time.Second {
-				t.Fatalf("the walk took %v", d)
+			// No wall-clock bound: the walk's pace is not what is tested.
+			// Under -race -cover every step pays for atomic coverage
+			// counters (about 0.8 µs a step against 6 ns without), and a
+			// loaded CI runner took 76 s for the 15 M steps of "many
+			// sibling chain parts" though the walk is linear.
+			if steps := htmlCheckBudget - left; steps > htmlSelectBudget {
+				t.Fatalf("%d steps charged, past the assertion's %d", steps, htmlSelectBudget)
+			}
+		})
+	}
+}
+
+// TestSelectAllChargesLinearly: on smaller versions of the hostile pages,
+// four times the page costs at most 4.5 times the steps; work that grows
+// with the square of the page costs 16 times. The count is deterministic,
+// unlike wall time under -race -cover on a loaded runner. What the walk
+// does not charge is bounded per element by the selector alone (the
+// part and compound loops in states, orStates), so the charged steps
+// bound the work.
+func TestSelectAllChargesLinearly(t *testing.T) {
+	siblings := func(n int) string { return strings.Repeat("<p></p>", n) }
+	huge := func(n int) string {
+		h := `<div title="` + strings.Repeat("ab", n) + `"></div>`
+		return h + h
+	}
+	classList := func(n int) string {
+		return `<div class="` + strings.Repeat("a ", n) + `">` + strings.Repeat("<i></i>", 100)
+	}
+	attributes := func(n int) string { return `<div ` + manyAttributes(n) + `>` + strings.Repeat("<i></i>", 100) }
+	for _, c := range []struct {
+		name string
+		page func(n int) string
+		sel  string
+		n    int
+	}{
+		{"siblings", siblings, "p~p~p~p~p~p~p~p,p+p+p+p+p+p+p+p", 1000},
+		{"many sibling chain parts", siblings, strings.TrimSuffix(strings.Repeat("p~p~p~p~p~p~p~p,", 15), ","), 500},
+		{"nesting depth", func(n int) string { return divChains(n, 2) }, "x div div div div div div p", 100},
+		{"many parts over nesting", func(n int) string { return divChains(50, n) }, strings.TrimSuffix(strings.Repeat("a b c d e f g h,", 15), ","), 10},
+		{"sibling chains over nesting", func(n int) string { return divChains(50, n) }, strings.TrimSuffix(strings.Repeat("div~div+div~div div+div~div div,", 7), ","), 10},
+		{"nots at the simple cap", func(n int) string { return divChains(50, n) }, strings.TrimSuffix(strings.Repeat(":not(.a,.b,.c,.d,.e,.f,.g,.h,.i,.j,.k,.l,.m,.n,.o) p,", 4), ","), 10},
+		{"distinct sibling names counted by type", distinctSiblings, strings.TrimSuffix(strings.Repeat(":nth-last-of-type(2) b,", 10), ","), 500},
+		{"huge attribute read again and again", huge, strings.Repeat(`[title*="ab"]`, 16), 1000},
+		{"huge class list", classList, ".x" + strings.Repeat(".a", 15) + " i", 2000},
+		{"many attributes", attributes, strings.Repeat("[zz]", 16) + " i", 500},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sel := selectorOf(t, c.sel)
+			var steps [2]int64
+			for i, n := range []int{c.n, 4 * c.n} {
+				left := int64(math.MaxInt64)
+				if _, problem := selectAll(context.Background(), htmlOf(t, c.page(n)), sel, math.MaxInt64, &left); problem != "" {
+					t.Fatalf("n = %d: %q", n, problem)
+				}
+				steps[i] = math.MaxInt64 - left
+			}
+			if steps[1] > steps[0]*9/2 {
+				t.Errorf("%d steps for n = %d, %d for four times that: %.2f times", steps[0], c.n, steps[1], float64(steps[1])/float64(steps[0]))
 			}
 		})
 	}
