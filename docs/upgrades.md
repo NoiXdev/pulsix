@@ -1657,15 +1657,21 @@ column are harmless to an older manager, but a link's unused tokens would enrol 
 revoke every link before downgrading in place.
 
 Personal notifications, plan 1 (backlog 4.44a: the matrix, its layers, the person's settings and
-the in-app bell, 1.12a) add migration 00156 and no proto change. It adds five tables:
+the in-app bell, 1.12a) add migrations 00156 and 00157 and no proto change. 00156 adds these tables:
 `personal_notify_prefs` (one row per stored cell, keyed by layer: installation, organization,
 person, person×organization, person×monitoring group), `personal_notify_items` (the bell's
 items), `personal_notify_alert_state` (the personal alert pass's ledger),
-`personal_notify_alert_told` and `personal_notify_queue`, each with the row-level security pair;
+`personal_notify_alert_told`, `personal_notify_alert_announced`, `personal_notify_queue` and
+`personal_notify_org_state`, each with the row-level security pair, and the one-row
+`personal_notify_cursor`;
 person×organization and person×group cells, items and told rows reference the membership and go
 when the person leaves the organization. It adds `alert_events.recorded_at` (NULL for every event
-written before the upgrade, `now()` for new ones) with a partial index: the personal pass reads
-only events recorded in the last 24 hours, so the history is never announced. The installation
+written before the upgrade, `now()` for new ones), a catalogue-only change: the personal pass
+reads only events recorded in the last 24 hours (and, after its first tick, only those recorded
+since its cursor), so the history is never announced. 00157 builds the two partial indexes on
+`alert_events.recorded_at` with `CREATE INDEX CONCURRENTLY` outside a transaction (`-- +goose
+NO TRANSACTION`, the first such migration): it reads `alert_events` once without holding alert
+writes; a failed attempt leaves an invalid index that the next start drops and builds again. The installation
 defaults are not in the migration (a restore would collide with them) but written at manager
 start where missing: in app and push on for run requests, devices and critical alerts,
 everything else off, e-mail off throughout; a cell without a row resolves to the same built-in
