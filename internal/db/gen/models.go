@@ -959,6 +959,25 @@ type PersonalNotifyItem struct {
 	ReadAt    pgtype.Timestamptz `json:"read_at"`
 }
 
+type PersonalNotifyMail struct {
+	ID          uuid.UUID          `json:"id"`
+	OrgID       uuid.UUID          `json:"org_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	Event       string             `json:"event"`
+	Summary     bool               `json:"summary"`
+	Count       int32              `json:"count"`
+	Subject     []byte             `json:"subject"`
+	Link        string             `json:"link"`
+	Status      string             `json:"status"`
+	Attempts    int32              `json:"attempts"`
+	DueAt       time.Time          `json:"due_at"`
+	LockedUntil pgtype.Timestamptz `json:"locked_until"`
+	LastError   string             `json:"last_error"`
+	MailSubject string             `json:"mail_subject"`
+	CreatedAt   time.Time          `json:"created_at"`
+	FinishedAt  pgtype.Timestamptz `json:"finished_at"`
+}
+
 type PersonalNotifyOrgState struct {
 	OrgID              uuid.UUID          `json:"org_id"`
 	DevicesAnnouncedAt pgtype.Timestamptz `json:"devices_announced_at"`
