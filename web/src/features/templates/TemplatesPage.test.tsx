@@ -199,6 +199,26 @@ describe('TemplatesPage', () => {
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
   });
 
+  it('starts a dry run from the row menu on the dry-run route', async () => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    const started = { jobs: [{ id: 'job-9', zone_id: 'z1', kind: 'run', status: 'queued', run_group_id: 'rg1', trigger: 'manual', created_at: '' }] };
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/job-templates': { templates: [template()] },
+      'GET /api/v1/orgs/acme/playbooks': { playbooks: [playbookRow] },
+      'GET /api/v1/orgs/acme/inventory/groups': { groups: [] },
+      'GET /api/v1/orgs/acme/credentials': { credentials: [] },
+      'POST /api/v1/orgs/acme/job-templates/t1/run': () => (posts.push('run'), started),
+      'POST /api/v1/orgs/acme/job-templates/t1/dry-run': () => (posts.push('dry-run'), started),
+    });
+    renderPage();
+    await chooseRowAction(user, 'deploy-site', 'Run');
+    await pressStart(await findRunStart('deploy-site'), true);
+    expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+    expect(posts).toEqual(['dry-run']);
+  });
+
   it('asks before running a template that has follow-ups, and sends none when unchanged', async () => {
     const user = userEvent.setup();
     let posted: unknown = 'none';

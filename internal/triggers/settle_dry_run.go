@@ -2,7 +2,9 @@ package triggers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"runtime/debug"
 
 	"github.com/google/uuid"
 
@@ -42,8 +44,21 @@ func (s *Service) DryRunPending(ctx context.Context, orgID, id, actor uuid.UUID,
 	return started, startErr
 }
 
-// dryRun enqueues the check-mode run of the locked collected run r.
-func (s *Service) dryRun(ctx context.Context, r DueRun, actor uuid.UUID, diff bool) ([]jobs.Job, error) {
+// errDryRunPanicked is what a dry run answers when its start panicked;
+// the detail goes to the manager log, never to the caller.
+var errDryRunPanicked = errors.New("starting the dry run failed (see the manager log)")
+
+// dryRun enqueues the check-mode run of the locked collected run r. A
+// panic is recovered as fire recovers one: logged with its stack, answered
+// as an error, the collected run left as it was.
+func (s *Service) dryRun(ctx context.Context, r DueRun, actor uuid.UUID, diff bool) (started []jobs.Job, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			s.d.Log.ErrorContext(context.WithoutCancel(ctx), "starting a dry run of a collected webhook run panicked", "trigger", r.Trigger.ID, "org", r.Trigger.OrgID,
+				"panic", rec, "stack", string(debug.Stack()))
+			started, err = nil, errDryRunPanicked
+		}
+	}()
 	t := r.Trigger
 	if !t.Enabled {
 		return nil, fmt.Errorf("%w: the trigger is disabled", ErrNoDryRun)

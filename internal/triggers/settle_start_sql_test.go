@@ -454,3 +454,24 @@ func TestSettleDryRunLeavesTheCollectedRunWaiting(t *testing.T) {
 		t.Fatalf("%d runs, want no more after the refusals", n)
 	}
 }
+
+// TestSettleDryRunRecoversFromAPanic (fix round 1): a panic while the dry
+// run is enqueued is recovered like a real start's (fire): the caller gets
+// an error, and the collected run keeps waiting.
+func TestSettleDryRunRecoversFromAPanic(t *testing.T) {
+	w := newSettleWorld(t, "settle-dry-panic")
+	c := w.create(t, 600, nil)
+	w.deliver(t, c, "v1")
+	w.runs.onEnqueue = func() { panic("enqueue exploded") }
+	started, err := w.svc.DryRunPending(w.scoped, w.org, c.Trigger.ID, uuid.Must(uuid.NewV7()), true)
+	if err == nil || len(started) != 0 {
+		t.Fatalf("DryRunPending after a panic = %v, %v; want an error", started, err)
+	}
+	if strings.Contains(err.Error(), "enqueue exploded") {
+		t.Fatalf("error %q leaks the panic value", err)
+	}
+	w.runs.onEnqueue = nil
+	if p := w.pending(t, c.Trigger.ID); p == nil || p.Deliveries != 1 {
+		t.Fatalf("pending after the panic = %+v, want it still waiting", p)
+	}
+}
