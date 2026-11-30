@@ -145,7 +145,7 @@ func webhookOverrides(ov templates.Overrides) *jobs.RunOverrides {
 	if ov.Empty() {
 		return nil
 	}
-	return &jobs.RunOverrides{Limit: ov.Limit, ExtraVars: ov.ExtraVars, Untrusted: true}
+	return &jobs.RunOverrides{Limit: ov.Limit, ExtraVars: ov.ExtraVars, Untrusted: true, UntrustedSource: jobs.UntrustedFromWebhook}
 }
 
 // collect joins d to t's pending run instead of starting one.

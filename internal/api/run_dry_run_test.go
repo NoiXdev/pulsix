@@ -319,3 +319,40 @@ func TestTriggerPendingDryRun(t *testing.T) {
 		t.Fatalf("repo sync dry run: status %d %s", resp.StatusCode, mustReadBody(t, resp))
 	}
 }
+
+// TestTriggerDryRunClaimsKeywordValuesAsTheRealRunDoes (fix round 1,
+// finding 2): a trigger mapping onto a playbook keyword (environment) is
+// a webhook value. Its collected run's dry run is a manual run, yet the
+// claim judges the values by where they came from: the worker gets the
+// check-mode job with the value inert, as the real run would.
+func TestTriggerDryRunClaimsKeywordValuesAsTheRealRunDoes(t *testing.T) {
+	f := newRunFixture(t, "trig-dry-run-keyword")
+	tr := f.createTrigger(t, func(in *triggers.Input) {
+		in.SettleSeconds = 600
+		in.Mapping = triggers.Mapping{ExtraVars: map[string]string{"environment": "$.env"}}
+	})
+	body := []byte(`{"env":"staging"}`)
+	if resp := hook(t, tr.URL, body, signedHeaders(tr, body)); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("hook: %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	dry := startJobs(t, f.operatorC, f.triggersURL()+"/"+tr.Trigger.ID.String()+"/pending/dry-run", nil)
+	if len(dry) != 1 || !isDryRun(dry[0]) || dry[0].Trigger != "manual" {
+		t.Fatalf("dry run = %+v", dry)
+	}
+	worker := uuid.Must(uuid.NewV7())
+	if _, err := f.s.DB.Pool().Exec(context.Background(),
+		`INSERT INTO workers (id, org_id, zone_id, name, cert_serial) VALUES ($1, $2, $3, $4, $5)`,
+		worker, f.orgID, f.zoneA, "w-keyword", "serial-"+worker.String()); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := f.s.Queue.ClaimFor(context.Background(), worker, f.orgID, []uuid.UUID{f.zoneA}, "v1", jobs.ClaimCaps{SupportsCheckMode: true})
+	if err != nil || claim == nil {
+		t.Fatalf("claim = %+v, %v; want the dry run claimed", claim, err)
+	}
+	if claim.Job.GetId() != dry[0].ID || !claim.Job.GetCheck() {
+		t.Fatalf("claimed %s check %v, want the dry run %s", claim.Job.GetId(), claim.Job.GetCheck(), dry[0].ID)
+	}
+	if v := claim.Job.GetExtraVars()["environment"]; v != `{"__ansible_unsafe":"staging"}` {
+		t.Fatalf("claimed environment = %s, want the collected value, inert", v)
+	}
+}

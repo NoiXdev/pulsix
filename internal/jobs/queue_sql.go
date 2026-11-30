@@ -680,7 +680,7 @@ func (q *SQLQueue) buildPayload(ctx context.Context, job Job, out *workerpb.Job)
 		// the template's own values included — would make it fall back to
 		// YAML and drop them (final re-review New Breakage 1).
 		if ov.varsUntrusted() {
-			if err := checkWireMarkers(wireRaw, job.Trigger); err != nil {
+			if err := checkWireMarkers(wireRaw, ov.untrustedOrigin(job.Trigger)); err != nil {
 				return err
 			}
 		}

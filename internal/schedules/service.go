@@ -551,8 +551,15 @@ func (s *Service) revealOverrides(ctx context.Context, sch Schedule) (*jobs.RunO
 	if err != nil {
 		return nil, fmt.Errorf("reveal overrides: %w", err)
 	}
-	return &jobs.RunOverrides{Limit: revealed.Limit, ExtraVars: revealed.ExtraVars,
-		UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars}, nil
+	out := &jobs.RunOverrides{Limit: revealed.Limit, ExtraVars: revealed.ExtraVars,
+		UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars}
+	if out.UntrustedLimit || out.UntrustedVars {
+		// An approved schedule request set them (spec 2026-11-25 C); the
+		// claim judges them as such whatever the job's trigger (a dry run
+		// is a manual run, backlog 2.150).
+		out.UntrustedSource = jobs.UntrustedFromScheduleRequest
+	}
+	return out, nil
 }
 
 // occurrenceKey names one due occurrence of a schedule — the schedule and

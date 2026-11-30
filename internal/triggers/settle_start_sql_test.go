@@ -413,7 +413,7 @@ func TestSettleDryRunLeavesTheCollectedRunWaiting(t *testing.T) {
 	if r.Trigger != jobs.TriggerManual || r.TriggerRef != nil || r.Actor == nil || *r.Actor != person || r.IdempotencyKey != "" {
 		t.Fatalf("dry run request = %+v, want a manual run as the person", r)
 	}
-	if ov := r.Overrides; ov == nil || !ov.Check || ov.Diff || !ov.Untrusted || ov.ExtraVars["release"] != "v1" {
+	if ov := r.Overrides; ov == nil || !ov.Check || ov.Diff || !ov.Untrusted || ov.UntrustedSource != jobs.UntrustedFromWebhook || ov.ExtraVars["release"] != "v1" {
 		t.Fatalf("dry run overrides = %+v, want check mode with the collected, untrusted values", ov)
 	}
 	if p := w.pending(t, c.Trigger.ID); p == nil || p.ID != before.ID || p.Deliveries != 1 {
@@ -427,7 +427,7 @@ func TestSettleDryRunLeavesTheCollectedRunWaiting(t *testing.T) {
 	}
 	w.clock.Add(time.Hour)
 	w.tick(t)
-	if runs := w.started(); len(runs) != 2 || runs[1].Overrides.Check || runs[1].Trigger != jobs.TriggerWebhook {
+	if runs := w.started(); len(runs) != 2 || runs[1].Overrides.Check || runs[1].Trigger != jobs.TriggerWebhook || runs[1].Overrides.UntrustedSource != jobs.UntrustedFromWebhook {
 		t.Fatalf("runs after the collected run's time = %+v, want the real run", runs)
 	}
 	if _, err := w.svc.DryRunPending(w.scoped, w.org, c.Trigger.ID, person, true); !errors.Is(err, triggers.ErrNothingPending) {

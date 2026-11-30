@@ -1532,7 +1532,13 @@ worker never gets one. **Skew:** a manager older than this release answers every
 404 or 405, whatever release it is, so a dry run sent to it fails and never runs for real. (A
 `check_mode` field on the real routes would not be safe: before v0.1.0-rc.6 the retry route read
 no body at all and would have retried for real.) An older SPA (a tab opened before the upgrade)
-starts runs without asking, as before.
+starts runs without asking, as before. A run's sealed overrides gain `untrusted_source` (webhook,
+schedule request or run request), set when untrusted values are enqueued; the claim judges those
+values by it instead of by the job's trigger, so a trigger's dry run (a manual run) is held to
+exactly the webhook's rules. A job enqueued by an older manager has no source and is judged by its
+trigger as before; an older manager claiming a job with the field ignores it and judges by the
+trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
+runs).
 
 ## Behaviour changes to check after an upgrade
 

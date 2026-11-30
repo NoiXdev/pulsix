@@ -38,6 +38,12 @@ type RunOverrides struct {
 	// schedule stays trusted. Untrusted marks both.
 	UntrustedVars  bool `json:"untrusted_vars,omitempty"`
 	UntrustedLimit bool `json:"untrusted_limit,omitempty"`
+	// UntrustedSource says where the untrusted values came from
+	// (UntrustedFrom*), sealed with them: the claim judges them by it, not
+	// by the job's trigger, so a dry run of a webhook's collected values (a
+	// manual run) is held to exactly the webhook's rules (backlog 2.150).
+	// Empty in older payloads: the trigger decides, as before.
+	UntrustedSource string `json:"untrusted_source,omitempty"`
 	// Check runs the play in Ansible's check mode (a playbook dry run, spec
 	// 2026-11-22 §1); Diff, Tags and Playbook belong to such a run. Diff
 	// asks for --diff, Tags for --tags. Playbook is an editor playbook's

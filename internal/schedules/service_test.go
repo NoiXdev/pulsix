@@ -379,6 +379,20 @@ func TestDryRunNowIsAManualCheckRunAndRecordsNoRun(t *testing.T) {
 	if runs, _ := w.svc.Runs(ctx, w.org, s.ID, 10); len(runs) != 0 {
 		t.Fatalf("runs = %+v, want none recorded for a dry run", runs)
 	}
+	if ov.UntrustedSource != "" {
+		t.Fatalf("a person's schedule values marked from %q", ov.UntrustedSource)
+	}
+	// An approved schedule request's values (spec 2026-11-25 C) stay a
+	// schedule request's in the dry run, a manual run (fix round 1).
+	stored := w.store.byID[s.ID]
+	stored.UntrustedExtraVars = true
+	w.store.byID[s.ID] = stored
+	if _, err := w.svc.DryRunNow(ctx, w.org, s.ID, w.actor, true); err != nil {
+		t.Fatal(err)
+	}
+	if ov := w.runs.requests[1].Overrides; !ov.UntrustedVars || ov.UntrustedSource != jobs.UntrustedFromScheduleRequest {
+		t.Fatalf("assistant's schedule values in a dry run = %+v", ov)
+	}
 
 	plain, err := w.svc.Create(ctx, w.org, w.actor, func() schedules.Input { in := validInput(w.templateID); in.Name = "plain"; return in }())
 	if err != nil {
@@ -387,7 +401,7 @@ func TestDryRunNowIsAManualCheckRunAndRecordsNoRun(t *testing.T) {
 	if _, err := w.svc.DryRunNow(ctx, w.org, plain.ID, w.actor, true); err != nil {
 		t.Fatal(err)
 	}
-	if ov := w.runs.requests[1].Overrides; ov == nil || !ov.Check || !ov.Diff || ov.Limit != nil || len(ov.ExtraVars) != 0 {
+	if ov := w.runs.requests[2].Overrides; ov == nil || !ov.Check || !ov.Diff || ov.Limit != nil || len(ov.ExtraVars) != 0 {
 		t.Fatalf("overrides without schedule values = %+v", ov)
 	}
 	if _, err := w.svc.DryRunNow(ctx, w.org, uuid.Must(uuid.NewV7()), w.actor, true); !errors.Is(err, schedules.ErrNotFound) {

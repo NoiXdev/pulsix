@@ -159,6 +159,9 @@ func (r *Resolver) runOverrides(ctx context.Context, orgID uuid.UUID, req Reques
 		return nil, nil, err
 	}
 	out := &jobs.RunOverrides{Check: ov.Check, Diff: ov.Diff, ExtraVars: maps.Clone(ov.ExtraVars), Untrusted: len(ov.ExtraVars) > 0}
+	if out.Untrusted {
+		out.UntrustedSource = jobs.UntrustedFromRunRequest
+	}
 	hosts, err := r.runTargets(ctx, orgID, req)
 	if err != nil {
 		return nil, nil, err

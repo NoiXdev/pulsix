@@ -378,7 +378,7 @@ func TestCheckUntrustedRefusesReservedNamesAndNamesItsSource(t *testing.T) {
 	if err := deep.checkUntrusted(TriggerManual); err == nil || !strings.Contains(err.Error(), "run request value") {
 		t.Fatalf("reserved key from a run request = %v", err)
 	}
-	if err := checkWireMarkers(json.RawMessage(`{"cfg":{"__ansible_unsafe":1}}`), TriggerManual); err == nil || !strings.Contains(err.Error(), "run request values") {
+	if err := checkWireMarkers(json.RawMessage(`{"cfg":{"__ansible_unsafe":1}}`), UntrustedFromRunRequest); err == nil || !strings.Contains(err.Error(), "run request values") {
 		t.Fatalf("wire markers of a run request = %v", err)
 	}
 	// An assistant's schedule (an approved schedule request, spec
@@ -416,5 +416,50 @@ func TestUntrustedPartsAreCheckedApart(t *testing.T) {
 	}
 	if !varsOnly.varsUntrusted() || varsOnly.limitUntrusted() || !limitOnly.limitUntrusted() || limitOnly.varsUntrusted() {
 		t.Fatal("the parts' marks are mixed up")
+	}
+}
+
+// TestUntrustedValuesAreJudgedByTheirRecordedSource (backlog 2.150 fix
+// round 1): the sealed overrides say where untrusted values came from,
+// and the claim judges them by that, not by the job's trigger. A
+// trigger's dry run is a manual run, yet its collected values are a
+// webhook's: they may set a playbook keyword exactly as the real run may,
+// and nothing more. A payload without the source (an older manager's)
+// falls back to the trigger.
+func TestUntrustedValuesAreJudgedByTheirRecordedSource(t *testing.T) {
+	kw := &RunOverrides{Untrusted: true, UntrustedSource: UntrustedFromWebhook, ExtraVars: map[string]any{"environment": "x"}}
+	if err := kw.checkUntrusted(TriggerManual); err != nil {
+		t.Fatalf("a webhook's keyword value in a manual (dry) run = %v", err)
+	}
+	reserved := &RunOverrides{Untrusted: true, UntrustedSource: UntrustedFromWebhook, ExtraVars: map[string]any{"ansible_python_interpreter": "x"}}
+	if err := reserved.checkUntrusted(TriggerManual); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "webhook value") {
+		t.Fatalf("a webhook's reserved name in a manual run = %v, want refused as a webhook value", err)
+	}
+	// The recorded source wins both ways: a run request's value is held to
+	// the keywords even on a webhook-triggered job.
+	req := &RunOverrides{Untrusted: true, UntrustedSource: UntrustedFromRunRequest, ExtraVars: map[string]any{"environment": "x"}}
+	if err := req.checkUntrusted(TriggerWebhook); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "run request value") {
+		t.Fatalf("a run request's keyword on a webhook job = %v", err)
+	}
+	sched := &RunOverrides{UntrustedVars: true, UntrustedSource: UntrustedFromScheduleRequest, ExtraVars: map[string]any{"tags": "x"}}
+	if err := sched.checkUntrusted(TriggerManual); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "schedule request value") {
+		t.Fatalf("a schedule request's keyword in a manual (dry) run = %v", err)
+	}
+	if err := checkWireMarkers(json.RawMessage(`{"cfg":{"__ansible_unsafe":1}}`), kw.untrustedOrigin(TriggerManual)); err == nil || !strings.Contains(err.Error(), "webhook values") {
+		t.Fatalf("wire markers of a webhook's dry run = %v", err)
+	}
+	// No recorded source: the trigger decides, as before.
+	legacy := &RunOverrides{Untrusted: true, ExtraVars: map[string]any{"environment": "x"}}
+	if err := legacy.checkUntrusted(TriggerWebhook); err != nil {
+		t.Fatalf("legacy webhook payload = %v", err)
+	}
+	if err := legacy.checkUntrusted(TriggerManual); err == nil {
+		t.Fatal("legacy manual payload with a keyword passed")
+	}
+	// An unknown source (a newer manager's) is not trusted to loosen
+	// anything: the strictest rules apply.
+	odd := &RunOverrides{Untrusted: true, UntrustedSource: "future", ExtraVars: map[string]any{"environment": "x"}}
+	if err := odd.checkUntrusted(TriggerWebhook); err == nil {
+		t.Fatal("an unknown source loosened the rules")
 	}
 }
