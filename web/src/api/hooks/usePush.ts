@@ -7,16 +7,19 @@ export type PushBrowser = components['schemas']['PushBrowserDTO'];
 export type PushTestResult = components['schemas']['PushTestOutputBody'];
 export type PersonalPush = components['schemas']['PersonalPushDTO'];
 export type RegisterPushBrowser = components['schemas']['RegisterPushBrowserBody'];
+export type ConfirmPushBrowser = components['schemas']['ConfirmPushBrowserBody'];
 
 const pushKey = ['push'] as const;
 
 /** usePushStatus is the person's push card (backlog 4.44c): whether push
- * is on for the installation, its key, whether the push services were
- * reachable at the latest attempt, and the person's browsers. */
-export function usePushStatus() {
+ * is on for the installation, its key, whether the latest attempt for one
+ * of the person's browsers could not reach its push service, and the
+ * browsers. */
+export function usePushStatus(opts: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...pushKey, 'status'],
     queryFn: () => unwrap(api.GET('/api/v1/auth/me/push')),
+    enabled: opts.enabled ?? true,
   });
 }
 
@@ -38,11 +41,12 @@ export function useRegisterPushBrowser() {
 }
 
 /** useConfirmPushBrowser tells the server which push subscription this
- * browser holds, so it follows the current session (R6). */
+ * browser holds, with its keys as proof, so it follows the current
+ * session (R6, fix round 1, F5). */
 export function useConfirmPushBrowser() {
   const set = useSetStatus();
   return useMutation({
-    mutationFn: (endpoint: string) => unwrap(api.POST('/api/v1/auth/me/push/browsers/confirm', { body: { endpoint } })),
+    mutationFn: (body: ConfirmPushBrowser) => unwrap(api.POST('/api/v1/auth/me/push/browsers/confirm', { body })),
     onSuccess: set,
   });
 }

@@ -82,7 +82,11 @@ describe('PushCard', () => {
     expect(await screen.findByText('On for this browser')).toBeInTheDocument();
     expect(screen.getByText(/need HTTPS/)).toBeInTheDocument();
     await waitFor(() =>
-      expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/auth/me/push/browsers/confirm', body: { endpoint: 'https://push.example.test/here' } }),
+      expect(calls).toContainEqual({
+        method: 'POST',
+        path: '/api/v1/auth/me/push/browsers/confirm',
+        body: { endpoint: 'https://push.example.test/here', p256dh: 'cDI1NmRo', auth: 'YXV0aA' },
+      }),
     );
   });
 

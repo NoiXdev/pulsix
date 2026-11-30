@@ -32,6 +32,7 @@ export const enPush = {
   testSent: (n: number) => (n === 1 ? 'Test notification sent to 1 browser' : `Test notification sent to ${n} browsers`),
   testRemoved: (n: number) =>
     n === 1 ? '1 browser no longer takes notifications and was removed' : `${n} browsers no longer take notifications and were removed`,
+  tooOften: 'Too many attempts. Try again in a minute.',
   testFailed: 'The test notification could not be delivered',
   log: {
     title: 'Recent browser notifications',

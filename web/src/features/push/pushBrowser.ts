@@ -90,13 +90,24 @@ async function registration(): Promise<ServiceWorkerRegistration> {
   return reg;
 }
 
-/** current is this browser's subscription, if it has one; it never
- * registers the worker or asks for anything. */
-export async function current(): Promise<PushSubscription | null> {
+async function currentRaw(): Promise<PushSubscription | null> {
   if (!('serviceWorker' in navigator)) return null;
   const reg = await navigator.serviceWorker.getRegistration(WORKER_SCOPE);
   if (!reg) return null;
   return reg.pushManager.getSubscription();
+}
+
+function toJSON(sub: PushSubscription): BrowserSubscription {
+  return { endpoint: sub.endpoint, p256dh: toBase64url(sub.getKey('p256dh')), auth: toBase64url(sub.getKey('auth')) };
+}
+
+/** current is this browser's subscription with its keys, if it has one;
+ * it never registers the worker or asks for anything. The keys prove to
+ * the server that this browser holds the subscription (4.44c fix round 1,
+ * F5). */
+export async function current(): Promise<BrowserSubscription | null> {
+  const sub = await currentRaw();
+  return sub ? toJSON(sub) : null;
 }
 
 /** subscribe asks for the browser's permission and subscribes it with the
@@ -113,13 +124,13 @@ export async function subscribe(publicKey: string): Promise<BrowserSubscription 
     sub = null;
   }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  return { endpoint: sub.endpoint, p256dh: toBase64url(sub.getKey('p256dh')), auth: toBase64url(sub.getKey('auth')) };
+  return toJSON(sub);
 }
 
 /** forget unsubscribes this browser locally, best effort. */
 export async function forget(): Promise<void> {
   try {
-    const sub = await current();
+    const sub = await currentRaw();
     await sub?.unsubscribe();
   } catch {
     /* the server forgets it either way */

@@ -36,6 +36,7 @@ export const dePush: Messages['push'] = {
     n === 1
       ? '1 Browser nimmt keine Benachrichtigungen mehr an und wurde entfernt'
       : `${n} Browser nehmen keine Benachrichtigungen mehr an und wurden entfernt`,
+  tooOften: 'Zu viele Versuche. Versuche es in einer Minute noch einmal.',
   testFailed: 'Die Testbenachrichtigung konnte nicht zugestellt werden',
   log: {
     title: 'Letzte Browser-Benachrichtigungen',

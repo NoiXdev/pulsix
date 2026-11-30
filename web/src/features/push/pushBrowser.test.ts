@@ -17,7 +17,7 @@ function fakeBrowser(opts: { permission?: NotificationPermission; ask?: Notifica
   };
   const pushManager = {
     getSubscription: vi.fn(async () => (opts.existing ? subscription : null)),
-    subscribe: vi.fn(async (o: { applicationServerKey: Uint8Array }) => {
+    subscribe: vi.fn(async (o: { applicationServerKey: Uint8Array; userVisibleOnly?: boolean }) => {
       subscription.options.applicationServerKey = o.applicationServerKey.buffer as ArrayBuffer;
       return subscription;
     }),
@@ -68,7 +68,7 @@ describe('pushBrowser', () => {
 
   it('finds the current subscription without registering anything', async () => {
     const b = fakeBrowser({ existing: true });
-    expect((await browser.current())?.endpoint).toBe('https://push.example.test/abc');
+    expect(await browser.current()).toEqual({ endpoint: 'https://push.example.test/abc', p256dh: 'cDI1NmRo', auth: 'YXV0aC1zZWNyZXQtMTZieQ' });
     expect(b.serviceWorker.getRegistration).toHaveBeenCalledWith('/push-worker/');
     expect(b.serviceWorker.register).not.toHaveBeenCalled();
   });

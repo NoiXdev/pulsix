@@ -11,6 +11,7 @@ import {
   useTestPush,
   type PushBrowser,
 } from '../../api/hooks/usePush.ts';
+import { ApiError } from '../../api/client.ts';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
 import * as browser from './pushBrowser.ts';
@@ -25,6 +26,11 @@ import * as browser from './pushBrowser.ts';
  * that cannot reach the push services. While push is off for the
  * installation the card is not shown.
  */
+/** isRateLimited reports a 429 from the API (fix round 1, F2). */
+function isRateLimited(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 429;
+}
+
 export function PushCard() {
   const t = useT();
   const p = t.push;
@@ -39,10 +45,11 @@ export function PushCard() {
   const [problem, setProblem] = useState<string | null>(null);
   const why = browser.unsupported();
   const enabled = status.data?.enabled === true;
-  const confirmEndpoint = confirm.mutate;
+  const confirmBrowser = confirm.mutate;
 
-  // Which subscription this browser holds; the server binds it to this
-  // session (R6), so "this browser" is right after a new sign-in.
+  // Which subscription this browser holds; with its keys the server binds
+  // it to this session (R6, fix round 1, F5), so "this browser" is right
+  // after a new sign-in.
   useEffect(() => {
     if (!enabled || why) return;
     let gone = false;
@@ -51,13 +58,13 @@ export function PushCard() {
       .then((sub) => {
         if (gone) return;
         setLocal(sub?.endpoint ?? null);
-        if (sub) confirmEndpoint(sub.endpoint);
+        if (sub) confirmBrowser(sub);
       })
       .catch(() => !gone && setLocal(null));
     return () => {
       gone = true;
     };
-  }, [enabled, why, confirmEndpoint]);
+  }, [enabled, why, confirmBrowser]);
 
   if (!status.data || !enabled) return null;
   const list = status.data.browsers ?? [];
@@ -74,8 +81,8 @@ export function PushCard() {
       }
       await register.mutateAsync(sub);
       setLocal(sub.endpoint);
-    } catch {
-      setProblem(p.failed);
+    } catch (e) {
+      setProblem(isRateLimited(e) ? p.tooOften : p.failed);
     }
   }
 
@@ -102,7 +109,7 @@ export function PushCard() {
         if (r.removed > 0) toast.show(p.testRemoved(r.removed));
         if (r.failed > 0) toast.show(p.testFailed, 'destructive');
       },
-      onError: () => toast.show(p.testFailed, 'destructive'),
+      onError: (e) => toast.show(isRateLimited(e) ? p.tooOften : p.testFailed, 'destructive'),
     });
   }
 

@@ -5803,7 +5803,11 @@ export interface components {
              * @example https://example.com/schemas/ConfirmPushBrowserBody.json
              */
             readonly $schema?: string;
+            /** @description keys.auth, base64url */
+            auth: string;
             endpoint: string;
+            /** @description keys.p256dh, base64url */
+            p256dh: string;
         };
         Connection: {
             bastion_source: string;
@@ -9299,6 +9303,8 @@ export interface components {
             system: string;
             /** @description Turned on, or last confirmed, by the session making this request */
             this_session: boolean;
+            /** @description The latest attempt for this browser could not reach its push service */
+            unreachable: boolean;
         };
         PushStatusOutputBody: {
             /**
@@ -9312,7 +9318,7 @@ export interface components {
             enabled: boolean;
             /** @description The installation's push key (base64url), the browser's applicationServerKey */
             public_key?: string;
-            /** @description The latest attempt could not reach a browser's push service */
+            /** @description The latest attempt for one of the person's browsers could not reach its push service */
             unreachable: boolean;
         };
         PushTestOutputBody: {

@@ -9,13 +9,20 @@
  */
 'use strict';
 
-/** Only pages of this origin are opened; anything else opens the app. */
+/**
+ * Only a page of this origin is opened: the URL is resolved against the
+ * origin and refused unless its origin is the same, so "//elsewhere",
+ * "/\\elsewhere", another host and "javascript:" all open the app instead
+ * (backlog 4.44c fix round 1, F3).
+ */
 function samePage(raw) {
+  const home = self.location.origin + '/';
+  if (typeof raw !== 'string') return home;
   try {
     const u = new URL(raw, self.location.origin);
-    return u.pathname + u.search + u.hash;
+    return u.origin === self.location.origin ? u.href : home;
   } catch {
-    return '/';
+    return home;
   }
 }
 
@@ -40,7 +47,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = samePage((event.notification.data && event.notification.data.url) || '/');
   // The worker controls no page, so it cannot steer an open tab; it opens
   // the page in a new one.
   event.waitUntil(self.clients.openWindow(url));
