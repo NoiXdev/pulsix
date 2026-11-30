@@ -77,11 +77,22 @@ cat > "$work/bin/xcrun" <<'FAKE'
 #!/bin/sh
 set -eu
 echo "xcrun $*" >> "$FAKE_LOG"
-[ "$1 $2" = "notarytool submit" ] || exit 2
-cp "$3" "$FAKE_SUBMITTED"
-status="${FAKE_NOTARY_STATUS:-Accepted}"
-printf '{"id":"0000-1111","message":"Processing complete","status":"%s"}\n' "$status"
-[ "$status" = Accepted ]
+case "$1 $2" in
+"notarytool submit")
+	cp "$3" "$FAKE_SUBMITTED"
+	if [ -n "${FAKE_NOTARY_GARBAGE:-}" ]; then
+		echo "Error: HTTP status code: 401. Unable to authenticate."
+		exit 1
+	fi
+	status="${FAKE_NOTARY_STATUS:-Accepted}"
+	printf '{"id":"0000-1111","message":"Processing complete","status":"%s"}\n' "$status"
+	[ "$status" = Accepted ]
+	;;
+"notarytool log")
+	echo "fake notary log for $3"
+	;;
+*) exit 2 ;;
+esac
 FAKE
 
 chmod +x "$work/bin/"*
@@ -115,7 +126,7 @@ setup() {
 	echo "fake key" > "$work/key.p8"
 	export APPLE_API_KEY="$work/key.p8" APPLE_API_KEY_ID=KEYID APPLE_API_ISSUER=ISSUER
 	export FAKE_IDENTITIES="$one_identity"
-	unset MACOS_SIGN_IDENTITY FAKE_NO_RUNTIME FAKE_NOTARY_STATUS FAKE_AUTHORITY
+	unset MACOS_SIGN_IDENTITY FAKE_NO_RUNTIME FAKE_NOTARY_STATUS FAKE_NOTARY_GARBAGE FAKE_AUTHORITY
 }
 
 dist_pair() { # <name> <binary-bytes>
@@ -177,7 +188,7 @@ grep -Fxq "codesign --force --options runtime --timestamp --sign 0123456789ABCDE
 	bad "did not sign $arm with hardened runtime, timestamp and the identity's hash: $(cat "$FAKE_LOG")"
 if grep -q "$linux" "$FAKE_LOG"; then bad "passed the linux binary to a tool"; fi
 [ "$(grep -c '^xcrun notarytool submit' "$FAKE_LOG")" -eq 1 ] || bad "expected one notarization submission"
-grep -Eq "^xcrun notarytool submit .* --key $work/key.p8 --key-id KEYID --issuer ISSUER --wait --output-format json\$" "$FAKE_LOG" ||
+grep -Eq "^xcrun notarytool submit .* --key $work/key.p8 --key-id KEYID --issuer ISSUER --wait --timeout 45m --output-format json\$" "$FAKE_LOG" ||
 	bad "notarytool was not called with the API key and --wait: $(cat "$FAKE_LOG")"
 # The submission holds exactly the signed darwin binaries.
 for name in "$arm" "$intel"; do
@@ -332,10 +343,35 @@ dist_pair "$arm" "arm payload"
 sum_before="$(cat "$work/dist/$arm.sha256")"
 run_script
 want_fail
-case "$out" in *"notarytool log"*) ;; *) bad "message does not say how to read the notary log: $out" ;; esac
 # The checksum still names the unsigned bytes: a half-done run is rejected
 # by every consumer that verifies it.
 [ "$(cat "$work/dist/$arm.sha256")" = "$sum_before" ] || bad "rewrote the checksum after a rejected notarization"
+# Apple's log says why; it is printed, read with the same key.
+case "$out" in *"fake notary log for 0000-1111"*) ;; *) bad "did not print the notary log: $out" ;; esac
+grep -Fxq "xcrun notarytool log 0000-1111 --key $work/key.p8 --key-id KEYID --issuer ISSUER" "$FAKE_LOG" ||
+	bad "did not fetch the log with the API key: $(cat "$FAKE_LOG")"
+
+# --wait gave up (--timeout): notarytool exits non-zero with the
+# submission still in progress.
+case_name=notary_timeout
+setup
+export FAKE_NOTARY_STATUS="In Progress"
+dist_pair "$arm" "arm payload"
+run_script
+want_fail
+case "$out" in *"fake notary log for 0000-1111"*) ;; *) bad "did not print the notary log: $out" ;; esac
+case "$out" in *"In Progress"*) ;; *) bad "did not print the submission status: $out" ;; esac
+
+# No JSON at all (an authentication error): fails, and there is no
+# submission whose log could be fetched.
+case_name=notary_error_without_id
+setup
+export FAKE_NOTARY_GARBAGE=1
+dist_pair "$arm" "arm payload"
+run_script
+want_fail
+case "$out" in *"Unable to authenticate"*) ;; *) bad "did not print notarytool's output: $out" ;; esac
+if grep -q '^xcrun notarytool log' "$FAKE_LOG"; then bad "fetched a log without a submission id"; fi
 
 case_name=foreign_darwin_file
 setup

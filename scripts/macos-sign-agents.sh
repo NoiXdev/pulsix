@@ -14,8 +14,9 @@
 #   codesign --force --options runtime --timestamp --sign <identity>
 #     hardened runtime and a secure timestamp, both required by
 #     notarization; no entitlements, the agent needs none.
-#   xcrun notarytool submit --wait, with the App Store Connect API key
-#     all darwin binaries in one zip, one submission per run.
+#   xcrun notarytool submit --wait --timeout 45m, with the App Store
+#     Connect API key: all darwin binaries in one zip, one submission per
+#     run; on failure the submission's notary log is printed.
 #
 # A bare binary cannot carry a stapled ticket: Gatekeeper fetches it from
 # Apple on first launch. Notarization does not change the bytes, so the
@@ -157,15 +158,25 @@ done
 ditto -c -k "$tmp/agents" "$tmp/agents.zip" || die "cannot zip the binaries for notarization"
 
 # --wait can take minutes without output; that is Apple's queue, not a
-# hang. The exit status alone is not trusted: the JSON must say Accepted.
+# hang. --timeout gives up well before the release job's own timeout
+# (60 minutes), so a stuck queue still ends here, with the submission id
+# and its log, instead of in a cancelled job. The exit status alone is
+# not trusted: the JSON must say Accepted.
 echo "macos-sign-agents: notarizing:$names"
 result=0
 xcrun notarytool submit "$tmp/agents.zip" \
 	--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
-	--wait --output-format json > "$tmp/notary.json" || result=$?
+	--wait --timeout 45m --output-format json > "$tmp/notary.json" 2>&1 || result=$?
 if ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"Accepted"' "$tmp/notary.json"; then
 	cat "$tmp/notary.json" >&2
-	die "notarization was not accepted (exit $result); 'xcrun notarytool log <id>' with the same key shows why"
+	id="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z-]*\)".*/\1/p' "$tmp/notary.json" | head -n 1)"
+	if [ -n "$id" ]; then
+		echo "macos-sign-agents: notary log of submission $id:" >&2
+		xcrun notarytool log "$id" \
+			--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" >&2 ||
+			echo "macos-sign-agents: the notary log is not available yet" >&2
+	fi
+	die "notarization was not accepted (exit $result)"
 fi
 
 # Only now: until here each checksum still names the unsigned bytes, so a
