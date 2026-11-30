@@ -66,3 +66,9 @@
 
 ## Fix round 1 (review of 2026-11-30)
 - **R12 (finding 1, coordinator's ruling: keep) A retry's follow-ups keep the original chain's rule set.** A retry is manual and reports under its template's rules (R4), but `RetryFailedInto` copies the original group's `run_follow_ups` with their `root_trigger`, `root_ref` and `path`, so the follow-ups it starts report under the original root's owner (R5): a retried webhook run's follow-ups under the trigger, a retried manual run's under the original root template, a retried scheduled run's under the schedule (as before 2.72). — Why: the same semantics schedule chains already have, and no stored chain context changes. — Cost if wrong: walking `trigger_ref` up to the retry as root later, which changes the schedule case too. The template and trigger hints say so. Pinned by `TestRetryFollowUpsKeepTheOriginalChainsRules`.
+- **Finding 2:** `TestDeepManualChainUsesTheRootTemplate` (depth 2, `path = [root, mid]`, different rules on each; mutation-checked against `path[len-1]`).
+- **Finding 3:** `TestRunNotificationRulesRefuseAnotherOrganizationsChannel` (API, both owners: 400, nothing stored) and `TestSharedTemplateRulesStayInTheirOrganization` (two organizations' projections of one shared definition).
+- **R13 (finding 5) A sample run names one origin.** The base sample is a scheduled run; save-time JSON validation renders run.finished once per origin (`sampleRunOrigins`: scheduled, webhook, manual) with hostile variants. Pinned by `TestSampleRunEventsCarryOneOrigin`.
+- **Finding 6:** the template hint names runs started by an approved run request.
+- **Finding 7:** the editor's strings live in `notifications.ruleEditor` (EN/DE); `schedules.notifications` keeps only the schedule's title and empty text.
+- **Finding 4** (user docs in noix-docs) is the coordinator's.
