@@ -31,7 +31,10 @@ CREATE TABLE rollout_links (
   created_by       uuid REFERENCES users(id) ON DELETE SET NULL,
   created_at       timestamptz NOT NULL DEFAULT now(),
   UNIQUE (org_id, id),
-  FOREIGN KEY (org_id, zone_id) REFERENCES zones (org_id, id) ON DELETE CASCADE
+  -- Not a cascade (fix round 1, finding 6): a zone does not take its links
+  -- (and their devices' waiting state) with it. Nothing deletes a zone
+  -- today but its organization, which removes both.
+  FOREIGN KEY (org_id, zone_id) REFERENCES zones (org_id, id)
 );
 CREATE INDEX rollout_links_org_idx ON rollout_links (org_id, created_at);
 
@@ -61,7 +64,9 @@ CREATE TABLE rollout_devices (
   notified_at timestamptz,
   PRIMARY KEY (org_id, host_id),
   FOREIGN KEY (org_id, host_id) REFERENCES hosts (org_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (org_id, link_id) REFERENCES rollout_links (org_id, id) ON DELETE CASCADE
+  -- Links are never deleted; only the organization removes them, and the
+  -- devices with them through org_id.
+  FOREIGN KEY (org_id, link_id) REFERENCES rollout_links (org_id, id)
 );
 CREATE INDEX rollout_devices_link_idx ON rollout_devices (org_id, link_id);
 CREATE INDEX rollout_devices_waiting_idx ON rollout_devices (org_id, enrolled_at) WHERE approved_at IS NULL;

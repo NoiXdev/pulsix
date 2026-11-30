@@ -485,3 +485,39 @@ func TestSQLWaitingDeviceIsNoProbeVantage(t *testing.T) {
 		t.Fatalf("approved device of a probing link is no vantage: %v", got)
 	}
 }
+
+// TestSQLZoneKeepsItsLinks: a zone does not take its links and their
+// waiting devices with it; deleting it is refused while a link names it,
+// and the organization still removes everything (fix round 1, finding 6).
+func TestSQLZoneKeepsItsLinks(t *testing.T) {
+	w := newWorld(t, "zonefk")
+	l := w.link(t)
+	if _, err := w.enrol(l.ID, "mac"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.d.Pool().Exec(bg, `DELETE FROM zones WHERE id = $1`, w.zone)
+	if !db.IsForeignKeyViolation(err) {
+		t.Fatalf("zone delete = %v, want a foreign key refusal", err)
+	}
+	// Moving the waiting device's host elsewhere leaves its waiting entry.
+	other, err := w.hosts.CreateZone(w.ctx, w.org, "other", "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `UPDATE hosts SET zone_id = $1 WHERE org_id = $2`, other.ID, w.org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `DELETE FROM zones WHERE id = $1`, w.zone); !db.IsForeignKeyViolation(err) {
+		t.Fatalf("zone delete without hosts = %v, want a foreign key refusal", err)
+	}
+	if waiting, _ := w.svc.ListWaiting(w.ctx, w.org); len(waiting) != 1 {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	if _, err := w.d.Pool().Exec(bg, `DELETE FROM organizations WHERE id = $1`, w.org); err != nil {
+		t.Fatalf("organization delete = %v", err)
+	}
+	var n int
+	if err := w.d.Pool().QueryRow(bg, `SELECT count(*) FROM rollout_links WHERE org_id = $1`, w.org).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("links left = %d, %v", n, err)
+	}
+}
