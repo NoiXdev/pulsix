@@ -104,6 +104,40 @@ describe('PushCard', () => {
     );
   });
 
+  it('subscribes afresh when the server holds the endpoint with other keys (409)', async () => {
+    const user = userEvent.setup();
+    const first = fakeBrowser(false);
+    let n = 0;
+    const fresh = { ...first, endpoint: 'https://push.example.test/fresh', unsubscribe: vi.fn(async () => true) };
+    first.unsubscribe.mockImplementation(async () => {
+      n++;
+      return true;
+    });
+    // After the old subscription is dropped, the browser hands out a new one.
+    const reg = await navigator.serviceWorker.getRegistration('/push-worker/');
+    const pm = (reg as unknown as { pushManager: { getSubscription: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn> } }).pushManager;
+    pm.getSubscription.mockImplementation(async () => (n === 0 ? first : null));
+    pm.subscribe.mockImplementation(async () => (n === 0 ? first : fresh));
+    const posted: unknown[] = [];
+    setup(status({ browsers: [] }), {
+      'POST /api/v1/auth/me/push/browsers': (req: MockRequest) => {
+        posted.push(req.body);
+        if (posted.length === 1) {
+          return new Response(JSON.stringify({ detail: 'the browser\'s keys do not match its subscription' }), {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return status();
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Turn on for this browser' }));
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(first.unsubscribe).toHaveBeenCalled();
+    expect((posted[1] as { endpoint: string }).endpoint).toBe('https://push.example.test/fresh');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('removes a browser', async () => {
     const user = userEvent.setup();
     fakeBrowser(true);

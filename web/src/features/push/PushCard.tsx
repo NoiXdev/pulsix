@@ -73,13 +73,28 @@ export function PushCard() {
 
   async function turnOn() {
     setProblem(null);
+    const key = status.data?.public_key ?? '';
     try {
-      const sub = await browser.subscribe(status.data?.public_key ?? '');
+      let sub = await browser.subscribe(key);
       if (!sub) {
         setProblem(browser.permission() === 'denied' ? p.denied : p.dismissed);
         return;
       }
-      await register.mutateAsync(sub);
+      try {
+        await register.mutateAsync(sub);
+      } catch (e) {
+        // 409: the server holds this endpoint with other keys (someone
+        // took it, or it is stale). A fresh subscription has a new
+        // endpoint and keys, so the person heals it here (fix round 2).
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+        await browser.forget();
+        sub = await browser.subscribe(key);
+        if (!sub) {
+          setProblem(p.failed);
+          return;
+        }
+        await register.mutateAsync(sub);
+      }
       setLocal(sub.endpoint);
     } catch (e) {
       setProblem(isRateLimited(e) ? p.tooOften : p.failed);
