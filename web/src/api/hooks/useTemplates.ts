@@ -79,17 +79,31 @@ export function fetchTemplateEnrollment(org: string, id: string, hostId?: string
  * left out of the body when unset, because the server refuses an empty
  * `host_id`. `followUps` replaces the template's own follow-ups for this
  * run (an empty list starts none); left undefined, the template's list
- * applies and the field is not sent. */
+ * applies and the field is not sent. `checkMode` starts it as a dry run
+ * (backlog 2.150; the server refuses follow-ups and enrollment hosts with
+ * it, and turns diffs on). */
 export function useRunTemplateById(org: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, hostId, followUps, enrollHostIds }: { id: string; hostId?: string; followUps?: string[]; enrollHostIds?: string[] }) =>
+    mutationFn: ({
+      id,
+      hostId,
+      followUps,
+      enrollHostIds,
+      checkMode,
+    }: {
+      id: string;
+      hostId?: string;
+      followUps?: string[];
+      enrollHostIds?: string[];
+      checkMode?: boolean;
+    }) =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/job-templates/{id}/run', {
           params: { path: { org, id } },
           body:
-            hostId || followUps || enrollHostIds
-              ? { host_id: hostId, follow_ups: followUps, enroll_host_ids: enrollHostIds }
+            hostId || followUps || enrollHostIds || checkMode
+              ? { host_id: hostId, follow_ups: followUps, enroll_host_ids: enrollHostIds, ...(checkMode ? { check_mode: true } : {}) }
               : undefined,
         }),
       ),

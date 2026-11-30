@@ -65,7 +65,7 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
       // the failed hosts it enrols the agent on (spec 2026-11-25 B).
       const enrollHostIds = await confirmEnrollment(await fetchRetryEnrollment(org, job.id));
       if (enrollHostIds === null) return;
-      const { jobs } = await retry.mutateAsync(enrollHostIds);
+      const { jobs } = await retry.mutateAsync({ enrollHostIds });
       toast.show(t.runs.detail.retryStarted);
       if (jobs && jobs.length > 0) await navigate({ to: '/o/$org/runs/$id', params: { org, id: jobs[0].id } });
     } catch (err) {

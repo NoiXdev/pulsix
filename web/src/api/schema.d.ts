@@ -3349,6 +3349,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/schedules/{id}/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org schedules by ID dry run */
+        post: operations["dryRunSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/schedules/{id}/notifications": {
         parameters: {
             query?: never;
@@ -3730,6 +3747,23 @@ export interface paths {
         post?: never;
         /** Delete API v1 orgs by org triggers by ID pending */
         delete: operations["discardPendingTrigger"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/triggers/{id}/pending/dry-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org triggers by ID pending dry run */
+        post: operations["dryRunPendingTrigger"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6901,7 +6935,11 @@ export interface components {
              * @example https://example.com/schemas/JobRetryInputBody.json
              */
             readonly $schema?: string;
-            /** @description For a template that enrols agents: the failed hosts you confirmed the retry enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other */
+            /** @description Retry the failed hosts as a dry run: Ansible's check mode, which changes nothing except tasks marked to run anyway; it copies no follow-ups and enrols no agents */
+            check_mode?: boolean;
+            /** @description With check_mode: show the differences a task would make; true when omitted. Refused without check_mode */
+            diff?: boolean;
+            /** @description For a template that enrols agents: the failed hosts you confirmed the retry enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other and for a dry run */
             enroll_host_ids?: string[];
         } | null;
         JobStartOutputBody: {
@@ -9550,6 +9588,16 @@ export interface components {
             readonly $schema?: string;
             sent: boolean;
         };
+        StartDryRunInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StartDryRunInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Show the differences a task would make; true when omitted */
+            diff?: boolean;
+        } | null;
         StorageDTO: {
             active: boolean;
             name: string;
@@ -9709,7 +9757,11 @@ export interface components {
              * @example https://example.com/schemas/TemplateRunInputBody.json
              */
             readonly $schema?: string;
-            /** @description For a template that enrols agents: the hosts you confirmed the run enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other */
+            /** @description Start it as a dry run: Ansible's check mode, which changes nothing except tasks marked to run anyway; the run starts no follow-ups (follow_ups is refused) and enrols no agents */
+            check_mode?: boolean;
+            /** @description With check_mode: show the differences a task would make; true when omitted. Refused without check_mode */
+            diff?: boolean;
+            /** @description For a template that enrols agents: the hosts you confirmed the run enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other and for a dry run */
             enroll_host_ids?: string[];
             /** @description Template ids to start after this run succeeds, instead of the template's own follow-ups; an empty list starts none */
             follow_ups?: string[];
@@ -19806,6 +19858,42 @@ export interface operations {
             };
         };
     };
+    dryRunSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartDryRunInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-schedules-by-id-notifications": {
         parameters: {
             query?: never;
@@ -20936,6 +21024,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    dryRunPendingTrigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartDryRunInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStartOutputBody"];
                 };
             };
             /** @description Error */

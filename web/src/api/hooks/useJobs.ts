@@ -192,15 +192,16 @@ export function fetchRetryEnrollment(org: string, id: string) {
 /** useRetryFailedJobs re-runs a finished run's failed hosts (202, { jobs })
  * — one job per involved zone, sharing a new run group. `enrollHostIds`
  * are the hosts the person confirmed the retry enrols the agent on, for a
- * template with agent enrollment. */
+ * template with agent enrollment; `checkMode` retries them as a dry run
+ * (backlog 2.150), which enrols nothing. */
 export function useRetryFailedJobs(org: string, id: string) {
   const invalidate = useInvalidateJobs(org);
   return useMutation({
-    mutationFn: (enrollHostIds?: string[]) =>
+    mutationFn: ({ enrollHostIds, checkMode }: { enrollHostIds?: string[]; checkMode?: boolean } = {}) =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/jobs/{id}/retry-failed', {
           params: { path: { org, id } },
-          body: enrollHostIds ? { enroll_host_ids: enrollHostIds } : undefined,
+          body: checkMode ? { check_mode: true } : enrollHostIds ? { enroll_host_ids: enrollHostIds } : undefined,
         }),
       ),
     onSuccess: invalidate,
