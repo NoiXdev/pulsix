@@ -154,6 +154,10 @@ type jobDetailDTO struct {
 	// hosts (spec 2026-11-25 B). Counts only: a token itself is never
 	// served.
 	EnrollTokens *jobEnrollTokensDTO `json:"enroll_tokens,omitempty" doc:"The agent enrollment tokens the run handed its hosts, as counts. Absent for a run that minted none"`
+	// OverridesKeptUntil says until when a failed schedule or webhook run
+	// keeps its limit and extra vars for Retry failed (backlog 2.55). The
+	// values themselves are never served.
+	OverridesKeptUntil *time.Time `json:"overrides_kept_until,omitempty" doc:"Until when Retry failed repeats the limit and extra vars the schedule or webhook gave this failed run. The values are kept while this time is in the future; the field stays set afterwards as a record, and a time in the past means they were wiped then (expired, or their schedule or trigger was deleted) and a retry uses the template's own. Absent when the run kept none"`
 }
 
 // jobEnrollTokensDTO is how many enrollment tokens a run's claims minted
@@ -180,7 +184,7 @@ func toJobDetailDTO(j jobs.Job, group []jobs.Job) jobDetailDTO {
 		ActorName: j.ActorName, WorkerName: j.WorkerName,
 		Stats: j.Stats, Error: j.Error, Attempts: j.Attempts, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt,
 		CancelStopsPlay: j.CancelStopsPlay, CheckMode: j.CheckMode, DryRun: toDryRunDTO(j.DryRun),
-		WithdrawnAtClaim: j.WithdrawnAtClaim(), PinnedCommit: j.PinnedCommit,
+		WithdrawnAtClaim: j.WithdrawnAtClaim(), PinnedCommit: j.PinnedCommit, OverridesKeptUntil: j.OverridesKeptUntil,
 	}
 	if j.TriggerRef != nil {
 		out.TriggerRef = j.TriggerRef.String()
@@ -568,7 +572,9 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 		}
 		actor := scope.UserID
 		// A retry of a run an approved run request started repeats the
-		// request's extra vars (spec 2026-11-25 A), checked again.
+		// request's extra vars (spec 2026-11-25 A); one of a failed
+		// schedule or webhook run repeats what it kept (backlog 2.55).
+		// Either is checked again.
 		repeated, err := deps.RunRequests.RetryOverrides(ctx, scope.OrgID, id)
 		if err != nil {
 			return nil, mapRunRequestErr(ctx, err)

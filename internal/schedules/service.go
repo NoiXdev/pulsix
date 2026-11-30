@@ -542,7 +542,9 @@ func (s *Service) enqueue(ctx context.Context, sch Schedule, actor *uuid.UUID, e
 }
 
 // revealOverrides is the schedule's sealed limit and extra vars as a
-// run's overrides, with their untrusted marks; nil when it has none.
+// run's overrides, with their untrusted marks; nil when it has none. A
+// real run asks to keep them for a retry of its failed hosts (backlog
+// 2.55); the queue keeps nothing that sets a secret-typed field.
 func (s *Service) revealOverrides(ctx context.Context, sch Schedule) (*jobs.RunOverrides, error) {
 	if sch.Overrides.Empty() {
 		return nil, nil
@@ -552,7 +554,7 @@ func (s *Service) revealOverrides(ctx context.Context, sch Schedule) (*jobs.RunO
 		return nil, fmt.Errorf("reveal overrides: %w", err)
 	}
 	out := &jobs.RunOverrides{Limit: revealed.Limit, ExtraVars: revealed.ExtraVars,
-		UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars}
+		UntrustedLimit: sch.UntrustedLimit, UntrustedVars: sch.UntrustedExtraVars, KeepForRetry: true}
 	if out.UntrustedLimit || out.UntrustedVars {
 		// An approved schedule request set them (spec 2026-11-25 C); the
 		// claim judges them as such whatever the job's trigger (a dry run

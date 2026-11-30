@@ -33,6 +33,7 @@ type storedJob struct {
 
 type fakeStore struct {
 	mu        sync.Mutex
+	orphaned  map[uuid.UUID]bool // jobs whose kept values' source is gone
 	jobs      map[uuid.UUID]storedJob
 	cancelled map[uuid.UUID]jobs.Status
 	events    []jobs.Event
@@ -152,6 +153,24 @@ func (f *fakeStore) CreateSyncJobOnce(ctx context.Context, j jobs.Job, payload j
 		return jobs.Job{}, false, err
 	}
 	return j, false, nil
+}
+
+func (f *fakeStore) EndKeptOverrides(_ context.Context, _, id uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.jobs[id]; ok {
+		s.j.Payload, s.payload = nil, nil
+		f.jobs[id] = s
+	}
+	return nil
+}
+
+// EndOrphanedKeptOverrides ends what a job in f.orphaned kept.
+func (f *fakeStore) EndOrphanedKeptOverrides(ctx context.Context, orgID, id uuid.UUID) (bool, error) {
+	if !f.orphaned[id] {
+		return false, nil
+	}
+	return true, f.EndKeptOverrides(ctx, orgID, id)
 }
 
 func (f *fakeStore) GetJob(_ context.Context, orgID, id uuid.UUID) (jobs.Job, error) {

@@ -181,7 +181,7 @@ func (q *Queries) LaterTriggerDeliveries(ctx context.Context, arg LaterTriggerDe
 }
 
 const lockDueTriggerPendingRun = `-- name: LockDueTriggerPendingRun :one
-SELECT p.trigger_id, p.org_id, p.id, p.first_at, p.last_at, p.due_at, p.deadline_at, p.deliveries, p.last_delivery_id, p.overrides, t.id, t.org_id, t.kind, t.template_id, t.repo_id, t.name, t.enabled, t.preset, t.auth, t.signature_header, t.timestamp_header, t.secret, t.allow_cidrs, t.mapping, t.on_active, t.rate_limit, t.created_by, t.created_at, t.updated_at, t.revision, t.disabled_reason, t.settle_seconds, t.max_wait_seconds
+SELECT p.trigger_id, p.org_id, p.id, p.first_at, p.last_at, p.due_at, p.deadline_at, p.deliveries, p.last_delivery_id, p.overrides, t.id, t.org_id, t.kind, t.template_id, t.repo_id, t.name, t.enabled, t.preset, t.auth, t.signature_header, t.timestamp_header, t.secret, t.allow_cidrs, t.mapping, t.on_active, t.rate_limit, t.created_by, t.created_at, t.updated_at, t.revision, t.disabled_reason, t.settle_seconds, t.max_wait_seconds, t.signature_prefix
 FROM trigger_pending_runs p
 JOIN job_triggers t ON t.org_id = p.org_id AND t.id = p.trigger_id
 WHERE NOT (p.trigger_id = ANY($1::uuid[]))
@@ -254,12 +254,13 @@ func (q *Queries) LockDueTriggerPendingRun(ctx context.Context, arg LockDueTrigg
 		&i.JobTrigger.DisabledReason,
 		&i.JobTrigger.SettleSeconds,
 		&i.JobTrigger.MaxWaitSeconds,
+		&i.JobTrigger.SignaturePrefix,
 	)
 	return i, err
 }
 
 const lockTriggerPendingRun = `-- name: LockTriggerPendingRun :one
-SELECT p.trigger_id, p.org_id, p.id, p.first_at, p.last_at, p.due_at, p.deadline_at, p.deliveries, p.last_delivery_id, p.overrides, t.id, t.org_id, t.kind, t.template_id, t.repo_id, t.name, t.enabled, t.preset, t.auth, t.signature_header, t.timestamp_header, t.secret, t.allow_cidrs, t.mapping, t.on_active, t.rate_limit, t.created_by, t.created_at, t.updated_at, t.revision, t.disabled_reason, t.settle_seconds, t.max_wait_seconds
+SELECT p.trigger_id, p.org_id, p.id, p.first_at, p.last_at, p.due_at, p.deadline_at, p.deliveries, p.last_delivery_id, p.overrides, t.id, t.org_id, t.kind, t.template_id, t.repo_id, t.name, t.enabled, t.preset, t.auth, t.signature_header, t.timestamp_header, t.secret, t.allow_cidrs, t.mapping, t.on_active, t.rate_limit, t.created_by, t.created_at, t.updated_at, t.revision, t.disabled_reason, t.settle_seconds, t.max_wait_seconds, t.signature_prefix
 FROM trigger_pending_runs p
 JOIN job_triggers t ON t.org_id = p.org_id AND t.id = p.trigger_id
 WHERE p.org_id = $1 AND p.trigger_id = $2
@@ -315,6 +316,7 @@ func (q *Queries) LockTriggerPendingRun(ctx context.Context, arg LockTriggerPend
 		&i.JobTrigger.DisabledReason,
 		&i.JobTrigger.SettleSeconds,
 		&i.JobTrigger.MaxWaitSeconds,
+		&i.JobTrigger.SignaturePrefix,
 	)
 	return i, err
 }

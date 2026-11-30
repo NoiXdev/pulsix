@@ -139,6 +139,8 @@ export const enRuns = {
       title: 'Retry the failed hosts?',
       started: 'Retry started',
       dryRunStarted: 'Dry run of the failed hosts started',
+      keptRefused: (reason: string) =>
+        `The values this run kept are no longer allowed (${reason}). To run with the template's own values, start the template directly.`,
     },
     schedule: {
       title: (name: string) => `Run ${name} now?`,
@@ -181,6 +183,7 @@ export const enRuns = {
     cancelFailed: 'Cancelling failed',
     retryNote: (trigger: string) =>
       `Retry runs with the template's own limit and extra vars: overrides from the ${trigger} are not kept.`,
+    retryKeptNote: (until: string) => `Retry runs with this run's limit and extra vars, kept until ${until}; after that it uses the template's own.`,
     cancel: 'Cancel run',
     retry: 'Retry failed',
     zone: 'Zone',

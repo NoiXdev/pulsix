@@ -2,7 +2,7 @@ import { Card } from '../../ui/table.tsx';
 import { Section } from '../../ui/detail-layout.tsx';
 import type { RunPicture } from '../../api/hooks/useRunRequests.ts';
 import { useT } from '../../i18n/useT.ts';
-import { presetLabel } from '../triggers/presets.ts';
+import { authLabel, presetLabel } from '../triggers/presets.ts';
 import { describeSettle } from '../triggers/settle.ts';
 
 export type PictureTrigger = NonNullable<RunPicture['trigger']>;
@@ -51,6 +51,15 @@ export function TriggerRequestSections({
     if (s.mapping?.limit) lines.push(`${s.mapping.limit} → limit`);
     return lines.length > 0 ? lines.join('\n') : r.none;
   };
+  // A custom preset shows how it authenticates and its prefix too
+  // (backlog 2.151), so the approver sees exactly what the trigger accepts.
+  const sender = (s: TriggerState) => {
+    const parts = [presetLabel(s.preset, m.preset)];
+    if (s.preset === 'custom') parts.push(authLabel(s.auth ?? '', m.authMode));
+    parts.push(s.signature_header);
+    if (s.signature_prefix) parts.push(r.prefix(s.signature_prefix));
+    return parts.join(' · ');
+  };
   const rows: { key: string; label: string; value: (s: TriggerState) => string; mono?: boolean }[] = [
     {
       key: 'target',
@@ -62,7 +71,7 @@ export function TriggerRequestSections({
     },
     { key: 'name', label: r.name, value: (s) => s.name },
     { key: 'state', label: r.state, value: (s) => (s.enabled ? m.enabled : m.disabled) },
-    { key: 'sender', label: r.sender, value: (s) => `${presetLabel(s.preset, m.preset)} · ${s.signature_header}` },
+    { key: 'sender', label: r.sender, value: sender },
     { key: 'replay', label: r.replay, value: (s) => s.timestamp_header || r.none, mono: true },
     { key: 'sources', label: r.sources, value: (s) => ((s.allow_cidrs ?? []).length > 0 ? (s.allow_cidrs ?? []).join('\n') : m.anySource), mono: true },
     { key: 'mapping', label: r.mapping, value: mapping, mono: true },

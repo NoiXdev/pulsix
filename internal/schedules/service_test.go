@@ -157,6 +157,11 @@ func TestRunNowEnqueuesWithRevealedOverridesAndRecordsTheRun(t *testing.T) {
 	if req.Overrides == nil || req.Overrides.ExtraVars["token"] != "s3cret" {
 		t.Fatalf("overrides = %+v", req.Overrides)
 	}
+	// A schedule's values are offered to a retry of its failed hosts
+	// (backlog 2.55); the queue decides whether the run keeps them.
+	if !req.Overrides.KeepForRetry {
+		t.Fatal("a schedule's run must ask to keep its values for a retry")
+	}
 	runs, _ := w.svc.Runs(ctx, w.org, s.ID, 10)
 	if len(runs) != 1 || runs[0].Outcome != schedules.OutcomeTriggered || runs[0].Reason != "run now" || *runs[0].JobGroupID != created[0].RunGroupID {
 		t.Fatalf("runs = %+v", runs)

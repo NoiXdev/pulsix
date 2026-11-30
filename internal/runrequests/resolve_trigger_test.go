@@ -47,7 +47,8 @@ func (f *fakeTriggerSource) Validate(_ context.Context, _, id uuid.UUID, in trig
 	}
 	t := triggers.Trigger{ID: id, Kind: in.Kind, TemplateID: in.TemplateID, RepoID: in.RepoID, Name: in.Name, Enabled: in.Enabled,
 		Preset: in.Preset, TimestampHeader: in.TimestampHeader, Mapping: in.Mapping, OnActive: in.OnActive, RateLimit: in.RateLimit,
-		SettleSeconds: in.SettleSeconds, MaxWaitSeconds: in.MaxWaitSeconds}
+		SettleSeconds: in.SettleSeconds, MaxWaitSeconds: in.MaxWaitSeconds,
+		CustomAuth: in.CustomAuth, CustomSignatureHeader: in.CustomSignatureHeader, CustomSignaturePrefix: in.CustomSignaturePrefix}
 	if t.OnActive == "" {
 		t.OnActive = triggers.OnActiveQueue
 	}

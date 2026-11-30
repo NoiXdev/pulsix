@@ -31,6 +31,9 @@ internal/web/dist/*
 # script (see internal/agentdist/dist/.placeholder).
 internal/agentdist/dist/*
 !internal/agentdist/dist/.placeholder
+# Signed agent binaries the release downloads into the image build context
+# (scripts/agent-prebuilt.sh); never committed.
+internal/agentdist/prebuilt/
 
 # Superpowers scratch: brainstorming mockups and SDD ledgers. Local
 # working state for one session, never part of the repository.

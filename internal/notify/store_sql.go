@@ -165,6 +165,38 @@ func (st *SQLStore) ScheduleRules(ctx context.Context, orgID, scheduleID uuid.UU
 	if err != nil {
 		return nil, fmt.Errorf("list schedule notifications: %w", err)
 	}
+	return channelRules(rows), nil
+}
+
+// TriggerRules reads a webhook trigger's rules (backlog 2.72).
+func (st *SQLStore) TriggerRules(ctx context.Context, orgID, triggerID uuid.UUID) ([]ChannelRule, error) {
+	rows, err := st.q.ListTriggerNotifications(ctx, gen.ListTriggerNotificationsParams{OrgID: orgID, TriggerID: triggerID})
+	if err != nil {
+		return nil, fmt.Errorf("list trigger notifications: %w", err)
+	}
+	out := make([]gen.ListScheduleNotificationsRow, len(rows))
+	for i, r := range rows {
+		out[i] = gen.ListScheduleNotificationsRow(r)
+	}
+	return channelRules(out), nil
+}
+
+// TemplateRules reads a job template's rules (backlog 2.72).
+func (st *SQLStore) TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]ChannelRule, error) {
+	rows, err := st.q.ListTemplateNotifications(ctx, gen.ListTemplateNotificationsParams{OrgID: orgID, TemplateID: templateID})
+	if err != nil {
+		return nil, fmt.Errorf("list template notifications: %w", err)
+	}
+	out := make([]gen.ListScheduleNotificationsRow, len(rows))
+	for i, r := range rows {
+		out[i] = gen.ListScheduleNotificationsRow(r)
+	}
+	return channelRules(out), nil
+}
+
+// channelRules converts stored rule rows; the three owners' rows share
+// one shape.
+func channelRules(rows []gen.ListScheduleNotificationsRow) []ChannelRule {
 	out := make([]ChannelRule, len(rows))
 	for i, r := range rows {
 		out[i] = ChannelRule{ChannelID: r.ChannelID, ChannelName: r.ChannelName, ChannelKind: Kind(r.ChannelKind)}
@@ -172,7 +204,7 @@ func (st *SQLStore) ScheduleRules(ctx context.Context, orgID, scheduleID uuid.UU
 			out[i].Events = append(out[i].Events, Category(e))
 		}
 	}
-	return out, nil
+	return out
 }
 
 // OrgScheduleCategories reads every (schedule, events) row of the
@@ -196,39 +228,82 @@ func (st *SQLStore) OrgScheduleCategories(ctx context.Context, orgID uuid.UUID) 
 // foreign key violation means a channel that is not the organization's
 // (the schedule's existence is the caller's check).
 func (st *SQLStore) ReplaceScheduleRules(ctx context.Context, orgID, scheduleID uuid.UUID, rules []ChannelRule) error {
+	return st.replaceRules(ctx, ruleTable{owner: "schedule", ownerColumn: "schedule_id",
+		clear: func(q *gen.Queries) error {
+			return q.DeleteScheduleNotifications(ctx, gen.DeleteScheduleNotificationsParams{OrgID: orgID, ScheduleID: scheduleID})
+		},
+		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
+			return q.InsertScheduleNotification(ctx, gen.InsertScheduleNotificationParams{OrgID: orgID, ScheduleID: scheduleID, ChannelID: channelID, Events: events})
+		},
+	}, rules)
+}
+
+// ReplaceTriggerRules swaps a webhook trigger's rules in one transaction.
+func (st *SQLStore) ReplaceTriggerRules(ctx context.Context, orgID, triggerID uuid.UUID, rules []ChannelRule) error {
+	return st.replaceRules(ctx, ruleTable{owner: "trigger", ownerColumn: "trigger_id",
+		clear: func(q *gen.Queries) error {
+			return q.DeleteTriggerNotifications(ctx, gen.DeleteTriggerNotificationsParams{OrgID: orgID, TriggerID: triggerID})
+		},
+		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
+			return q.InsertTriggerNotification(ctx, gen.InsertTriggerNotificationParams{OrgID: orgID, TriggerID: triggerID, ChannelID: channelID, Events: events})
+		},
+	}, rules)
+}
+
+// ReplaceTemplateRules swaps a job template's rules in one transaction.
+func (st *SQLStore) ReplaceTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []ChannelRule) error {
+	return st.replaceRules(ctx, ruleTable{owner: "template", ownerColumn: "template_id",
+		clear: func(q *gen.Queries) error {
+			return q.DeleteTemplateNotifications(ctx, gen.DeleteTemplateNotificationsParams{OrgID: orgID, TemplateID: templateID})
+		},
+		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
+			return q.InsertTemplateNotification(ctx, gen.InsertTemplateNotificationParams{OrgID: orgID, TemplateID: templateID, ChannelID: channelID, Events: events})
+		},
+	}, rules)
+}
+
+// ruleTable is one owner's rule table: what it is called in errors, its
+// owner column, and the clear and insert statements.
+type ruleTable struct {
+	owner, ownerColumn string
+	clear              func(q *gen.Queries) error
+	insert             func(q *gen.Queries, channelID uuid.UUID, events []string) error
+}
+
+// replaceRules swaps an owner's rules in one transaction. Each rule table
+// has two composite foreign keys, and only one of them is the caller's
+// mistake: a violation of the owner reference means the owner was deleted
+// between the handler's read and this write, not an unknown channel. A
+// violation that names no constraint falls back to the channel, the case
+// an operator can actually cause.
+func (st *SQLStore) replaceRules(ctx context.Context, t ruleTable, rules []ChannelRule) error {
 	tx, err := st.d.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin schedule notifications: %w", err)
+		return fmt.Errorf("begin %s notifications: %w", t.owner, err)
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx)) //nolint:errcheck // no-op once committed
 	q := gen.New(tx)
-	if err := q.DeleteScheduleNotifications(ctx, gen.DeleteScheduleNotificationsParams{OrgID: orgID, ScheduleID: scheduleID}); err != nil {
-		return fmt.Errorf("clear schedule notifications: %w", err)
+	if err := t.clear(q); err != nil {
+		return fmt.Errorf("clear %s notifications: %w", t.owner, err)
 	}
 	for _, r := range rules {
 		events := make([]string, len(r.Events))
 		for i, e := range r.Events {
 			events[i] = string(e)
 		}
-		err := q.InsertScheduleNotification(ctx, gen.InsertScheduleNotificationParams{OrgID: orgID, ScheduleID: scheduleID, ChannelID: r.ChannelID, Events: events})
+		err := t.insert(q, r.ChannelID, events)
 		if db.IsForeignKeyViolation(err) {
-			// schedule_notifications has two composite foreign keys, and
-			// only one of them is the caller's mistake. A violation of the
-			// schedule reference means the schedule was deleted between the
-			// handler's read and this write — a vanished schedule, not an
-			// unknown channel. A violation that names no constraint falls
-			// back to the channel, the case an operator can actually cause.
-			if strings.Contains(db.ConstraintName(err), "schedule_id") {
-				return fmt.Errorf("%w: the schedule was deleted while its notifications were being saved", ErrNotFound)
+			if strings.Contains(db.ConstraintName(err), t.ownerColumn) {
+				return fmt.Errorf("%w: the %s was deleted while its notifications were being saved", ErrNotFound, t.owner)
 			}
 			return fmt.Errorf("%w: unknown channel %s", ErrInvalidInput, r.ChannelID)
 		}
 		if err != nil {
-			return fmt.Errorf("store schedule notification: %w", err)
+			return fmt.Errorf("store %s notification: %w", t.owner, err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit schedule notifications: %w", err)
+		return fmt.Errorf("commit %s notifications: %w", t.owner, err)
 	}
 	return nil
 }

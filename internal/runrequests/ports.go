@@ -47,6 +47,10 @@ type Validator interface {
 	// against the template and the retry's hosts as they are now, and
 	// returns them as the retry's run overrides; nil for none.
 	RetryRunOverrides(ctx context.Context, orgID, jobID uuid.UUID, ov *Overrides) (*jobs.RunOverrides, error)
+	// KeptRetryOverrides is what a failed schedule or webhook run jobID
+	// kept for its retry (backlog 2.55), checked again against the
+	// template and the retry's hosts as they are now; nil for none.
+	KeptRetryOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*jobs.RunOverrides, error)
 }
 
 // Automation checks and applies the requests that create or change what

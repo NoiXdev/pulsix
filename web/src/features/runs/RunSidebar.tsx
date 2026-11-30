@@ -11,10 +11,12 @@ import type { JobDetail } from '../../api/types.ts';
 import { hasFailedHosts, isCancellable, kindLabel, shortId, statusLabel, statusTone, zoneSlug } from './status.ts';
 import { chainTemplateName } from './chainTemplateName.ts';
 import { triggerLabel } from './trigger.ts';
+import { retryNote } from './retryValues.ts';
 import { useCancelRun } from './useCancelRun.ts';
 import { CommitId } from './CommitId.tsx';
 import { RetryStartDialog } from './start/RetryStartDialog.tsx';
 import { useT } from '../../i18n/useT.ts';
+import { useFormat } from '../../i18n/format.ts';
 
 const NONE = '—';
 
@@ -28,6 +30,7 @@ const NONE = '—';
  */
 export function RunSidebar({ org, job, status, canRun }: { org: string; job: JobDetail; status: string; canRun: boolean }) {
   const t = useT();
+  const fmt = useFormat();
   const toast = useToast();
   const cancel = useCancelRun(org, job.id);
   const dismiss = useDismissFollowUps(org, job.id);
@@ -38,11 +41,10 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
   const terminal = isTerminal(status);
   const retryable = terminal && hasFailedHosts(job.stats);
   const cancellable = isCancellable(status);
-  // A schedule's or webhook's per-run overrides are wiped when the run
-  // ends (plan decision "Per-run overrides travel sealed on the job"), so a
-  // retry uses the template's own limit and extra vars — said next to the
-  // button, where the operator decides.
-  const retryDropsOverrides = job.trigger === 'schedule' || job.trigger === 'webhook';
+  // What a retry repeats of a schedule's or webhook's run — its own values
+  // while the failed run keeps them (backlog 2.55), else the template's —
+  // said next to the button, where the operator decides.
+  const retryValues = retryNote(job, t, fmt, retryable);
 
   const parent = job.chain?.parent ?? null;
   const hasPending = (job.chain?.follow_ups ?? []).some((f) => f.state === 'pending');
@@ -112,16 +114,16 @@ export function RunSidebar({ org, job, status, canRun }: { org: string; job: Job
                 type="button"
                 variant="primary"
                 disabled={!retryable || retrying}
-                aria-describedby={retryDropsOverrides ? 'retry-overrides-note' : undefined}
+                aria-describedby={retryValues ? 'retry-overrides-note' : undefined}
                 onClick={() => setRetrying(true)}
               >
                 {t.runs.detail.retry}
               </Button>
             )}
           </div>
-          {terminal && !job.check_mode && retryDropsOverrides && (
+          {terminal && !job.check_mode && retryValues && (
             <span id="retry-overrides-note" className="text-[11px] text-muted-foreground">
-              {t.runs.detail.retryNote(job.trigger)}
+              {retryValues}
             </span>
           )}
         </div>

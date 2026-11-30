@@ -47,7 +47,8 @@ export function TemplatesPage() {
   const canCreateCredential = may(orgInfo.data?.org.role, 'credentials.write');
   const canEnrolAgents = may(orgInfo.data?.org.role, 'agents.write');
   const credentials = useCredentials(org, { enabled: canReadCredentials });
-  const actions = useTemplateListActions(org, { canWrite, canRun, canReadCredentials, canCreateCredential, canEnrolAgents });
+  const canPickChannels = may(orgInfo.data?.org.role, 'channels.read');
+  const actions = useTemplateListActions(org, { canWrite, canRun, canReadCredentials, canCreateCredential, canEnrolAgents, canPickChannels });
 
   const credentialName = (id: string) => (credentials.data?.credentials ?? []).find((c) => c.id === id)?.name;
   const groupName = (id: string) => (groups.data?.groups ?? []).find((g) => g.id === id)?.name ?? id.slice(0, 8);

@@ -16,8 +16,8 @@
 WITH j AS (
   INSERT INTO jobs (id, org_id, zone_id, kind, template_id, host_ids, status, run_group_id, trigger, actor_id, payload,
                     depends_on, rotation_credential_id, trigger_ref, hosts_excluded, check_mode, dry_run, pinned_commit, pinned_repo_id,
-                    enroll_host_ids)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+                    enroll_host_ids, keep_overrides, overrides_kept_cap, overrides_source_ref)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
   RETURNING *
 ), linked AS (
   INSERT INTO job_hosts (org_id, job_id, host_id, created_at)

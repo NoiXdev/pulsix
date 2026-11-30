@@ -294,6 +294,15 @@ type fakeValidator struct {
 	template  uuid.UUID
 	group     uuid.UUID              // the retried job's run group
 	overrides *runrequests.Overrides // what the last ValidateRun was given
+	// kept and keptErr answer KeptRetryOverrides, counted in keptCalls.
+	kept      *jobs.RunOverrides
+	keptErr   error
+	keptCalls int
+}
+
+func (f *fakeValidator) KeptRetryOverrides(context.Context, uuid.UUID, uuid.UUID) (*jobs.RunOverrides, error) {
+	f.keptCalls++
+	return f.kept, f.keptErr
 }
 
 func (f *fakeValidator) ValidateRun(_ context.Context, _ uuid.UUID, _ uuid.UUID, _ *uuid.UUID, ov *runrequests.Overrides) (int64, error) {

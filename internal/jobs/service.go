@@ -231,6 +231,25 @@ type Job struct {
 	// tokens themselves are never read back.
 	EnrollTokensMinted int
 	EnrollTokensUsed   int
+	// KeepOverrides marks a real run whose limit or extra vars a schedule
+	// or a webhook set (RunOverrides.KeepForRetry) and that sets no
+	// secret-typed field (backlog 2.55, migration 00153): set at enqueue,
+	// never changed after. When such a run ends failed or error, its
+	// sealed payload is kept for a retry until OverridesKeptUntil.
+	KeepOverrides bool
+	// OverridesKeptUntil is when a kept payload is wiped (finished_at +
+	// KeptOverridesFor); nil when nothing was kept. A retry never reads
+	// the payload past it (Service.KeptOverrides).
+	OverridesKeptUntil *time.Time
+	// OverridesKeptCap is the latest OverridesKeptUntil may be: the kept
+	// time of the run a retry repeats the values of (fix round 1 F4), so a
+	// chain of retries keeps them at most KeptOverridesFor after its first
+	// failure; nil for the chain's first run.
+	OverridesKeptCap *time.Time
+	// OverridesSourceRef is the schedule or webhook trigger kept values
+	// came from, inherited by the retries that repeat them; when it is
+	// deleted, the reaper wipes what its runs kept (fix round 1 F8).
+	OverridesSourceRef *uuid.UUID
 	ClaimedAt          *time.Time
 	StartedAt          *time.Time
 	FinishedAt         *time.Time
@@ -440,6 +459,13 @@ type Store interface {
 	// idempotency key claimed and created at least one run job in; nil when
 	// the key is unclaimed or its claim created no job.
 	StartedRunGroup(ctx context.Context, orgID uuid.UUID, idempotencyKey string) (*uuid.UUID, error)
+	// EndKeptOverrides wipes the overrides a failed run kept for its retry
+	// and ends their kept time now (backlog 2.55 fix round 2 N2).
+	EndKeptOverrides(ctx context.Context, orgID, id uuid.UUID) error
+	// EndOrphanedKeptOverrides does the same only when the schedule or
+	// trigger the values came from no longer exists, and reports whether
+	// it did (fix round 2 N1).
+	EndOrphanedKeptOverrides(ctx context.Context, orgID, id uuid.UUID) (bool, error)
 }
 
 // Claim is one claimed job ready to ship to a worker, with the binding
@@ -733,6 +759,12 @@ func (s *Service) enqueueRunScope(ctx context.Context, orgID, templateID uuid.UU
 			TriggerRef: req.TriggerRef, ActorID: req.Actor, CreatedAt: now,
 			HostsExcluded: excluded, CheckMode: req.Overrides.check(), DryRun: req.Overrides.dryRun(), PinnedCommit: req.PinnedCommit,
 			PinnedRepoID: pinnedRepo(req.PinnedCommit, req.pinnedRepo), EnrollHostIDs: req.EnrollHostIDs,
+		}
+		// Kept values always name their schedule or trigger (fix round 2
+		// N4, jobs_kept_overrides_source_check): without one nothing is
+		// kept.
+		if source := cmp.Or(req.Overrides.keptFrom(), req.TriggerRef); req.keepOverrides && source != nil {
+			j.KeepOverrides, j.OverridesKeptCap, j.OverridesSourceRef = true, req.Overrides.KeptUntil, source
 		}
 		payload, err := s.runPayload(j, req.Overrides)
 		if err != nil {
@@ -1249,7 +1281,7 @@ func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, acto
 	// Only an approved retry request keys a retry: its re-approval refuses
 	// a covered zone that grew (backlog 2.142).
 	req := RunRequest{Trigger: TriggerManual, Actor: actor, PinnedCommit: cmp.Or(j.PinnedCommit, approved.PinnedCommit), Overrides: overrides,
-		EnrollHostIDs: approved.EnrollHostIDs, RefuseCoveredZoneGrowth: idempotencyKey != ""}
+		EnrollHostIDs: approved.EnrollHostIDs, RefuseCoveredZoneGrowth: idempotencyKey != "", keepOverrides: keepsOverrides(tmpl, overrides)}
 	if err := checkPin(tmpl, req); err != nil {
 		return nil, err
 	}
@@ -1257,7 +1289,10 @@ func (s *Service) RetryFailedInto(ctx context.Context, orgID, id uuid.UUID, acto
 		return nil, err
 	}
 	req.pinnedRepo = tmpl.PlaybookRepo
-	return s.enqueueRunScope(ctx, orgID, tmpl.ID, render.Scope{HostIDs: retry}, tmpl.Limit, req, group, alreadyDone)
+	// A retry repeating a run's kept limit gates on it: it replaced the
+	// template's in that run, so the failed hosts lie inside it (backlog
+	// 2.55); every other retry gates on the template's own limit.
+	return s.enqueueRunScope(ctx, orgID, tmpl.ID, render.Scope{HostIDs: retry}, effectiveLimit(tmpl.Limit, overrides), req, group, alreadyDone)
 }
 
 // RetryTargets is RetryFailed's checks without the enqueue: the template

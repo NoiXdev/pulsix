@@ -131,6 +131,8 @@ export const deRuns: Messages['runs'] = {
       title: 'Fehlgeschlagene Hosts erneut ausführen?',
       started: 'Wiederholung gestartet',
       dryRunStarted: 'Probelauf der fehlgeschlagenen Hosts gestartet',
+      keptRefused: (reason: string) =>
+        `Die aufbewahrten Werte dieses Laufs sind nicht mehr erlaubt (${reason}). Um mit den Werten der Vorlage zu laufen, starte die Vorlage direkt.`,
     },
     schedule: {
       title: (name: string) => `${name} jetzt ausführen?`,
@@ -173,6 +175,8 @@ export const deRuns: Messages['runs'] = {
     cancelFailed: 'Abbrechen fehlgeschlagen',
     retryNote: (trigger: string) =>
       `Die Wiederholung verwendet Limit und Extra-Variablen der Vorlage selbst: Überschreibungen aus ${trigger === 'schedule' ? 'dem Zeitplan' : 'dem Webhook'} werden nicht übernommen.`,
+    retryKeptNote: (until: string) =>
+      `Die Wiederholung verwendet Limit und Extra-Variablen dieses Laufs, aufbewahrt bis ${until}; danach die der Vorlage selbst.`,
     cancel: 'Lauf abbrechen',
     retry: 'Fehlgeschlagene wiederholen',
     zone: 'Zone',

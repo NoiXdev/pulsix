@@ -799,3 +799,71 @@ func TestRenderFollowUpOfLine(t *testing.T) {
 		t.Fatalf("follow_up_of is not omitted: %s", js)
 	}
 }
+
+// TestRenderRunOfATriggerAndAManualRun (backlog 2.72): the e-mail is
+// titled by the trigger, else the template; the trigger has its own line,
+// section and placeholders, and run.trigger says how the run started.
+func TestRenderRunOfATriggerAndAManualRun(t *testing.T) {
+	ev := sampleEvent()
+	ev.Schedule = nil
+	ev.Trigger = &NamedRef{ID: ev.Template.ID, Name: "deploy on push"}
+	ev.Run.Trigger = "webhook"
+	subject, body := renderEmail(ev)
+	if subject != "[Pulsix] deploy on push: failed" || !strings.Contains(body, "Trigger:   deploy on push\n") || strings.Contains(body, "Schedule:") {
+		t.Fatalf("trigger email = %q\n%s", subject, body)
+	}
+	got, err := renderWebhookBody("{{ trigger.name }}|{{ trigger.id }}|{{ run.trigger }}", ev)
+	if err != nil || string(got) != "deploy on push|"+ev.Template.ID.String()+"|webhook" {
+		t.Fatalf("placeholders = %q, %v", got, err)
+	}
+	js, err := renderWebhookBody("", ev)
+	if err != nil || !strings.Contains(string(js), `"trigger":{"id":`) || !strings.Contains(string(js), `"trigger":"webhook"`) {
+		t.Fatalf("webhook json = %s, %v", js, err)
+	}
+	ev.Trigger, ev.Run.Trigger = nil, "manual"
+	if subject, _ = renderEmail(ev); subject != "[Pulsix] patch-all: failed" {
+		t.Fatalf("manual subject = %q", subject)
+	}
+	if js, _ = renderWebhookBody("", ev); strings.Contains(string(js), `"trigger":{`) {
+		t.Fatalf("an absent trigger is not omitted: %s", js)
+	}
+	if got, err := renderWebhookBody("[{{ trigger.name }}]", ev); err != nil || string(got) != "[]" {
+		t.Fatalf("absent trigger placeholder = %q, %v", got, err)
+	}
+}
+
+// TestSampleRunEventsCarryOneOrigin (fix round 1, finding 5): no real
+// run.finished names both a schedule and a trigger, so neither does a
+// sample. The base sample is a scheduled run; validation also renders a
+// webhook run and a manual run, so a template that only breaks when a
+// trigger is present is still refused at save time.
+func TestSampleRunEventsCarryOneOrigin(t *testing.T) {
+	base := sampleEvent()
+	if base.Schedule == nil || base.Trigger != nil || base.Run.Trigger != "schedule" {
+		t.Fatalf("base sample = schedule %v, trigger %v, run.trigger %q", base.Schedule, base.Trigger, base.Run.Trigger)
+	}
+	origins := map[string]bool{}
+	for _, ev := range sampleRunOrigins() {
+		if ev.Kind != EventRunFinished || (ev.Schedule != nil && ev.Trigger != nil) {
+			t.Fatalf("sample %+v names two origins", ev)
+		}
+		want := "manual"
+		if ev.Schedule != nil {
+			want = "schedule"
+		} else if ev.Trigger != nil {
+			want = "webhook"
+		}
+		if ev.Run.Trigger != want {
+			t.Fatalf("sample run.trigger %q, want %q", ev.Run.Trigger, want)
+		}
+		origins[want] = true
+	}
+	if len(origins) != 3 {
+		t.Fatalf("origins = %v, want schedule, webhook and manual", origins)
+	}
+	// Valid JSON only while trigger.name renders empty: the webhook
+	// sample must catch it.
+	if err := checkBodyTemplate(`{"a": 1{{ trigger.name }}}`, true); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("a template broken by a trigger's name = %v, want ErrInvalidInput", err)
+	}
+}

@@ -17,7 +17,7 @@ import (
 const clearTriggerDisabledReasonAt = `-- name: ClearTriggerDisabledReasonAt :one
 UPDATE job_triggers SET disabled_reason = NULL, revision = revision + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND revision = $3
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type ClearTriggerDisabledReasonAtParams struct {
@@ -56,19 +56,20 @@ func (q *Queries) ClearTriggerDisabledReasonAt(ctx context.Context, arg ClearTri
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
 
 const createTrigger = `-- name: CreateTrigger :one
 INSERT INTO job_triggers (id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header,
-                          timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by,
+                          signature_prefix, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by,
                           settle_seconds, max_wait_seconds)
 VALUES ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16, $17,
-        $18, $19)
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+        $7, $8, $9, $10, $11, $12,
+        $13, $14, $15, $16, $17, $18,
+        $19, $20)
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type CreateTriggerParams struct {
@@ -82,6 +83,7 @@ type CreateTriggerParams struct {
 	Preset          string         `json:"preset"`
 	Auth            string         `json:"auth"`
 	SignatureHeader string         `json:"signature_header"`
+	SignaturePrefix string         `json:"signature_prefix"`
 	TimestampHeader string         `json:"timestamp_header"`
 	Secret          []byte         `json:"secret"`
 	AllowCidrs      []netip.Prefix `json:"allow_cidrs"`
@@ -105,6 +107,7 @@ func (q *Queries) CreateTrigger(ctx context.Context, arg CreateTriggerParams) (J
 		arg.Preset,
 		arg.Auth,
 		arg.SignatureHeader,
+		arg.SignaturePrefix,
 		arg.TimestampHeader,
 		arg.Secret,
 		arg.AllowCidrs,
@@ -140,6 +143,7 @@ func (q *Queries) CreateTrigger(ctx context.Context, arg CreateTriggerParams) (J
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -164,7 +168,7 @@ func (q *Queries) DeleteTrigger(ctx context.Context, arg DeleteTriggerParams) (i
 const disableTrigger = `-- name: DisableTrigger :one
 UPDATE job_triggers SET enabled = false, revision = revision + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND enabled
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type DisableTriggerParams struct {
@@ -201,6 +205,7 @@ func (q *Queries) DisableTrigger(ctx context.Context, arg DisableTriggerParams) 
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -208,7 +213,7 @@ func (q *Queries) DisableTrigger(ctx context.Context, arg DisableTriggerParams) 
 const disableTriggerForReview = `-- name: DisableTriggerForReview :one
 UPDATE job_triggers SET enabled = false, disabled_reason = 'assistant_change', revision = revision + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND disabled_reason IS NULL
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type DisableTriggerForReviewParams struct {
@@ -246,6 +251,7 @@ func (q *Queries) DisableTriggerForReview(ctx context.Context, arg DisableTrigge
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -253,7 +259,7 @@ func (q *Queries) DisableTriggerForReview(ctx context.Context, arg DisableTrigge
 const enableTriggerAt = `-- name: EnableTriggerAt :one
 UPDATE job_triggers SET enabled = true, disabled_reason = NULL, revision = revision + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND revision = $3
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type EnableTriggerAtParams struct {
@@ -292,6 +298,7 @@ func (q *Queries) EnableTriggerAt(ctx context.Context, arg EnableTriggerAtParams
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -320,7 +327,7 @@ func (q *Queries) FillTriggerBucket(ctx context.Context, arg FillTriggerBucketPa
 }
 
 const getTrigger = `-- name: GetTrigger :one
-SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds FROM job_triggers WHERE org_id = $1 AND id = $2
+SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix FROM job_triggers WHERE org_id = $1 AND id = $2
 `
 
 type GetTriggerParams struct {
@@ -355,6 +362,7 @@ func (q *Queries) GetTrigger(ctx context.Context, arg GetTriggerParams) (JobTrig
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -468,7 +476,7 @@ func (q *Queries) ListTriggerDeliveries(ctx context.Context, arg ListTriggerDeli
 }
 
 const listTriggers = `-- name: ListTriggers :many
-SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds FROM job_triggers
+SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix FROM job_triggers
 WHERE org_id = $1
   AND ($2::uuid IS NULL OR template_id = $2::uuid)
   AND ($3::uuid IS NULL OR repo_id = $3::uuid)
@@ -514,6 +522,7 @@ func (q *Queries) ListTriggers(ctx context.Context, arg ListTriggersParams) ([]J
 			&i.DisabledReason,
 			&i.SettleSeconds,
 			&i.MaxWaitSeconds,
+			&i.SignaturePrefix,
 		); err != nil {
 			return nil, err
 		}
@@ -526,7 +535,7 @@ func (q *Queries) ListTriggers(ctx context.Context, arg ListTriggersParams) ([]J
 }
 
 const listTriggersForReview = `-- name: ListTriggersForReview :many
-SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds FROM job_triggers
+SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix FROM job_triggers
 WHERE org_id = $1
   AND (template_id = ANY($2::uuid[]) OR repo_id = $3::uuid)
 ORDER BY id
@@ -573,6 +582,7 @@ func (q *Queries) ListTriggersForReview(ctx context.Context, arg ListTriggersFor
 			&i.DisabledReason,
 			&i.SettleSeconds,
 			&i.MaxWaitSeconds,
+			&i.SignaturePrefix,
 		); err != nil {
 			return nil, err
 		}
@@ -585,7 +595,7 @@ func (q *Queries) ListTriggersForReview(ctx context.Context, arg ListTriggersFor
 }
 
 const lockTriggerForReview = `-- name: LockTriggerForReview :one
-SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds FROM job_triggers WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix FROM job_triggers WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type LockTriggerForReviewParams struct {
@@ -622,6 +632,7 @@ func (q *Queries) LockTriggerForReview(ctx context.Context, arg LockTriggerForRe
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -664,7 +675,7 @@ func (q *Queries) NoteDeliveryRateLimited(ctx context.Context, arg NoteDeliveryR
 }
 
 const resolveTrigger = `-- name: ResolveTrigger :one
-SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds FROM job_triggers WHERE id = $1
+SELECT id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix FROM job_triggers WHERE id = $1
 `
 
 // The hook endpoints' lookup: no org in the path, no org scope bound (the
@@ -696,6 +707,7 @@ func (q *Queries) ResolveTrigger(ctx context.Context, id uuid.UUID) (JobTrigger,
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -703,7 +715,7 @@ func (q *Queries) ResolveTrigger(ctx context.Context, id uuid.UUID) (JobTrigger,
 const setTriggerSecret = `-- name: SetTriggerSecret :one
 UPDATE job_triggers SET secret = $1, revision = revision + 1, updated_at = now()
 WHERE org_id = $2 AND id = $3
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type SetTriggerSecretParams struct {
@@ -739,6 +751,7 @@ func (q *Queries) SetTriggerSecret(ctx context.Context, arg SetTriggerSecretPara
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -746,7 +759,7 @@ func (q *Queries) SetTriggerSecret(ctx context.Context, arg SetTriggerSecretPara
 const setTriggerSecretAt = `-- name: SetTriggerSecretAt :one
 UPDATE job_triggers SET secret = $1, revision = revision + 1, updated_at = now()
 WHERE org_id = $2 AND id = $3 AND revision = $4
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type SetTriggerSecretAtParams struct {
@@ -790,6 +803,7 @@ func (q *Queries) SetTriggerSecretAt(ctx context.Context, arg SetTriggerSecretAt
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }
@@ -863,13 +877,14 @@ func (q *Queries) TrimTriggerDeliveries(ctx context.Context, arg TrimTriggerDeli
 
 const updateTrigger = `-- name: UpdateTrigger :one
 UPDATE job_triggers SET name = $1, enabled = $2, preset = $3, auth = $4,
-  signature_header = $5, timestamp_header = $6,
-  allow_cidrs = $7, mapping = $8, on_active = $9,
-  rate_limit = $10, settle_seconds = $11, max_wait_seconds = $12,
+  signature_header = $5, signature_prefix = $6,
+  timestamp_header = $7,
+  allow_cidrs = $8, mapping = $9, on_active = $10,
+  rate_limit = $11, settle_seconds = $12, max_wait_seconds = $13,
   revision = revision + 1, updated_at = now(),
   disabled_reason = CASE WHEN $2::boolean THEN NULL ELSE disabled_reason END
-WHERE org_id = $13 AND id = $14 AND revision = $15
-RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds
+WHERE org_id = $14 AND id = $15 AND revision = $16
+RETURNING id, org_id, kind, template_id, repo_id, name, enabled, preset, auth, signature_header, timestamp_header, secret, allow_cidrs, mapping, on_active, rate_limit, created_by, created_at, updated_at, revision, disabled_reason, settle_seconds, max_wait_seconds, signature_prefix
 `
 
 type UpdateTriggerParams struct {
@@ -878,6 +893,7 @@ type UpdateTriggerParams struct {
 	Preset          string         `json:"preset"`
 	Auth            string         `json:"auth"`
 	SignatureHeader string         `json:"signature_header"`
+	SignaturePrefix string         `json:"signature_prefix"`
 	TimestampHeader string         `json:"timestamp_header"`
 	AllowCidrs      []netip.Prefix `json:"allow_cidrs"`
 	Mapping         []byte         `json:"mapping"`
@@ -897,6 +913,7 @@ func (q *Queries) UpdateTrigger(ctx context.Context, arg UpdateTriggerParams) (J
 		arg.Preset,
 		arg.Auth,
 		arg.SignatureHeader,
+		arg.SignaturePrefix,
 		arg.TimestampHeader,
 		arg.AllowCidrs,
 		arg.Mapping,
@@ -933,6 +950,7 @@ func (q *Queries) UpdateTrigger(ctx context.Context, arg UpdateTriggerParams) (J
 		&i.DisabledReason,
 		&i.SettleSeconds,
 		&i.MaxWaitSeconds,
+		&i.SignaturePrefix,
 	)
 	return i, err
 }

@@ -27,10 +27,23 @@ export const enTriggers = {
   openReview: 'Open the review',
   copyUrl: 'Copy URL',
   auth: (preset: string, header: string) => `Auth: ${preset} · ${header}`,
+  /** A custom preset trigger's card line (backlog 2.151): how it
+   * authenticates, the header and the prefix, when it has one. */
+  authCustom: (preset: string, mode: string, header: string, prefix: string) =>
+    `Auth: ${preset} · ${mode} · ${header}${prefix ? ` · prefix "${prefix}"` : ''}`,
+  authMode: {
+    hmac: 'HMAC signature',
+    token: 'Token',
+  },
   replay: (header: string) => `Replay window (±5 min) via ${header}`,
   allowedSources: 'Allowed sources:',
   anySource: 'any source',
   rate: (count: number, per: string, action: string) => `${count} per ${per} · ${action} if a run is active`,
+  notifications: {
+    title: "Notifications for this trigger's runs",
+    none: "No notifications — this trigger's runs appear in the activity feed only.",
+    hint: 'Channels told when a run this trigger started, or one of its follow-ups, finishes, including the follow-ups of a retry of such a run (the retry itself follows its template). Dry runs notify nobody.',
+  },
   rateAction: {
     skip: 'skip',
     queue: 'queue',
@@ -104,12 +117,19 @@ export const enTriggers = {
     gitea: 'Gitea',
     gitlab: 'GitLab token',
     bearer: 'Bearer token',
+    custom: 'Custom',
   },
   form: {
     name: 'Name',
     sender: 'Sender',
     replayHeader: 'Replay protection header',
     replayPlaceholder: 'X-Pulsix-Timestamp (optional)',
+    auth: 'Authentication',
+    signatureHeader: 'Signature header',
+    signaturePrefix: 'Signature prefix',
+    signaturePrefixPlaceholder: 'sha256= (optional)',
+    customHint:
+      'For a sender with its own header names. HMAC: the header carries the lowercase hex SHA-256 HMAC of the body, or of "<timestamp>.<body>" with a replay protection header, after the prefix. Token: it carries the secret itself after the prefix. The prefix is compared without regard to case.',
     allowedSources: 'Allowed sources',
     sourcesPlaceholder: 'any source; or CIDRs, comma separated',
     ifActive: 'If a run is active',
@@ -157,6 +177,7 @@ export const enTriggers = {
     name: 'Name',
     state: 'State',
     sender: 'Sender',
+    prefix: (prefix: string) => `prefix "${prefix}"`,
     replay: 'Replay protection header',
     sources: 'Allowed sources',
     mapping: 'Payload mapping',

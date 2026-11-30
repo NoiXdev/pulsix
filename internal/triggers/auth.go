@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
@@ -26,10 +27,24 @@ func mac(secret, timestamp string, body []byte) []byte {
 	return m.Sum(nil)
 }
 
-// Sign returns the header value a sender presents for preset p: the
-// prefixed hex HMAC, or the prefixed token itself.
+// Sign returns the header value a sender presents for the fixed preset p:
+// the prefixed hex HMAC, or the prefixed token itself. It is for the fixed
+// presets only, and only tests call it: a custom trigger's arrangement
+// lives on the trigger, so use Trigger.Sign. A preset without a fixed
+// arrangement (custom, or an unknown one) panics rather than sign with
+// nothing configured (fix round 1): that is a programming error, and a
+// value no trigger accepts would only surface as a puzzling 404.
 func Sign(p Preset, secret, timestamp string, body []byte) string {
-	spec, _ := preset(p)
+	if _, ok := preset(p); !ok {
+		panic(fmt.Sprintf("triggers.Sign: preset %q has no fixed arrangement; use Trigger.Sign", p))
+	}
+	return Trigger{Preset: p}.Sign(secret, timestamp, body)
+}
+
+// Sign returns the header value a sender presents for this trigger, the
+// custom preset's settings included (the test delivery signs with it).
+func (t Trigger) Sign(secret, timestamp string, body []byte) string {
+	spec, _ := t.spec()
 	if spec.auth == AuthToken {
 		return spec.prefix + secret
 	}
@@ -49,7 +64,7 @@ func verify(t Trigger, secret string, header func(string) string, body []byte, n
 			return false
 		}
 	}
-	spec, ok := preset(t.Preset)
+	spec, ok := t.spec()
 	if !ok {
 		return false
 	}

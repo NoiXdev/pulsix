@@ -162,6 +162,7 @@ func triggerErr(err error) error {
 func triggerInput(s TriggerSpec) triggers.Input {
 	return triggers.Input{
 		Kind: s.Kind, TemplateID: s.TemplateID, RepoID: s.RepoID, Name: s.Name, Enabled: s.Enabled, Preset: s.Preset,
+		CustomAuth: s.Auth, CustomSignatureHeader: s.SignatureHeader, CustomSignaturePrefix: s.SignaturePrefix,
 		TimestampHeader: s.TimestampHeader, AllowCIDRs: slices.Clone(s.AllowCIDRs), Mapping: s.Mapping, OnActive: s.OnActive,
 		RateLimit: s.RateLimit, SettleSeconds: s.SettleSeconds, MaxWaitSeconds: cloneInt(s.MaxWaitSeconds),
 	}
@@ -171,6 +172,7 @@ func triggerInput(s TriggerSpec) triggers.Input {
 func triggerSpecOf(t triggers.Trigger) TriggerSpec {
 	return TriggerSpec{
 		Kind: t.Kind, TemplateID: t.TemplateID, RepoID: t.RepoID, Name: t.Name, Enabled: t.Enabled, Preset: t.Preset,
+		Auth: t.CustomAuth, SignatureHeader: t.CustomSignatureHeader, SignaturePrefix: t.CustomSignaturePrefix,
 		TimestampHeader: t.TimestampHeader, AllowCIDRs: prefixStrings(t.AllowCIDRs), Mapping: t.Mapping, OnActive: t.OnActive,
 		RateLimit: t.RateLimit, SettleSeconds: t.SettleSeconds, MaxWaitSeconds: cloneInt(t.MaxWaitSeconds),
 	}
@@ -204,9 +206,30 @@ func mergeTriggerPatch(cur TriggerSpec, patch TriggerPatch) TriggerSpec {
 	}
 	if patch.Preset != nil {
 		spec.Preset = *patch.Preset
+		// A fixed preset takes no custom settings: those the patch leaves
+		// out go with the move (one it names is refused by the service).
+		if spec.Preset != triggers.PresetCustom {
+			spec.Auth, spec.SignatureHeader, spec.SignaturePrefix = "", "", ""
+		}
 	}
-	if patch.TimestampHeader != nil {
+	if patch.Auth != nil {
+		spec.Auth = *patch.Auth
+	}
+	if patch.SignatureHeader != nil {
+		spec.SignatureHeader = *patch.SignatureHeader
+	}
+	if patch.SignaturePrefix != nil {
+		spec.SignaturePrefix = *patch.SignaturePrefix
+	}
+	switch {
+	case patch.TimestampHeader != nil:
 		spec.TimestampHeader = *patch.TimestampHeader
+	case !triggers.TakesTimestampHeader(spec.Preset, spec.Auth):
+		// The patch moved the trigger to a preset (or custom auth) that
+		// takes no timestamp header and left the header out: it goes with
+		// the move, like the custom settings. One the patch names is kept
+		// for the trigger service to refuse (fix round 1).
+		spec.TimestampHeader = ""
 	}
 	if patch.AllowCIDRs != nil {
 		spec.AllowCIDRs = slices.Clone(*patch.AllowCIDRs)

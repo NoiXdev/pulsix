@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -53,6 +54,17 @@ type RunOverrides struct {
 	Diff     bool     `json:"diff,omitempty"`
 	Tags     []string `json:"tags,omitempty"`
 	Playbook *string  `json:"playbook,omitempty"`
+	// KeepForRetry asks that a real run with these overrides keep them
+	// for a retry of its failed hosts (backlog 2.55): a schedule's and a
+	// webhook's values, and a retry repeating kept ones. Not sealed: the
+	// enqueue decides with the template (keepsOverrides) and marks the job.
+	KeepForRetry bool `json:"-"`
+	// KeptUntil and KeptFrom are set on kept values a retry repeats
+	// (Service.KeptOverrides): until when the run they come from keeps
+	// them — the retry keeps them no longer (fix round 1 F4) — and the
+	// schedule or trigger they came from (F8). Not sealed.
+	KeptUntil *time.Time `json:"-"`
+	KeptFrom  *uuid.UUID `json:"-"`
 }
 
 func (o *RunOverrides) empty() bool {
@@ -140,6 +152,9 @@ type RunRequest struct {
 	// pinnedRepo is the repository PinnedCommit belongs to, set by the
 	// enqueue from the template it resolved (Job.PinnedRepoID).
 	pinnedRepo *uuid.UUID
+	// keepOverrides is keepsOverrides' answer for the template the enqueue
+	// resolved (Job.KeepOverrides).
+	keepOverrides bool
 	// EnrollHostIDs, when not nil, is the list of hosts a signed-in person
 	// confirmed the run enrols agents on (spec 2026-11-25 B): the approval
 	// of a run request, or the person who started a manual run or retry.
@@ -256,6 +271,7 @@ func (s *Service) EnqueueRunWith(ctx context.Context, orgID, templateID uuid.UUI
 	if err := checkPin(tmpl, req); err != nil {
 		return nil, err
 	}
+	req.keepOverrides = keepsOverrides(tmpl, req.Overrides)
 	scope, gate, req, err := s.runScope(ctx, orgID, tmpl, req)
 	if err != nil {
 		return nil, err

@@ -1552,6 +1552,70 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+Notification rules for webhook-triggered and manual runs (backlog 2.72) add migration 00151 and no
+proto change. 00151 adds two org-scoped tables in `schedule_notifications`' merged shape,
+`trigger_notifications` (composite foreign key to `job_triggers`) and `template_notifications`
+(composite foreign key to `job_templates`), each with a composite foreign key to
+`notification_channels`, all cascading, a CHECK that limits `events` to `failure`, `change` and
+`success`, and the row-level security pair. Nothing is backfilled: after the upgrade no trigger or
+template has rules, so no run that did not notify before notifies now. A backup carries both tables.
+The delivery `event_kind` CHECK is unchanged (messages are `run.finished`). API additions, all
+additive: `GET`/`PUT /api/v1/orgs/{org}/triggers/{id}/notifications` and
+`…/job-templates/{id}/notifications` (read: the owner's read permission; replace: its write
+permission and `channels.read`); `run.finished` events gain a `trigger` section and `run.trigger`
+(`schedule`, `webhook` or `manual`), which a body template reads as `trigger.id`, `trigger.name` and
+`run.trigger`; a scheduled run's default JSON body gains `"trigger": "schedule"` in `run`.
+**Skew:** an older manager still running during a rolling upgrade does not read the new tables, so a
+webhook or manual run that it finishes notifies nobody, and an older dispatcher that claims a new
+event renders a trigger's or a manual run's message with an empty name in its title. Stop every
+manager before the new version starts, as for the other notification changes. A downgrade in place
+keeps working; the tables are harmless to an older manager.
+
+The webhook trigger sender preset `custom` (backlog 2.151) adds migration 00152 and no proto
+change: the `job_triggers_preset_check` CHECK is dropped and re-added with `custom` (widen-only;
+every stored row passes, the re-added CHECK scans the small trigger table once) and a column
+`job_triggers.signature_prefix` (text, NOT NULL DEFAULT `''`; a catalog change that rewrites
+nothing). For a custom trigger, the existing `auth` and `signature_header` columns hold its own
+settings and `signature_prefix` its prefix; every fixed preset keeps deriving them, stores `''` as
+its prefix and authenticates exactly as before. A backup carries the column. API additions, all
+additive: `auth`, `signature_header` and `signature_prefix` on the trigger body and both trigger
+request bodies (custom preset only; a fixed preset with any of them is a 400), the preset value
+`custom`, and `signature_prefix` on every trigger response (the fixed preset's own prefix, such as
+`sha256=`, when it has one). A trigger request's picture shows `auth` and `signature_prefix` for a
+custom trigger only, so the picture, and the fingerprint, of an open request for a fixed preset is
+unchanged by the upgrade. **Skew:** an older manager still running during a rolling upgrade reads
+a custom trigger like any other (listing, the trigger dialog, settling and collected runs work; its
+queries name their columns, so the new column is ignored, and its SPA shows the preset's raw name),
+but it cannot resolve the preset: it rejects that trigger's deliveries with the uniform 404 (logged
+`rejected_auth`), its test call fails the same way, an edit of the trigger is refused (400 on the
+preset), and approving a trigger request that asks for a custom trigger fails. Only custom triggers
+are affected. Create custom triggers once every manager runs this release. An older manager that
+moves a custom trigger to a fixed preset leaves the prefix behind in the row; this release ignores
+it for every fixed preset.
+
+Retry failed keeping a triggered run's overrides (backlog 2.55) adds migration 00153 and no proto
+change: four columns on `jobs`, `keep_overrides` (boolean, default false),
+`overrides_kept_until` and `overrides_kept_cap` (timestamptz) and `overrides_source_ref` (uuid, no
+foreign key), and a partial index for the sweep. Nothing is backfilled,
+so a run that ended before the upgrade keeps nothing. A real run whose limit or extra vars a
+schedule or a webhook set, and that sets no secret-typed field of its template, is marked at
+enqueue; when it ends failed or error with at least one failed or unreachable host, its sealed
+payload is kept, under its own key, until `finished_at` plus seven days, and the reaper wipes it
+then. A retry repeating kept values keeps them no longer than the run it retries did. The reaper
+also wipes kept payloads whose schedule or webhook trigger has been deleted. The payload is part of the jobs row,
+so a backup taken in that week carries it sealed, like a queued job's payload; a restore keeps
+the kept time and the next sweep wipes what has passed it. API addition: `overrides_kept_until` on
+the job detail (it stays set as a record; a past time means the values are gone); the values are
+never served. A retry whose kept values the template no longer
+allows is refused with 422 naming the variable. **Skew:** an older manager wipes every terminal
+payload, so a run it finishes keeps nothing and its retry uses the template's values as before;
+it does not write `keep_overrides`, so a run it enqueues is never kept. An older manager retrying
+a run a newer one kept ignores the kept values (template values, as before) and never sweeps; a
+newer manager's sweep wipes them on time, and a newer manager never reads a kept payload past its
+time whether or not the sweep ran. A downgrade in place keeps working; the columns are harmless to
+an older manager, and payloads kept at the downgrade stay sealed at rest until a newer manager
+sweeps them (or, at the latest, until the job row goes with its organization).
+
 Rollout links, the rollout page, its own listener, device approval and device notifications
 (backlog 3.137b) add migrations 00154 and 00155 and no proto change. 00154 adds three org-scoped
 tables, `rollout_links`, `rollout_pairings` and `rollout_devices` (the row-level security pair,
@@ -2818,6 +2882,22 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Webhook triggers have a custom sender preset (backlog 2.151, migration 00152):** a trigger
+  can take its own signature header, prefix and, for HMAC, timestamp header, or a token in a
+  header of its choice, for senders that sign like Pulsix under other header names. Existing
+  triggers are unchanged. The trigger form now shows the replay protection header only where the
+  server accepts it (the Pulsix signature preset, and the custom preset with HMAC).
+- **Retry failed keeps a triggered run's values for a week (backlog 2.55, migration 00153):**
+  retrying the failed hosts of a schedule's or webhook's run, as a real run or a dry run, repeats
+  that run's limit and extra vars, judged as before (a webhook's stay untrusted), for seven days
+  after the run failed (a retry of a retry does not extend that week); after that, once the
+  schedule or trigger is deleted, and for a run whose values set a secret-typed field, the retry
+  uses the template's own values as before. A `jobs.run` user can now repeat a schedule's
+  non-secret values on the failed hosts, which the schedule's own Run now would need template
+  write permission for. The run view says which applies and until
+  when. A retry is refused (422) when a kept value is no longer allowed, for example because the
+  template made the variable secret; the message says to start the template directly to run with its
+  own values.
 - **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
   a template (from the templates list, the template page, the playbook page or a host), Retry
   failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that
@@ -2900,6 +2980,57 @@ expired (the old flow enrolled it again with the token it was given). An expired
 certificate needs a re-run with a new token; a revoked agent keeps a locally valid
 certificate and never uses a token, so it needs an uninstall without `--keep-data` and
 a fresh install, as before.
+
+## Signed and notarized macOS agents (no migration)
+
+Backlog 3.48 (macOS half) changes how a release is built, not the manager or the
+agent. From the first release cut with it, the `darwin/amd64` and `darwin/arm64` agent
+binaries are signed with the NoiXdev Developer ID (hardened runtime, secure timestamp)
+and notarized by Apple. The manager image embeds those signed files and serves them at
+`/agents/bin/darwin/<arch>`, and the release page carries the same files. Their
+`.sha256` are the checksums of the signed bytes, so they differ from an unsigned build
+of the same source. The agent code is unchanged. There is no migration and no version
+skew: an older manager or agent is unaffected. The Linux and Windows binaries are not
+touched (Windows signing is still open).
+
+- **Existing Macs** keep running the binary they have. The next agent upgrade (roll
+  order step 3) installs the signed one. Nothing else changes, and the identity in the
+  data folder survives as before.
+- **Gatekeeper:** a copy downloaded in a browser now opens without a warning. Copies
+  fetched by `install.sh` or `curl` were never quarantined and behave as before. A bare
+  binary cannot carry a stapled ticket, so macOS checks the notarization online the
+  first time a quarantined copy starts. A Mac without internet access can still ask
+  for confirmation.
+- **Older releases** keep their unsigned macOS binaries. Nothing is re-signed after
+  the fact: the image of each release embeds its own bytes.
+- **Release operators:** the release workflow now needs five secrets. NoiXdev keeps them
+  as **organization secrets** shared with this repository (owner decision 2026-11-30);
+  only the signing job, which runs in the `release` environment, references them. Such
+  secrets reach every workflow of the repository, so write access to the repository is
+  what protects the Developer ID key; an installation that wants a tighter boundary
+  stores them as environment secrets of `release` instead (the names stay the same).
+  - `MACOS_CERTIFICATE`: the `.p12` holding the Developer ID Application (and
+    Installer) identity, **base64-encoded**.
+  - `MACOS_CERTIFICATE_PASSWORD`: its password.
+  - `APPLE_API_KEY`: the App Store Connect API key file (`.p8`), **base64-encoded**.
+  - `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`: its key ID and issuer ID, as plain text.
+
+  Only the `sign-darwin-agents` job reads them, and it runs in that environment. A live
+  release without them fails before anything is pushed. A dry run without them builds
+  unsigned binaries as before. A manual backfill of a signed release
+  (`release-agents.yml`) needs the release run's id as `prebuilt_run_id`. The signed
+  artifact is kept for 90 days.
+- **What the image build checks:** before a signed file replaces the binary the image
+  built, the set must be complete for every darwin target and made for the image's
+  `VERSION`. `machosigcheck` must also show that the file is exactly that binary plus
+  an embedded signature with the hardened runtime, not ad-hoc, with a CMS blob and the
+  NoiXdev team ID, and with code directory hashes over those bytes. The CMS signature
+  itself is left to Apple's Gatekeeper and notary service. A live `release-agents.yml`
+  run also refuses unsigned darwin files.
+- **Merge order:** the release wiring needs the shared workflow's `context_artifact`
+  input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`)
+  on its `main` first. Until then a release from this code fails at the start with an
+  unknown input.
 
 ## Downgrading
 

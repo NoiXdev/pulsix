@@ -1428,11 +1428,22 @@ func (q *SQLQueue) openKindPayload(job Job) (string, error) {
 	if err := json.Unmarshal(job.Payload, &sealed); err != nil {
 		return string(job.Payload), nil
 	}
+	return openSealedPayload(q.box, job)
+}
+
+// openSealedPayload decrypts a payload in the sealed-string form
+// Service.sealPayload writes (a JSON string carrying the base64
+// ciphertext, sealed under JobAAD); any other form is refused.
+func openSealedPayload(box Sealer, job Job) (string, error) {
+	var sealed string
+	if err := json.Unmarshal(job.Payload, &sealed); err != nil {
+		return "", fmt.Errorf("%w: job %s payload is not the sealed-string form", ErrInvalidInput, job.ID)
+	}
 	raw, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil {
 		return "", fmt.Errorf("decode job payload: %w", err)
 	}
-	plain, err := q.box.OpenAAD(raw, JobAAD(job.OrgID, job.ID))
+	plain, err := box.OpenAAD(raw, JobAAD(job.OrgID, job.ID))
 	if err != nil {
 		return "", fmt.Errorf("open job payload: %w", err)
 	}

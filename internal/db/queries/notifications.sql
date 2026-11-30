@@ -286,3 +286,76 @@ RETURNING channel_id, attempts;
 SELECT channel_id FROM notification_deliveries
 WHERE org_id = @org_id AND event_key = @event_key
 ORDER BY channel_id;
+
+-- name: ListTriggerNotifications :many
+-- A webhook trigger's rules (backlog 2.72), merged per channel.
+SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+FROM trigger_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND n.trigger_id = @trigger_id
+ORDER BY c.name;
+
+-- name: DeleteTriggerNotifications :exec
+DELETE FROM trigger_notifications WHERE org_id = @org_id AND trigger_id = @trigger_id;
+
+-- name: InsertTriggerNotification :exec
+INSERT INTO trigger_notifications (org_id, trigger_id, channel_id, events)
+VALUES (@org_id, @trigger_id, @channel_id, @events);
+
+-- name: ListTemplateNotifications :many
+-- A job template's rules for its manual runs (backlog 2.72), merged per channel.
+SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+FROM template_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND n.template_id = @template_id
+ORDER BY c.name;
+
+-- name: DeleteTemplateNotifications :exec
+DELETE FROM template_notifications WHERE org_id = @org_id AND template_id = @template_id;
+
+-- name: InsertTemplateNotification :exec
+INSERT INTO template_notifications (org_id, template_id, channel_id, events)
+VALUES (@org_id, @template_id, @channel_id, @events);
+
+-- name: NotifyTriggerRuleChannels :many
+-- The enabled channels a trigger's rules route any of the categories to.
+SELECT n.channel_id
+FROM trigger_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND n.trigger_id = @trigger_id AND c.enabled
+  AND n.events && @categories::text[]
+ORDER BY n.channel_id;
+
+-- name: NotifyTemplateRuleChannels :many
+-- The enabled channels a template's rules route any of the categories to.
+SELECT n.channel_id
+FROM template_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND n.template_id = @template_id AND c.enabled
+  AND n.events && @categories::text[]
+ORDER BY n.channel_id;
+
+-- name: NotifyTriggerContext :one
+-- The names a message about a trigger's run carries: the trigger, the run's
+-- template and, for a follow-up, its parent template. A template deleted
+-- meanwhile reads as an empty name rather than losing the message; a
+-- trigger deleted meanwhile is no row.
+SELECT o.slug AS org_slug, o.name AS org_name, tr.name AS trigger_name,
+       COALESCE(t.name, '')::text AS template_name, COALESCE(pt.name, '')::text AS parent_template_name
+FROM job_triggers AS tr
+JOIN organizations AS o ON o.id = tr.org_id
+LEFT JOIN job_templates AS t ON t.org_id = tr.org_id AND t.id = @template_id
+LEFT JOIN job_templates AS pt ON pt.org_id = tr.org_id AND pt.id = @parent_template_id
+WHERE tr.org_id = @org_id AND tr.id = @trigger_id;
+
+-- name: NotifyTemplateContext :one
+-- The names a message about a manual run carries: the run's template and,
+-- for a follow-up, its parent template, read through the template whose
+-- rules apply (the chain's root); that one deleted meanwhile is no row.
+SELECT o.slug AS org_slug, o.name AS org_name,
+       COALESCE(t.name, '')::text AS template_name, COALESCE(pt.name, '')::text AS parent_template_name
+FROM job_templates AS rt
+JOIN organizations AS o ON o.id = rt.org_id
+LEFT JOIN job_templates AS t ON t.org_id = rt.org_id AND t.id = @template_id
+LEFT JOIN job_templates AS pt ON pt.org_id = rt.org_id AND pt.id = @parent_template_id
+WHERE rt.org_id = @org_id AND rt.id = @owner_template_id;

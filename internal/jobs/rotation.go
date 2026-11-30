@@ -606,8 +606,7 @@ func (q *SQLQueue) cancelDependents(ctx context.Context, jobID uuid.UUID, status
 
 // clearPayload wipes a terminal job's payload of any kind: the one-time
 // bootstrap login, the pending rotation key, the connection-test target
-// and a run's sealed per-run overrides (schedules and webhooks can carry
-// secret-typed extra vars in them) have all served their purpose the
+// and a run's sealed per-run overrides have all served their purpose the
 // moment the job is terminal — the sealed ciphertext must not sit at rest
 // any longer than the run needs it (backlog 2.7c at-rest lifetime).
 // Nothing depends on it afterwards: the job's error text, stats and events
@@ -616,12 +615,34 @@ func (q *SQLQueue) cancelDependents(ctx context.Context, jobID uuid.UUID, status
 // recordSync has already read it earlier in the same transaction — see
 // terminate's call order. On the finish path it runs inside Finish's
 // transaction.
+//
+// One exception (backlog 2.55): a real run marked keep_overrides — a
+// schedule's or webhook's values that set no secret-typed field — that
+// ended failed or error with at least one failed or unreachable host in
+// its stats (else nothing can be retried, fix round 1 F1) keeps its sealed
+// overrides for a retry of those hosts until finished_at +
+// KeptOverridesFor — a retry repeating kept values no later than the
+// kept time of the run it retries (overrides_kept_cap, fix round 1 F4) —
+// and the reaper wipes them then (SweepKeptOverrides). A later clear
+// leaves a payload in its window.
 func (q *SQLQueue) clearPayload(ctx context.Context, jobID uuid.UUID) error {
+	if _, err := q.db.Exec(ctx,
+		`UPDATE jobs SET overrides_kept_until = LEAST(finished_at + make_interval(secs => $2), overrides_kept_cap)
+		 WHERE id = $1 AND kind = 'run' AND keep_overrides AND NOT check_mode
+		   AND payload IS NOT NULL AND finished_at IS NOT NULL AND overrides_kept_until IS NULL
+		   AND (overrides_kept_cap IS NULL OR overrides_kept_cap > finished_at)
+		   AND status IN ('failed','error')
+		   AND (CASE WHEN jsonb_typeof(stats->'failed_hosts') = 'array' THEN jsonb_array_length(stats->'failed_hosts') ELSE 0 END
+		      + CASE WHEN jsonb_typeof(stats->'unreachable_hosts') = 'array' THEN jsonb_array_length(stats->'unreachable_hosts') ELSE 0 END) > 0`,
+		jobID, KeptOverridesFor.Seconds()); err != nil {
+		return fmt.Errorf("keep run overrides for a retry: %w", err)
+	}
 	if _, err := q.db.Exec(ctx,
 		`UPDATE jobs SET payload = NULL
 		 WHERE id = $1 AND payload IS NOT NULL
-		   AND status IN ('succeeded','failed','cancelled','error')`,
-		jobID); err != nil {
+		   AND status IN ('succeeded','failed','cancelled','error')
+		   AND (overrides_kept_until IS NULL OR overrides_kept_until <= $2)`,
+		jobID, q.now()); err != nil {
 		return fmt.Errorf("clear terminal job payload: %w", err)
 	}
 	return nil

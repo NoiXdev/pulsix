@@ -17,6 +17,7 @@ import { TriggerSecretDialog } from '../triggers/TriggerSecretDialog.tsx';
 import { useTriggerCommands, type FreshSecret } from '../triggers/useTriggerCommands.ts';
 import { PendingRun } from '../triggers/PendingRun.tsx';
 import { useSettleSummary } from '../triggers/useSettleSummary.ts';
+import { TriggerNotifications } from '../triggers/TriggerNotifications.tsx';
 
 export interface TemplateTriggersTabProps {
   org: string;
@@ -47,6 +48,7 @@ export function TemplateTriggersTab({ org, template, role, triggers, error }: Te
   const p = t.templates.page.triggers;
   const canWrite = may(role, 'templates.write');
   const canRun = canWrite && may(role, 'jobs.run');
+  const canNotify = canWrite && may(role, 'channels.read');
   const target: TriggerTarget = { kind: 'template_run', id: template.id, name: template.name };
   const create = useCreateTrigger(org);
   const [creating, setCreating] = useState(false);
@@ -104,7 +106,7 @@ export function TemplateTriggersTab({ org, template, role, triggers, error }: Te
       ) : (
         <div className="grid items-start gap-4 xl:grid-cols-2">
           {triggers.map((tr) => (
-            <TriggerCard key={tr.id} org={org} target={target} trigger={tr} canWrite={canWrite} canRun={canRun} onSecret={setSecret} />
+            <TriggerCard key={tr.id} org={org} target={target} trigger={tr} canWrite={canWrite} canRun={canRun} canNotify={canNotify} onSecret={setSecret} />
           ))}
         </div>
       )}
@@ -113,12 +115,13 @@ export function TemplateTriggersTab({ org, template, role, triggers, error }: Te
   );
 }
 
-function TriggerCard({ org, target, trigger: tr, canWrite, canRun, onSecret }: {
+function TriggerCard({ org, target, trigger: tr, canWrite, canRun, canNotify, onSecret }: {
   org: string;
   target: TriggerTarget;
   trigger: Trigger;
   canWrite: boolean;
   canRun: boolean;
+  canNotify: boolean;
   onSecret: (fresh: FreshSecret) => void;
 }) {
   const t = useT();
@@ -207,6 +210,7 @@ function TriggerCard({ org, target, trigger: tr, canWrite, canRun, onSecret }: {
               <Deliveries org={org} id={tr.id} />
             </section>
           )}
+          <TriggerNotifications org={org} triggerId={tr.id} canWrite={canNotify} />
         </>
       )}
     </article>
