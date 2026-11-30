@@ -126,3 +126,43 @@ func TestTriggerPictureFixedPresetUnchanged(t *testing.T) {
 		t.Fatalf("fixed preset spec = %s", b)
 	}
 }
+
+// A patch that moves a trigger to a preset that takes no timestamp header,
+// or switches a custom trigger to token, clears a timestamp header it does
+// not name; one it names explicitly reaches the trigger service, which
+// refuses it (fix round 1).
+func TestTriggerPatchClearsATimestampHeaderTheTargetCannotTake(t *testing.T) {
+	github, bearer, pulsix := triggers.PresetGitHub, triggers.PresetBearer, triggers.PresetPulsix
+	token := triggers.AuthToken
+	explicit := "X-Hub-Timestamp"
+	cases := []struct {
+		name   string
+		start  func(w *triggerWorld)
+		patch  runrequests.TriggerPatch
+		wantTS string
+	}{
+		{"custom to github", (*triggerWorld).customRun, runrequests.TriggerPatch{Preset: &github}, ""},
+		{"custom hmac to token", (*triggerWorld).customRun, runrequests.TriggerPatch{Auth: &token}, ""},
+		{"custom to pulsix keeps it", (*triggerWorld).customRun, runrequests.TriggerPatch{Preset: &pulsix}, "X-Hub-Timestamp"},
+		{"pulsix to bearer", func(w *triggerWorld) {
+			stored := w.trigs.byID[w.run]
+			stored.Preset, stored.TimestampHeader = triggers.PresetPulsix, "X-Pulsix-Timestamp"
+			w.trigs.byID[w.run] = stored
+		}, runrequests.TriggerPatch{Preset: &bearer}, ""},
+		{"explicit header stays for the service to refuse", (*triggerWorld).customRun, runrequests.TriggerPatch{Preset: &github, TimestampHeader: &explicit}, "X-Hub-Timestamp"},
+		{"explicit header with token stays too", (*triggerWorld).customRun, runrequests.TriggerPatch{Auth: &token, TimestampHeader: &explicit}, "X-Hub-Timestamp"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newTriggerWorld()
+			tc.start(w)
+			r := w.resolver()
+			if _, _, _, err := r.ValidateTrigger(context.Background(), id(), w.run, runrequests.TriggerInput{Action: runrequests.TriggerUpdate, TriggerID: w.run, Patch: &tc.patch}); err != nil {
+				t.Fatal(err)
+			}
+			if v := w.trigs.validated[len(w.trigs.validated)-1]; v.TimestampHeader != tc.wantTS {
+				t.Fatalf("validated timestamp header = %q, want %q", v.TimestampHeader, tc.wantTS)
+			}
+		})
+	}
+}

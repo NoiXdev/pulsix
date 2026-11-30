@@ -23,6 +23,14 @@ func (t Trigger) spec() (presetSpec, bool) {
 	return presetSpec{auth: t.CustomAuth, header: t.CustomSignatureHeader, prefix: t.CustomSignaturePrefix}, true
 }
 
+// TakesTimestampHeader reports whether a trigger with preset p (and, for
+// the custom preset, auth a) can have a timestamp header: the pulsix
+// preset, and the custom preset with hmac. checkSender enforces the same
+// rule.
+func TakesTimestampHeader(p Preset, a Auth) bool {
+	return p == PresetPulsix || (p == PresetCustom && a == AuthHMAC)
+}
+
 // checkSender validates how a trigger's senders authenticate and returns
 // the input with the custom preset's header names in canonical form. The
 // fixed presets keep their rules: no custom setting, a timestamp header

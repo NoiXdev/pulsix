@@ -221,8 +221,15 @@ func mergeTriggerPatch(cur TriggerSpec, patch TriggerPatch) TriggerSpec {
 	if patch.SignaturePrefix != nil {
 		spec.SignaturePrefix = *patch.SignaturePrefix
 	}
-	if patch.TimestampHeader != nil {
+	switch {
+	case patch.TimestampHeader != nil:
 		spec.TimestampHeader = *patch.TimestampHeader
+	case !triggers.TakesTimestampHeader(spec.Preset, spec.Auth):
+		// The patch moved the trigger to a preset (or custom auth) that
+		// takes no timestamp header and left the header out: it goes with
+		// the move, like the custom settings. One the patch names is kept
+		// for the trigger service to refuse (fix round 1).
+		spec.TimestampHeader = ""
 	}
 	if patch.AllowCIDRs != nil {
 		spec.AllowCIDRs = slices.Clone(*patch.AllowCIDRs)

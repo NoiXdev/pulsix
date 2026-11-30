@@ -10412,7 +10412,7 @@ export interface components {
             /** @enum {string} */
             on_active?: "queue" | "skip";
             /**
-             * @description A move to a fixed preset drops the custom settings this body leaves out
+             * @description A move to a fixed preset drops the custom settings this body leaves out; a move to a preset (or custom auth) that takes no timestamp header drops the timestamp header unless this body sets one
              * @enum {string}
              */
             preset?: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";

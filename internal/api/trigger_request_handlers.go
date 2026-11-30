@@ -50,7 +50,7 @@ type TriggerRequestBody struct {
 type TriggerUpdateRequestBody struct {
 	Name            *string            `json:"name,omitempty" minLength:"1" maxLength:"100"`
 	Enabled         *bool              `json:"enabled,omitempty" doc:"Left out, the trigger stays as enabled or disabled as it is when the request is approved"`
-	Preset          *string            `json:"preset,omitempty" enum:"pulsix,github,gitea,gitlab,bearer,custom" doc:"A move to a fixed preset drops the custom settings this body leaves out"`
+	Preset          *string            `json:"preset,omitempty" enum:"pulsix,github,gitea,gitlab,bearer,custom" doc:"A move to a fixed preset drops the custom settings this body leaves out; a move to a preset (or custom auth) that takes no timestamp header drops the timestamp header unless this body sets one"`
 	Auth            *string            `json:"auth,omitempty" enum:"hmac,token" doc:"custom preset only"`
 	SignatureHeader *string            `json:"signature_header,omitempty" maxLength:"64" doc:"custom preset only"`
 	SignaturePrefix *string            `json:"signature_prefix,omitempty" maxLength:"32" doc:"custom preset only; an empty text removes it"`

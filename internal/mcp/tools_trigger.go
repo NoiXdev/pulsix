@@ -50,8 +50,8 @@ type triggerUpdateArgs struct {
 	TriggerID       string             `json:"trigger_id" jsonschema:"the trigger to change"`
 	Name            string             `json:"name,omitempty"`
 	Enabled         *bool              `json:"enabled,omitempty" jsonschema:"false alone disables the trigger at once; true (or any other change) is a request a person approves. Left out, the trigger stays as enabled or disabled as it is when the request is approved"`
-	Preset          string             `json:"preset,omitempty" jsonschema:"pulsix, github, gitea, gitlab, bearer or custom; moving to any but custom drops the custom settings you leave out"`
-	Auth            string             `json:"auth,omitempty" jsonschema:"custom preset only: hmac or token"`
+	Preset          string             `json:"preset,omitempty" jsonschema:"pulsix, github, gitea, gitlab, bearer or custom; moving to any but custom drops the custom settings you leave out, and a move to a preset (or auth) that takes no timestamp header drops the timestamp header unless you give one"`
+	Auth            string             `json:"auth,omitempty" jsonschema:"custom preset only: hmac or token; token drops a timestamp header you leave out"`
 	SignatureHeader string             `json:"signature_header,omitempty" jsonschema:"custom preset only: the header the signature or token travels in"`
 	SignaturePrefix *string            `json:"signature_prefix,omitempty" jsonschema:"custom preset only: the text before the value; an empty text removes it"`
 	TimestampHeader *string            `json:"timestamp_header,omitempty" jsonschema:"pulsix preset, or custom preset with auth hmac; an empty text removes it"`

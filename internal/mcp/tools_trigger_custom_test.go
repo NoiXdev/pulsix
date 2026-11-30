@@ -51,9 +51,11 @@ func TestTriggerToolsCarryTheCustomPreset(t *testing.T) {
 	}
 
 	upd = triggerRequestResult{}
-	callOK(t, cs, "update_trigger", map[string]any{"trigger_id": id.String(), "preset": "github", "timestamp_header": "", "reason": "moved to GitHub"}, &upd)
+	callOK(t, cs, "update_trigger", map[string]any{"trigger_id": id.String(), "preset": "github", "reason": "moved to GitHub"}, &upd)
 	f.approveTrigger(t, upd.RequestID)
-	if tr, _ := f.s.Deps.Triggers.Get(f.scoped, f.org, id); tr.Preset != triggers.PresetGitHub || tr.CustomAuth != "" || tr.CustomSignatureHeader != "" {
+	// The timestamp header the patch left out goes with the move as well
+	// (fix round 1): GitHub takes none.
+	if tr, _ := f.s.Deps.Triggers.Get(f.scoped, f.org, id); tr.Preset != triggers.PresetGitHub || tr.CustomAuth != "" || tr.CustomSignatureHeader != "" || tr.TimestampHeader != "" {
 		t.Fatalf("moved to github = %+v", tr)
 	}
 }
