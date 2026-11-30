@@ -2235,6 +2235,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/job-templates/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org job templates by ID notifications */
+        get: operations["get-api-v1-orgs-by-org-job-templates-by-id-notifications"];
+        /** Put API v1 orgs by org job templates by ID notifications */
+        put: operations["setTemplateNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/job-templates/{id}/run": {
         parameters: {
             query?: never;
@@ -3779,6 +3797,24 @@ export interface paths {
         put?: never;
         /** Post API v1 orgs by org triggers by ID disable */
         post: operations["disableTrigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/triggers/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org triggers by ID notifications */
+        get: operations["get-api-v1-orgs-by-org-triggers-by-id-notifications"];
+        /** Put API v1 orgs by org triggers by ID notifications */
+        put: operations["setTriggerNotifications"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9119,6 +9155,35 @@ export interface components {
              */
             readonly $schema?: string;
             rule: components["schemas"]["RuleDTO"];
+        };
+        RunNotifyRuleBody: {
+            /** @description Channel ids */
+            channels: string[] | null;
+            /** @enum {string} */
+            on: "failure" | "change" | "success";
+        };
+        RunNotifyRuleDTO: {
+            channels: components["schemas"]["NotifyRuleChannelDTO"][] | null;
+            /** @enum {string} */
+            on: "failure" | "change" | "success";
+        };
+        RunNotifyRulesBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunNotifyRulesBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["RunNotifyRuleBody"][] | null;
+        };
+        RunNotifyRulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunNotifyRulesOutputBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["RunNotifyRuleDTO"][] | null;
         };
         RunRequestApproveOutputBody: {
             /**
@@ -16690,6 +16755,74 @@ export interface operations {
             };
         };
     };
+    "get-api-v1-orgs-by-org-job-templates-by-id-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTemplateNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNotifyRulesBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     runJobTemplate: {
         parameters: {
             query?: never;
@@ -21142,6 +21275,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriggerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-triggers-by-id-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTriggerNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNotifyRulesBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
                 };
             };
             /** @description Error */

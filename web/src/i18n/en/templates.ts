@@ -265,6 +265,11 @@ export const enTemplates = {
       edit: 'Edit',
       readOnly: 'The settings as saved. Edit to change them.',
       noAccess: 'The settings as saved. Changing them needs the templates permission.',
+      notifications: {
+        title: 'Notifications for manual runs',
+        none: 'No notifications — manual runs appear in the activity feed only.',
+        hint: "Channels told when a run started by hand from this template finishes, retries and follow-ups included. Scheduled and webhook runs follow their schedule's or trigger's notifications; dry runs notify nobody.",
+      },
     },
     schedules: {
       title: 'Schedules',

@@ -2,7 +2,7 @@ import { Pill } from '../../ui/badge.tsx';
 import { CELL_MINOR, type DataListColumn } from '../../ui/data-list/index.ts';
 import type { Schedule } from '../../api/types.ts';
 import type { Messages } from '../../i18n/types.ts';
-import { CATEGORY_TONE, type Category } from './notifyCategory.ts';
+import { CATEGORY_TONE, type Category } from '../notifications/notifyCategory.ts';
 import { OUTCOME_TONE, outcomeLabel } from './outcome.ts';
 import { relative } from './simple.ts';
 
