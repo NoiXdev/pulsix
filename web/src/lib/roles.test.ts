@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { may } from './roles.ts';
+import { may, mayWith } from './roles.ts';
 
 describe('may', () => {
   it('mirrors the server matrix', () => {
@@ -52,5 +52,14 @@ describe('may', () => {
   it('fails closed for an unknown role or permission', () => {
     expect(may('superuser', 'repos.write')).toBe(false);
     expect(may(undefined, 'repos.write')).toBe(false);
+  });
+});
+
+describe('mayWith', () => {
+  it('honours an extra permission beyond the role, and only that one', () => {
+    expect(mayWith('viewer', ['devices.approve'], 'devices.approve')).toBe(true);
+    expect(mayWith('viewer', ['devices.approve'], 'hosts.write')).toBe(false);
+    expect(mayWith('viewer', undefined, 'devices.approve')).toBe(false);
+    expect(mayWith('operator', null, 'devices.approve')).toBe(true);
   });
 });

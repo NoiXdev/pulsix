@@ -24,6 +24,7 @@ import { deMembers } from './members.ts';
 import { deNotifications } from './notifications.ts';
 import { dePlaybooks } from './playbooks.ts';
 import { deRepos } from './repos.ts';
+import { deRollout } from './rollout.ts';
 import { deRoutes } from './routes.ts';
 import { deRuns } from './runs.ts';
 import { deSchedules } from './schedules.ts';
@@ -94,6 +95,7 @@ export const de: Messages = {
   notifications: deNotifications,
   playbooks: dePlaybooks,
   repos: deRepos,
+  rollout: deRollout,
   routes: deRoutes,
   runs: deRuns,
   schedules: deSchedules,

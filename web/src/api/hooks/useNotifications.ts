@@ -169,3 +169,21 @@ export function useSetRunRequestNotifications(org: string) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['run-request-notifications', org] }),
   });
 }
+
+/** useDeviceNotifications reads the organization's setting for devices
+ * that wait for approval (backlog 3.137b), the run request setting's shape. */
+export function useDeviceNotifications(org: string, enabled = true) {
+  return useQuery({
+    queryKey: ['device-notifications', org],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/device-notifications', { params: { path: { org } } })),
+    enabled: !!org && enabled,
+  });
+}
+
+export function useSetDeviceNotifications(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: RunRequestNotifyInput) => unwrap(api.PUT('/api/v1/orgs/{org}/device-notifications', { params: { path: { org } }, body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['device-notifications', org] }),
+  });
+}

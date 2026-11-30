@@ -23,6 +23,7 @@ import { enMembers } from './members.ts';
 import { enNotifications } from './notifications.ts';
 import { enPlaybooks } from './playbooks.ts';
 import { enRepos } from './repos.ts';
+import { enRollout } from './rollout.ts';
 import { enRoutes } from './routes.ts';
 import { enRuns } from './runs.ts';
 import { enSchedules } from './schedules.ts';
@@ -80,6 +81,7 @@ export const en = {
   notifications: enNotifications,
   playbooks: enPlaybooks,
   repos: enRepos,
+  rollout: enRollout,
   routes: enRoutes,
   runs: enRuns,
   schedules: enSchedules,

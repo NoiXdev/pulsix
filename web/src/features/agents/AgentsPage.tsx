@@ -8,7 +8,7 @@ import { QueryLoading } from '../../ui/QueryState.tsx';
 import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { useOrg } from '../../api/hooks/useOrgs.ts';
 import { useAgentTokens, useAgents } from '../../api/hooks/useAgents.ts';
-import { may } from '../../lib/roles.ts';
+import { may, mayWith } from '../../lib/roles.ts';
 import { useT } from '../../i18n/useT.ts';
 import { useFormat } from '../../i18n/format.ts';
 import { FilterSelect } from '../lists/FilterSelect.tsx';
@@ -19,6 +19,8 @@ import { agentColumns } from './agentColumns.tsx';
 import { AGENTS_FILTERS, filterAgents } from './agentsSearch.ts';
 import { agentTokenColumns, agentTokenName } from './agentTokenColumns.tsx';
 import { useAgentListActions } from './useAgentListActions.ts';
+import { RolloutLinksCard } from './RolloutLinksCard.tsx';
+import { WaitingDevicesCard } from './WaitingDevicesCard.tsx';
 
 /** AgentsPage lists the organization's host agents (v0.3a, spec §8):
  * which host each one runs on, whether it is still reporting (online =
@@ -28,7 +30,10 @@ import { useAgentListActions } from './useAgentListActions.ts';
  * Viewers read; operators enrol and revoke. Both are lists on the shared list
  * component, fetched whole and sorted and paged in the browser: the agents
  * (list id `agents`) keep their sort and page in the URL, the pending tokens
- * (`agent-tokens`) in component state. */
+ * (`agent-tokens`) in component state. Devices a rollout link enrolled
+ * that wait for approval head the page for members who may approve them
+ * (role or extra permission); the rollout links follow the lists for
+ * members with hosts.write (backlog 3.137b). */
 export function AgentsPage() {
   const { org } = useParams({ strict: false }) as { org: string };
   const t = useT();
@@ -37,6 +42,8 @@ export function AgentsPage() {
   const role = orgInfo.data?.org.role;
   const canRead = may(role, 'agents.read');
   const canWrite = may(role, 'agents.write');
+  const canApprove = mayWith(role, orgInfo.data?.org.extra_permissions, 'devices.approve');
+  const canManageLinks = may(role, 'hosts.write');
   const list = useAgents(org, !!orgInfo.data && canRead);
   const pending = useAgentTokens(org, !!orgInfo.data && canRead);
   const [adding, setAdding] = useState(false);
@@ -81,6 +88,7 @@ export function AgentsPage() {
           </Button>
         )}
       </div>
+      {canApprove && <WaitingDevicesCard org={org} />}
       <DataList
         label={t.agents.label}
         columns={columns}
@@ -138,6 +146,7 @@ export function AgentsPage() {
           {...tokenView.listProps(tokenRows.total, t.agents.tokensCount)}
         />
       )}
+      {canManageLinks && <RolloutLinksCard org={org} orgName={orgInfo.data.org.name} />}
       {adding && <AddAgentDialog org={org} onClose={() => setAdding(false)} />}
     </>
   );

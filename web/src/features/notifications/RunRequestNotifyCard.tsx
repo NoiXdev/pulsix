@@ -4,7 +4,13 @@ import { Select } from '../../ui/Select.tsx';
 import { useToast } from '../../ui/toastContext.ts';
 import { useCardForm } from '../../ui/useCardForm.ts';
 import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
-import { useRunRequestNotifications, useSetRunRequestNotifications } from '../../api/hooks/useNotifications.ts';
+import {
+  useDeviceNotifications,
+  useRunRequestNotifications,
+  useSetDeviceNotifications,
+  useSetRunRequestNotifications,
+  type RunRequestNotifyInput,
+} from '../../api/hooks/useNotifications.ts';
 import { useOncallRotations } from '../../api/hooks/useOncall.ts';
 import type { NotifyChannel } from '../../api/types.ts';
 import { useT } from '../../i18n/useT.ts';
@@ -16,36 +22,91 @@ import { NO_ROTATION, fromSetting, toInput, type RunRequestNotifyDraft } from '.
  * approval is announced on, optionally the channel an on-call rotation
  * names, and a delivery window like an alert route's. */
 export function RunRequestNotifyCard({ org, channels, canWrite }: { org: string; channels: NotifyChannel[]; canWrite: boolean }) {
+  const t = useT();
   const setting = useRunRequestNotifications(org);
+  const save = useSetRunRequestNotifications(org);
+  return (
+    <NotifySettingCard
+      org={org} channels={channels} canWrite={canWrite} setting={setting} save={save}
+      m={t.notifications.runRequests} formId="run-request-notify-form" idPrefix="rrn"
+    />
+  );
+}
+
+/** DeviceNotifyCard is the same setting for devices a rollout link
+ * enrolled that wait for approval (backlog 3.137b): batched messages with a
+ * link to the waiting list, and one when the list is empty again. */
+export function DeviceNotifyCard({ org, channels, canWrite }: { org: string; channels: NotifyChannel[]; canWrite: boolean }) {
+  const t = useT();
+  const setting = useDeviceNotifications(org);
+  const save = useSetDeviceNotifications(org);
+  return (
+    <NotifySettingCard
+      org={org} channels={channels} canWrite={canWrite} setting={setting} save={save}
+      m={t.notifications.devices} formId="device-notify-form" idPrefix="dvn"
+    />
+  );
+}
+
+type NotifyMessages = ReturnType<typeof useT>['notifications']['runRequests'];
+type SettingQuery = ReturnType<typeof useRunRequestNotifications> | ReturnType<typeof useDeviceNotifications>;
+type SettingSave = { mutateAsync: (body: RunRequestNotifyInput) => Promise<unknown>; isPending: boolean };
+
+function NotifySettingCard({
+  org,
+  channels,
+  canWrite,
+  setting,
+  save,
+  m,
+  formId,
+  idPrefix,
+}: {
+  org: string;
+  channels: NotifyChannel[];
+  canWrite: boolean;
+  setting: SettingQuery;
+  save: SettingSave;
+  m: NotifyMessages;
+  formId: string;
+  idPrefix: string;
+}) {
   const rotations = useOncallRotations(org);
   const guard = useQueryGuard(setting);
   if (guard) return guard;
   if (!setting.data) return null;
-  const n = setting.data.notifications;
-  const initial = fromSetting(n);
+  const initial = fromSetting(setting.data.notifications);
   const rotationOptions = (rotations.data?.rotations ?? []).map((r) => ({ value: r.id, label: r.name }));
-  return <RunRequestNotifyForm org={org} channels={channels} rotations={rotationOptions} canWrite={canWrite} initial={initial} />;
+  return (
+    <NotifySettingForm
+      channels={channels} rotations={rotationOptions} canWrite={canWrite} initial={initial}
+      save={save} m={m} formId={formId} idPrefix={idPrefix}
+    />
+  );
 }
 
 type Draft = RunRequestNotifyDraft;
 
-function RunRequestNotifyForm({
-  org,
+function NotifySettingForm({
   channels,
   rotations,
   canWrite,
   initial,
+  save,
+  m,
+  formId,
+  idPrefix,
 }: {
-  org: string;
   channels: NotifyChannel[];
   rotations: { value: string; label: string }[];
   canWrite: boolean;
   initial: Draft;
+  save: SettingSave;
+  m: NotifyMessages;
+  formId: string;
+  idPrefix: string;
 }) {
-  const t = useT();
-  const m = t.notifications.runRequests;
   const toast = useToast();
-  const save = useSetRunRequestNotifications(org);
   const form = useCardForm(initial);
   const { draft, dirty } = form;
   const set = (patch: Partial<Draft>) => form.setDraft((d) => ({ ...d, ...patch }));
@@ -65,11 +126,11 @@ function RunRequestNotifyForm({
   }
 
   return (
-    <form id="run-request-notify-form" onSubmit={(e) => void onSubmit(e)}>
+    <form id={formId} onSubmit={(e) => void onSubmit(e)}>
       <SettingsCard
         title={m.title}
         description={m.description}
-        footer={canWrite ? <CardSaveBar formId="run-request-notify-form" dirty={dirty && windowValid} saving={save.isPending} onDiscard={form.discard} saveLabel={m.save} /> : null}
+        footer={canWrite ? <CardSaveBar formId={formId} dirty={dirty && windowValid} saving={save.isPending} onDiscard={form.discard} saveLabel={m.save} /> : null}
       >
         <SettingsRow label={m.sendTo} stack>
           <div className="flex flex-wrap gap-3">
@@ -89,10 +150,10 @@ function RunRequestNotifyForm({
           </div>
           {off && <p className="mt-1.5 text-xs text-muted-foreground">{m.off}</p>}
         </SettingsRow>
-        <SettingsRow label={m.rotation} htmlFor="rrn-rotation">
+        <SettingsRow label={m.rotation} htmlFor={`${idPrefix}-rotation`}>
           <div className="w-60 max-w-full">
             <Select
-              id="rrn-rotation"
+              id={`${idPrefix}-rotation`}
               portal
               options={[{ value: NO_ROTATION, label: m.noRotation }, ...rotations]}
               value={draft.rotation}
@@ -101,12 +162,12 @@ function RunRequestNotifyForm({
             />
           </div>
         </SettingsRow>
-        <SettingsRow label={m.windowOnly} htmlFor="rrn-window-enabled" stack>
-          <Switch id="rrn-window-enabled" checked={draft.windowOn} onCheckedChange={(windowOn) => set({ windowOn })} disabled={!canWrite} />
+        <SettingsRow label={m.windowOnly} htmlFor={`${idPrefix}-window-enabled`} stack>
+          <Switch id={`${idPrefix}-window-enabled`} checked={draft.windowOn} onCheckedChange={(windowOn) => set({ windowOn })} disabled={!canWrite} />
           {draft.windowOn && (
             <div className="mt-2 flex flex-col gap-1.5">
               <p className="text-xs text-muted-foreground">{m.windowHint}</p>
-              <DeliveryWindowFields idPrefix="rrn-window" legend={m.deliveryWindow} draft={draft.window} onChange={(window) => set({ window })} disabled={!canWrite} />
+              <DeliveryWindowFields idPrefix={`${idPrefix}-window`} legend={m.deliveryWindow} draft={draft.window} onChange={(window) => set({ window })} disabled={!canWrite} />
               {!windowValid && <p className="text-xs text-destructive">{m.pickADay}</p>}
             </div>
           )}

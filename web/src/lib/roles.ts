@@ -97,3 +97,10 @@ export function may(role: string | undefined | null, perm: UiPermission): boolea
   const min = MINIMUM_ROLE[perm];
   return r !== undefined && min !== undefined && r >= RANK[min];
 }
+
+/** mayWith is may, also honouring the extra permissions the caller holds
+ * beyond the role (backlog 3.137b: GET /orgs/{org} lists them as this
+ * credential carries them). */
+export function mayWith(role: string | undefined | null, extras: readonly string[] | undefined | null, perm: UiPermission): boolean {
+  return may(role, perm) || (extras ?? []).includes(perm);
+}
