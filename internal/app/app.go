@@ -802,7 +802,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	handler, err := api.New(api.Deps{
 		Sessions: sessions, Auth: authSvc, TOTP: totp, Passkeys: passkeys, Tokens: tokens, Enrolment: enrolment, ScreenLock: screenlock.NewService(screenlock.NewSQLStore(q)), Preferences: preferences.NewService(preferences.NewSQLStore(q)),
 		NotifyPrefs: notifyPrefsSvc, Inbox: personalnotify.NewInbox(personalnotify.NewSQLStore(appDB), time.Now),
-		Tenancy: tenancySvc, Accounts: accountsSvc, PersonalTokens: personaltokens.NewService(personaltokens.NewSQLStore(appDB), tenancySvc, time.Now, personaltokens.WithSessionCheck(sessions)),
+		PersonalMails: personalnotify.NewMailLog(personalnotify.NewSQLStore(appDB)),
+		Tenancy:       tenancySvc, Accounts: accountsSvc, PersonalTokens: personaltokens.NewService(personaltokens.NewSQLStore(appDB), tenancySvc, time.Now, personaltokens.WithSessionCheck(sessions)),
 		Audit: auditRec, ClientIP: clientip.New(cfg.TrustedProxies), Setup: setupSvc, Mailer: mailer, Hosts: hostsSvc, Secure: publicURLIsHTTPS(cfg.PublicURL),
 		Backups: backupsSvc,
 		// Backlog 1.20: the auth endpoints' per-address limiter size

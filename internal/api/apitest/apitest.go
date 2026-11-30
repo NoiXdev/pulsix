@@ -861,19 +861,24 @@ func New(t *testing.T, opts ...Option) *Server {
 	}
 	s.Agents = agentsSvc
 	hostsSvc.SetWaitingDevices(rollout.NewSQLStore(d))
+	// The e-mail column is ready while the fake mailer says the instance
+	// has outgoing mail (s.Mail.SetConfigured, backlog 4.44b).
+	notifyPrefs := notifyprefs.NewService(notifyprefs.NewSQLStore(d), notifyprefs.KindInApp, notifyprefs.KindEmail)
+	notifyPrefs.SetReadiness(notifyprefs.KindEmail, notifyprefs.ReadinessFunc(s.Mail.Configured))
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
-		Tokens:      auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
-		Enrolment:   auth.NewEnrolment(totp, passkeys, s.Sessions, d),
-		ScreenLock:  screenlock.NewService(screenlock.NewSQLStore(appQ)),
-		Preferences: preferences.NewService(preferences.NewSQLStore(appQ)),
-		NotifyPrefs: notifyprefs.NewService(notifyprefs.NewSQLStore(d), notifyprefs.KindInApp),
-		Inbox:       personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),
-		Tenancy:     tenancySvc,
-		Accounts:    accounts.NewService(accounts.NewSQLStore(d), s.Mail, publicURL, time.Now, rand.Reader),
-		Audit:       auditRec,
-		ClientIP:    clientip.New(nil),
-		Setup:       setupSvc,
+		Tokens:        auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
+		Enrolment:     auth.NewEnrolment(totp, passkeys, s.Sessions, d),
+		ScreenLock:    screenlock.NewService(screenlock.NewSQLStore(appQ)),
+		Preferences:   preferences.NewService(preferences.NewSQLStore(appQ)),
+		NotifyPrefs:   notifyPrefs,
+		Inbox:         personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),
+		PersonalMails: personalnotify.NewMailLog(personalnotify.NewSQLStore(d)),
+		Tenancy:       tenancySvc,
+		Accounts:      accounts.NewService(accounts.NewSQLStore(d), s.Mail, publicURL, time.Now, rand.Reader),
+		Audit:         auditRec,
+		ClientIP:      clientip.New(nil),
+		Setup:         setupSvc,
 		// Wired to the same setup.Service, so POST /admin/settings/smtp/test
 		// exercises whatever a test actually stored through
 		// PUT /admin/settings/smtp — no separate fake needed, since the

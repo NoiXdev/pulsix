@@ -47,10 +47,12 @@ type NotifyOrgDTO struct {
 	Groups []NotifyGroupDTO `json:"groups" doc:"Monitoring groups, where the person reads alerts"`
 }
 
-// NotifyKindDTO is a delivery kind and whether it is delivered.
+// NotifyKindDTO is a delivery kind, whether it is delivered, and whether
+// it can deliver now.
 type NotifyKindDTO struct {
 	Kind      string `json:"kind" enum:"in_app,email,push"`
 	Available bool   `json:"available"`
+	Ready     bool   `json:"ready" doc:"False while the kind cannot deliver (e-mail without the installation's mail settings); its cells cannot be turned on then"`
 }
 
 type notifySettingsOutput struct {
@@ -90,7 +92,7 @@ func toNotifySettings(doc notifyprefs.Document) *notifySettingsOutput {
 	out := &notifySettingsOutput{}
 	out.Body.Kinds = make([]NotifyKindDTO, len(doc.Kinds))
 	for i, k := range doc.Kinds {
-		out.Body.Kinds[i] = NotifyKindDTO{Kind: string(k.Kind), Available: k.Available}
+		out.Body.Kinds[i] = NotifyKindDTO{Kind: string(k.Kind), Available: k.Available, Ready: k.Ready}
 	}
 	out.Body.Person = toNotifyScope(doc.Person)
 	out.Body.Orgs = make([]NotifyOrgDTO, len(doc.Orgs))
@@ -107,7 +109,7 @@ func toNotifySettings(doc notifyprefs.Document) *notifySettingsOutput {
 
 func mapNotifyPrefsErr(ctx context.Context, err error) error {
 	switch {
-	case errors.Is(err, notifyprefs.ErrInvalid), errors.Is(err, notifyprefs.ErrUnavailable):
+	case errors.Is(err, notifyprefs.ErrInvalid), errors.Is(err, notifyprefs.ErrUnavailable), errors.Is(err, notifyprefs.ErrNotReady):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, notifyprefs.ErrNotFound), errors.Is(err, personalnotify.ErrNotFound):
 		return huma.Error404NotFound("not found")
@@ -126,6 +128,47 @@ func registerPersonalNotifyRoutes(hapi huma.API, deps Deps) {
 	}
 	registerNotifySettingsRoutes(hapi, deps)
 	registerInboxRoutes(hapi, deps)
+	if deps.PersonalMails != nil {
+		registerPersonalMailRoutes(hapi, deps)
+	}
+}
+
+// PersonalMailDTO is one line of the person's own mail log (backlog
+// 4.44b): when, what and whether it went, never an error text.
+type PersonalMailDTO struct {
+	ID         string     `json:"id" format:"uuid"`
+	OrgName    string     `json:"org_name"`
+	Event      string     `json:"event" enum:"run_request_waiting,device_waiting,alert_critical,alert_warning,alert_unknown,alert_resolved,run_failed"`
+	Subject    string     `json:"subject" doc:"The mail's subject as sent, or as it would be sent now"`
+	Status     string     `json:"status" enum:"pending,sent,failed,skipped" doc:"skipped: at sending, the person could no longer see what it was about"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+type personalMailsOutput struct {
+	Body struct {
+		Mails []PersonalMailDTO `json:"mails" doc:"The newest mails first"`
+	}
+}
+
+func registerPersonalMailRoutes(hapi huma.API, deps Deps) {
+	huma.Get(hapi, "/api/v1/auth/me/notification-mails", func(ctx context.Context, _ *struct{}) (*personalMailsOutput, error) {
+		p, err := requireInteractiveSession(ctx)
+		if err != nil {
+			return nil, err
+		}
+		mails, err := deps.PersonalMails.Recent(ctx, p.UserID)
+		if err != nil {
+			return nil, mapNotifyPrefsErr(ctx, err)
+		}
+		out := &personalMailsOutput{}
+		out.Body.Mails = make([]PersonalMailDTO, len(mails))
+		for i, m := range mails {
+			out.Body.Mails[i] = PersonalMailDTO{ID: m.ID.String(), OrgName: m.OrgName, Event: string(m.Event), Subject: m.Subject,
+				Status: m.Status, CreatedAt: m.CreatedAt, FinishedAt: m.FinishedAt}
+		}
+		return out, nil
+	}, func(o *huma.Operation) { o.OperationID = "listNotificationMails" })
 }
 
 func registerNotifySettingsRoutes(hapi huma.API, deps Deps) {

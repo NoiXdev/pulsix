@@ -596,6 +596,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/notification-mails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 auth me notification mails */
+        get: operations["listNotificationMails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me/notification-settings": {
         parameters: {
             query?: never;
@@ -7811,6 +7828,8 @@ export interface components {
             available: boolean;
             /** @enum {string} */
             kind: "in_app" | "email" | "push";
+            /** @description False while the kind cannot deliver (e-mail without the installation's mail settings); its cells cannot be turned on then */
+            ready: boolean;
         };
         NotifyOrgDTO: {
             /** @description Monitoring groups, where the person reads alerts */
@@ -8488,6 +8507,34 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "admin" | "operator" | "viewer";
+        };
+        PersonalMailDTO: {
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            event: "run_request_waiting" | "device_waiting" | "alert_critical" | "alert_warning" | "alert_unknown" | "alert_resolved" | "run_failed";
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: uuid */
+            id: string;
+            org_name: string;
+            /**
+             * @description skipped: at sending, the person could no longer see what it was about
+             * @enum {string}
+             */
+            status: "pending" | "sent" | "failed" | "skipped";
+            /** @description The mail's subject as sent, or as it would be sent now */
+            subject: string;
+        };
+        PersonalMailsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/PersonalMailsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The newest mails first */
+            mails: components["schemas"]["PersonalMailDTO"][] | null;
         };
         PersonalTokenCreateInputBody: {
             /**
@@ -12718,6 +12765,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OwnLocaleOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listNotificationMails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonalMailsOutputBody"];
                 };
             };
             /** @description Error */
