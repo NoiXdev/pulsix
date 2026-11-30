@@ -356,3 +356,85 @@ func TestTriggerDryRunClaimsKeywordValuesAsTheRealRunDoes(t *testing.T) {
 		t.Fatalf("claimed environment = %s, want the collected value, inert", v)
 	}
 }
+
+// TestDryRunOfAnEnrollingTemplate (fix round 1, finding 3): a template
+// with agent enrollment is dry-run without any enrollment confirmation
+// (a check run mints no tokens), and the job stores no list; the route has
+// no enroll_host_ids, so even the list the preview names is refused. The
+// retry dry run of such a template's failed hosts does the same.
+func TestDryRunOfAnEnrollingTemplate(t *testing.T) {
+	f := newRunRequestFixture(t, "enrol-dry-run")
+	failed := runJob(t, f.operatorC, f.runURLFor(f.templateID))[0]
+	finishJob(t, f.s, f.zoneA, mustUUID(t, failed.ID), jobs.StatusFailed, map[string]any{
+		jobs.StatsFailedHosts: []any{f.hostA.String()}, jobs.StatsUnreachableHosts: []any{},
+	}, "playbook failed")
+	f.enrolOn(t)
+	// The real start asks for the confirmation (409 with the list).
+	if resp := postJSON(t, f.operatorC, f.runURLFor(f.templateID), nil); resp.StatusCode != http.StatusConflict {
+		t.Fatalf("real run without confirmation = %d, want 409", resp.StatusCode)
+	}
+	before := f.countJobs(t)
+	resp := postJSON(t, f.operatorC, f.templateDryRunURL(f.templateID), map[string]any{"enroll_host_ids": []string{f.hostA.String()}})
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "enroll_host_ids") {
+		t.Fatalf("dry run with the previewed list = %d %s, want 422 naming the field", resp.StatusCode, body)
+	}
+	if got := f.countJobs(t); got != before {
+		t.Fatalf("jobs %d → %d after a refusal", before, got)
+	}
+	for name, url := range map[string]string{
+		"template": f.templateDryRunURL(f.templateID),
+		"retry":    f.baseURL() + "/" + failed.ID + "/retry-failed/dry-run",
+	} {
+		dry := startJobs(t, f.operatorC, url, nil)
+		j, err := f.s.Deps.Jobs.Get(f.scoped, f.orgID, mustUUID(t, dry[0].ID))
+		if err != nil || !j.CheckMode || j.EnrollHostIDs != nil {
+			t.Fatalf("%s dry run job = check %v enrols %v, %v; want check mode and no list", name, j.CheckMode, j.EnrollHostIDs, err)
+		}
+	}
+}
+
+// TestRetryDryRunRepeatsARunRequestsExtraVars (fix round 1, finding 3):
+// the dry run of a failed run an approved request started repeats the
+// request's extra vars, as the real retry does, in check mode; the worker
+// gets them inert.
+func TestRetryDryRunRepeatsARunRequestsExtraVars(t *testing.T) {
+	f := newRunRequestFixture(t, "rr-retry-dry-vars")
+	f.overridesTemplate(t)
+	created := f.tryRequest(t, map[string]any{"extra_vars": map[string]any{"version": "1.2"}, "host_ids": []string{f.hostA.String()}})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", created.Code, created.Body)
+	}
+	var out runRequestDetail
+	if err := json.Unmarshal(created.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if resp := f.approve(t, f.adminC, out.Request.ID, f.detail(t, out.Request.ID).Fingerprint); resp.StatusCode != http.StatusOK {
+		t.Fatalf("approve = %d %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	worker := uuid.Must(uuid.NewV7())
+	if _, err := f.s.DB.Pool().Exec(context.Background(),
+		`INSERT INTO workers (id, org_id, zone_id, name, cert_serial) VALUES ($1, $2, $3, $4, $5)`,
+		worker, f.orgID, f.zoneA, "w-retry-dry", "serial-"+worker.String()); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := f.s.Queue.ClaimFor(context.Background(), worker, f.orgID, []uuid.UUID{f.zoneA}, "v1", jobs.ClaimCaps{SupportsCheckMode: true})
+	if err != nil || claim == nil {
+		t.Fatalf("claim the run = %+v %v", claim, err)
+	}
+	if err := f.s.Queue.FinishFor(context.Background(), jobs.WorkerRef{ID: worker, OrgID: f.orgID, ZoneID: f.zoneA}, uuid.MustParse(claim.Job.GetId()), jobs.StatusFailed,
+		map[string]any{jobs.StatsFailedHosts: []any{f.hostA.String()}, jobs.StatsUnreachableHosts: []any{}}, "playbook failed"); err != nil {
+		t.Fatal(err)
+	}
+
+	dry := startJobs(t, f.operatorC, f.baseURL()+"/"+claim.Job.GetId()+"/retry-failed/dry-run", nil)
+	if len(dry) != 1 || !isDryRun(dry[0]) {
+		t.Fatalf("retry dry run = %+v", dry)
+	}
+	again, err := f.s.Queue.ClaimFor(context.Background(), worker, f.orgID, []uuid.UUID{f.zoneA}, "v1", jobs.ClaimCaps{SupportsCheckMode: true})
+	if err != nil || again == nil || again.Job.GetId() != dry[0].ID {
+		t.Fatalf("claim the retry dry run = %+v %v", again, err)
+	}
+	if !again.Job.GetCheck() || again.Job.GetExtraVars()["version"] != `{"__ansible_unsafe":"1.2"}` {
+		t.Fatalf("retry dry run: check %v version %s, want check mode with the request's value, inert", again.Job.GetCheck(), again.Job.GetExtraVars()["version"])
+	}
+}
