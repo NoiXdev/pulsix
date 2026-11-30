@@ -668,18 +668,19 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// Rollout links (backlog 3.137b): a link's pairing exchange mints its
 	// token through the agent registry, whose claim hands the token back
 	// to the link; a rejection cuts the device's agent streams.
+	// The signed macOS package the image embeds (backlog 3.137c): without
+	// it rollout reports itself unavailable and no link can be handed out
+	// (no unsigned file is ever offered to end users).
+	installers := NewRolloutInstallers(agentdist.Installers())
 	rolloutSvc := rollout.NewService(rollout.NewSQLStore(appDB), agentsSvc, caInst, NewRolloutHosts(hostsSvc),
-		// No signed installer ships yet (plan 4), so rollout reports
-		// itself unavailable and no link can be handed out (fix round 1,
-		// finding 2: no unsigned file is ever offered to end users).
-		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != "", Installers: false},
+		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, ServerName: cfg.CAListenHost(), Separate: cfg.RolloutListen != "", Installers: installers != nil},
 		cfg.MasterKey, rollout.WithStreams(agentStreams))
 	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
 	// A waiting device's monitoring, management and kind change only by
 	// its approval (fix round 1, finding 4).
 	hostsSvc.SetWaitingDevices(rollout.NewSQLStore(appDB))
 	rolloutWeb := rolloutweb.New(rolloutweb.Deps{
-		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec),
+		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec), Installers: installers,
 		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})
 	rolloutOnMain, rolloutSeparate := rolloutHandlers(cfg.RolloutListen, rolloutWeb)

@@ -85,10 +85,13 @@ func (s *Service) StartPairing(ctx context.Context, token string) (Connect, erro
 // fingerprint it will pin, and whether the link allows probing other
 // hosts (owner decision 1).
 type PairingInfo struct {
-	DisplayName    string
-	ManagerHost    string
-	AgentAddress   string
-	CAFingerprint  string
+	DisplayName   string
+	ManagerHost   string
+	AgentAddress  string
+	CAFingerprint string
+	// ServerName is the agent endpoint's certificate name when it differs
+	// from AgentAddress's host, else "" (3.137c R10).
+	ServerName     string
 	ProbingAllowed bool
 	ExpiresAt      time.Time
 }
@@ -131,7 +134,7 @@ func (s *Service) pairing(ctx context.Context, code string) (Pairing, error) {
 func (s *Service) info(p Pairing) PairingInfo {
 	return PairingInfo{
 		DisplayName: p.DisplayName, ManagerHost: s.managerHost(), AgentAddress: s.endpoint.AgentAddress,
-		CAFingerprint: Fingerprint(s.ca.CAPin()), ProbingAllowed: p.AllowProbing, ExpiresAt: p.ExpiresAt,
+		CAFingerprint: Fingerprint(s.ca.CAPin()), ServerName: s.serverName(), ProbingAllowed: p.AllowProbing, ExpiresAt: p.ExpiresAt,
 	}
 }
 

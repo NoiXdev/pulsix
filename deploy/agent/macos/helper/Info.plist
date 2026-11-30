@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Pulsix Agent app (backlog 3.137c): registers the pulsix-agent://
+     scheme and runs in the background (LSUIElement). The version placeholder is
+     replaced by scripts/macos-build-pkg.sh. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>dev.noix.pulsix-agent.connect</string>
+	<key>CFBundleName</key>
+	<string>Pulsix Agent</string>
+	<key>CFBundleDisplayName</key>
+	<string>Pulsix Agent</string>
+	<key>CFBundleExecutable</key>
+	<string>pulsix-agent-connect</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.noix.pulsix-agent.enroll</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>pulsix-agent</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

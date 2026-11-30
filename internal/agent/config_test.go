@@ -307,3 +307,31 @@ func TestLoadDataDirIsDefault(t *testing.T) {
 		t.Errorf("DataDirIsDefault = %v, DataDir = %q", cfg.DataDirIsDefault, cfg.DataDir)
 	}
 }
+
+// TestLoadPairing: with --pairing an install needs no manager address and
+// no token (it awaits pairing, plan 3.137c R1); a token still needs the
+// address it is for.
+func TestLoadPairing(t *testing.T) {
+	cfg, err := LoadPairing([]string{"PULSIX_AGENT_NAME=mac-1", "PULSIX_DATA_DIR=/tmp/x"})
+	if err != nil || !cfg.Pairing || cfg.ManagerAddr != "" {
+		t.Fatalf("LoadPairing = %+v, %v", cfg, err)
+	}
+	if _, err := LoadPairing([]string{"PULSIX_AGENT_NAME=mac-1", "PULSIX_ENROLL_TOKEN=pxa1.x"}); err == nil ||
+		!strings.Contains(err.Error(), "PULSIX_MANAGER_ADDR") {
+		t.Fatalf("token without address = %v", err)
+	}
+	cfg, err = LoadPairing([]string{"PULSIX_AGENT_NAME=mac-1", "PULSIX_MANAGER_ADDR=m.example:8444", "PULSIX_ENROLL_TOKEN=pxa1.x"})
+	if err != nil || cfg.ManagerAddr != "m.example:8444" || !cfg.Pairing {
+		t.Fatalf("install script env = %+v, %v", cfg, err)
+	}
+	if _, err := LoadPairing([]string{"PULSIX_AGENT_NAME=mac-1", "PULSIX_MANAGER_ADDR=https://m"}); err == nil {
+		t.Fatal("a bad address passed")
+	}
+}
+
+// TestLoadWithoutPairingNeedsAddr: without --pairing nothing changes.
+func TestLoadWithoutPairingNeedsAddr(t *testing.T) {
+	if _, err := Load([]string{"PULSIX_AGENT_NAME=web-1"}); err == nil || !strings.Contains(err.Error(), "PULSIX_MANAGER_ADDR is required") {
+		t.Fatalf("Load without address = %v", err)
+	}
+}

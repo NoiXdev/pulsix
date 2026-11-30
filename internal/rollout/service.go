@@ -21,6 +21,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -62,6 +63,11 @@ type Endpoint struct {
 	// AgentAddress is the host:port agents dial (PULSIX_GRPC_PUBLIC_ADDR);
 	// empty while the agent endpoint is disabled.
 	AgentAddress string
+	// ServerName is the name on the agent endpoint's certificate
+	// (PULSIX_GRPC_SERVER_NAME, else the listener's host); the pairing
+	// answers carry it when it differs from AgentAddress's host (3.137c
+	// R10), the way the install command passes it.
+	ServerName string
 	// Separate reports that PULSIX_ROLLOUT_LISTEN serves the rollout
 	// routes, not the main listener.
 	Separate bool
@@ -215,4 +221,15 @@ func (s *Service) managerHost() string {
 		return ""
 	}
 	return u.Host
+}
+
+// serverName is the certificate name a paired agent must verify, "" when
+// it is the agent address's own host.
+func (s *Service) serverName() string {
+	name := s.endpoint.ServerName
+	host, _, err := net.SplitHostPort(s.endpoint.AgentAddress)
+	if name == "" || (err == nil && strings.EqualFold(name, host)) {
+		return ""
+	}
+	return name
 }

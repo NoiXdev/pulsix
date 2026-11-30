@@ -51,6 +51,11 @@ const (
 	KeyAgentVersion = "agent_version"
 	KeyHostname     = "hostname"
 	KeyIPs          = "ips"
+	// KeyBinaryRootOnly is "true" when the agent's own executable sits
+	// where only root can change it, "false" when someone else could swap
+	// it (a Mac still running from /usr/local/bin); reported by darwin
+	// agents only (backlog 3.137c, re-review).
+	KeyBinaryRootOnly = "agent_binary_root_only"
 )
 
 // AgentVersion is reported as the agent_version fact. It is the build's
@@ -148,6 +153,9 @@ type Collector struct {
 	PVE    PVEVersioner
 	// Version becomes the agent_version fact (empty drops it).
 	Version string
+	// BinaryRootOnly checks the agent's own executable path; nil reports
+	// nothing (every system but darwin).
+	BinaryRootOnly func() (bool, error)
 }
 
 // New builds the default gopsutil-backed collector reporting version.
@@ -162,6 +170,9 @@ func New(version string) *Collector {
 		Ifaces:  stdlibInterfaces{},
 		PVE:     defaultPVE(),
 		Version: version,
+		// The check that matters on Macs, where /usr/local/bin can
+		// belong to an admin user.
+		BinaryRootOnly: defaultBinaryRootOnly(runtime.GOOS),
 	}
 }
 
@@ -229,6 +240,13 @@ func (c *Collector) Collect(ctx context.Context) (map[string]string, error) {
 		}
 	}
 	raw[KeyAgentVersion] = c.Version
+	if c.BinaryRootOnly != nil {
+		if ok, err := c.BinaryRootOnly(); err != nil {
+			errs = append(errs, fmt.Errorf("binary path check: %w", err))
+		} else {
+			raw[KeyBinaryRootOnly] = strconv.FormatBool(ok)
+		}
+	}
 	return normalize(raw), errors.Join(errs...)
 }
 

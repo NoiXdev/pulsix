@@ -24,7 +24,6 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,8 +62,9 @@ type Installers interface {
 	Installer(goos, arch string) (Installer, bool)
 }
 
-// macArchs are the macOS architectures the page may offer, in order.
-var macArchs = []string{"arm64", "amd64"}
+// macArch is the one macOS package's architecture: it carries the agent
+// for Apple silicon and Intel alike (3.137c R11).
+const macArch = "universal"
 
 // Rate limits per client address (plan R7).
 const (
@@ -223,9 +223,8 @@ type view struct {
 	PagePath    string
 	AgentURL    string
 	AgentHref   template.URL
-	// MacArm and MacIntel are whether a signed macOS installer exists for
-	// Apple silicon and for Intel.
-	MacArm, MacIntel bool
+	// Mac is whether the signed macOS package exists.
+	Mac bool
 }
 
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, v view) {
@@ -266,7 +265,7 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, rolloutPage, view{
 		T: t, Title: heading, Heading: heading, System: systemOf(r.UserAgent()),
 		ConnectPath: "/rollout/l/" + token + "/connect",
-		MacArm:      h.hasInstaller("darwin", "arm64"), MacIntel: h.hasInstaller("darwin", "amd64"),
+		Mac:         h.hasInstaller("darwin", macArch),
 	})
 }
 
@@ -317,7 +316,7 @@ func (h *handler) hasInstaller(goos, arch string) bool {
 // else is 404.
 func (h *handler) serveDownload(w http.ResponseWriter, r *http.Request) {
 	goos, arch := chi.URLParam(r, "os"), chi.URLParam(r, "arch")
-	if goos != "darwin" || !slices.Contains(macArchs, arch) || h.deps.Installers == nil {
+	if goos != "darwin" || arch != macArch || h.deps.Installers == nil {
 		plainNotFound(w, r)
 		return
 	}
@@ -354,6 +353,7 @@ type pairingInfo struct {
 	ManagerHost    string    `json:"manager_host"`
 	AgentAddress   string    `json:"agent_address"`
 	CAFingerprint  string    `json:"ca_fingerprint"`
+	ServerName     string    `json:"server_name,omitempty"`
 	ProbingAllowed bool      `json:"probing_allowed"`
 	ExpiresAt      time.Time `json:"expires_at"`
 }
@@ -371,7 +371,7 @@ type apiError struct {
 func infoOf(p rollout.PairingInfo) pairingInfo {
 	return pairingInfo{
 		DisplayName: p.DisplayName, ManagerHost: p.ManagerHost, AgentAddress: p.AgentAddress,
-		CAFingerprint: p.CAFingerprint, ProbingAllowed: p.ProbingAllowed, ExpiresAt: p.ExpiresAt.UTC(),
+		CAFingerprint: p.CAFingerprint, ServerName: p.ServerName, ProbingAllowed: p.ProbingAllowed, ExpiresAt: p.ExpiresAt.UTC(),
 	}
 }
 

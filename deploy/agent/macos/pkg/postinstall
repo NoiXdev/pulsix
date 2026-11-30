@@ -1,0 +1,61 @@
+#!/bin/sh
+# The Pulsix Agent package's postinstall (backlog 3.137c, plan R11). The
+# package carries both signed agent binaries in its scripts; this installs
+# the one for this Mac where the install script puts it, prepares the
+# directories and an empty, root-only settings file, installs the launchd
+# daemon (which starts the agent with --pairing: without settings it waits
+# to be connected) and starts it. An existing identity, pairing record and
+# settings file are kept, so a newer package upgrades in place.
+set -eu
+
+scripts="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=pathcheck.sh
+. "$scripts/pathcheck.sh"
+label="dev.noix.pulsix-agent"
+bin_dir="/Library/PulsixAgent"
+legacy_bin="/usr/local/bin/pulsix-agent"
+data_dir="/Library/Application Support/Pulsix"
+log_dir="/Library/Logs/Pulsix"
+env_file="$data_dir/agent.env"
+plist="/Library/LaunchDaemons/$label.plist"
+
+# Apple silicon answers 1, also to a process under Rosetta; Intel has no
+# such key.
+if [ "$(sysctl -n hw.optional.arm64 2> /dev/null || echo 0)" = "1" ]; then
+	arch="arm64"
+else
+	arch="amd64"
+fi
+
+mkdir -p "$bin_dir"
+chown root:wheel "$bin_dir"
+chmod 755 "$bin_dir"
+if ! root_only_path "$bin_dir"; then
+	echo "pulsix-agent: $bin_dir is not owned by root all the way down; not installing a root daemon below it" >&2
+	exit 1
+fi
+install -m 0755 -o root -g wheel "$scripts/pulsix-agent-darwin-$arch" "$bin_dir/pulsix-agent"
+# Earlier versions ran the agent from /usr/local/bin, which an admin user
+# can own; the daemon now starts the copy above.
+if [ -e "$legacy_bin" ] || [ -L "$legacy_bin" ]; then
+	rm -f -- "$legacy_bin"
+fi
+
+mkdir -p "$data_dir" "$log_dir"
+chown root:wheel "$data_dir" "$log_dir"
+chmod 700 "$data_dir" "$log_dir"
+if [ ! -e "$env_file" ]; then
+	(umask 077 && : > "$env_file")
+fi
+chown root:wheel "$env_file"
+chmod 600 "$env_file"
+
+install -m 0644 -o root -g wheel "$scripts/$label.plist" "$plist"
+launchctl bootout "system/$label" 2> /dev/null || true
+i=0
+while launchctl print "system/$label" > /dev/null 2>&1 && [ "$i" -lt 20 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+launchctl bootstrap system "$plist"
+exit 0

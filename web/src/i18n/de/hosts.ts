@@ -296,6 +296,7 @@ export const deHosts: Messages['hosts'] = {
     probes: 'Prüft andere Hosts',
     probesOn: 'Ja',
     probesOff: 'Nein – in der agent.yaml abgeschaltet oder die agent.yaml wird abgelehnt, oder der Agent ist zu alt',
+    binaryUnsafe: 'Führe den Installationsbefehl erneut aus: Dieser Agent läuft von einem Ort, den andere Benutzer ändern können.',
     statusPage: 'Statusseite',
     statusPageModes: {
       off: 'Aus',

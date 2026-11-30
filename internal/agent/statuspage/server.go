@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -69,6 +70,17 @@ type Options struct {
 	// Listen opens the listener; nil is net.ListenConfig.Listen. Tests
 	// inject one that never answers.
 	Listen func(ctx context.Context, network, addr string) (net.Listener, error)
+	// Pairing serves /pair while the agent can be paired (backlog 3.137c);
+	// nil serves no pairing page.
+	Pairing Pairing
+}
+
+// Pairing is the pairing page the listener mounts under /pair: it checks
+// its own callers (loopback only). Active reports that the agent awaits
+// pairing, when / leads there.
+type Pairing interface {
+	http.Handler
+	Active() bool
 }
 
 // Controller owns the page's listener: Apply starts, moves or stops it
@@ -249,7 +261,7 @@ func (c *Controller) open(cfg Config, now time.Time) (ln net.Listener, until tim
 // serveLocked serves the page on ln; c.mu is held.
 func (c *Controller) serveLocked(cfg Config, ln net.Listener, until time.Time) {
 	srv := &http.Server{
-		Handler:           newHandler(c.src, cfg.Token, c.opts.Redact, c.opts.Now, c.opts.Log),
+		Handler:           newHandler(c.src, cfg.Token, c.opts.Redact, c.opts.Now, c.opts.Log).withPairing(c.opts.Pairing),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -318,6 +330,34 @@ func (c *Controller) Addr() string {
 		return ""
 	}
 	return c.ln.Addr().String()
+}
+
+// LoopbackURL is the page's base URL as this machine's loopback reaches
+// it ("http://127.0.0.1:8742"), "" when the page is not on or listens on
+// an address loopback does not reach.
+func (c *Controller) LoopbackURL() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ln == nil {
+		return ""
+	}
+	addr, ok := c.ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return ""
+	}
+	ip := addr.IP
+	switch {
+	case len(ip) == 0 || ip.IsUnspecified():
+		// Every interface: Go's listener on it takes IPv4 loopback too.
+		ip = net.IPv4(127, 0, 0, 1)
+	case !ip.IsLoopback():
+		return ""
+	}
+	scheme := "http"
+	if c.want.Network || c.want.TLSCert != "" {
+		scheme = "https"
+	}
+	return scheme + "://" + net.JoinHostPort(ip.String(), strconv.Itoa(addr.Port))
 }
 
 // Close stops the page for good and waits for a start in flight (at most

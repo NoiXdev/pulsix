@@ -5,18 +5,23 @@
      /Library/LaunchDaemons/dev.noix.pulsix-agent.plist, so the manager embeds
      a copy (internal/agentdist) and a drift test keeps the two in lockstep.
      launchd has no EnvironmentFile: the agent reads its settings from the
-     root-owned env file named below and logs to its own rotated file. -->
+     root-owned env file named below and logs to its own rotated file.
+     The macOS package (backlog 3.137c) installs the same file with an empty
+     env file: with no manager address and no token, the pairing flag makes the
+     agent wait to be connected instead of stopping. The install script's
+     env file always names the manager, so the flag changes nothing there. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
 	<string>dev.noix.pulsix-agent</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/pulsix-agent</string>
+		<string>/Library/PulsixAgent/pulsix-agent</string>
 		<string>--env-file</string>
 		<string>/Library/Application Support/Pulsix/agent.env</string>
 		<string>--log-file</string>
 		<string>/Library/Logs/Pulsix/agent.log</string>
+		<string>--pairing</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
