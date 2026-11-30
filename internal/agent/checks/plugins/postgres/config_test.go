@@ -2,19 +2,24 @@ package postgres
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"io"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/internal/testpki"
 )
@@ -114,7 +119,7 @@ func TestBuildConfigIgnoresTheAgentsEnvironment(t *testing.T) {
 			c.RequireAuth != h.RequireAuth || c.ChannelBinding != h.ChannelBinding ||
 			c.MinProtocolVersion != h.MinProtocolVersion || c.MaxProtocolVersion != h.MaxProtocolVersion ||
 			(c.TLSConfig == nil) != (h.TLSConfig == nil) || (c.ValidateConnect == nil) != (h.ValidateConnect == nil) ||
-			c.SSLNegotiation != h.SSLNegotiation {
+			c.SSLNegotiation != h.SSLNegotiation || c.SSLCertMode != h.SSLCertMode {
 			t.Errorf("%+v:\nclean   %+v\nhostile %+v", s, c, h)
 		}
 		if c.TLSConfig != nil && (c.TLSConfig.InsecureSkipVerify != h.TLSConfig.InsecureSkipVerify || c.TLSConfig.RootCAs != nil || h.TLSConfig.RootCAs != nil || len(h.TLSConfig.Certificates) != 0) {
@@ -196,14 +201,66 @@ func TestBuildConfigClientCert(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.TLSConfig == nil || len(cfg.TLSConfig.Certificates) != 1 || cfg.SSLCertMode != "allow" {
+	if cfg.TLSConfig == nil || cfg.SSLCertMode != "allow" {
 		t.Fatalf("client certificate not configured: %+v", cfg.TLSConfig)
-	}
-	if !bytes.Equal(cfg.TLSConfig.Certificates[0].Certificate[0], client.TLS(t).Certificate[0]) {
-		t.Error("a different certificate was configured")
 	}
 	if !cfg.TLSConfig.RootCAs.Equal(ca.Pool()) {
 		t.Error("the CA file did not become the root pool")
+	}
+	// Since pgx 5.13 the files are read on each TLS certificate request, not
+	// into TLSConfig.Certificates, so the test asks a server what it got.
+	if !bytes.Equal(presentedClientCert(t, cfg, ca.Server(t, "db.internal")), client.TLS(t).Certificate[0]) {
+		t.Error("a different certificate was presented")
+	}
+}
+
+// presentedClientCert connects cfg to an in-process server that answers the
+// SSLRequest, completes a TLS handshake with srv's certificate while asking
+// for any client certificate, and hangs up. It returns the leaf certificate
+// the client presented (nil when none).
+func presentedClientCert(t *testing.T, cfg *pgx.ConnConfig, srv testpki.Pair) []byte {
+	t.Helper()
+	serverTLS := &tls.Config{Certificates: []tls.Certificate{srv.TLS(t)}, ClientAuth: tls.RequestClientCert}
+	got := make(chan []byte, 1)
+	cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+	cfg.DialFunc = func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer func() { _ = server.Close() }()
+			var sslRequest [8]byte
+			if _, err := io.ReadFull(server, sslRequest[:]); err != nil {
+				got <- nil
+				return
+			}
+			if _, err := server.Write([]byte{'S'}); err != nil {
+				got <- nil
+				return
+			}
+			conn := tls.Server(server, serverTLS)
+			if err := conn.Handshake(); err != nil {
+				got <- nil
+				return
+			}
+			var leaf []byte
+			if peers := conn.ConnectionState().PeerCertificates; len(peers) > 0 {
+				leaf = peers[0].Raw
+			}
+			got <- leaf
+		}()
+		return client, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// The server hangs up after the handshake, so the connection fails.
+	if conn, err := pgconn.ConnectConfig(ctx, &cfg.Config); err == nil {
+		_ = conn.Close(ctx)
+	}
+	select {
+	case leaf := <-got:
+		return leaf
+	case <-ctx.Done():
+		t.Fatal("the server never saw a handshake")
+		return nil
 	}
 }
 
