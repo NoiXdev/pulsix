@@ -162,6 +162,18 @@ type AlertWithHost struct {
 	AgentLastContact time.Time
 }
 
+// AckCovers reports whether a's acknowledgement still covers its current
+// severity (design decision 2): severity <= acknowledged_severity, the
+// comparison the alert list's acknowledged filter makes (queries/
+// alerts.sql). An acknowledgement a rise has voided clears
+// acknowledged_severity but leaves acknowledged_at, so AckAt alone says
+// only that the alert was acknowledged once. An empty AckSeverity is
+// never acknowledged. The escalation chain (alertroutes) and the personal
+// notifications (personalnotify) both decide by this.
+func AckCovers(a Alert) bool {
+	return a.AckSeverity != "" && rules.StateRank(a.Severity) <= rules.StateRank(a.AckSeverity)
+}
+
 // IsAbsentWarning reports whether a is a client's absent warning (backlog
 // 3.57): the host-scope alert at severity warn. The host-scope subject is
 // otherwise only ever unknown (Reconcile's hostAction), so severity is

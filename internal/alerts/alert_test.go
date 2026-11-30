@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/noixdev/pulsix/internal/rules"
 )
 
 // TestEventKindsMatchTheSchema pins EventKinds() to the schema itself,
@@ -174,4 +176,22 @@ func createTableBody(t *testing.T, sql, table, migration string) string {
 	}
 	t.Fatalf("%s: unterminated CREATE TABLE %s", migration, table)
 	return ""
+}
+
+func TestAckCovers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		severity, ack rules.State
+		want          bool
+	}{
+		"never acknowledged":      {rules.StateCrit, "", false},
+		"acknowledged at":         {rules.StateWarn, rules.StateWarn, true},
+		"risen past":              {rules.StateCrit, rules.StateWarn, false},
+		"fallen below":            {rules.StateWarn, rules.StateCrit, true},
+		"unknown below a warning": {rules.StateUnknown, rules.StateWarn, true},
+		"warning past unknown":    {rules.StateWarn, rules.StateUnknown, false},
+	} {
+		if got := AckCovers(Alert{Severity: tc.severity, AckSeverity: tc.ack}); got != tc.want {
+			t.Errorf("%s: AckCovers = %v, want %v", name, got, tc.want)
+		}
+	}
 }

@@ -37,7 +37,6 @@ import (
 
 	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/notify"
-	"github.com/noixdev/pulsix/internal/rules"
 )
 
 // due is one chain whose next step has actually come due this tick, with
@@ -156,7 +155,7 @@ func (f *Follower) dueStep(ctx context.Context, res *resolution, orgID uuid.UUID
 		return false, Step{}, alerts.AlertWithHost{}, nil
 	}
 
-	if acknowledged(alert.Alert) {
+	if alerts.AckCovers(alert.Alert) {
 		// Stop (decision 2): acknowledged_severity already reads live
 		// here — RaiseAlertSeverity clears it on every ack_voided write
 		// (backlog 4.36, settled by an earlier v0.4d change) — so a
@@ -256,17 +255,6 @@ func (f *Follower) foldMaintenanceAnchor(ctx context.Context, orgID uuid.UUID, t
 		cs.LastUrgentAt = end
 	}
 	return cs, nil
-}
-
-// acknowledged is the same live comparison the alert list's own filter
-// uses (queries/alerts.sql): severity <= acknowledged_severity, with an
-// empty acknowledged_severity read as never acknowledged rather than as
-// rank zero coinciding with a real one — alerts never carries severity
-// "ok" at all (alert.go's own doc comment), so every real severity ranks
-// above the zero value regardless, but the explicit check says what is
-// actually meant rather than relying on that coincidence.
-func acknowledged(a alerts.Alert) bool {
-	return a.AckSeverity != "" && rules.StateRank(a.Severity) <= rules.StateRank(a.AckSeverity)
 }
 
 // fireStep claims d's step and, only if the claim actually took effect,
