@@ -3032,6 +3032,48 @@ touched (Windows signing is still open).
   on its `main` first. Until then a release from this code fails at the start with an
   unknown input.
 
+## The unenrolled agent and the signed macOS package (no migration)
+
+Backlog 3.137c (plan 4 of the rollout spec) adds no migration and no proto change. The
+pairing answers of 3.137b gain one optional JSON field, `server_name`, sent only when the
+agent endpoint's certificate name differs from the agent address's host; an agent that
+does not know it ignores it.
+
+- **Rollout becomes available on macOS** with the first release whose image embeds the
+  signed package (`pulsix-agent-darwin-universal.pkg`): the Agents page lets people
+  create rollout links, and the rollout page offers one Mac download. A release built
+  without signing credentials (a dry run, a fork) embeds no package and keeps rollout
+  unavailable, as before. Windows still reads "not available yet".
+- **The launchd plist gains `--pairing`.** `install.sh` writes it together with an env
+  file that always names the manager, so agents installed by the script behave exactly
+  as before. The flag only matters when the env file names neither a manager nor a
+  token, which is how the package installs the agent. The plist and the binary come
+  from the same manager, so an older binary never meets the new plist; if you copy a
+  plist by hand, copy the matching binary too (an older binary refuses the unknown flag
+  and exits with code 2).
+- **A paired agent keeps `pairing.json`** in its data folder (manager address, the
+  certificate name when it differs, whether its user agreed to probing other hosts).
+  Removing the identity files makes it wait to be paired again; removing only
+  `pairing.json` stops it with a configuration error, because the identity no longer
+  says where to connect. A paired agent probes other hosts only with that recorded yes,
+  whatever the manager assigns.
+- **The pairing page** listens on `127.0.0.1:8742` only while an agent waits to be paired
+  (and two minutes after), unless `agent.yaml` has its own `status_page`, which then
+  carries it. An enrolled agent refuses pairing; the hand-off socket
+  `/var/run/pulsix-agent-pair.sock` exists only while it waits.
+- **Linux** is unchanged: no `--pairing` in the systemd unit, the install command as
+  before.
+- **Release operators:** the `sign-darwin-agents` job now also builds the package
+  (`scripts/macos-build-pkg.sh`): it needs the **Developer ID Installer** identity in the
+  same `MACOS_CERTIFICATE` `.p12` (NoiXdev's has it), notarizes a second time and staples
+  the ticket, so the job may take up to 100 minutes. The package rides in the
+  `darwin-agents-signed` artifact, the image embeds it only after `pkgcheck` proved it
+  carries exactly the image's darwin agents and a Developer ID Installer signature of the
+  NoiXdev team, `release-agents.yml` proves the release asset is the image's copy and
+  attaches it with its `.sha256`. The manager image grows by about 16 MB. The package's
+  signature itself, its ticket and the app inside are verified by Apple (Installer,
+  Gatekeeper), not by the build.
+
 ## Downgrading
 
 There is none in place. A newer schema is refused (above), and migrations do
