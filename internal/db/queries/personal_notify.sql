@@ -229,13 +229,13 @@ ON CONFLICT (alert_event_id) DO UPDATE SET state = EXCLUDED.state, decided_at = 
 WHERE personal_notify_alert_state.org_id = EXCLUDED.org_id;
 
 -- name: ListPersonalAlertAnnounced :many
-SELECT alert_id, severity FROM personal_notify_alert_announced
+SELECT alert_id, severity, announced_at FROM personal_notify_alert_announced
 WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);
 
 -- name: InsertPersonalAlertAnnounced :exec
 INSERT INTO personal_notify_alert_announced (org_id, alert_id, severity, announced_at)
 VALUES (@org_id, @alert_id, @severity, @at)
-ON CONFLICT (alert_id, severity) DO NOTHING;
+ON CONFLICT (alert_id, severity) DO UPDATE SET announced_at = EXCLUDED.announced_at;
 
 -- name: DeletePersonalAlertAnnounced :exec
 DELETE FROM personal_notify_alert_announced WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);

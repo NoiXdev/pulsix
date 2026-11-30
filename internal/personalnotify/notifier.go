@@ -208,7 +208,7 @@ func (n *Notifier) Pass(ctx context.Context, org uuid.UUID) error {
 	}
 	p := &pass{n: n, q: q, org: org, now: now, alerts: map[uuid.UUID]*alerts.AlertWithHost{},
 		windows: map[alerts.MuteTarget][]maintenance.Occurrence{}, groups: map[uuid.UUID][]notifyprefs.GroupRef{},
-		announced: map[announceKey]bool{}}
+		announced: map[announceKey]time.Time{}}
 	if err := p.alertEvents(ctx); err != nil {
 		return err
 	}

@@ -34,7 +34,7 @@ type pass struct {
 	alerts    map[uuid.UUID]*alerts.AlertWithHost
 	windows   map[alerts.MuteTarget][]maintenance.Occurrence
 	groups    map[uuid.UUID][]notifyprefs.GroupRef
-	announced map[announceKey]bool
+	announced map[announceKey]time.Time
 	notices   []Notice
 	resolved  []uuid.UUID
 	// stillHeld are the held rows this pass checked and left held; their
@@ -83,7 +83,7 @@ func (p *pass) alertEvents(ctx context.Context) error {
 		return fmt.Errorf("read announced alerts: %w", err)
 	}
 	for _, r := range rows {
-		p.announced[announceKey{r.AlertID, rules.State(r.Severity)}] = true
+		p.announced[announceKey{r.AlertID, rules.State(r.Severity)}] = r.AnnouncedAt
 	}
 	for _, ev := range evs {
 		if err := p.alertEvent(ctx, ev); err != nil {
@@ -139,13 +139,16 @@ func (p *pass) alertEvent(ctx context.Context, ev alertEvent) error {
 
 // announce queues a's notice once per alert and severity, across passes:
 // a held opening released after a rise was announced says nothing more
-// (fix round 1, F6).
+// (fix round 1, F6). An announcement made before a snooze that has since
+// ended by itself does not count: the end of a mute announces as if the
+// alert had just opened, whether someone unsnoozed it (which clears the
+// record) or the snooze ran out (fix round 2, N2).
 func (p *pass) announce(ctx context.Context, a *alerts.AlertWithHost) error {
 	k := announceKey{a.ID, a.Severity}
-	if p.announced[k] {
+	if at, ok := p.announced[k]; ok && !beforeSnoozeEnded(at, a.Alert, p.now) {
 		return nil
 	}
-	p.announced[k] = true
+	p.announced[k] = p.now
 	p.notices = append(p.notices, alertNotice(*a, rowOf(a.Severity)))
 	if err := p.q.InsertPersonalAlertAnnounced(ctx, gen.InsertPersonalAlertAnnouncedParams{
 		OrgID: p.org, AlertID: a.ID, Severity: string(a.Severity), At: p.now,
@@ -153,6 +156,12 @@ func (p *pass) announce(ctx context.Context, a *alerts.AlertWithHost) error {
 		return fmt.Errorf("record the announcement of alert %s: %w", a.ID, err)
 	}
 	return nil
+}
+
+// beforeSnoozeEnded reports whether an announcement made at at came
+// before a's snooze ran out by now.
+func beforeSnoozeEnded(at time.Time, a alerts.Alert, now time.Time) bool {
+	return a.SnoozedUntil != nil && !a.SnoozedUntil.After(now) && at.Before(*a.SnoozedUntil)
 }
 
 func (p *pass) forgetAnnounced(ctx context.Context, alert uuid.UUID) error {

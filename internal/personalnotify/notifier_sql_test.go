@@ -385,3 +385,27 @@ func TestReaperPrunesTheLedger(t *testing.T) {
 		t.Fatalf("ledger rows = %d, want the held one", n)
 	}
 }
+
+// TestASnoozeThatEndsByItselfAnnouncesAnew (fix round 2, N2): a snooze
+// that expires on its own ends a mute like an unsnooze does, so a rise
+// held during it is announced although the alert was announced at that
+// severity before the snooze.
+func TestASnoozeThatEndsByItselfAnnouncesAnew(t *testing.T) {
+	w := newWorld(t, "snooze-ends")
+	a := w.alert("crit")
+	w.event(a, "opened")
+	w.pass(t)
+	t0 := w.clock
+	w.exec(`UPDATE alerts SET snoozed_until = $2 WHERE id = $1`, a, t0.Add(30*time.Minute))
+	w.event(a, "severity_raised") // a dip to warn and a rise back, while snoozed
+	w.clock = t0.Add(time.Minute)
+	w.pass(t)
+	if n := w.count(`SELECT count(*) FROM personal_notify_alert_state WHERE state = 'held'`); n != 1 {
+		t.Fatalf("held rows during the snooze = %d", n)
+	}
+	w.clock = t0.Add(31*time.Minute + HeldInterval)
+	w.pass(t)
+	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 2 {
+		t.Fatalf("critical items = %d, want the opening and the rise after the snooze", n)
+	}
+}

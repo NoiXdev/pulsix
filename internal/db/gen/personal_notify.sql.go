@@ -351,7 +351,7 @@ func (q *Queries) HeldPersonalAlertEvents(ctx context.Context, arg HeldPersonalA
 const insertPersonalAlertAnnounced = `-- name: InsertPersonalAlertAnnounced :exec
 INSERT INTO personal_notify_alert_announced (org_id, alert_id, severity, announced_at)
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (alert_id, severity) DO NOTHING
+ON CONFLICT (alert_id, severity) DO UPDATE SET announced_at = EXCLUDED.announced_at
 `
 
 type InsertPersonalAlertAnnouncedParams struct {
@@ -428,7 +428,7 @@ func (q *Queries) InsertPersonalItems(ctx context.Context, arg InsertPersonalIte
 }
 
 const listPersonalAlertAnnounced = `-- name: ListPersonalAlertAnnounced :many
-SELECT alert_id, severity FROM personal_notify_alert_announced
+SELECT alert_id, severity, announced_at FROM personal_notify_alert_announced
 WHERE org_id = $1 AND alert_id = ANY($2::uuid[])
 `
 
@@ -438,8 +438,9 @@ type ListPersonalAlertAnnouncedParams struct {
 }
 
 type ListPersonalAlertAnnouncedRow struct {
-	AlertID  uuid.UUID `json:"alert_id"`
-	Severity string    `json:"severity"`
+	AlertID     uuid.UUID `json:"alert_id"`
+	Severity    string    `json:"severity"`
+	AnnouncedAt time.Time `json:"announced_at"`
 }
 
 func (q *Queries) ListPersonalAlertAnnounced(ctx context.Context, arg ListPersonalAlertAnnouncedParams) ([]ListPersonalAlertAnnouncedRow, error) {
@@ -451,7 +452,7 @@ func (q *Queries) ListPersonalAlertAnnounced(ctx context.Context, arg ListPerson
 	var items []ListPersonalAlertAnnouncedRow
 	for rows.Next() {
 		var i ListPersonalAlertAnnouncedRow
-		if err := rows.Scan(&i.AlertID, &i.Severity); err != nil {
+		if err := rows.Scan(&i.AlertID, &i.Severity, &i.AnnouncedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -117,3 +117,22 @@ func TestFanOutSkipsMembersWithoutThePermission(t *testing.T) {
 		t.Fatalf("resolved to %v, want only the told viewer", got)
 	}
 }
+
+func TestBeforeSnoozeEnded(t *testing.T) {
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	ended, running := now.Add(-time.Minute), now.Add(time.Minute)
+	for name, tc := range map[string]struct {
+		at    time.Time
+		until *time.Time
+		want  bool
+	}{
+		"never snoozed":                      {now.Add(-time.Hour), nil, false},
+		"announced before, snooze ran out":   {now.Add(-time.Hour), &ended, true},
+		"announced after the snooze ran out": {now, &ended, false},
+		"snooze still running":               {now.Add(-time.Hour), &running, false},
+	} {
+		if got := beforeSnoozeEnded(tc.at, alerts.Alert{SnoozedUntil: tc.until}, now); got != tc.want {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
+	}
+}
