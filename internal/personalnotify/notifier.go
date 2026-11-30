@@ -45,10 +45,14 @@ const (
 )
 
 // AlertSource reads an alert and the windows muting it (alerts.SQLStore
-// with the monitoring groups wired): the route follower's mute gate.
+// with the monitoring groups wired): the route follower's mute gate, and
+// the escalation anchor's LatestCoverageEnd — the latest end in (from, to]
+// of any window stretch (silence or maintenance; host, group, monitoring
+// group, cluster or vantage host) that covered the alert.
 type AlertSource interface {
 	GetAlert(ctx context.Context, orgID, id uuid.UUID) (alerts.AlertWithHost, error)
 	WindowsFor(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, now time.Time) ([]maintenance.Occurrence, error)
+	LatestCoverageEnd(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, from, to time.Time) (time.Time, bool, error)
 }
 
 // GroupReader is the monitoring groups a host is in now, with their

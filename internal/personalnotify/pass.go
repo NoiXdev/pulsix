@@ -139,14 +139,21 @@ func (p *pass) alertEvent(ctx context.Context, ev alertEvent) error {
 
 // announce queues a's notice once per alert and severity, across passes:
 // a held opening released after a rise was announced says nothing more
-// (fix round 1, F6). An announcement made before a snooze that has since
-// ended by itself does not count: the end of a mute announces as if the
-// alert had just opened, whether someone unsnoozed it (which clears the
-// record) or the snooze ran out (fix round 2, N2).
+// (fix round 1, F6). An announcement made before a mute that has since
+// ended does not count: the end of a mute announces as if the alert had
+// just opened — someone unsnoozed it (which clears the record), its
+// snooze ran out (fix round 2, N2), or a silence or maintenance window
+// covering it ended after the announcement (fix round 3).
 func (p *pass) announce(ctx context.Context, a *alerts.AlertWithHost) error {
 	k := announceKey{a.ID, a.Severity}
-	if at, ok := p.announced[k]; ok && !beforeSnoozeEnded(at, a.Alert, p.now) {
-		return nil
+	if at, ok := p.announced[k]; ok {
+		ended, err := p.muteEndedSince(ctx, a, at)
+		if err != nil {
+			return err
+		}
+		if !ended {
+			return nil
+		}
 	}
 	p.announced[k] = p.now
 	p.notices = append(p.notices, alertNotice(*a, rowOf(a.Severity)))
@@ -156,6 +163,28 @@ func (p *pass) announce(ctx context.Context, a *alerts.AlertWithHost) error {
 		return fmt.Errorf("record the announcement of alert %s: %w", a.ID, err)
 	}
 	return nil
+}
+
+// muteEndedSince reports whether a mute of a ended after an announcement
+// made at at: its snooze ran out, or a window covering it ended in
+// (at, now]. The window read happens only here, for an alert announced
+// before and being announced again, over at most Retention.
+func (p *pass) muteEndedSince(ctx context.Context, a *alerts.AlertWithHost, at time.Time) (bool, error) {
+	if beforeSnoozeEnded(at, a.Alert, p.now) {
+		return true, nil
+	}
+	from := at
+	if oldest := p.now.Add(-Retention); from.Before(oldest) {
+		from = oldest
+	}
+	if !from.Before(p.now) {
+		return false, nil
+	}
+	_, ended, err := p.n.alerts.LatestCoverageEnd(ctx, p.org, a.Subject.MuteTarget(), from, p.now)
+	if err != nil {
+		return false, fmt.Errorf("window ends of alert %s: %w", a.ID, err)
+	}
+	return ended, nil
 }
 
 // beforeSnoozeEnded reports whether an announcement made at at came

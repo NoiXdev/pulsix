@@ -409,3 +409,34 @@ func TestASnoozeThatEndsByItselfAnnouncesAnew(t *testing.T) {
 		t.Fatalf("critical items = %d, want the opening and the rise after the snooze", n)
 	}
 }
+
+// TestAWindowThatEndsAnnouncesAnew: a silence or a maintenance window
+// that ends with the alert still open ends a mute like a snooze, so a rise
+// held during it is announced although the alert was announced at that
+// severity before the window (the window's end through
+// alerts.LatestCoverageEnd).
+func TestAWindowThatEndsAnnouncesAnew(t *testing.T) {
+	for _, reason := range []string{"silence", "maintenance"} {
+		t.Run(reason, func(t *testing.T) {
+			w := newWorld(t, "window-"+reason)
+			a := w.alert("crit")
+			w.event(a, "opened")
+			w.pass(t)
+			t0 := w.clock
+			w.exec(`INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, starts_at, ends_at, reason, created_at, updated_at)
+				VALUES ($1, $2, $3, 'host', $4, $5, $6, $7, $5, $5)`,
+				uuid.Must(uuid.NewV7()), w.org, "w-"+reason, w.host, t0.Add(time.Minute), t0.Add(30*time.Minute), reason)
+			w.event(a, "severity_raised") // a dip and a rise back, under the window
+			w.clock = t0.Add(2 * time.Minute)
+			w.pass(t)
+			if n := w.count(`SELECT count(*) FROM personal_notify_alert_state WHERE state = 'held'`); n != 1 {
+				t.Fatalf("held rows under the window = %d", n)
+			}
+			w.clock = t0.Add(31*time.Minute + HeldInterval)
+			w.pass(t)
+			if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 2 {
+				t.Fatalf("critical items = %d, want the opening and the rise after the window", n)
+			}
+		})
+	}
+}
