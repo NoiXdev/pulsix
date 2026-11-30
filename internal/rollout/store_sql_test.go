@@ -115,7 +115,7 @@ func newWorld(t *testing.T, slug string) *world {
 		now = t
 	}
 	w.svc = rollout.NewService(rollout.NewSQLStore(d), minter{d}, pin{}, hostsPort{w.hosts},
-		rollout.Endpoint{BaseURL: "https://rollout.example", AgentAddress: "agents.example:8444"}, [32]byte{7},
+		rollout.Endpoint{BaseURL: "https://rollout.example", AgentAddress: "agents.example:8444", Installers: true}, [32]byte{7},
 		rollout.WithClock(clock), rollout.WithStreams(w.streams))
 	return w
 }

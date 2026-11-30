@@ -40,7 +40,7 @@ func TestRolloutClaimThroughTheRealStores(t *testing.T) {
 	}
 	agentSvc := agents.NewService(agents.NewSQLStore(d), agents.WithProvisioner(NewAgentHostProvisioner(hostSvc)), agents.WithCA(rolloutPin{}))
 	rolloutSvc := rollout.NewService(rollout.NewSQLStore(d), agentSvc, rolloutPin{}, NewRolloutHosts(hostSvc),
-		rollout.Endpoint{BaseURL: "https://rollout.example", AgentAddress: "m.example:8444"}, [32]byte{3})
+		rollout.Endpoint{BaseURL: "https://rollout.example", AgentAddress: "m.example:8444", Installers: true}, [32]byte{3})
 	agentSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
 
 	link, err := rolloutSvc.CreateLink(ctx, org.ID, rollout.LinkInput{Name: "staff", DisplayName: "Rollout AG", ZoneID: zone.ID,

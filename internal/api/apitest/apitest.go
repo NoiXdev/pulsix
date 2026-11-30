@@ -260,6 +260,16 @@ type Server struct {
 	// fixtures that enrol a device through a link.
 	Rollout *rollout.Service
 	Agents  *agents.Service
+	// rolloutWith rebuilds the rollout service on an endpoint.
+	rolloutWith func(rollout.Endpoint)
+}
+
+// WithoutRolloutInstallers wires rollout as this release ships it: no
+// signed installer, so rollout is unavailable (fix round 1, finding 2).
+func WithoutRolloutInstallers() Option {
+	return func(s *Server) {
+		s.rolloutWith(rollout.Endpoint{BaseURL: s.PublicURL, AgentAddress: "localhost:8444"})
+	}
 }
 
 // HostReadCounter counts hosts.Store reads by method name. Safe for
@@ -831,9 +841,15 @@ func New(t *testing.T, opts ...Option) *Server {
 	jobsQueue.SetEnrollment(app.NewJobEnrollmentTokens(agentsSvc), auditRec)
 	// Rollout links (backlog 3.137b), wired as app.Build wires them; the
 	// test server's loopback address is an acceptable rollout base URL.
-	s.Rollout = rollout.NewService(rollout.NewSQLStore(d), agentsSvc, testCA, app.NewRolloutHosts(hostsSvc),
-		rollout.Endpoint{BaseURL: publicURL, AgentAddress: "localhost:8444"}, testMasterKey)
-	agentsSvc.SetRollout(app.NewRolloutEnroller(s.Rollout))
+	// The tests run as if the signed installer (plan 4) shipped, so the
+	// links work; WithoutRolloutInstallers gives the release's real
+	// answer, rollout unavailable.
+	s.rolloutWith = func(e rollout.Endpoint) {
+		s.Rollout = rollout.NewService(rollout.NewSQLStore(d), agentsSvc, testCA, app.NewRolloutHosts(hostsSvc), e, testMasterKey)
+		agentsSvc.SetRollout(app.NewRolloutEnroller(s.Rollout))
+		s.Deps.Rollout = s.Rollout
+		s.Deps.RolloutWeb = rolloutweb.New(rolloutweb.Deps{Service: s.Rollout, Audit: app.NewRolloutAuditor(auditRec)})
+	}
 	s.Agents = agentsSvc
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
@@ -910,9 +926,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		// The run request notification setting (backlog 2.117); its
 		// notifier is not started here, like the other tickers.
 		RunRequestNotify: requestnotify.NewService(requestnotify.NewSQLStore(d)),
-		Rollout:          s.Rollout,
 		DeviceNotify:     devicenotify.NewService(devicenotify.NewSQLStore(d)),
-		RolloutWeb:       rolloutweb.New(rolloutweb.Deps{Service: s.Rollout, Audit: app.NewRolloutAuditor(auditRec)}),
 		Backups:          s.newBackups(),
 		// What an enrollment snippet names; tests that need the worker
 		// endpoint disabled clear it through an option.
@@ -921,6 +935,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		// what GET /install.sh templates the agent download into.
 		PublicURL: publicURL,
 	}
+	s.rolloutWith(rollout.Endpoint{BaseURL: publicURL, AgentAddress: "localhost:8444", Installers: true})
 	s.Deps.RunRequests = newRunRequests(d, s.Deps, time.Now)
 	// The pause after an assistant's change, exactly as production wires
 	// it (internal/app.Build).

@@ -13,6 +13,7 @@ export const deRollout: Messages['rollout'] = {
       no_public_url: 'Rollout-Links brauchen die öffentliche Adresse des Managers. Trage sie ein, dann lege hier Links an.',
       not_https: 'Rollout-Links brauchen eine https-Adresse. Liefere die Rollout-Seiten über https aus, dann lege hier Links an.',
       no_agent_endpoint: 'Rollout-Links brauchen den eingeschalteten Agent-Endpunkt.',
+      no_installer: 'Rollout-Links werden verfügbar, sobald das signierte Installationsprogramm für Mitarbeiter-Computer erscheint.',
     },
     devices: (enrolled: number, max: number) => `${enrolled} von ${max} Geräten`,
     waiting: (n: number) => `${n} ${n === 1 ? 'wartet' : 'warten'}`,

@@ -22,7 +22,7 @@ import (
 
 type rolloutStatusDTO struct {
 	Available        bool   `json:"available" doc:"Whether rollout links work on this manager"`
-	Reason           string `json:"reason,omitempty" enum:"no_public_url,not_https,no_agent_endpoint" doc:"Why not: no public address, an address that is not https, or the agent endpoint switched off"`
+	Reason           string `json:"reason,omitempty" enum:"no_public_url,not_https,no_agent_endpoint,no_installer" doc:"Why not: no public address, an address that is not https, the agent endpoint switched off, or no signed installer ships yet"`
 	BaseURL          string `json:"base_url" doc:"The address rollout links are built with"`
 	SeparateListener bool   `json:"separate_listener" doc:"Whether a port of their own serves the rollout pages; false means the web interface's port serves them"`
 }
@@ -299,7 +299,7 @@ func mapRolloutErr(ctx context.Context, err error) error {
 	case errors.Is(err, rollout.ErrInvalidInput):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, rollout.ErrUnavailable):
-		return huma.Error409Conflict("rollout links are not available on this manager: they need an https public address and the agent endpoint")
+		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, rollout.ErrNotFound):
 		return huma.Error404NotFound("not found")
 	}

@@ -667,11 +667,14 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// token through the agent registry, whose claim hands the token back
 	// to the link; a rejection cuts the device's agent streams.
 	rolloutSvc := rollout.NewService(rollout.NewSQLStore(appDB), agentsSvc, caInst, NewRolloutHosts(hostsSvc),
-		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != ""},
+		// No signed installer ships yet (plan 4), so rollout reports
+		// itself unavailable and no link can be handed out (fix round 1,
+		// finding 2: no unsigned file is ever offered to end users).
+		rollout.Endpoint{BaseURL: cfg.RolloutBaseURL(), AgentAddress: cfg.GRPCPublicAddr, Separate: cfg.RolloutListen != "", Installers: false},
 		cfg.MasterKey, rollout.WithStreams(agentStreams))
 	agentsSvc.SetRollout(NewRolloutEnroller(rolloutSvc))
 	rolloutWeb := rolloutweb.New(rolloutweb.Deps{
-		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec), Binaries: agentdist.Files(),
+		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec),
 		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})
 	// Without its own listener the main one serves the rollout routes

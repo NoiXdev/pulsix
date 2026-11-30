@@ -20,4 +20,4 @@
 <p class="muted">{{.T.Step2Body}}</p>
 <form method="post" action="{{.ConnectPath}}"><button class="btn" type="submit">{{.T.ConnectButton}}</button></form>
 </section>{{end}}
-{{define "mac"}}<a class="btn" href="/rollout/download/darwin/arm64" download>{{.T.MacArm}}</a><a class="btn secondary" href="/rollout/download/darwin/amd64" download>{{.T.MacIntel}}</a>{{end}}
+{{define "mac"}}{{if or .MacArm .MacIntel}}{{if .MacArm}}<a class="btn" href="/rollout/download/darwin/arm64" download>{{.T.MacArm}}</a>{{end}}{{if .MacIntel}}<a class="btn secondary" href="/rollout/download/darwin/amd64" download>{{.T.MacIntel}}</a>{{end}}{{else}}<p>{{.T.MacUnavailable}}</p>{{end}}{{end}}

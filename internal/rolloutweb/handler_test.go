@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -16,7 +17,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/noixdev/pulsix/internal/agentdist"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
 
@@ -74,10 +74,18 @@ type auditRec struct{ calls int }
 func (a *auditRec) RecordPairing(context.Context, uuid.UUID, uuid.UUID, netip.Addr) { a.calls++ }
 
 func newHandler(svc Service, audit Auditor) http.Handler {
-	return New(Deps{Service: svc, Audit: audit, Binaries: fstest.MapFS{
-		agentdist.BinaryPrefix + "darwin-arm64": {Data: []byte("MACHO")},
-		agentdist.BinaryPrefix + "linux-amd64":  {Data: []byte("ELF")},
-	}})
+	return New(Deps{Service: svc, Audit: audit})
+}
+
+// signedInstallers stands in for plan 4's signed packages: a macOS package
+// for Apple silicon only.
+type signedInstallers struct{}
+
+func (signedInstallers) Installer(goos, arch string) (Installer, bool) {
+	if goos == "darwin" && arch == "arm64" {
+		return Installer{Name: "pulsix-agent.pkg", Open: func() (fs.File, error) { return fstest.MapFS{"p": {Data: []byte("PKG")}}.Open("p") }}, true
+	}
+	return Installer{}, false
 }
 
 func do(t *testing.T, h http.Handler, method, path, body string, header ...string) *httptest.ResponseRecorder {
@@ -100,8 +108,7 @@ func TestRolloutPageShowsTheDisplayNameAndSteps(t *testing.T) {
 	rec := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
 	body := rec.Body.String()
 	if rec.Code != 200 || !strings.Contains(body, "Connect this device to Example &lt;GmbH&gt;") ||
-		!strings.Contains(body, "not available yet") || !strings.Contains(body, `action="/rollout/l/`+goodToken+`/connect"`) ||
-		!strings.Contains(body, "/rollout/download/darwin/arm64") {
+		!strings.Contains(body, "The installer for Windows is not available yet") || !strings.Contains(body, `action="/rollout/l/`+goodToken+`/connect"`) {
 		t.Fatalf("page %d:\n%s", rec.Code, body)
 	}
 	for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "Cache-Control"} {
@@ -197,12 +204,8 @@ func TestRolloutHandlerServesOnlyRollout(t *testing.T) {
 	if rec := do(t, h, "GET", "/rollout/v1/pairing/preview", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("GET on a pairing call = %d", rec.Code)
 	}
-	rec := do(t, h, "GET", "/rollout/download/darwin/arm64", "")
-	if rec.Code != 200 || rec.Body.String() != "MACHO" {
-		t.Fatalf("download = %d %q", rec.Code, rec.Body.String())
-	}
-	if rec := do(t, h, "GET", "/rollout/download/darwin/amd64", ""); rec.Code != http.StatusNotFound {
-		t.Fatalf("missing binary = %d", rec.Code)
+	if rec := do(t, h, "GET", "/rollout/download/darwin/arm64", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("download without a signed installer = %d", rec.Code)
 	}
 	if rec := do(t, h, "GET", "/rollout/assets/rollout.js", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "clipboard") {
 		t.Fatalf("script = %d", rec.Code)
@@ -264,5 +267,39 @@ func TestSystemOf(t *testing.T) {
 		if got := systemOf(ua); got != want {
 			t.Errorf("systemOf(%q) = %q, want %q", ua, got, want)
 		}
+	}
+}
+
+// TestRolloutPageOffersNoUnsignedDownload: without a signed installer the
+// page offers no download at all, Mac reads "not available yet" like
+// Windows, and the download route is 404 (fix round 1, finding 2: the
+// spec's anti-goal).
+func TestRolloutPageOffersNoUnsignedDownload(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	body := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)").Body.String()
+	if strings.Contains(body, "/rollout/download/") || strings.Contains(body, "Download") || !strings.Contains(body, "The installer for Mac is not available yet") {
+		t.Fatalf("page:\n%s", body)
+	}
+	for _, path := range []string{"/rollout/download/darwin/arm64", "/rollout/download/darwin/amd64", "/rollout/download/windows/amd64"} {
+		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("%s = %d", path, rec.Code)
+		}
+	}
+}
+
+// TestRolloutPageOffersASignedInstaller: once plan 4 wires a signed package
+// the page offers it and the route serves it, and nothing else.
+func TestRolloutPageOffersASignedInstaller(t *testing.T) {
+	h := New(Deps{Service: &fakeService{}, Installers: signedInstallers{}})
+	body := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)").Body.String()
+	if !strings.Contains(body, `href="/rollout/download/darwin/arm64"`) || strings.Contains(body, "/rollout/download/darwin/amd64") {
+		t.Fatalf("page:\n%s", body)
+	}
+	rec := do(t, h, "GET", "/rollout/download/darwin/arm64", "")
+	if rec.Code != 200 || rec.Body.String() != "PKG" || !strings.Contains(rec.Header().Get("Content-Disposition"), "pulsix-agent.pkg") {
+		t.Fatalf("download = %d %q %q", rec.Code, rec.Body.String(), rec.Header().Get("Content-Disposition"))
+	}
+	if rec := do(t, h, "GET", "/rollout/download/darwin/amd64", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("unsigned arch = %d", rec.Code)
 	}
 }

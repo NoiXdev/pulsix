@@ -83,8 +83,8 @@ type LinkInput struct {
 // CreateLink validates and stores a new link. Rollout must be available
 // (ErrUnavailable); an unknown zone is ErrInvalidInput.
 func (s *Service) CreateLink(ctx context.Context, orgID uuid.UUID, in LinkInput) (Link, error) {
-	if !s.Status().Available {
-		return Link{}, ErrUnavailable
+	if st := s.Status(); !st.Available {
+		return Link{}, fmt.Errorf("%w: %s", ErrUnavailable, reasonText[st.Reason])
 	}
 	l, err := s.validate(in)
 	if err != nil {

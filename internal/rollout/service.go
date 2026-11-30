@@ -65,6 +65,11 @@ type Endpoint struct {
 	// Separate reports that PULSIX_ROLLOUT_LISTEN serves the rollout
 	// routes, not the main listener.
 	Separate bool
+	// Installers reports that a signed installer is wired for the rollout
+	// page to offer (plan 4). Without one rollout is unavailable: no
+	// unsigned file is ever offered to end users (the spec's anti-goal,
+	// fix round 1 finding 2).
+	Installers bool
 }
 
 // Unavailable reasons Status reports.
@@ -72,7 +77,17 @@ const (
 	ReasonNoBaseURL       = "no_public_url"
 	ReasonNotHTTPS        = "not_https"
 	ReasonNoAgentEndpoint = "no_agent_endpoint"
+	ReasonNoInstaller     = "no_installer"
 )
+
+// reasonText explains an unavailable reason in the 409 a link creation
+// gets.
+var reasonText = map[string]string{
+	ReasonNoBaseURL:       "the manager has no public address (PULSIX_PUBLIC_URL or PULSIX_ROLLOUT_PUBLIC_URL)",
+	ReasonNotHTTPS:        "the rollout address is not https",
+	ReasonNoAgentEndpoint: "the agent endpoint (PULSIX_GRPC_LISTEN) is switched off",
+	ReasonNoInstaller:     "no signed installer ships with this release yet; rollout links become available once it does",
+}
 
 // Status is whether rollout works on this manager and why not.
 type Status struct {
@@ -83,7 +98,8 @@ type Status struct {
 }
 
 // StatusOf judges an endpoint (plan R5): the base URL must be https, or
-// http on a loopback host, and the agent endpoint must be on.
+// http on a loopback host, the agent endpoint must be on, and a signed
+// installer must be wired (fix round 1, finding 2).
 func StatusOf(e Endpoint) Status {
 	st := Status{BaseURL: e.BaseURL, Separate: e.Separate}
 	switch {
@@ -93,6 +109,8 @@ func StatusOf(e Endpoint) Status {
 		st.Reason = ReasonNotHTTPS
 	case e.AgentAddress == "":
 		st.Reason = ReasonNoAgentEndpoint
+	case !e.Installers:
+		st.Reason = ReasonNoInstaller
 	default:
 		st.Available = true
 	}

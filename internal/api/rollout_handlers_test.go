@@ -363,3 +363,34 @@ func TestDeviceNotificationsRoutes(t *testing.T) {
 		t.Fatalf("unknown channel = %d", resp.StatusCode)
 	}
 }
+
+// TestRolloutUnavailableWithoutAnInstaller is the release as it ships
+// (fix round 1, finding 2): no signed installer, so rollout says why and
+// no link can be created.
+func TestRolloutUnavailableWithoutAnInstaller(t *testing.T) {
+	s := apitest.New(t, apitest.WithoutRolloutInstallers())
+	admin := s.SeedUser("noinst-admin@example.test", "correct horse battery")
+	org := s.SeedOrg("noinst", admin)
+	c := s.LoginAs(admin)
+	var st struct {
+		Rollout struct {
+			Available bool   `json:"available"`
+			Reason    string `json:"reason"`
+		} `json:"rollout"`
+	}
+	decodeInto(t, requestJSON(t, c, http.MethodGet, s.HTTP.URL+"/api/v1/orgs/noinst/rollout", nil), &st)
+	if st.Rollout.Available || st.Rollout.Reason != "no_installer" {
+		t.Fatalf("status = %+v", st.Rollout)
+	}
+	zones, err := s.Deps.Hosts.ListZones(db.WithOrgScope(context.Background(), org), org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := requestJSON(t, c, http.MethodPost, s.HTTP.URL+"/api/v1/orgs/noinst/rollout-links", map[string]any{
+		"name": "staff", "display_name": "X", "zone_id": zones[0].ID.String(), "max_devices": 5,
+		"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+	})
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusConflict || !strings.Contains(body, "signed installer") {
+		t.Fatalf("create = %d %s", resp.StatusCode, body)
+	}
+}

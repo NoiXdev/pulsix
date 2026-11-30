@@ -24,6 +24,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/noixdev/pulsix/internal/agentdist"
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
@@ -50,6 +50,21 @@ type Auditor interface {
 	RecordPairing(ctx context.Context, orgID, linkID uuid.UUID, from netip.Addr)
 }
 
+// Installer is one signed installer package.
+type Installer struct {
+	// Name is the file name the download is saved under.
+	Name string
+	Open func() (fs.File, error)
+}
+
+// Installers looks up the signed installer for a system and architecture.
+type Installers interface {
+	Installer(goos, arch string) (Installer, bool)
+}
+
+// macArchs are the macOS architectures the page may offer, in order.
+var macArchs = []string{"arm64", "amd64"}
+
 // Rate limits per client address (plan R7).
 const (
 	PageLimit   = 60
@@ -63,9 +78,11 @@ const (
 type Deps struct {
 	Service Service
 	Audit   Auditor
-	// Binaries is the agent distribution the placeholder downloads serve
-	// from (agentdist.Files()); nil answers them 404.
-	Binaries fs.FS
+	// Installers are the signed installer packages the page offers
+	// (plan 4); nil offers none, and Mac reads "not available yet" like
+	// Windows. No unsigned file is ever offered to end users (the spec's
+	// anti-goal, fix round 1 finding 2).
+	Installers Installers
 	// ClientIP resolves the client address through the trusted proxies.
 	ClientIP *clientip.Resolver
 	// Clock drives the rate limits; nil is time.Now.
@@ -122,7 +139,7 @@ func New(deps Deps) http.Handler {
 	r.Get("/rollout/l/{token}", h.limited(h.page, h.servePage))
 	r.Post("/rollout/l/{token}/connect", h.limited(h.page, h.limited(h.strict, h.serveConnect)))
 	r.Get("/rollout/assets/rollout.js", h.limited(h.page, h.serveScript))
-	r.Get("/rollout/download/darwin/{arch}", h.limited(h.page, h.serveDownload))
+	r.Get("/rollout/download/{os}/{arch}", h.limited(h.page, h.serveDownload))
 	r.Post("/rollout/v1/pairing/preview", h.limited(h.strict, h.servePreview))
 	r.Post("/rollout/v1/pairing/exchange", h.limited(h.strict, h.serveExchange))
 	return r
@@ -198,6 +215,9 @@ type view struct {
 	PagePath    string
 	AgentURL    string
 	AgentHref   template.URL
+	// MacArm and MacIntel are whether a signed macOS installer exists for
+	// Apple silicon and for Intel.
+	MacArm, MacIntel bool
 }
 
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, v view) {
@@ -238,6 +258,7 @@ func (h *handler) servePage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusOK, rolloutPage, view{
 		T: t, Title: heading, Heading: heading, System: systemOf(r.UserAgent()),
 		ConnectPath: "/rollout/l/" + token + "/connect",
+		MacArm:      h.hasInstaller("darwin", "arm64"), MacIntel: h.hasInstaller("darwin", "amd64"),
 	})
 }
 
@@ -275,25 +296,39 @@ func (h *handler) serveScript(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(h.script)
 }
 
-// serveDownload serves the placeholder macOS download (plan R8): the
-// embedded agent binary of the architecture, and nothing else.
+func (h *handler) hasInstaller(goos, arch string) bool {
+	if h.deps.Installers == nil {
+		return false
+	}
+	_, ok := h.deps.Installers.Installer(goos, arch)
+	return ok
+}
+
+// serveDownload serves a signed installer package, and only one the
+// Installers port knows (plan R8 as fix round 1 changed it); everything
+// else is 404.
 func (h *handler) serveDownload(w http.ResponseWriter, r *http.Request) {
-	arch := chi.URLParam(r, "arch")
-	if arch != "arm64" && arch != "amd64" || h.deps.Binaries == nil {
+	goos, arch := chi.URLParam(r, "os"), chi.URLParam(r, "arch")
+	if goos != "darwin" || !slices.Contains(macArchs, arch) || h.deps.Installers == nil {
 		plainNotFound(w, r)
 		return
 	}
-	name := agentdist.BinaryPrefix + "darwin-" + arch
-	f, err := h.deps.Binaries.Open(name)
+	inst, ok := h.deps.Installers.Installer(goos, arch)
+	if !ok {
+		plainNotFound(w, r)
+		return
+	}
+	f, err := inst.Open()
 	if err != nil {
+		h.log.ErrorContext(r.Context(), "open the rollout installer", "os", goos, "arch", arch, "err", err)
 		plainNotFound(w, r)
 		return
 	}
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+inst.Name+`"`)
 	if rs, ok := f.(io.ReadSeeker); ok {
-		http.ServeContent(w, r, name, time.Time{}, rs)
+		http.ServeContent(w, r, inst.Name, time.Time{}, rs)
 		return
 	}
 	_, _ = io.Copy(w, f)

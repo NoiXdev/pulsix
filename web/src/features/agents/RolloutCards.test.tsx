@@ -157,3 +157,12 @@ describe('Agents page rollout cards', () => {
     expect(await screen.findByRole('region', { name: 'Rollout-Links' })).toBeInTheDocument();
   });
 });
+
+describe('Rollout links before the signed installer ships', () => {
+  it('says links become available with the signed installer', async () => {
+    mockApi({ ...base('operator'), 'GET /api/v1/orgs/acme/rollout': status({ available: false, reason: 'no_installer' }), 'GET /api/v1/orgs/acme/rollout-links': { links: [] } });
+    renderPage();
+    expect(await screen.findByText(/become available once the signed installer/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /New rollout link/ })).toBeDisabled();
+  });
+});

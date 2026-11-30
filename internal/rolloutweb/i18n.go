@@ -67,6 +67,7 @@ type texts struct {
 	MacArm             string
 	MacIntel           string
 	MacTitle           string
+	MacUnavailable     string
 	WindowsTitle       string
 	WindowsUnavailable string
 	OtherSystems       string
@@ -100,6 +101,7 @@ var catalogue = map[lang]texts{
 		MacArm:             "Download for Mac (Apple silicon)",
 		MacIntel:           "Download for Mac (Intel)",
 		MacTitle:           "macOS",
+		MacUnavailable:     "The installer for Mac is not available yet.",
 		WindowsTitle:       "Windows",
 		WindowsUnavailable: "The installer for Windows is not available yet.",
 		OtherSystems:       "Other systems",
@@ -131,6 +133,7 @@ var catalogue = map[lang]texts{
 		MacArm:             "Für Mac herunterladen (Apple Silicon)",
 		MacIntel:           "Für Mac herunterladen (Intel)",
 		MacTitle:           "macOS",
+		MacUnavailable:     "Das Installationsprogramm für Mac ist noch nicht verfügbar.",
 		WindowsTitle:       "Windows",
 		WindowsUnavailable: "Das Installationsprogramm für Windows ist noch nicht verfügbar.",
 		OtherSystems:       "Andere Systeme",

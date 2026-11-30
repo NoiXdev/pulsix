@@ -13,6 +13,7 @@ export const enRollout = {
       no_public_url: 'Rollout links need the manager\'s public address. Set it, then create links here.',
       not_https: 'Rollout links need an https address. Serve the rollout pages over https, then create links here.',
       no_agent_endpoint: 'Rollout links need the agent endpoint switched on.',
+      no_installer: 'Rollout links become available once the signed installer for staff computers ships.',
     } as Record<string, string>,
     devices: (enrolled: number, max: number) => `${enrolled} of ${max} devices`,
     waiting: (n: number) => (n === 1 ? '1 waiting' : `${n} waiting`),

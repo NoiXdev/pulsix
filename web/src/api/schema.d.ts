@@ -9182,10 +9182,10 @@ export interface components {
             /** @description The address rollout links are built with */
             base_url: string;
             /**
-             * @description Why not: no public address, an address that is not https, or the agent endpoint switched off
+             * @description Why not: no public address, an address that is not https, the agent endpoint switched off, or no signed installer ships yet
              * @enum {string}
              */
-            reason?: "no_public_url" | "not_https" | "no_agent_endpoint";
+            reason?: "no_public_url" | "not_https" | "no_agent_endpoint" | "no_installer";
             /** @description Whether a port of their own serves the rollout pages; false means the web interface's port serves them */
             separate_listener: boolean;
         };

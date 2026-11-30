@@ -18,7 +18,7 @@ type fixedPin struct{}
 func (fixedPin) CAPin() [32]byte { return [32]byte{0xab, 0xcd} }
 
 func availableEndpoint() Endpoint {
-	return Endpoint{BaseURL: "https://rollout.example/", AgentAddress: "agents.example:8444"}
+	return Endpoint{BaseURL: "https://rollout.example/", AgentAddress: "agents.example:8444", Installers: true}
 }
 
 func TestStatusOf(t *testing.T) {
@@ -28,14 +28,15 @@ func TestStatusOf(t *testing.T) {
 		ok     bool
 		reason string
 	}{
-		{"https", Endpoint{BaseURL: "https://m.example", AgentAddress: "m:8444"}, true, ""},
-		{"loopback http", Endpoint{BaseURL: "http://127.0.0.1:8080", AgentAddress: "m:8444"}, true, ""},
-		{"localhost http", Endpoint{BaseURL: "http://localhost:8080", AgentAddress: "m:8444"}, true, ""},
-		{"ipv6 loopback http", Endpoint{BaseURL: "http://[::1]:8080", AgentAddress: "m:8444"}, true, ""},
-		{"no base url", Endpoint{AgentAddress: "m:8444"}, false, ReasonNoBaseURL},
-		{"plain http", Endpoint{BaseURL: "http://m.example", AgentAddress: "m:8444"}, false, ReasonNotHTTPS},
-		{"http on a private address", Endpoint{BaseURL: "http://10.0.0.5", AgentAddress: "m:8444"}, false, ReasonNotHTTPS},
-		{"no agent endpoint", Endpoint{BaseURL: "https://m.example"}, false, ReasonNoAgentEndpoint},
+		{"https", Endpoint{BaseURL: "https://m.example", AgentAddress: "m:8444", Installers: true}, true, ""},
+		{"loopback http", Endpoint{BaseURL: "http://127.0.0.1:8080", AgentAddress: "m:8444", Installers: true}, true, ""},
+		{"localhost http", Endpoint{BaseURL: "http://localhost:8080", AgentAddress: "m:8444", Installers: true}, true, ""},
+		{"ipv6 loopback http", Endpoint{BaseURL: "http://[::1]:8080", AgentAddress: "m:8444", Installers: true}, true, ""},
+		{"no base url", Endpoint{AgentAddress: "m:8444", Installers: true}, false, ReasonNoBaseURL},
+		{"plain http", Endpoint{BaseURL: "http://m.example", AgentAddress: "m:8444", Installers: true}, false, ReasonNotHTTPS},
+		{"http on a private address", Endpoint{BaseURL: "http://10.0.0.5", AgentAddress: "m:8444", Installers: true}, false, ReasonNotHTTPS},
+		{"no agent endpoint", Endpoint{BaseURL: "https://m.example", Installers: true}, false, ReasonNoAgentEndpoint},
+		{"no signed installer", Endpoint{BaseURL: "https://m.example", AgentAddress: "m:8444"}, false, ReasonNoInstaller},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := StatusOf(tc.e)
@@ -179,14 +180,24 @@ func TestValidateLink(t *testing.T) {
 }
 
 func TestCreateLinkNeedsRollout(t *testing.T) {
-	s := NewService(nil, nil, fixedPin{}, nil, Endpoint{BaseURL: "http://m.example", AgentAddress: "m:8444"}, [32]byte{1})
+	s := NewService(nil, nil, fixedPin{}, nil, Endpoint{BaseURL: "http://m.example", AgentAddress: "m:8444", Installers: true}, [32]byte{1})
 	if _, err := s.CreateLink(bg, uuid.Nil, LinkInput{}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("CreateLink = %v, want ErrUnavailable", err)
+	}
+	// Until a signed installer ships, no link can be handed out (review
+	// finding 2, the spec's anti-goal).
+	s = NewService(nil, nil, fixedPin{}, nil, Endpoint{BaseURL: "https://m.example", AgentAddress: "m:8444"}, [32]byte{1})
+	_, err := s.CreateLink(bg, uuid.Nil, LinkInput{})
+	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "signed installer") {
+		t.Fatalf("CreateLink without an installer = %v", err)
+	}
+	if _, err := s.Page(bg, s.LinkToken(uuid.Must(uuid.NewV7()))); !errors.Is(err, ErrRefused) {
+		t.Fatalf("Page without an installer = %v", err)
 	}
 }
 
 func TestPublicPathsRefuseWhileUnavailable(t *testing.T) {
-	s := NewService(nil, nil, fixedPin{}, nil, Endpoint{BaseURL: "https://m.example"}, [32]byte{1})
+	s := NewService(nil, nil, fixedPin{}, nil, Endpoint{BaseURL: "https://m.example", Installers: true}, [32]byte{1})
 	tok := s.LinkToken(uuid.Must(uuid.NewV7()))
 	if _, err := s.Page(bg, tok); !errors.Is(err, ErrRefused) {
 		t.Fatalf("Page = %v", err)
