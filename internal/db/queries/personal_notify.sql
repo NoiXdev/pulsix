@@ -28,6 +28,13 @@ VALUES (@layer, sqlc.narg(org_id), sqlc.narg(user_id), sqlc.narg(group_id), @eve
 ON CONFLICT (layer, org_id, user_id, group_id, event, kind)
 DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now();
 
+-- name: SeedPersonalNotifyInstallation :exec
+-- An installation default the manager writes at start when it is missing;
+-- a stored one keeps its value.
+INSERT INTO personal_notify_prefs (layer, event, kind, enabled)
+VALUES ('installation', @event, @kind, @enabled)
+ON CONFLICT (layer, org_id, user_id, group_id, event, kind) DO NOTHING;
+
 -- name: DeletePersonalNotifyPref :exec
 DELETE FROM personal_notify_prefs
 WHERE layer = @layer

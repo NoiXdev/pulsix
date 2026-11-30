@@ -998,6 +998,25 @@ func (q *Queries) ReparentPersonalItems(ctx context.Context, arg ReparentPersona
 	return err
 }
 
+const seedPersonalNotifyInstallation = `-- name: SeedPersonalNotifyInstallation :exec
+INSERT INTO personal_notify_prefs (layer, event, kind, enabled)
+VALUES ('installation', $1, $2, $3)
+ON CONFLICT (layer, org_id, user_id, group_id, event, kind) DO NOTHING
+`
+
+type SeedPersonalNotifyInstallationParams struct {
+	Event   string `json:"event"`
+	Kind    string `json:"kind"`
+	Enabled bool   `json:"enabled"`
+}
+
+// An installation default the manager writes at start when it is missing;
+// a stored one keeps its value.
+func (q *Queries) SeedPersonalNotifyInstallation(ctx context.Context, arg SeedPersonalNotifyInstallationParams) error {
+	_, err := q.db.Exec(ctx, seedPersonalNotifyInstallation, arg.Event, arg.Kind, arg.Enabled)
+	return err
+}
+
 const undecidedPersonalAlertEvents = `-- name: UndecidedPersonalAlertEvents :many
 SELECT ae.id AS event_id, ae.alert_id, ae.kind
 FROM alert_events ae
