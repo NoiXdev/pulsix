@@ -176,21 +176,45 @@ func TestEnvNameCheckedAsRoot(t *testing.T) {
 	docker := script(t, bin1, "docker", "\x7fELF")
 	python := script(t, bin1, "python3", "\x7fELF")
 	wrapped := script(t, bin1, "wrapped", "#!/opt/homebrew/bin/bash\n")
-	plain1 := filepath.Join(bin1, "plain")
-	if err := os.WriteFile(plain1, []byte("x"), 0o644); err != nil { // not executable: skipped, as execvp does
+	// shadow: an earlier PATH entry links to a user's file that is not
+	// executable. execvp would skip it for the safe twin later on the
+	// PATH, but the user can make it executable after the check: the
+	// first entry found decides, never a later one (fix round 2, N1).
+	userFile := filepath.Join(dir, "user-tool")
+	if err := os.WriteFile(userFile, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	plain2 := script(t, bin2, "plain", "\x7fELF")
+	shadow1 := filepath.Join(bin1, "shadow")
+	if err := os.Symlink(userFile, shadow1); err != nil {
+		t.Fatal(err)
+	}
+	shadow2 := script(t, bin2, "shadow", "\x7fELF")
+	// noexec: an earlier root-only file without an execute bit; env would
+	// run the later one, which was never checked.
+	noexec1 := filepath.Join(bin1, "noexec")
+	if err := os.WriteFile(noexec1, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	noexec2 := script(t, bin2, "noexec", "\x7fELF")
+	// subdir: an earlier entry that is a directory.
+	subdir1 := filepath.Join(bin1, "subdir")
+	if err := os.Mkdir(subdir1, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subdir2 := script(t, bin2, "subdir", "\x7fELF")
+	later := script(t, bin2, "later", "\x7fELF")
 	files := map[string]error{
 		"/usr/bin/env": nil, "/opt/homebrew/bin/bash": userOwned, "/opt/homebrew/bin/node": userOwned,
-		node: userOwned, docker: intoUserApp, python: nil, wrapped: nil, plain1: userOwned, plain2: nil,
+		node: userOwned, docker: intoUserApp, python: nil, wrapped: nil,
+		shadow1: intoUserApp, shadow2: nil, noexec1: nil, noexec2: nil, subdir2: nil, later: nil,
 	}
 	scripts := map[string]string{}
 	for name, line := range map[string]string{
 		"node": "/usr/bin/env node", "python": "/usr/bin/env python3", "assign": "/usr/bin/env FOO=1 python3",
 		"split": "/usr/bin/env -S python3 -u", "path": "/usr/bin/env PATH=/tmp python3", "missing": "/usr/bin/env nothing-here",
 		"bare": "/usr/bin/env", "abs": "/usr/bin/env /opt/homebrew/bin/node", "rel": "/usr/bin/env bin/node",
-		"wrapped": "/usr/bin/env wrapped", "plain": "/usr/bin/env plain",
+		"wrapped": "/usr/bin/env wrapped", "shadow": "/usr/bin/env shadow", "noexec": "/usr/bin/env noexec",
+		"subdir": "/usr/bin/env subdir", "later": "/usr/bin/env later",
 	} {
 		scripts[name] = script(t, dir, name, "#!"+line+"\n")
 		files[scripts[name]] = nil
@@ -212,7 +236,10 @@ func TestEnvNameCheckedAsRoot(t *testing.T) {
 		{"#! env, absolute name", []string{scripts["abs"]}, nil, envRuns(scripts["abs"], "/opt/homebrew/bin/node", "owned by uid 501, not by root")},
 		{"#! env, relative name with a slash", []string{scripts["rel"]}, nil, scripts["rel"] + ": env runs bin/node, which is not an absolute path"},
 		{"#! env, name is a script with a user interpreter", []string{scripts["wrapped"]}, nil, scripts["wrapped"] + ": interpreter /opt/homebrew/bin/bash: owned by uid 501, not by root"},
-		{"#! env, first executable match wins", []string{scripts["plain"]}, nil, ""},
+		{"#! env, an earlier link to a user's file is not skipped", []string{scripts["shadow"]}, nil, envRuns(scripts["shadow"], shadow1, "a directory on its way is owned by uid 501, not by root")},
+		{"#! env, an earlier non-executable file is not skipped", []string{scripts["noexec"]}, nil, scripts["noexec"] + ": env would pass over " + noexec1 + ", which is not executable"},
+		{"#! env, an earlier directory is not skipped", []string{scripts["subdir"]}, nil, envRuns(scripts["subdir"], subdir1, errNotFile.Error())},
+		{"#! env, a name only in a later directory", []string{scripts["later"]}, nil, ""},
 		{"program env, link into a user app", []string{"/usr/bin/env", "docker", "ps"}, nil, envRuns("/usr/bin/env", docker, "a directory on its way is owned by uid 501, not by root")},
 		{"program env, safe", []string{"/usr/bin/env", "python3", "/etc/x.py"}, nil, ""},
 		{"program env, bound name", []string{"/usr/bin/env", "node"}, []string{"", "tool"}, valueRefused("tool")},

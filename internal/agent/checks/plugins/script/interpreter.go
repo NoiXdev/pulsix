@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -20,6 +21,9 @@ const (
 	headMax = 256
 
 	textUncheckedInterpreter = "its interpreter could not be checked"
+
+	// labelEnv starts a refusal of the command env runs.
+	labelEnv = "env runs "
 )
 
 // checkInterpreters checks, as root (backlog 7.125), what the kernel and
@@ -34,10 +38,11 @@ const (
 //   - the command env runs, when a program in the chain is env (named
 //     "env" and no script): from #!/usr/bin/env name, or argv itself
 //     (/usr/bin/env name …). The name is looked up on the command's PATH
-//     as env's execvp will (commandPath): a PATH directory that passed
-//     says nothing about the file in it, which may be a link into a
-//     user's application (/usr/local/bin/docker). env options and a PATH
-//     assignment, which change that lookup, are refused.
+//     (commandPath); the first entry found decides and must be an
+//     executable regular file that passes (lookCommand): a PATH directory
+//     that passed says nothing about the file in it, which may be a link
+//     into a user's application (/usr/local/bin/docker). env options and
+//     a PATH assignment, which change that lookup, are refused.
 //
 // Commands a script runs by name from its body are left to its author:
 // the script is root's. names are argv's placeholder names: a bound value
@@ -83,7 +88,7 @@ func (p *scriptPlugin) checkInterpreters(argv, names []string) string {
 			case !found:
 				return prog + ": env finds no " + name + " on the command PATH"
 			}
-			next, label = resolved, "env runs "
+			next, label = resolved, labelEnv
 			args, argNames = args[at+1:], after(argNames, at)
 		default:
 			return ""
@@ -91,7 +96,11 @@ func (p *scriptPlugin) checkInterpreters(argv, names []string) string {
 		if depth == maxInterpreters {
 			return prog + ": more than " + strconv.Itoa(maxInterpreters) + " interpreters"
 		}
-		if refusal := p.checkNext(prog, next, label); refusal != "" {
+		refusal := p.checkNext(prog, next, label)
+		if refusal == "" && label == labelEnv && !runnable(next) {
+			refusal = prog + ": env would pass over " + next + ", which is not executable"
+		}
+		if refusal != "" {
 			if hidden != "" {
 				return valueRefused(hidden)
 			}
@@ -174,9 +183,14 @@ func hasPathAssignment(args []string) bool {
 	return false
 }
 
-// lookCommand finds name on path as execvp does: a name with a slash is
+// lookCommand finds name on path for the check: a name with a slash is
 // taken as it is (an absolute one only), else the first directory of path
-// holding a non-directory with an execute bit.
+// holding any entry by that name (lstat: a link, dangling or not, a
+// directory, a file without an execute bit). execvp would pass over some
+// of those for a later directory, but the check never does (fix round 2,
+// N1): the entry found is checked, and must be an executable regular file
+// (runnable), so env runs exactly what was checked. An entry that cannot
+// be looked up is taken too, and the check fails on it.
 func lookCommand(path, name string) (string, bool) {
 	if strings.Contains(name, "/") {
 		return name, filepath.IsAbs(name)
@@ -186,11 +200,19 @@ func lookCommand(path, name string) (string, bool) {
 			continue
 		}
 		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0 {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
 			return p, true
 		}
 	}
 	return "", false
+}
+
+// runnable reports whether p, a regular file the checker passed, has an
+// execute bit: one without would be passed over by execvp for a later,
+// unchecked directory.
+func runnable(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
 }
 
 // readShebang reads the #! line of the file at path (shebangLine).
