@@ -43,6 +43,9 @@ const (
 	StatusConnected
 	StatusFailed
 	StatusCancelled
+	// StatusPreviewing: the request holds its slot while the preview
+	// runs in the background.
+	StatusPreviewing
 )
 
 // View is a request as the page shows it.
@@ -143,45 +146,54 @@ func (s *Service) Results() <-chan Result { return s.results }
 // PageURL is the pairing page's base URL, "" while none is served.
 func (s *Service) PageURL() string { return s.opts.PageURL() }
 
-// Submit makes a request from a connect link and previews it. The
-// returned id names it; a preview that failed leaves an unusable request
-// whose page says why.
-func (s *Service) Submit(ctx context.Context, raw string) (string, error) {
+// Submit makes a request from a connect link. The request takes its slot
+// at once, under the lock, so concurrent submits cannot overrun the limit
+// (review finding 7); the preview runs in the background, and a preview
+// that fails leaves an unusable request whose page says why.
+func (s *Service) Submit(raw string) (string, error) {
 	l, err := ParseLink(raw)
 	if err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	if !s.active {
-		s.mu.Unlock()
-		return "", ErrEnrolled
-	}
-	s.pruneLocked()
-	if len(s.reqs) >= maxOpenRequests {
-		s.mu.Unlock()
-		return "", ErrBusy
-	}
-	s.mu.Unlock()
-
-	pctx, cancel := context.WithTimeout(ctx, callTimeout)
-	defer cancel()
-	info, perr := s.pairer.Preview(pctx, l)
 	id, err := s.newID()
 	if err != nil {
 		return "", err
-	}
-	req := &request{View: View{ID: id, Status: StatusAsk, Info: info}, link: l, created: s.opts.Now()}
-	if perr != nil {
-		req.Status, req.Err, req.Info = StatusUnusable, perr, Info{}
-		s.opts.Log.Warn("a pairing request cannot be used", "rollout_host", l.Host(), "err", perr)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.active {
 		return "", ErrEnrolled
 	}
-	s.reqs[id] = req
+	s.pruneLocked()
+	if len(s.reqs) >= maxOpenRequests {
+		return "", ErrBusy
+	}
+	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, created: s.opts.Now()}
+	s.wg.Add(1)
+	go s.preview(id, l)
 	return id, nil
+}
+
+// preview fetches what the confirmation shows.
+func (s *Service) preview(id string, l Link) {
+	defer s.wg.Done()
+	ctx, cancel := context.WithTimeout(s.ctx, callTimeout)
+	defer cancel()
+	info, err := s.pairer.Preview(ctx, l)
+	if err != nil {
+		s.opts.Log.Warn("a pairing request cannot be used", "rollout_host", l.Host(), "err", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.reqs[id]
+	if !ok || r.Status != StatusPreviewing {
+		return
+	}
+	if err != nil {
+		r.Status, r.Err = StatusUnusable, err
+		return
+	}
+	r.Status, r.Info = StatusAsk, info
 }
 
 func (s *Service) newID() (string, error) {
@@ -270,7 +282,7 @@ func (s *Service) Cancel(id string) error {
 	if !ok {
 		return ErrUnknownRequest
 	}
-	if r.Status == StatusAsk || r.Status == StatusUnusable {
+	if r.Status == StatusAsk || r.Status == StatusUnusable || r.Status == StatusPreviewing {
 		r.Status = StatusCancelled
 	}
 	return nil

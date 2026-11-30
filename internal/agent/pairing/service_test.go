@@ -91,7 +91,7 @@ func waitResult(t *testing.T, s *Service) Result {
 func TestSubmitConfirmReport(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	id, err := s.Submit(bg, goodLink)
+	id, err := submitSettled(t, s, goodLink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestSubmitConfirmReport(t *testing.T) {
 func TestNothingEnrolsWithoutConfirm(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(true)}
 	s, _ := newTestService(t, p)
-	id, err := s.Submit(bg, goodLink)
+	id, err := submitSettled(t, s, goodLink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestConsentNeedsPreviewAndExchange(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &fakePairer{info: acmeInfo(tc.preview), exProbing: tc.exchange}
 			s, _ := newTestService(t, p)
-			id, _ := s.Submit(bg, goodLink)
+			id, _ := submitSettled(t, s, goodLink)
 			if err := s.Confirm(id); err != nil {
 				t.Fatal(err)
 			}
@@ -178,19 +178,19 @@ func TestConsentNeedsPreviewAndExchange(t *testing.T) {
 func TestSubmitRefusals(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, clock := newTestService(t, p)
-	if _, err := s.Submit(bg, "nonsense"); !errors.Is(err, ErrInvalidLink) {
+	if _, err := s.Submit("nonsense"); !errors.Is(err, ErrInvalidLink) {
 		t.Fatalf("garbage = %v", err)
 	}
 	for i := 0; i < maxOpenRequests; i++ {
-		if _, err := s.Submit(bg, goodLink); err != nil {
+		if _, err := submitSettled(t, s, goodLink); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Submit(bg, goodLink); !errors.Is(err, ErrBusy) {
+	if _, err := submitSettled(t, s, goodLink); !errors.Is(err, ErrBusy) {
 		t.Fatalf("one too many = %v", err)
 	}
 	clock.advance(requestTTL)
-	id, err := s.Submit(bg, goodLink)
+	id, err := submitSettled(t, s, goodLink)
 	if err != nil {
 		t.Fatalf("after expiry: %v", err)
 	}
@@ -208,9 +208,9 @@ func TestSubmitRefusals(t *testing.T) {
 func TestEnrolledAgentRefusesPairing(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	id, _ := s.Submit(bg, goodLink)
+	id, _ := submitSettled(t, s, goodLink)
 	s.SetActive(false)
-	if _, err := s.Submit(bg, goodLink); !errors.Is(err, ErrEnrolled) {
+	if _, err := submitSettled(t, s, goodLink); !errors.Is(err, ErrEnrolled) {
 		t.Fatalf("submit = %v", err)
 	}
 	if err := s.Confirm(id); !errors.Is(err, ErrEnrolled) {
@@ -224,7 +224,7 @@ func TestEnrolledAgentRefusesPairing(t *testing.T) {
 func TestPreviewFailureLeavesAnUnusableRequest(t *testing.T) {
 	p := &fakePairer{previewErr: ErrRefused}
 	s, _ := newTestService(t, p)
-	id, err := s.Submit(bg, goodLink)
+	id, err := submitSettled(t, s, goodLink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestPreviewFailureLeavesAnUnusableRequest(t *testing.T) {
 func TestExchangeFailureAndOneAtATime(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false), exErr: ErrRefused}
 	s, _ := newTestService(t, p)
-	a, _ := s.Submit(bg, goodLink)
+	a, _ := submitSettled(t, s, goodLink)
 	if err := s.Confirm(a); err != nil {
 		t.Fatal(err)
 	}
@@ -263,8 +263,8 @@ func TestExchangeFailureAndOneAtATime(t *testing.T) {
 	p.mu.Lock()
 	p.exErr = nil
 	p.mu.Unlock()
-	b, _ := s.Submit(bg, goodLink)
-	c, _ := s.Submit(bg, goodLink)
+	b, _ := submitSettled(t, s, goodLink)
+	c, _ := submitSettled(t, s, goodLink)
 	if err := s.Confirm(b); err != nil {
 		t.Fatal(err)
 	}
@@ -278,5 +278,75 @@ func TestExchangeFailureAndOneAtATime(t *testing.T) {
 	}
 	if err := s.Confirm(c); err != nil {
 		t.Fatalf("after the report: %v", err)
+	}
+}
+
+// slowPairer holds every preview until released.
+type slowPairer struct {
+	fakePairer
+	release chan struct{}
+}
+
+func (p *slowPairer) Preview(ctx context.Context, l Link) (Info, error) {
+	select {
+	case <-p.release:
+	case <-ctx.Done():
+	}
+	return p.fakePairer.Preview(ctx, l)
+}
+
+// TestOpenRequestLimitIsAtomic: concurrent submits cannot overrun the
+// limit while their previews run (review finding 7).
+func TestOpenRequestLimitIsAtomic(t *testing.T) {
+	p := &slowPairer{fakePairer: fakePairer{info: acmeInfo(false)}, release: make(chan struct{})}
+	s, _ := newTestService(t, p)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	ok, busy := 0, 0
+	for i := 0; i < 3*maxOpenRequests; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := s.Submit(goodLink)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrBusy):
+				busy++
+			}
+		}()
+	}
+	wg.Wait()
+	close(p.release)
+	if ok != maxOpenRequests || busy != 2*maxOpenRequests {
+		t.Fatalf("accepted %d, busy %d", ok, busy)
+	}
+}
+
+// submitSettled submits and waits for the preview to finish.
+func submitSettled(t *testing.T, s *Service, raw string) (string, error) {
+	t.Helper()
+	id, err := s.Submit(raw)
+	if err == nil {
+		settle(t, s, id)
+	}
+	return id, err
+}
+
+// settle waits until a request's preview has finished.
+func settle(t *testing.T, s *Service, id string) View {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		v, ok := s.Get(id)
+		if !ok || v.Status != StatusPreviewing {
+			return v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("request %s still previewing", id)
+		}
+		time.Sleep(2 * time.Millisecond)
 	}
 }

@@ -79,10 +79,11 @@ func (lt *loopTest) newPairingLoop(p pairing.Pairer, extra ...LoopOption) *Loop 
 func confirmPairing(t *testing.T, l *Loop) string {
 	t.Helper()
 	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() && l.pairing.PageURL() != "" })
-	id, err := l.pairing.Submit(context.Background(), pairingLink)
+	id, err := l.pairing.Submit(pairingLink)
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(id); return v.Status == pairing.StatusAsk })
 	if err := l.pairing.Confirm(id); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestLoopPairsAndEnrols(t *testing.T) {
 	if l.probes.Enabled() {
 		t.Fatal("a paired agent probes without consent")
 	}
-	if _, err := l.pairing.Submit(context.Background(), pairingLink); !errors.Is(err, pairing.ErrEnrolled) {
+	if _, err := l.pairing.Submit(pairingLink); !errors.Is(err, pairing.ErrEnrolled) {
 		t.Fatalf("pairing an enrolled agent = %v", err)
 	}
 	cancel()

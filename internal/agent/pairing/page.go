@@ -63,6 +63,8 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <p class="muted">{{.T.NothingYet}}</p>
 <div class="row"><form method="post" action="/pair/confirm"><input type="hidden" name="r" value="{{.ID}}"><button class="primary" type="submit">{{.T.Connect}}</button></form>
 <form method="post" action="/pair/cancel"><input type="hidden" name="r" value="{{.ID}}"><button type="submit">{{.T.Cancel}}</button></form></div>
+{{- else if eq .State "previewing"}}
+<h1>{{.T.Checking}}</h1><p class="muted">{{.T.SelfRefresh}}</p>
 {{- else if eq .State "connecting"}}
 <h1>{{.T.Connecting}}</h1><p class="muted">{{.T.SelfRefresh}}</p>
 {{- else if eq .State "connected"}}
@@ -151,6 +153,8 @@ func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
 		pv.Detail = ahost != "" && ahost != mhost
 	case StatusUnusable:
 		pv.State, pv.Why = "unusable", t.why(v.Err)
+	case StatusPreviewing:
+		pv.State, pv.Refresh = "previewing", 1
 	case StatusConnecting:
 		pv.State, pv.Refresh = "connecting", refreshSeconds
 	case StatusConnected:
@@ -169,7 +173,7 @@ func (s *Service) servePaste(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
-	id, err := s.Submit(r.Context(), r.PostForm.Get("link"))
+	id, err := s.Submit(r.PostForm.Get("link"))
 	switch {
 	case errors.Is(err, ErrInvalidLink):
 		s.render(w, r, http.StatusBadRequest, pageView{State: "paste", Invalid: true})

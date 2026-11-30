@@ -25,6 +25,7 @@ type texts struct {
 	Connect       string
 	Cancel        string
 	NothingYet    string
+	Checking      string
 	Connecting    string
 	SelfRefresh   string
 	ConnectedPre  string
@@ -59,6 +60,7 @@ var english = texts{
 	Connect:       "Connect",
 	Cancel:        "Cancel",
 	NothingYet:    "Nothing is connected until you choose Connect.",
+	Checking:      "Checking the connection…",
 	Connecting:    "Connecting…",
 	SelfRefresh:   "This page updates itself.",
 	ConnectedPre:  "This device is connected to ",
@@ -93,6 +95,7 @@ var german = texts{
 	Connect:       "Verbinden",
 	Cancel:        "Abbrechen",
 	NothingYet:    "Erst mit „Verbinden“ wird etwas verbunden.",
+	Checking:      "Prüfe die Verbindung …",
 	Connecting:    "Verbinde …",
 	SelfRefresh:   "Diese Seite aktualisiert sich selbst.",
 	ConnectedPre:  "Dieses Gerät ist mit ",

@@ -30,7 +30,7 @@ type handoffAnswer struct {
 
 // answer turns a hand-off into the page URL to open: the paste form for
 // no link, the request's confirmation for one.
-func (s *Service) answer(ctx context.Context, link string) handoffAnswer {
+func (s *Service) answer(link string) handoffAnswer {
 	if !s.Active() {
 		return handoffAnswer{Error: CodeEnrolled}
 	}
@@ -41,7 +41,7 @@ func (s *Service) answer(ctx context.Context, link string) handoffAnswer {
 	if link == "" {
 		return handoffAnswer{URL: base + "/pair"}
 	}
-	id, err := s.Submit(ctx, link)
+	id, err := s.Submit(link)
 	switch {
 	case errors.Is(err, ErrInvalidLink):
 		return handoffAnswer{Error: CodeInvalidLink}
@@ -139,9 +139,7 @@ func (h *HandoffServer) handle(conn *net.UnixConn) {
 		reply(handoffAnswer{Error: CodeInvalidLink})
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
-	defer cancel()
-	reply(h.svc.answer(ctx, req.Link))
+	reply(h.svc.answer(req.Link))
 }
 
 // Close stops the socket, removes it and waits for the hand-offs in

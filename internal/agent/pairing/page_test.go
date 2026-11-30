@@ -52,6 +52,7 @@ func TestPairPageFlow(t *testing.T) {
 		t.Fatalf("paste form = %d %s", rec.Code, rec.Body.String())
 	}
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}))
+	settle(t, s, id)
 	body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String()
 	for _, want := range []string{
 		"Connect this device to <bdi>Acme</bdi> at <bdi>r.example</bdi>?",
@@ -85,6 +86,7 @@ func TestPairPageGermanAndNoProbingLine(t *testing.T) {
 	h := s.Handler()
 	de := func(r *http.Request) { r.Header.Set("Accept-Language", "de-DE,de;q=0.9,en;q=0.5") }
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}, de))
+	settle(t, s, id)
 	body := pageDo(t, h, "GET", "/pair?r="+id, nil, de).Body.String()
 	if !strings.Contains(body, "Dieses Gerät mit <bdi>Acme</bdi> auf <bdi>r.example</bdi> verbinden?") || strings.Contains(body, "prüft außerdem") {
 		t.Fatalf("german question = %s", body)
@@ -104,6 +106,7 @@ func TestDisplayNameIsIsolated(t *testing.T) {
 	s, _ := newTestService(t, &fakePairer{info: info})
 	h := s.Handler()
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}))
+	settle(t, s, id)
 	body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String()
 	if !strings.Contains(body, "<bdi>Evil&lt;b&gt;moc.knab&lt;/b&gt;</bdi>") || strings.Contains(body, "\u202e") {
 		t.Fatalf("name not isolated:\n%s", body)
@@ -135,7 +138,7 @@ func TestPairRoutesRefuseCrossOrigin(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
 	h := s.Handler()
-	id, _ := s.Submit(bg, goodLink)
+	id, _ := submitSettled(t, s, goodLink)
 	cross := func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }
 	origin := func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }
 	for _, edit := range []func(*http.Request){cross, origin} {
@@ -164,6 +167,7 @@ func TestPairPageStates(t *testing.T) {
 		t.Fatalf("unknown = %d %s", rec.Code, rec.Body.String())
 	}
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}))
+	settle(t, s, id)
 	requestID(t, pageDo(t, h, "POST", "/pair/cancel", url.Values{"r": {id}}))
 	if body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String(); !strings.Contains(body, "Nothing was connected") {
 		t.Fatalf("cancelled = %s", body)
@@ -172,6 +176,7 @@ func TestPairPageStates(t *testing.T) {
 	p.previewErr = ErrMismatch
 	p.mu.Unlock()
 	id = requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}))
+	settle(t, s, id)
 	if body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String(); !strings.Contains(body, "did not come from the organization") {
 		t.Fatalf("unusable = %s", body)
 	}
