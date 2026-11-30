@@ -1552,6 +1552,25 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+Notification rules for webhook-triggered and manual runs (backlog 2.72) add migration 00170 and no
+proto change. 00170 adds two org-scoped tables in `schedule_notifications`' merged shape,
+`trigger_notifications` (composite foreign key to `job_triggers`) and `template_notifications`
+(composite foreign key to `job_templates`), each with a composite foreign key to
+`notification_channels`, all cascading, a CHECK that limits `events` to `failure`, `change` and
+`success`, and the row-level security pair. Nothing is backfilled: after the upgrade no trigger or
+template has rules, so no run that did not notify before notifies now. A backup carries both tables.
+The delivery `event_kind` CHECK is unchanged (messages are `run.finished`). API additions, all
+additive: `GET`/`PUT /api/v1/orgs/{org}/triggers/{id}/notifications` and
+`…/job-templates/{id}/notifications` (read: the owner's read permission; replace: its write
+permission and `channels.read`); `run.finished` events gain a `trigger` section and `run.trigger`
+(`schedule`, `webhook` or `manual`), which a body template reads as `trigger.id`, `trigger.name` and
+`run.trigger`; a scheduled run's default JSON body gains `"trigger": "schedule"` in `run`.
+**Skew:** an older manager still running during a rolling upgrade does not read the new tables, so a
+webhook or manual run that it finishes notifies nobody, and an older dispatcher that claims a new
+event renders a trigger's or a manual run's message with an empty name in its title. Stop every
+manager before the new version starts, as for the other notification changes. A downgrade in place
+keeps working; the tables are harmless to an older manager.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager

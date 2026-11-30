@@ -22,16 +22,16 @@
 - **R7 Storage mirrors `schedule_notifications`:** `trigger_notifications` and `template_notifications`, one row per (owner, channel) with every category that channel hears, CHECK `events <@ {failure,change,success}`, composite foreign keys to the owner and `notification_channels` with `ON DELETE CASCADE`, the RLS pair. A shared template's rules sit on the organization's projection row, so they belong to that organization. — Cost if wrong: none beyond a schema change.
 - **R8 The event stays `run.finished` with key `run:<group>`.** New sections: `trigger {id, name}` on a webhook run (and a follow-up of one), and `run.trigger` (`schedule`, `webhook` or `manual`: how the run, or its chain's root, started). Placeholders `trigger.id`, `trigger.name`, `run.trigger`. Message title: the schedule's name, else the trigger's, else the template's; e-mail gains a `Trigger:` line. — Why: no new sender, kind or delivery CHECK; a body template can tell the sources apart. — Cost if wrong: one field more in the default JSON body.
 - **R9 Rolling upgrade:** an older manager that finishes a webhook or manual run queues nothing (it does not read the new tables); an older dispatcher renders a new event with an empty schedule name in the title. Stop every manager before the new version starts, as for the other notification changes. — Cost if wrong: a missed or oddly titled message during the upgrade.
-- **R10 SPA:** the schedule's channel × category matrix moves to `features/notifications/NotifyRuleMatrix.tsx`, parameterised by its categories and the rules query and save mutation; the schedule editor keeps its behaviour. The template page's Settings tab shows "Notifications for manual runs"; each template-run trigger card (template Triggers tab and the Triggers dialog) shows "Notifications for this trigger's runs". Editable with `templates.write` and `channels.read`. — Cost if wrong: a component moves.
+- **R10 SPA:** the schedule's channel × category matrix moves to `features/notifications/NotifyRuleEditor.tsx`, parameterised by its categories and the rules query and save mutation; the schedule editor keeps its behaviour. The template page's Settings tab shows "Notifications for manual runs"; each template-run trigger card (template Triggers tab and the Triggers dialog) shows "Notifications for this trigger's runs". Editable with `templates.write` and `channels.read`. — Cost if wrong: a component moves.
 - **R11 No MCP change:** the assistant tools expose no schedule rules either. — Cost if wrong: a later tool.
 
 ## Review Focus
 - One owner per run, no double message: a manual run of a template whose schedule and trigger have rules queues only the template's; a webhook run only the trigger's (`TestRunGroupFinishedPicksOneOwner`, notify SQL).
 - Dry runs queue nothing under template or trigger rules (`TestRunGroupFinishedIgnoresDryRunsOfEveryOwner`).
 - Chains: a follow-up of a webhook root and of a manual root report under the root's owner (`TestOutboxNotifiesChainedRunUnderRootTriggerAndTemplate`).
-- `skipped` refused, unknown channel 400, deleted owner 404 (`TestSetTriggerRulesRefusesSkipped`, `TestReplaceTriggerRulesOnADeletedTrigger`, API `TestTriggerNotificationRules`, `TestTemplateNotificationRules`).
-- Permissions: viewer 403 on PUT, a role without `channels.read` 403, repo-sync trigger 400 (API tests above).
-- Text: title falls back to the trigger and template names (`TestComposeRunTitleFallsBack`, `TestRenderEmailRunOfATrigger`, preset goldens `run_webhook`, `run_manual`).
+- `skipped` refused, unknown channel 400, deleted owner 404 (`TestRunRuleOwnersRefuseSkipped`, `TestReplaceRulesOnADeletedOwner`, `TestTriggerAndTemplateRulesRoundTrip`, API `TestTriggerNotificationRules`, `TestTemplateNotificationRules`).
+- Permissions: viewer 403 on PUT, an assistant token with `templates.write` but no `channels.read` 403, repo-sync trigger 400 (API tests above).
+- Text: title falls back to the trigger and template names (`TestComposeRunTitleFallsBack`, `TestRenderRunOfATriggerAndAManualRun`, preset goldens `run_webhook`, `run_manual`).
 
 ## Task 1: schema
 **Files:** `internal/db/migrations/00170_run_notification_rules.sql`, `internal/db/queries/notifications.sql`, sqlc output, `internal/backup/fixture_test.go`.
@@ -49,16 +49,16 @@
 - Commit `feat(notify): name the trigger and the start of a run in its message`.
 
 ## Task 4: outbox owners
-**Files:** `internal/notify/outbox.go`, `outbox_test.go`.
+**Files:** `internal/notify/outbox.go`, `outbox_run.go` (the run.finished side, split out), `run_rules_sql_test.go`.
 - `ruleOwner{kind,id}`; `RunGroupFinished` → schedule / trigger / template; `chainedRunFinished` for webhook and manual roots.
 - Commit `feat(notify): report webhook and manual runs under their trigger's or template's rules`.
 
 ## Task 5: API
-**Files:** `internal/api/notify_rules_handlers.go`, `internal/api/run_notify_rules_test.go`.
+**Files:** `internal/api/run_notify_rules_handlers.go`, `internal/api/run_notify_rules_test.go`.
 - Commit `feat(api): notification rules on triggers and templates`.
 
 ## Task 6: SPA
-**Files:** `web/src/api/schema.d.ts` (generated), `web/src/api/hooks/useNotifications.ts`, `web/src/features/notifications/NotifyRuleMatrix.tsx`, `web/src/features/schedules/ScheduleNotifications.tsx`, `web/src/features/triggers/TriggerNotifications.tsx`, `web/src/features/templates/{TemplateNotifications.tsx,TemplateSettingsTab.tsx,TemplateTriggersTab.tsx}`, `web/src/features/triggers/TriggersDialog.tsx`, i18n en/de, Vitest.
+**Files:** `web/src/api/schema.d.ts` (generated), `web/src/api/hooks/useNotifications.ts`, `web/src/features/notifications/NotifyRuleEditor.tsx`, `web/src/features/schedules/ScheduleNotifications.tsx`, `web/src/features/triggers/TriggerNotifications.tsx`, `web/src/features/templates/{TemplateNotifications.tsx,TemplateSettingsTab.tsx,TemplateTriggersTab.tsx}`, `web/src/features/triggers/TriggersDialog.tsx`, i18n en/de, Vitest (`features/notifications/RunNotifications.test.tsx`, `TriggersDialog.test.tsx`).
 - Commit `feat(web): notification rules on triggers and templates`.
 
 ## Task 7: docs
