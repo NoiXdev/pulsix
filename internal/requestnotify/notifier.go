@@ -95,11 +95,11 @@ type NoticeStore interface {
 	SettingsIn(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (Settings, error)
 }
 
-// PersonalQueue takes the personal notice of a waiting request
-// (personalnotify.Queue, backlog 4.44a); the personal notifier fans it out
-// to the members who may approve.
+// PersonalQueue takes the personal notice of a waiting request inside the
+// announcement's transaction (personalnotify.Queue, backlog 4.44a); the
+// personal notifier fans it out to the members who may approve.
 type PersonalQueue interface {
-	Enqueue(ctx context.Context, orgID uuid.UUID, n personalnotify.Notice) error
+	EnqueueTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, n personalnotify.Notice) error
 }
 
 // Notifier announces run requests that wait for approval and follows up
@@ -185,20 +185,22 @@ func (n *Notifier) Decided(ctx context.Context, orgID, id uuid.UUID) {
 }
 
 // announce queues the waiting message of r for the setting's channels, at
-// the delivery window's next opening when it is shut. An organization
-// without a channel or a rotation costs nothing more than the setting's
-// read (plan R16). A request decided or expired meanwhile, by the
-// database's clock, is announced nowhere.
+// the delivery window's next opening when it is shut, and, with personal
+// notifications wired, the personal notice (backlog 4.44a). An
+// organization without a channel or a rotation and without personal
+// notifications costs nothing more than the setting's read (plan R16).
+// The request is read once; whether it still waits is the database's
+// judgement, under the share lock both queueings happen in (plan R12;
+// 4.44a fix round 1, F7). A request decided or expired meanwhile is
+// announced nowhere.
 func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	ctx = db.WithOrgScope(ctx, ref.OrgID)
-	if n.personal != nil {
-		n.announcePersonally(ctx, ref)
-	}
 	s, err := n.store.Settings(ctx, ref.OrgID)
 	if err != nil {
 		return fmt.Errorf("read the setting: %w", err)
 	}
-	if !s.ReachesAnyone() {
+	reaches := s.ReachesAnyone()
+	if !reaches && n.personal == nil {
 		return nil
 	}
 	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
@@ -211,9 +213,21 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 		return nil
 	}
 	r.Status = runrequests.StatusPending
-	ev, err := n.event(ctx, r, notify.EventRunRequestWaiting, n.hosts(ctx, r))
-	if err != nil {
-		return err
+	var ev notify.Event
+	var template string
+	if reaches {
+		if ev, err = n.event(ctx, r, notify.EventRunRequestWaiting, n.hosts(ctx, r)); err != nil {
+			return err
+		}
+		if ev.Template != nil {
+			template = ev.Template.Name
+		}
+	} else if r.TemplateID != uuid.Nil {
+		names, err := n.store.Names(ctx, r.OrgID, &r.TemplateID, nil, nil)
+		if err != nil {
+			return fmt.Errorf("read the names: %w", err)
+		}
+		template = names.Template
 	}
 	return n.store.InOrgTx(ctx, ref.OrgID, func(tx pgx.Tx) error {
 		status, open, err := n.store.LockStatus(ctx, tx, ref.OrgID, ref.ID)
@@ -221,6 +235,12 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 			return fmt.Errorf("lock the request: %w", err)
 		}
 		if status != string(runrequests.StatusPending) || !open {
+			return nil
+		}
+		if n.personal != nil {
+			n.announcePersonally(ctx, tx, r, template)
+		}
+		if !reaches {
 			return nil
 		}
 		s, err := n.store.SettingsIn(ctx, tx, ref.OrgID)
@@ -236,31 +256,17 @@ func (n *Notifier) announce(ctx context.Context, ref Ref) error {
 	})
 }
 
-// announcePersonally queues the personal notice of a request that waits:
-// its kind and template and the link to it, never its reason, vars or
-// requester (4.44a plan R10, R18). It costs one request read even in an
-// organization without channels. Failures are logged; the claim stands.
-func (n *Notifier) announcePersonally(ctx context.Context, ref Ref) {
-	r, err := n.requests.Lookup(ctx, ref.OrgID, ref.ID)
-	if err != nil {
-		n.log.ErrorContext(ctx, "run request notification: read the request for personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
-		return
-	}
-	if r.Status != runrequests.StatusPending && r.Status != runrequests.StatusExpired {
-		return
-	}
-	nt := personalnotify.Notice{Event: notifyprefs.EventRunRequestWaiting, Subject: personalnotify.Subject{RequestKind: string(r.Kind)},
-		Link: "runs/requests/" + r.ID.String()}
-	if r.TemplateID != uuid.Nil {
-		names, err := n.store.Names(ctx, r.OrgID, &r.TemplateID, nil, nil)
-		if err != nil {
-			n.log.ErrorContext(ctx, "run request notification: read the template for personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
-			return
-		}
-		nt.Subject.Template = names.Template
-	}
-	if err := n.personal.Enqueue(ctx, ref.OrgID, nt); err != nil {
-		n.log.ErrorContext(ctx, "run request notification: queue personal notice", "org", ref.OrgID, "request_id", ref.ID, "err", err)
+// announcePersonally queues the personal notice of a request that waits,
+// inside the announcement's transaction under a savepoint: its kind and
+// template and the link to it, never its reason or vars, and not for its
+// own requester (4.44a plan R10, R18; fix round 1, F11). A failure is
+// logged and leaves the channel announcement alone.
+func (n *Notifier) announcePersonally(ctx context.Context, tx pgx.Tx, r runrequests.Request, template string) {
+	nt := personalnotify.Notice{Event: notifyprefs.EventRunRequestWaiting,
+		Subject: personalnotify.Subject{RequestKind: string(r.Kind), Template: template},
+		Link:    "runs/requests/" + r.ID.String(), ExcludeUser: r.RequestedByUser}
+	if err := n.personal.EnqueueTx(ctx, tx, r.OrgID, nt); err != nil {
+		n.log.ErrorContext(ctx, "run request notification: queue personal notice", "org", r.OrgID, "request_id", r.ID, "err", err)
 	}
 }
 

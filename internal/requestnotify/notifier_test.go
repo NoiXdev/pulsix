@@ -425,7 +425,7 @@ func TestDecidedOutlivesTheRequestContext(t *testing.T) {
 
 type fakePersonal struct{ notices []personalnotify.Notice }
 
-func (f *fakePersonal) Enqueue(_ context.Context, _ uuid.UUID, n personalnotify.Notice) error {
+func (f *fakePersonal) EnqueueTx(_ context.Context, _ pgx.Tx, _ uuid.UUID, n personalnotify.Notice) error {
 	f.notices = append(f.notices, n)
 	return nil
 }
@@ -433,7 +433,8 @@ func (f *fakePersonal) Enqueue(_ context.Context, _ uuid.UUID, n personalnotify.
 // TestNotifierQueuesThePersonalNoticeWithoutChannels (backlog 4.44a): a
 // waiting request reaches the personal notifications whatever the
 // channel setting says, naming its kind and template, never its reason
-// or vars; a request decided meanwhile is not queued.
+// or vars, and not for its requester (fix round 1, F11); a request decided
+// meanwhile, or expired by the database's clock, is not queued (F7).
 func TestNotifierQueuesThePersonalNoticeWithoutChannels(t *testing.T) {
 	w := newWorld()
 	p := &fakePersonal{}
@@ -445,21 +446,43 @@ func TestNotifierQueuesThePersonalNoticeWithoutChannels(t *testing.T) {
 	}
 	n := p.notices[0]
 	if n.Event != notifyprefs.EventRunRequestWaiting || n.Subject != (personalnotify.Subject{RequestKind: "run", Template: "patch-all"}) ||
-		n.Link != "runs/requests/"+w.reqs.r.ID.String() {
+		n.Link != "runs/requests/"+w.reqs.r.ID.String() || n.ExcludeUser != w.reqs.r.RequestedByUser {
 		t.Fatalf("notice %+v", n)
 	}
-	raw, _ := json.Marshal(n)
+	raw, _ := json.Marshal(n.Subject)
 	for _, leak := range []string{"SECRET-REASON", "EXTRA-VALUE", "claude-laptop"} {
 		if strings.Contains(string(raw), leak) {
 			t.Errorf("the notice carries %q: %s", leak, raw)
 		}
 	}
-	w = newWorld()
-	p = &fakePersonal{}
+	for name, set := range map[string]func(w *world){
+		"decided":                 func(w *world) { w.reqs.r.Status = runrequests.StatusApproved },
+		"expired by the database": func(w *world) { w.store.open = false },
+		"decided by the database": func(w *world) { w.store.status = "rejected" },
+	} {
+		w := newWorld()
+		p := &fakePersonal{}
+		w.n.SetPersonal(p)
+		set(w)
+		w.announce(t)
+		if len(p.notices) != 0 {
+			t.Errorf("%s: queued %+v", name, p.notices)
+		}
+	}
+}
+
+// TestNotifierReadsTheRequestOnce (fix round 1, F7): with channels and
+// personal notifications both wired, the request is looked up once and
+// both are queued.
+func TestNotifierReadsTheRequestOnce(t *testing.T) {
+	w := newWorld()
+	p := &fakePersonal{}
 	w.n.SetPersonal(p)
-	w.reqs.r.Status = runrequests.StatusApproved
 	w.announce(t)
-	if len(p.notices) != 0 {
-		t.Fatalf("a decided request queued %+v", p.notices)
+	if w.reqs.lookups != 1 || len(p.notices) != 1 || len(w.outbox.queued) != 1 {
+		t.Fatalf("%d lookups, personal %+v, channels %+v", w.reqs.lookups, p.notices, w.outbox.queued)
+	}
+	if p.notices[0].Subject.Template != "patch-all" {
+		t.Fatalf("notice %+v", p.notices[0])
 	}
 }
