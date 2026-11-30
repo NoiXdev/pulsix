@@ -26,6 +26,17 @@
 - **R11 API:** the job detail gets `overrides_kept_until` (date-time, absent when nothing is kept). Nothing else about the values.
 - **R12 GUI:** for a schedule or webhook run whose values are kept and not past their time, the note next to Retry failed and in the retry dialog says "Retry keeps this run's limit and extra vars until <date>"; otherwise the old note stays.
 
+### Fix round 1 (review 2026-11-30)
+- **R13 (F1) Kept only when there is something to retry:** the run's stats must name at least one failed or unreachable host (a JSON list); otherwise its payload is wiped at the end as before. The run view shows "kept until" only beside an enabled Retry failed. Test: `TestTerminateKeepsRetryOverrides` (error without stats, empty lists, a non-list), `never says kept until beside a disabled retry`.
+- **R14 (F3)** The reaper's call of the sweep is pinned by `TestReaperSweepWipesExpiredKeptOverrides`.
+- **R15 (F4, controller ruling) A retry never extends the window:** a retry repeating kept values inherits the kept time of the run it retries as a cap (`jobs.overrides_kept_cap`). It keeps them until `LEAST(finished_at + 7 days, cap)` and keeps nothing once the cap has passed, so a chain's values are at rest at most 7 days after its first failure. Tests: `TestRetryKeepsNoLongerThanTheRunItRetries`, `TestRetryFailedIntoKeepsAndGatesOnTheKeptLimit`.
+- **R16 (F5, controller ruling) Field types are judged again at the retry:** a kept value whose field has become secret since the run refuses the retry with the 422 that names the variable, for every source, a person's schedule values included. Test: `TestKeptRetryOverridesRefuseAFieldNowSecret`.
+- **R17 (F6) The refusal says what to do:** it ends "; to run with the template's own values, start the template directly". The retry question shows it localized (`keptRefusal`). There is no automatic fallback (R7 stands).
+- **R18 (F8, controller ruling) A deleted source ends what its runs kept:** kept runs and the retries repeating their values record the schedule or webhook trigger the values came from (`jobs.overrides_source_ref`). The reaper's sweep wipes the kept payloads whose source no longer exists and ends their kept time. Disabling a trigger or pausing a schedule changes nothing. — Cost: between the delete and the next reaper pass (10 s by default) a retry can still repeat the values. Test: `TestSweepWipesKeptOverridesOfADeletedSource`.
+- **R19 (F9, controller ruling, no change):** a `jobs.run` user can replay a schedule's non-secret values on the run's failed hosts, which the schedule's own Run now would need `templates.write` for. This is accepted: the values were set by someone with `templates.write`, and the retry is narrowed to hosts that already ran them. The controller informs the owner.
+- **R20 (F10)** `overrides_kept_until` stays set after expiry as a record; a past time means the values are gone, and the API doc says so. The SPA judges it on the server's clock (`serverNow`) and shows it in the person's zone and language.
+- **R21 (F7, no change)** A successful retry leaves the original's kept payload until its own time: it is non-secret, sealed and bounded, and a second retry of the original stays possible.
+
 ## Review Focus
 1. A succeeded, cancelled or dry run wipes its payload at the end; a kept failed run keeps it with an expiry (`TestTerminateKeepsRetryOverrides`).
 2. A run that set a secret-typed field keeps nothing (`TestEnqueueKeepOverridesSecretField`).

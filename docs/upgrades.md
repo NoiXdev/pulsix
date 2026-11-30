@@ -1553,15 +1553,19 @@ trigger, which for a trigger's dry run means the stricter run-request rules (the
 runs).
 
 Retry failed keeping a triggered run's overrides (backlog 2.55) adds migration 00175 and no proto
-change: two columns on `jobs`, `keep_overrides` (boolean, default false) and
-`overrides_kept_until` (timestamptz), and a partial index for the sweep. Nothing is backfilled,
+change: four columns on `jobs`, `keep_overrides` (boolean, default false),
+`overrides_kept_until` and `overrides_kept_cap` (timestamptz) and `overrides_source_ref` (uuid, no
+foreign key), and a partial index for the sweep. Nothing is backfilled,
 so a run that ended before the upgrade keeps nothing. A real run whose limit or extra vars a
 schedule or a webhook set, and that sets no secret-typed field of its template, is marked at
-enqueue; when it ends failed or error its sealed payload is kept, under its own key, until
-`finished_at` plus seven days, and the reaper wipes it then. The payload is part of the jobs row,
+enqueue; when it ends failed or error with at least one failed or unreachable host, its sealed
+payload is kept, under its own key, until `finished_at` plus seven days, and the reaper wipes it
+then. A retry repeating kept values keeps them no longer than the run it retries did. The reaper
+also wipes kept payloads whose schedule or webhook trigger has been deleted. The payload is part of the jobs row,
 so a backup taken in that week carries it sealed, like a queued job's payload; a restore keeps
 the kept time and the next sweep wipes what has passed it. API addition: `overrides_kept_until` on
-the job detail; the values are never served. A retry whose kept values the template no longer
+the job detail (it stays set as a record; a past time means the values are gone); the values are
+never served. A retry whose kept values the template no longer
 allows is refused with 422 naming the variable. **Skew:** an older manager wipes every terminal
 payload, so a run it finishes keeps nothing and its retry uses the template's values as before;
 it does not write `keep_overrides`, so a run it enqueues is never kept. An older manager retrying
@@ -2800,10 +2804,14 @@ file turned the page on.
 - **Retry failed keeps a triggered run's values for a week (backlog 2.55, migration 00175):**
   retrying the failed hosts of a schedule's or webhook's run, as a real run or a dry run, repeats
   that run's limit and extra vars, judged as before (a webhook's stay untrusted), for seven days
-  after the run failed; after that, and for a run whose values set a secret-typed field, the
-  retry uses the template's own values as before. The run view says which applies and until
+  after the run failed (a retry of a retry does not extend that week); after that, once the
+  schedule or trigger is deleted, and for a run whose values set a secret-typed field, the retry
+  uses the template's own values as before. A `jobs.run` user can now repeat a schedule's
+  non-secret values on the failed hosts, which the schedule's own Run now would need template
+  write permission for. The run view says which applies and until
   when. A retry is refused (422) when a kept value is no longer allowed, for example because the
-  template made the variable secret.
+  template made the variable secret; the message says to start the template directly to run with its
+  own values.
 - **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
   a template (from the templates list, the template page, the playbook page or a host), Retry
   failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that
