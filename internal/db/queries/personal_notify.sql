@@ -73,19 +73,6 @@ FROM org_memberships m JOIN users u ON u.id = m.user_id
 WHERE m.org_id = @org_id AND u.disabled_at IS NULL
 ORDER BY m.user_id;
 
--- name: PersonalNotifyCandidates :many
--- The organizations a pass looks at: queued notices, alert events of the
--- lookback not decided yet, and held announcements.
-SELECT q.org_id FROM personal_notify_queue q
-UNION
-SELECT ae.org_id FROM alert_events ae
-WHERE ae.recorded_at >= @since::timestamptz
-  AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
-                  WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
-UNION
-SELECT s.org_id FROM personal_notify_alert_state s WHERE s.state = 'held'
-LIMIT @lim;
-
 -- name: UndecidedPersonalAlertEvents :many
 -- The pass's forward set: events of the lookback with no ledger row, the
 -- route follower's anti-join (UndecidedAlertEvents) bounded by
@@ -98,38 +85,12 @@ WHERE ae.org_id = @org_id AND ae.recorded_at >= @since::timestamptz
 ORDER BY ae.recorded_at, ae.at, ae.id
 LIMIT @lim;
 
--- name: HeldPersonalAlertEvents :many
--- The pass's catch-up set: held announcements whose alert is still open.
-SELECT ae.id AS event_id, ae.alert_id, ae.kind
-FROM personal_notify_alert_state s
-JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
-JOIN alerts a ON a.org_id = ae.org_id AND a.id = ae.alert_id
-WHERE s.org_id = @org_id AND s.state = 'held' AND a.closed_at IS NULL
-ORDER BY ae.at, ae.id
-LIMIT @lim;
-
 -- name: ExpirePersonalAlertHeld :execrows
 -- A held announcement whose alert closed can never go out.
 UPDATE personal_notify_alert_state s SET state = 'expired', decided_at = @now
 FROM alert_events ae JOIN alerts a ON a.org_id = ae.org_id AND a.id = ae.alert_id
 WHERE s.org_id = @org_id AND s.state = 'held'
   AND ae.id = s.alert_event_id AND ae.org_id = s.org_id AND a.closed_at IS NOT NULL;
-
--- name: RecordPersonalAlertState :exec
-INSERT INTO personal_notify_alert_state (org_id, alert_event_id, state, decided_at)
-VALUES (@org_id, @alert_event_id, @state, @decided_at)
-ON CONFLICT (alert_event_id) DO UPDATE SET state = EXCLUDED.state, decided_at = EXCLUDED.decided_at
-WHERE personal_notify_alert_state.org_id = EXCLUDED.org_id;
-
--- name: DequeuePersonalNotices :many
-DELETE FROM personal_notify_queue
-WHERE id IN (SELECT q.id FROM personal_notify_queue q WHERE q.org_id = @org_id
-             ORDER BY q.created_at, q.id LIMIT @lim FOR UPDATE SKIP LOCKED)
-RETURNING id, event, subject, link, created_at;
-
--- name: EnqueuePersonalNotice :exec
-INSERT INTO personal_notify_queue (org_id, event, subject, link)
-VALUES (@org_id, @event, @subject, @link);
 
 -- name: EnqueuePersonalRunFailed :exec
 -- A failed run's notice, named by its template when it has one.
@@ -150,39 +111,6 @@ WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);
 
 -- name: DeletePersonalAlertTold :exec
 DELETE FROM personal_notify_alert_told WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);
-
--- name: OpenPersonalSummary :one
--- The unread summary a burst still folds into: same person, organization
--- and event, last child within the burst window.
-SELECT id FROM personal_notify_items
-WHERE user_id = @user_id AND org_id = @org_id AND event = @event
-  AND summary AND parent_id IS NULL AND read_at IS NULL AND updated_at >= @since
-ORDER BY updated_at DESC
-LIMIT 1;
-
--- name: RecentPersonalSingles :many
--- Unread single items of the burst window, which a new summary takes in.
-SELECT id FROM personal_notify_items
-WHERE user_id = @user_id AND org_id = @org_id AND event = @event
-  AND NOT summary AND parent_id IS NULL AND read_at IS NULL AND created_at >= @since
-ORDER BY created_at, id;
-
--- name: InsertPersonalItems :exec
-INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, subject, link, created_at, updated_at)
-SELECT unnest(@ids::uuid[]), @org_id, @user_id, @event, sqlc.narg(parent_id)::uuid,
-       unnest(@subjects::text[])::jsonb, unnest(@links::text[]), @now, @now;
-
--- name: InsertPersonalSummary :exec
-INSERT INTO personal_notify_items (id, org_id, user_id, event, summary, count, created_at, updated_at)
-VALUES (@id, @org_id, @user_id, @event, true, @count, @now, @now);
-
--- name: ReparentPersonalItems :exec
-UPDATE personal_notify_items SET parent_id = @parent_id
-WHERE user_id = @user_id AND id = ANY(@ids::uuid[]);
-
--- name: GrowPersonalSummary :exec
-UPDATE personal_notify_items SET count = count + @added, updated_at = @now
-WHERE id = @id AND user_id = @user_id;
 
 -- name: ListPersonalItems :many
 -- The bell's list: the person's top-level items in one organization,
@@ -238,3 +166,128 @@ WHERE a.org_id = t.org_id AND a.id = t.alert_id AND a.closed_at IS NOT NULL AND 
 
 -- name: ReapPersonalQueue :execrows
 DELETE FROM personal_notify_queue WHERE created_at < @before;
+
+-- name: PersonalNotifyCandidates :many
+-- The organizations a tick passes, beside those with held announcements:
+-- alert events recorded since the cursor (less its margin) and not yet
+-- decided — a range scan of alert_events_recorded_idx (00157), never the
+-- history since the upgrade —, organizations whose last pass left events
+-- undecided, and queued notices (device notices only once due). No limit:
+-- one organization's volume cannot keep another out (fix round 1, F2).
+SELECT ae.org_id FROM alert_events ae
+WHERE ae.recorded_at > @since::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
+                  WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
+UNION
+SELECT st.org_id FROM personal_notify_org_state st WHERE st.backlog
+UNION
+SELECT q.org_id FROM personal_notify_queue q
+LEFT JOIN personal_notify_org_state st ON st.org_id = q.org_id
+WHERE q.event <> 'device_waiting' OR st.devices_announced_at IS NULL OR st.devices_announced_at <= @devices_due::timestamptz;
+
+-- name: PersonalNotifyHeldOrgs :many
+SELECT DISTINCT org_id FROM personal_notify_alert_state WHERE state = 'held';
+
+-- name: GetPersonalNotifyCursor :one
+SELECT scanned_to FROM personal_notify_cursor WHERE id;
+
+-- name: AdvancePersonalNotifyCursor :exec
+INSERT INTO personal_notify_cursor (id, scanned_to) VALUES (true, @scanned_to)
+ON CONFLICT (id) DO UPDATE SET scanned_to = greatest(personal_notify_cursor.scanned_to, EXCLUDED.scanned_to);
+
+-- name: SetPersonalNotifyBacklog :exec
+INSERT INTO personal_notify_org_state (org_id, backlog) VALUES (@org_id, @backlog)
+ON CONFLICT (org_id) DO UPDATE SET backlog = EXCLUDED.backlog
+WHERE personal_notify_org_state.backlog IS DISTINCT FROM EXCLUDED.backlog;
+
+-- name: GetPersonalDevicesAnnounced :one
+SELECT devices_announced_at FROM personal_notify_org_state WHERE org_id = @org_id;
+
+-- name: SetPersonalDevicesAnnounced :exec
+INSERT INTO personal_notify_org_state (org_id, devices_announced_at) VALUES (@org_id, @at)
+ON CONFLICT (org_id) DO UPDATE SET devices_announced_at = EXCLUDED.devices_announced_at;
+
+-- name: HeldPersonalAlertEvents :many
+-- The pass's catch-up set: held announcements whose alert is still open,
+-- the longest unchecked first (fix round 1, F4).
+SELECT ae.id AS event_id, ae.alert_id, ae.kind
+FROM personal_notify_alert_state s
+JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
+JOIN alerts a ON a.org_id = ae.org_id AND a.id = ae.alert_id
+WHERE s.org_id = @org_id AND s.state = 'held' AND a.closed_at IS NULL
+ORDER BY s.checked_at NULLS FIRST, ae.at, ae.id
+LIMIT @lim;
+
+-- name: TouchPersonalAlertHeld :exec
+UPDATE personal_notify_alert_state SET checked_at = @now
+WHERE org_id = @org_id AND state = 'held' AND alert_event_id = ANY(@ids::uuid[]);
+
+-- name: RecordPersonalAlertState :exec
+INSERT INTO personal_notify_alert_state (org_id, alert_event_id, state, decided_at, checked_at)
+VALUES (@org_id, @alert_event_id, @state, @decided_at, CASE WHEN @state = 'held' THEN @decided_at::timestamptz END)
+ON CONFLICT (alert_event_id) DO UPDATE SET state = EXCLUDED.state, decided_at = EXCLUDED.decided_at, checked_at = EXCLUDED.checked_at
+WHERE personal_notify_alert_state.org_id = EXCLUDED.org_id;
+
+-- name: ListPersonalAlertAnnounced :many
+SELECT alert_id, severity FROM personal_notify_alert_announced
+WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);
+
+-- name: InsertPersonalAlertAnnounced :exec
+INSERT INTO personal_notify_alert_announced (org_id, alert_id, severity, announced_at)
+VALUES (@org_id, @alert_id, @severity, @at)
+ON CONFLICT (alert_id, severity) DO NOTHING;
+
+-- name: DeletePersonalAlertAnnounced :exec
+DELETE FROM personal_notify_alert_announced WHERE org_id = @org_id AND alert_id = ANY(@alert_ids::uuid[]);
+
+-- name: DequeuePersonalNotices :many
+-- The organization's queued notices; device notices only when @devices.
+DELETE FROM personal_notify_queue
+WHERE id IN (SELECT q.id FROM personal_notify_queue q
+             WHERE q.org_id = @org_id AND (q.event <> 'device_waiting' OR @devices::bool)
+             ORDER BY q.created_at, q.id LIMIT @lim FOR UPDATE SKIP LOCKED)
+RETURNING id, event, subject, link, exclude_user_id, created_at;
+
+-- name: EnqueuePersonalNotice :exec
+INSERT INTO personal_notify_queue (org_id, event, subject, link, exclude_user_id)
+VALUES (@org_id, @event, @subject, @link, sqlc.narg(exclude_user_id));
+
+-- name: OpenPersonalSummaries :many
+-- The unread summaries a burst still folds into, newest per person and
+-- event: last child within the burst window.
+SELECT DISTINCT ON (user_id, event) id, user_id, event
+FROM personal_notify_items
+WHERE org_id = @org_id AND user_id = ANY(@user_ids::uuid[])
+  AND summary AND parent_id IS NULL AND read_at IS NULL AND updated_at >= @since
+ORDER BY user_id, event, updated_at DESC;
+
+-- name: RecentPersonalSingles :many
+-- Unread single items of the burst window, which a new summary takes in.
+SELECT id, user_id, event FROM personal_notify_items
+WHERE org_id = @org_id AND user_id = ANY(@user_ids::uuid[])
+  AND NOT summary AND parent_id IS NULL AND read_at IS NULL AND created_at >= @since
+ORDER BY created_at, id;
+
+-- name: InsertPersonalItems :exec
+-- Items and summaries in one statement each; a uuid.Nil parent is none.
+INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, summary, count, subject, link, created_at, updated_at)
+SELECT v.id, @org_id, v.user_id, v.event, NULLIF(v.parent_id, '00000000-0000-0000-0000-000000000000'::uuid),
+       v.summary, v.count, v.subject::jsonb, v.link, @now, @now
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@user_ids::uuid[]) AS user_id, unnest(@events::text[]) AS event,
+             unnest(@parent_ids::uuid[]) AS parent_id, unnest(@summaries::bool[]) AS summary,
+             unnest(@counts::int[]) AS count, unnest(@subjects::text[]) AS subject, unnest(@links::text[]) AS link) AS v;
+
+-- name: ReparentPersonalItems :exec
+UPDATE personal_notify_items i SET parent_id = v.parent_id
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@parent_ids::uuid[]) AS parent_id) AS v
+WHERE i.org_id = @org_id AND i.id = v.id;
+
+-- name: GrowPersonalSummaries :exec
+UPDATE personal_notify_items i SET count = i.count + v.added, updated_at = @now
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@added::int[]) AS added) AS v
+WHERE i.org_id = @org_id AND i.id = v.id;
+
+-- name: ReapPersonalAlertAnnounced :execrows
+DELETE FROM personal_notify_alert_announced n
+USING alerts a
+WHERE a.org_id = n.org_id AND a.id = n.alert_id AND a.closed_at IS NOT NULL AND n.announced_at < @before;

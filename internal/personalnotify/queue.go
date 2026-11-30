@@ -58,7 +58,9 @@ func enqueue(ctx context.Context, q *gen.Queries, orgID uuid.UUID, n Notice) err
 	if err != nil {
 		return fmt.Errorf("encode personal notice: %w", err)
 	}
-	if err := q.EnqueuePersonalNotice(ctx, gen.EnqueuePersonalNoticeParams{OrgID: orgID, Event: string(n.Event), Subject: raw, Link: n.Link}); err != nil {
+	if err := q.EnqueuePersonalNotice(ctx, gen.EnqueuePersonalNoticeParams{
+		OrgID: orgID, Event: string(n.Event), Subject: raw, Link: n.Link, ExcludeUserID: db.NullUUIDUnlessNil(n.ExcludeUser),
+	}); err != nil {
 		return fmt.Errorf("queue personal notice: %w", err)
 	}
 	return nil

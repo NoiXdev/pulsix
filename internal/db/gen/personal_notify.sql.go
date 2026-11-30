@@ -13,6 +13,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const advancePersonalNotifyCursor = `-- name: AdvancePersonalNotifyCursor :exec
+INSERT INTO personal_notify_cursor (id, scanned_to) VALUES (true, $1)
+ON CONFLICT (id) DO UPDATE SET scanned_to = greatest(personal_notify_cursor.scanned_to, EXCLUDED.scanned_to)
+`
+
+func (q *Queries) AdvancePersonalNotifyCursor(ctx context.Context, scannedTo time.Time) error {
+	_, err := q.db.Exec(ctx, advancePersonalNotifyCursor, scannedTo)
+	return err
+}
+
 const countPersonalUnread = `-- name: CountPersonalUnread :many
 SELECT org_id, event, count(*)::int AS unread
 FROM personal_notify_items
@@ -46,6 +56,20 @@ func (q *Queries) CountPersonalUnread(ctx context.Context, userID uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const deletePersonalAlertAnnounced = `-- name: DeletePersonalAlertAnnounced :exec
+DELETE FROM personal_notify_alert_announced WHERE org_id = $1 AND alert_id = ANY($2::uuid[])
+`
+
+type DeletePersonalAlertAnnouncedParams struct {
+	OrgID    uuid.UUID   `json:"org_id"`
+	AlertIds []uuid.UUID `json:"alert_ids"`
+}
+
+func (q *Queries) DeletePersonalAlertAnnounced(ctx context.Context, arg DeletePersonalAlertAnnouncedParams) error {
+	_, err := q.db.Exec(ctx, deletePersonalAlertAnnounced, arg.OrgID, arg.AlertIds)
+	return err
 }
 
 const deletePersonalAlertTold = `-- name: DeletePersonalAlertTold :exec
@@ -94,26 +118,30 @@ func (q *Queries) DeletePersonalNotifyPref(ctx context.Context, arg DeletePerson
 
 const dequeuePersonalNotices = `-- name: DequeuePersonalNotices :many
 DELETE FROM personal_notify_queue
-WHERE id IN (SELECT q.id FROM personal_notify_queue q WHERE q.org_id = $1
-             ORDER BY q.created_at, q.id LIMIT $2 FOR UPDATE SKIP LOCKED)
-RETURNING id, event, subject, link, created_at
+WHERE id IN (SELECT q.id FROM personal_notify_queue q
+             WHERE q.org_id = $1 AND (q.event <> 'device_waiting' OR $2::bool)
+             ORDER BY q.created_at, q.id LIMIT $3 FOR UPDATE SKIP LOCKED)
+RETURNING id, event, subject, link, exclude_user_id, created_at
 `
 
 type DequeuePersonalNoticesParams struct {
-	OrgID uuid.UUID `json:"org_id"`
-	Lim   int32     `json:"lim"`
+	OrgID   uuid.UUID `json:"org_id"`
+	Devices bool      `json:"devices"`
+	Lim     int32     `json:"lim"`
 }
 
 type DequeuePersonalNoticesRow struct {
-	ID        uuid.UUID `json:"id"`
-	Event     string    `json:"event"`
-	Subject   []byte    `json:"subject"`
-	Link      string    `json:"link"`
-	CreatedAt time.Time `json:"created_at"`
+	ID            uuid.UUID   `json:"id"`
+	Event         string      `json:"event"`
+	Subject       []byte      `json:"subject"`
+	Link          string      `json:"link"`
+	ExcludeUserID pgtype.UUID `json:"exclude_user_id"`
+	CreatedAt     time.Time   `json:"created_at"`
 }
 
+// The organization's queued notices; device notices only when @devices.
 func (q *Queries) DequeuePersonalNotices(ctx context.Context, arg DequeuePersonalNoticesParams) ([]DequeuePersonalNoticesRow, error) {
-	rows, err := q.db.Query(ctx, dequeuePersonalNotices, arg.OrgID, arg.Lim)
+	rows, err := q.db.Query(ctx, dequeuePersonalNotices, arg.OrgID, arg.Devices, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +154,7 @@ func (q *Queries) DequeuePersonalNotices(ctx context.Context, arg DequeuePersona
 			&i.Event,
 			&i.Subject,
 			&i.Link,
+			&i.ExcludeUserID,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -139,15 +168,16 @@ func (q *Queries) DequeuePersonalNotices(ctx context.Context, arg DequeuePersona
 }
 
 const enqueuePersonalNotice = `-- name: EnqueuePersonalNotice :exec
-INSERT INTO personal_notify_queue (org_id, event, subject, link)
-VALUES ($1, $2, $3, $4)
+INSERT INTO personal_notify_queue (org_id, event, subject, link, exclude_user_id)
+VALUES ($1, $2, $3, $4, $5)
 `
 
 type EnqueuePersonalNoticeParams struct {
-	OrgID   uuid.UUID `json:"org_id"`
-	Event   string    `json:"event"`
-	Subject []byte    `json:"subject"`
-	Link    string    `json:"link"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	Event         string      `json:"event"`
+	Subject       []byte      `json:"subject"`
+	Link          string      `json:"link"`
+	ExcludeUserID pgtype.UUID `json:"exclude_user_id"`
 }
 
 func (q *Queries) EnqueuePersonalNotice(ctx context.Context, arg EnqueuePersonalNoticeParams) error {
@@ -156,6 +186,7 @@ func (q *Queries) EnqueuePersonalNotice(ctx context.Context, arg EnqueuePersonal
 		arg.Event,
 		arg.Subject,
 		arg.Link,
+		arg.ExcludeUserID,
 	)
 	return err
 }
@@ -201,6 +232,28 @@ func (q *Queries) ExpirePersonalAlertHeld(ctx context.Context, arg ExpirePersona
 	return result.RowsAffected(), nil
 }
 
+const getPersonalDevicesAnnounced = `-- name: GetPersonalDevicesAnnounced :one
+SELECT devices_announced_at FROM personal_notify_org_state WHERE org_id = $1
+`
+
+func (q *Queries) GetPersonalDevicesAnnounced(ctx context.Context, orgID uuid.UUID) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, getPersonalDevicesAnnounced, orgID)
+	var devices_announced_at pgtype.Timestamptz
+	err := row.Scan(&devices_announced_at)
+	return devices_announced_at, err
+}
+
+const getPersonalNotifyCursor = `-- name: GetPersonalNotifyCursor :one
+SELECT scanned_to FROM personal_notify_cursor WHERE id
+`
+
+func (q *Queries) GetPersonalNotifyCursor(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getPersonalNotifyCursor)
+	var scanned_to time.Time
+	err := row.Scan(&scanned_to)
+	return scanned_to, err
+}
+
 const getPersonalNotifyGroup = `-- name: GetPersonalNotifyGroup :one
 SELECT id, org_id, name, priority FROM monitoring_groups WHERE org_id = $1 AND id = $2
 `
@@ -229,24 +282,25 @@ func (q *Queries) GetPersonalNotifyGroup(ctx context.Context, arg GetPersonalNot
 	return i, err
 }
 
-const growPersonalSummary = `-- name: GrowPersonalSummary :exec
-UPDATE personal_notify_items SET count = count + $1, updated_at = $2
-WHERE id = $3 AND user_id = $4
+const growPersonalSummaries = `-- name: GrowPersonalSummaries :exec
+UPDATE personal_notify_items i SET count = i.count + v.added, updated_at = $1
+FROM (SELECT unnest($3::uuid[]) AS id, unnest($4::int[]) AS added) AS v
+WHERE i.org_id = $2 AND i.id = v.id
 `
 
-type GrowPersonalSummaryParams struct {
-	Added  int32     `json:"added"`
-	Now    time.Time `json:"now"`
-	ID     uuid.UUID `json:"id"`
-	UserID uuid.UUID `json:"user_id"`
+type GrowPersonalSummariesParams struct {
+	Now   time.Time   `json:"now"`
+	OrgID uuid.UUID   `json:"org_id"`
+	Ids   []uuid.UUID `json:"ids"`
+	Added []int32     `json:"added"`
 }
 
-func (q *Queries) GrowPersonalSummary(ctx context.Context, arg GrowPersonalSummaryParams) error {
-	_, err := q.db.Exec(ctx, growPersonalSummary,
-		arg.Added,
+func (q *Queries) GrowPersonalSummaries(ctx context.Context, arg GrowPersonalSummariesParams) error {
+	_, err := q.db.Exec(ctx, growPersonalSummaries,
 		arg.Now,
-		arg.ID,
-		arg.UserID,
+		arg.OrgID,
+		arg.Ids,
+		arg.Added,
 	)
 	return err
 }
@@ -257,7 +311,7 @@ FROM personal_notify_alert_state s
 JOIN alert_events ae ON ae.id = s.alert_event_id AND ae.org_id = s.org_id
 JOIN alerts a ON a.org_id = ae.org_id AND a.id = ae.alert_id
 WHERE s.org_id = $1 AND s.state = 'held' AND a.closed_at IS NULL
-ORDER BY ae.at, ae.id
+ORDER BY s.checked_at NULLS FIRST, ae.at, ae.id
 LIMIT $2
 `
 
@@ -272,7 +326,8 @@ type HeldPersonalAlertEventsRow struct {
 	Kind    string    `json:"kind"`
 }
 
-// The pass's catch-up set: held announcements whose alert is still open.
+// The pass's catch-up set: held announcements whose alert is still open,
+// the longest unchecked first (fix round 1, F4).
 func (q *Queries) HeldPersonalAlertEvents(ctx context.Context, arg HeldPersonalAlertEventsParams) ([]HeldPersonalAlertEventsRow, error) {
 	rows, err := q.db.Query(ctx, heldPersonalAlertEvents, arg.OrgID, arg.Lim)
 	if err != nil {
@@ -293,6 +348,29 @@ func (q *Queries) HeldPersonalAlertEvents(ctx context.Context, arg HeldPersonalA
 	return items, nil
 }
 
+const insertPersonalAlertAnnounced = `-- name: InsertPersonalAlertAnnounced :exec
+INSERT INTO personal_notify_alert_announced (org_id, alert_id, severity, announced_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (alert_id, severity) DO NOTHING
+`
+
+type InsertPersonalAlertAnnouncedParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	AlertID  uuid.UUID `json:"alert_id"`
+	Severity string    `json:"severity"`
+	At       time.Time `json:"at"`
+}
+
+func (q *Queries) InsertPersonalAlertAnnounced(ctx context.Context, arg InsertPersonalAlertAnnouncedParams) error {
+	_, err := q.db.Exec(ctx, insertPersonalAlertAnnounced,
+		arg.OrgID,
+		arg.AlertID,
+		arg.Severity,
+		arg.At,
+	)
+	return err
+}
+
 const insertPersonalAlertTold = `-- name: InsertPersonalAlertTold :exec
 INSERT INTO personal_notify_alert_told (org_id, alert_id, user_id)
 SELECT $1, $2, unnest($3::uuid[])
@@ -311,60 +389,77 @@ func (q *Queries) InsertPersonalAlertTold(ctx context.Context, arg InsertPersona
 }
 
 const insertPersonalItems = `-- name: InsertPersonalItems :exec
-INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, subject, link, created_at, updated_at)
-SELECT unnest($1::uuid[]), $2, $3, $4, $5::uuid,
-       unnest($6::text[])::jsonb, unnest($7::text[]), $8, $8
+INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, summary, count, subject, link, created_at, updated_at)
+SELECT v.id, $1, v.user_id, v.event, NULLIF(v.parent_id, '00000000-0000-0000-0000-000000000000'::uuid),
+       v.summary, v.count, v.subject::jsonb, v.link, $2, $2
+FROM (SELECT unnest($3::uuid[]) AS id, unnest($4::uuid[]) AS user_id, unnest($5::text[]) AS event,
+             unnest($6::uuid[]) AS parent_id, unnest($7::bool[]) AS summary,
+             unnest($8::int[]) AS count, unnest($9::text[]) AS subject, unnest($10::text[]) AS link) AS v
 `
 
 type InsertPersonalItemsParams struct {
-	Ids      []uuid.UUID `json:"ids"`
-	OrgID    uuid.UUID   `json:"org_id"`
-	UserID   uuid.UUID   `json:"user_id"`
-	Event    string      `json:"event"`
-	ParentID pgtype.UUID `json:"parent_id"`
-	Subjects []string    `json:"subjects"`
-	Links    []string    `json:"links"`
-	Now      time.Time   `json:"now"`
+	OrgID     uuid.UUID   `json:"org_id"`
+	Now       time.Time   `json:"now"`
+	Ids       []uuid.UUID `json:"ids"`
+	UserIds   []uuid.UUID `json:"user_ids"`
+	Events    []string    `json:"events"`
+	ParentIds []uuid.UUID `json:"parent_ids"`
+	Summaries []bool      `json:"summaries"`
+	Counts    []int32     `json:"counts"`
+	Subjects  []string    `json:"subjects"`
+	Links     []string    `json:"links"`
 }
 
+// Items and summaries in one statement each; a uuid.Nil parent is none.
 func (q *Queries) InsertPersonalItems(ctx context.Context, arg InsertPersonalItemsParams) error {
 	_, err := q.db.Exec(ctx, insertPersonalItems,
-		arg.Ids,
 		arg.OrgID,
-		arg.UserID,
-		arg.Event,
-		arg.ParentID,
+		arg.Now,
+		arg.Ids,
+		arg.UserIds,
+		arg.Events,
+		arg.ParentIds,
+		arg.Summaries,
+		arg.Counts,
 		arg.Subjects,
 		arg.Links,
-		arg.Now,
 	)
 	return err
 }
 
-const insertPersonalSummary = `-- name: InsertPersonalSummary :exec
-INSERT INTO personal_notify_items (id, org_id, user_id, event, summary, count, created_at, updated_at)
-VALUES ($1, $2, $3, $4, true, $5, $6, $6)
+const listPersonalAlertAnnounced = `-- name: ListPersonalAlertAnnounced :many
+SELECT alert_id, severity FROM personal_notify_alert_announced
+WHERE org_id = $1 AND alert_id = ANY($2::uuid[])
 `
 
-type InsertPersonalSummaryParams struct {
-	ID     uuid.UUID `json:"id"`
-	OrgID  uuid.UUID `json:"org_id"`
-	UserID uuid.UUID `json:"user_id"`
-	Event  string    `json:"event"`
-	Count  int32     `json:"count"`
-	Now    time.Time `json:"now"`
+type ListPersonalAlertAnnouncedParams struct {
+	OrgID    uuid.UUID   `json:"org_id"`
+	AlertIds []uuid.UUID `json:"alert_ids"`
 }
 
-func (q *Queries) InsertPersonalSummary(ctx context.Context, arg InsertPersonalSummaryParams) error {
-	_, err := q.db.Exec(ctx, insertPersonalSummary,
-		arg.ID,
-		arg.OrgID,
-		arg.UserID,
-		arg.Event,
-		arg.Count,
-		arg.Now,
-	)
-	return err
+type ListPersonalAlertAnnouncedRow struct {
+	AlertID  uuid.UUID `json:"alert_id"`
+	Severity string    `json:"severity"`
+}
+
+func (q *Queries) ListPersonalAlertAnnounced(ctx context.Context, arg ListPersonalAlertAnnouncedParams) ([]ListPersonalAlertAnnouncedRow, error) {
+	rows, err := q.db.Query(ctx, listPersonalAlertAnnounced, arg.OrgID, arg.AlertIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPersonalAlertAnnouncedRow
+	for rows.Next() {
+		var i ListPersonalAlertAnnouncedRow
+		if err := rows.Scan(&i.AlertID, &i.Severity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPersonalAlertTold = `-- name: ListPersonalAlertTold :many
@@ -784,33 +879,46 @@ func (q *Queries) MarkPersonalItemsRead(ctx context.Context, arg MarkPersonalIte
 	return result.RowsAffected(), nil
 }
 
-const openPersonalSummary = `-- name: OpenPersonalSummary :one
-SELECT id FROM personal_notify_items
-WHERE user_id = $1 AND org_id = $2 AND event = $3
-  AND summary AND parent_id IS NULL AND read_at IS NULL AND updated_at >= $4
-ORDER BY updated_at DESC
-LIMIT 1
+const openPersonalSummaries = `-- name: OpenPersonalSummaries :many
+SELECT DISTINCT ON (user_id, event) id, user_id, event
+FROM personal_notify_items
+WHERE org_id = $1 AND user_id = ANY($2::uuid[])
+  AND summary AND parent_id IS NULL AND read_at IS NULL AND updated_at >= $3
+ORDER BY user_id, event, updated_at DESC
 `
 
-type OpenPersonalSummaryParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	OrgID  uuid.UUID `json:"org_id"`
-	Event  string    `json:"event"`
-	Since  time.Time `json:"since"`
+type OpenPersonalSummariesParams struct {
+	OrgID   uuid.UUID   `json:"org_id"`
+	UserIds []uuid.UUID `json:"user_ids"`
+	Since   time.Time   `json:"since"`
 }
 
-// The unread summary a burst still folds into: same person, organization
-// and event, last child within the burst window.
-func (q *Queries) OpenPersonalSummary(ctx context.Context, arg OpenPersonalSummaryParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, openPersonalSummary,
-		arg.UserID,
-		arg.OrgID,
-		arg.Event,
-		arg.Since,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+type OpenPersonalSummariesRow struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+	Event  string    `json:"event"`
+}
+
+// The unread summaries a burst still folds into, newest per person and
+// event: last child within the burst window.
+func (q *Queries) OpenPersonalSummaries(ctx context.Context, arg OpenPersonalSummariesParams) ([]OpenPersonalSummariesRow, error) {
+	rows, err := q.db.Query(ctx, openPersonalSummaries, arg.OrgID, arg.UserIds, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenPersonalSummariesRow
+	for rows.Next() {
+		var i OpenPersonalSummariesRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.Event); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const personalItemExists = `-- name: PersonalItemExists :one
@@ -830,26 +938,31 @@ func (q *Queries) PersonalItemExists(ctx context.Context, arg PersonalItemExists
 }
 
 const personalNotifyCandidates = `-- name: PersonalNotifyCandidates :many
-SELECT q.org_id FROM personal_notify_queue q
-UNION
 SELECT ae.org_id FROM alert_events ae
-WHERE ae.recorded_at >= $2::timestamptz
+WHERE ae.recorded_at > $1::timestamptz
   AND NOT EXISTS (SELECT 1 FROM personal_notify_alert_state s
                   WHERE s.alert_event_id = ae.id AND s.org_id = ae.org_id)
 UNION
-SELECT s.org_id FROM personal_notify_alert_state s WHERE s.state = 'held'
-LIMIT $1
+SELECT st.org_id FROM personal_notify_org_state st WHERE st.backlog
+UNION
+SELECT q.org_id FROM personal_notify_queue q
+LEFT JOIN personal_notify_org_state st ON st.org_id = q.org_id
+WHERE q.event <> 'device_waiting' OR st.devices_announced_at IS NULL OR st.devices_announced_at <= $2::timestamptz
 `
 
 type PersonalNotifyCandidatesParams struct {
-	Lim   int32     `json:"lim"`
-	Since time.Time `json:"since"`
+	Since      time.Time `json:"since"`
+	DevicesDue time.Time `json:"devices_due"`
 }
 
-// The organizations a pass looks at: queued notices, alert events of the
-// lookback not decided yet, and held announcements.
+// The organizations a tick passes, beside those with held announcements:
+// alert events recorded since the cursor (less its margin) and not yet
+// decided — a range scan of alert_events_recorded_idx (00157), never the
+// history since the upgrade —, organizations whose last pass left events
+// undecided, and queued notices (device notices only once due). No limit:
+// one organization's volume cannot keep another out (fix round 1, F2).
 func (q *Queries) PersonalNotifyCandidates(ctx context.Context, arg PersonalNotifyCandidatesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, personalNotifyCandidates, arg.Lim, arg.Since)
+	rows, err := q.db.Query(ctx, personalNotifyCandidates, arg.Since, arg.DevicesDue)
 	if err != nil {
 		return nil, err
 	}
@@ -866,6 +979,44 @@ func (q *Queries) PersonalNotifyCandidates(ctx context.Context, arg PersonalNoti
 		return nil, err
 	}
 	return items, nil
+}
+
+const personalNotifyHeldOrgs = `-- name: PersonalNotifyHeldOrgs :many
+SELECT DISTINCT org_id FROM personal_notify_alert_state WHERE state = 'held'
+`
+
+func (q *Queries) PersonalNotifyHeldOrgs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, personalNotifyHeldOrgs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var org_id uuid.UUID
+		if err := rows.Scan(&org_id); err != nil {
+			return nil, err
+		}
+		items = append(items, org_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reapPersonalAlertAnnounced = `-- name: ReapPersonalAlertAnnounced :execrows
+DELETE FROM personal_notify_alert_announced n
+USING alerts a
+WHERE a.org_id = n.org_id AND a.id = n.alert_id AND a.closed_at IS NOT NULL AND n.announced_at < $1
+`
+
+func (q *Queries) ReapPersonalAlertAnnounced(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, reapPersonalAlertAnnounced, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const reapPersonalAlertState = `-- name: ReapPersonalAlertState :execrows
@@ -919,38 +1070,38 @@ func (q *Queries) ReapPersonalQueue(ctx context.Context, before time.Time) (int6
 }
 
 const recentPersonalSingles = `-- name: RecentPersonalSingles :many
-SELECT id FROM personal_notify_items
-WHERE user_id = $1 AND org_id = $2 AND event = $3
-  AND NOT summary AND parent_id IS NULL AND read_at IS NULL AND created_at >= $4
+SELECT id, user_id, event FROM personal_notify_items
+WHERE org_id = $1 AND user_id = ANY($2::uuid[])
+  AND NOT summary AND parent_id IS NULL AND read_at IS NULL AND created_at >= $3
 ORDER BY created_at, id
 `
 
 type RecentPersonalSinglesParams struct {
+	OrgID   uuid.UUID   `json:"org_id"`
+	UserIds []uuid.UUID `json:"user_ids"`
+	Since   time.Time   `json:"since"`
+}
+
+type RecentPersonalSinglesRow struct {
+	ID     uuid.UUID `json:"id"`
 	UserID uuid.UUID `json:"user_id"`
-	OrgID  uuid.UUID `json:"org_id"`
 	Event  string    `json:"event"`
-	Since  time.Time `json:"since"`
 }
 
 // Unread single items of the burst window, which a new summary takes in.
-func (q *Queries) RecentPersonalSingles(ctx context.Context, arg RecentPersonalSinglesParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, recentPersonalSingles,
-		arg.UserID,
-		arg.OrgID,
-		arg.Event,
-		arg.Since,
-	)
+func (q *Queries) RecentPersonalSingles(ctx context.Context, arg RecentPersonalSinglesParams) ([]RecentPersonalSinglesRow, error) {
+	rows, err := q.db.Query(ctx, recentPersonalSingles, arg.OrgID, arg.UserIds, arg.Since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []RecentPersonalSinglesRow
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RecentPersonalSinglesRow
+		if err := rows.Scan(&i.ID, &i.UserID, &i.Event); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -959,9 +1110,9 @@ func (q *Queries) RecentPersonalSingles(ctx context.Context, arg RecentPersonalS
 }
 
 const recordPersonalAlertState = `-- name: RecordPersonalAlertState :exec
-INSERT INTO personal_notify_alert_state (org_id, alert_event_id, state, decided_at)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (alert_event_id) DO UPDATE SET state = EXCLUDED.state, decided_at = EXCLUDED.decided_at
+INSERT INTO personal_notify_alert_state (org_id, alert_event_id, state, decided_at, checked_at)
+VALUES ($1, $2, $3, $4, CASE WHEN $3 = 'held' THEN $4::timestamptz END)
+ON CONFLICT (alert_event_id) DO UPDATE SET state = EXCLUDED.state, decided_at = EXCLUDED.decided_at, checked_at = EXCLUDED.checked_at
 WHERE personal_notify_alert_state.org_id = EXCLUDED.org_id
 `
 
@@ -983,18 +1134,19 @@ func (q *Queries) RecordPersonalAlertState(ctx context.Context, arg RecordPerson
 }
 
 const reparentPersonalItems = `-- name: ReparentPersonalItems :exec
-UPDATE personal_notify_items SET parent_id = $1
-WHERE user_id = $2 AND id = ANY($3::uuid[])
+UPDATE personal_notify_items i SET parent_id = v.parent_id
+FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::uuid[]) AS parent_id) AS v
+WHERE i.org_id = $1 AND i.id = v.id
 `
 
 type ReparentPersonalItemsParams struct {
-	ParentID pgtype.UUID `json:"parent_id"`
-	UserID   uuid.UUID   `json:"user_id"`
-	Ids      []uuid.UUID `json:"ids"`
+	OrgID     uuid.UUID   `json:"org_id"`
+	Ids       []uuid.UUID `json:"ids"`
+	ParentIds []uuid.UUID `json:"parent_ids"`
 }
 
 func (q *Queries) ReparentPersonalItems(ctx context.Context, arg ReparentPersonalItemsParams) error {
-	_, err := q.db.Exec(ctx, reparentPersonalItems, arg.ParentID, arg.UserID, arg.Ids)
+	_, err := q.db.Exec(ctx, reparentPersonalItems, arg.OrgID, arg.Ids, arg.ParentIds)
 	return err
 }
 
@@ -1014,6 +1166,53 @@ type SeedPersonalNotifyInstallationParams struct {
 // a stored one keeps its value.
 func (q *Queries) SeedPersonalNotifyInstallation(ctx context.Context, arg SeedPersonalNotifyInstallationParams) error {
 	_, err := q.db.Exec(ctx, seedPersonalNotifyInstallation, arg.Event, arg.Kind, arg.Enabled)
+	return err
+}
+
+const setPersonalDevicesAnnounced = `-- name: SetPersonalDevicesAnnounced :exec
+INSERT INTO personal_notify_org_state (org_id, devices_announced_at) VALUES ($1, $2)
+ON CONFLICT (org_id) DO UPDATE SET devices_announced_at = EXCLUDED.devices_announced_at
+`
+
+type SetPersonalDevicesAnnouncedParams struct {
+	OrgID uuid.UUID          `json:"org_id"`
+	At    pgtype.Timestamptz `json:"at"`
+}
+
+func (q *Queries) SetPersonalDevicesAnnounced(ctx context.Context, arg SetPersonalDevicesAnnouncedParams) error {
+	_, err := q.db.Exec(ctx, setPersonalDevicesAnnounced, arg.OrgID, arg.At)
+	return err
+}
+
+const setPersonalNotifyBacklog = `-- name: SetPersonalNotifyBacklog :exec
+INSERT INTO personal_notify_org_state (org_id, backlog) VALUES ($1, $2)
+ON CONFLICT (org_id) DO UPDATE SET backlog = EXCLUDED.backlog
+WHERE personal_notify_org_state.backlog IS DISTINCT FROM EXCLUDED.backlog
+`
+
+type SetPersonalNotifyBacklogParams struct {
+	OrgID   uuid.UUID `json:"org_id"`
+	Backlog bool      `json:"backlog"`
+}
+
+func (q *Queries) SetPersonalNotifyBacklog(ctx context.Context, arg SetPersonalNotifyBacklogParams) error {
+	_, err := q.db.Exec(ctx, setPersonalNotifyBacklog, arg.OrgID, arg.Backlog)
+	return err
+}
+
+const touchPersonalAlertHeld = `-- name: TouchPersonalAlertHeld :exec
+UPDATE personal_notify_alert_state SET checked_at = $1
+WHERE org_id = $2 AND state = 'held' AND alert_event_id = ANY($3::uuid[])
+`
+
+type TouchPersonalAlertHeldParams struct {
+	Now   pgtype.Timestamptz `json:"now"`
+	OrgID uuid.UUID          `json:"org_id"`
+	Ids   []uuid.UUID        `json:"ids"`
+}
+
+func (q *Queries) TouchPersonalAlertHeld(ctx context.Context, arg TouchPersonalAlertHeldParams) error {
+	_, err := q.db.Exec(ctx, touchPersonalAlertHeld, arg.Now, arg.OrgID, arg.Ids)
 	return err
 }
 

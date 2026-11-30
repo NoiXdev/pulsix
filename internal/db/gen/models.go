@@ -917,11 +917,19 @@ type PasswordResetToken struct {
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
 }
 
+type PersonalNotifyAlertAnnounced struct {
+	OrgID       uuid.UUID `json:"org_id"`
+	AlertID     uuid.UUID `json:"alert_id"`
+	Severity    string    `json:"severity"`
+	AnnouncedAt time.Time `json:"announced_at"`
+}
+
 type PersonalNotifyAlertState struct {
-	OrgID        uuid.UUID `json:"org_id"`
-	AlertEventID uuid.UUID `json:"alert_event_id"`
-	State        string    `json:"state"`
-	DecidedAt    time.Time `json:"decided_at"`
+	OrgID        uuid.UUID          `json:"org_id"`
+	AlertEventID uuid.UUID          `json:"alert_event_id"`
+	State        string             `json:"state"`
+	DecidedAt    time.Time          `json:"decided_at"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
 }
 
 type PersonalNotifyAlertTold struct {
@@ -929,6 +937,11 @@ type PersonalNotifyAlertTold struct {
 	AlertID uuid.UUID `json:"alert_id"`
 	UserID  uuid.UUID `json:"user_id"`
 	ToldAt  time.Time `json:"told_at"`
+}
+
+type PersonalNotifyCursor struct {
+	ID        bool      `json:"id"`
+	ScannedTo time.Time `json:"scanned_to"`
 }
 
 type PersonalNotifyItem struct {
@@ -946,6 +959,12 @@ type PersonalNotifyItem struct {
 	ReadAt    pgtype.Timestamptz `json:"read_at"`
 }
 
+type PersonalNotifyOrgState struct {
+	OrgID              uuid.UUID          `json:"org_id"`
+	DevicesAnnouncedAt pgtype.Timestamptz `json:"devices_announced_at"`
+	Backlog            bool               `json:"backlog"`
+}
+
 type PersonalNotifyPref struct {
 	Layer     string      `json:"layer"`
 	OrgID     pgtype.UUID `json:"org_id"`
@@ -958,12 +977,13 @@ type PersonalNotifyPref struct {
 }
 
 type PersonalNotifyQueue struct {
-	ID        uuid.UUID `json:"id"`
-	OrgID     uuid.UUID `json:"org_id"`
-	Event     string    `json:"event"`
-	Subject   []byte    `json:"subject"`
-	Link      string    `json:"link"`
-	CreatedAt time.Time `json:"created_at"`
+	ID            uuid.UUID   `json:"id"`
+	OrgID         uuid.UUID   `json:"org_id"`
+	Event         string      `json:"event"`
+	Subject       []byte      `json:"subject"`
+	Link          string      `json:"link"`
+	ExcludeUserID pgtype.UUID `json:"exclude_user_id"`
+	CreatedAt     time.Time   `json:"created_at"`
 }
 
 type PersonalToken struct {

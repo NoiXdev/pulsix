@@ -97,6 +97,9 @@ func (r *Reaper) Sweep(ctx context.Context) error {
 	if _, err := r.q.ReapPersonalAlertTold(ctx, now.Add(-Retention)); err != nil {
 		return fmt.Errorf("reap told persons: %w", err)
 	}
+	if _, err := r.q.ReapPersonalAlertAnnounced(ctx, now.Add(-Retention)); err != nil {
+		return fmt.Errorf("reap announcements: %w", err)
+	}
 	if _, err := r.q.ReapPersonalQueue(ctx, now.Add(-queueKeep)); err != nil {
 		return fmt.Errorf("reap the queue: %w", err)
 	}

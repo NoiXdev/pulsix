@@ -16,7 +16,11 @@ import (
 func TestDecide(t *testing.T) {
 	now := time.Now()
 	open := alerts.Alert{Severity: rules.StateCrit}
-	acked := alerts.Alert{Severity: rules.StateCrit, AckAt: &now}
+	acked := alerts.Alert{Severity: rules.StateCrit, AckAt: &now, AckSeverity: rules.StateCrit}
+	ackedHigher := alerts.Alert{Severity: rules.StateWarn, AckAt: &now, AckSeverity: rules.StateCrit}
+	// A rise past the acknowledgement voids it: acknowledged_severity is
+	// cleared, acknowledged_at stays (alerts design decision 2).
+	overtaken := alerts.Alert{Severity: rules.StateCrit, AckAt: &now}
 	closed := alerts.Alert{Severity: rules.StateCrit, ClosedAt: &now}
 	tests := []struct {
 		name  string
@@ -30,6 +34,9 @@ func TestDecide(t *testing.T) {
 		{"the end of a snooze announces", alerts.EventUnsnoozed, open, false, verdictAnnounce},
 		{"a muted alert waits", alerts.EventOpened, open, true, verdictHold},
 		{"an acknowledged alert says nothing further", alerts.EventSeverityRaised, acked, false, verdictDone},
+		{"an acknowledgement at crit still covers a warning", alerts.EventSeverityRaised, ackedHigher, false, verdictDone},
+		{"a rise past the acknowledgement announces", alerts.EventSeverityRaised, overtaken, false, verdictAnnounce},
+		{"a rise past the acknowledgement waits out a mute", alerts.EventSeverityRaised, overtaken, true, verdictHold},
 		{"an alert closed by now is not announced", alerts.EventOpened, closed, false, verdictDone},
 		{"a close resolves", alerts.EventClosed, closed, false, verdictResolve},
 		{"a close resolves through a mute", alerts.EventClosed, closed, true, verdictResolve},
@@ -100,6 +107,10 @@ func TestFanOutSkipsMembersWithoutThePermission(t *testing.T) {
 	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting}, members, prefs, org, nil, nil)
 	if want := sorted([]uuid.UUID{op, off}); !slices.Equal(sorted(got), want) {
 		t.Fatalf("run requests to %v, want %v", got, want)
+	}
+	got = fanOut(Notice{Event: notifyprefs.EventRunRequestWaiting, ExcludeUser: op}, members, prefs, org, nil, nil)
+	if !slices.Equal(got, []uuid.UUID{off}) {
+		t.Fatalf("own request to %v, want only the other approver", got)
 	}
 	got = fanOut(Notice{Event: notifyprefs.EventAlertResolved}, members, prefs, org, nil, map[uuid.UUID]bool{viewer: true})
 	if !slices.Equal(got, []uuid.UUID{viewer}) {

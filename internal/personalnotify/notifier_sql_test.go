@@ -165,6 +165,7 @@ func TestPassHoldsAMutedAlertAndAnnouncesItWhenTheMuteEnds(t *testing.T) {
 	w.event(b, "opened")
 	w.pass(t)
 	w.exec(`UPDATE alerts SET closed_at = now(), closed_reason = 'resolved' WHERE id = $1`, b)
+	w.clock = w.clock.Add(HeldInterval)
 	w.pass(t)
 	if n := w.count(`SELECT count(*) FROM personal_notify_alert_state WHERE state = 'expired'`); n != 1 {
 		t.Fatalf("expired rows = %d", n)
@@ -193,27 +194,73 @@ func TestResolvedGoesOnlyToTheTold(t *testing.T) {
 	}
 }
 
-// TestAcknowledgedAlertGetsOnlyTheResolve: after an acknowledgement a
-// severity rise tells nobody, and the resolve still reaches the told,
-// even while the alert is muted.
+// TestAcknowledgedAlertGetsOnlyTheResolve: while an acknowledgement
+// covers the alert's severity a rise within it tells nobody, and the
+// resolve still reaches the told, even while the alert is muted (R21).
 func TestAcknowledgedAlertGetsOnlyTheResolve(t *testing.T) {
 	w := newWorld(t, "acked")
 	w.set(t, w.viewer, notifyprefs.Scope{Layer: notifyprefs.LayerUser}, notifyprefs.EventAlertResolved, notifyprefs.ValueOn)
-	w.set(t, w.viewer, notifyprefs.Scope{Layer: notifyprefs.LayerUser}, notifyprefs.EventAlertWarning, notifyprefs.ValueOn)
-	a := w.alert("warn")
+	a := w.alert("crit")
 	w.event(a, "opened")
 	w.pass(t)
-	w.exec(`UPDATE alerts SET acknowledged_at = now(), acknowledged_by = $2, acknowledged_severity = 'warn', severity = 'crit' WHERE id = $1`, a, w.viewer)
+	// Acknowledged at crit: a dip to warn and a rise back stay covered.
+	w.exec(`UPDATE alerts SET acknowledged_at = now(), acknowledged_by = $2, acknowledged_severity = 'crit' WHERE id = $1`, a, w.viewer)
 	w.event(a, "severity_raised")
 	w.pass(t)
-	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 0 {
-		t.Fatalf("acknowledged alert announced again: %d", n)
+	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 1 {
+		t.Fatalf("covered alert announced again: %d critical items", n)
 	}
 	w.exec(`UPDATE alerts SET snoozed_until = now() + interval '1 hour', closed_at = now(), closed_reason = 'resolved' WHERE id = $1`, a)
 	w.event(a, "closed")
 	w.pass(t)
 	if n := w.items(w.viewer, notifyprefs.EventAlertResolved); n != 1 {
 		t.Fatalf("resolve items = %d", n)
+	}
+}
+
+// TestARisePastTheAcknowledgementAnnounces (fix round 1, F1): an
+// acknowledgement at warn does not cover a rise to crit — the rise voids
+// it (acknowledged_severity cleared, acknowledged_at kept) — so the rise
+// is announced to who wants critical alerts.
+func TestARisePastTheAcknowledgementAnnounces(t *testing.T) {
+	w := newWorld(t, "overtaken")
+	w.set(t, w.viewer, notifyprefs.Scope{Layer: notifyprefs.LayerUser}, notifyprefs.EventAlertWarning, notifyprefs.ValueOn)
+	a := w.alert("warn")
+	w.event(a, "opened")
+	w.pass(t)
+	w.exec(`UPDATE alerts SET acknowledged_at = now(), acknowledged_by = $2, acknowledged_severity = 'warn' WHERE id = $1`, a, w.viewer)
+	// What RaiseAlertSeverity does: severity up, the acknowledgement voided.
+	w.exec(`UPDATE alerts SET severity = 'crit', peak_severity = 'crit', acknowledged_severity = NULL WHERE id = $1`, a)
+	w.event(a, "severity_raised")
+	w.event(a, "ack_voided")
+	w.pass(t)
+	if v, o := w.items(w.viewer, notifyprefs.EventAlertCritical), w.items(w.operator, notifyprefs.EventAlertCritical); v != 1 || o != 1 {
+		t.Fatalf("the rise reached viewer %d, operator %d", v, o)
+	}
+}
+
+// TestHeldOpeningAndALaterRiseAnnounceOnce (fix round 1, F6): an opening
+// held for a mute and a rise announced after the mute ended, in another
+// pass, make one announcement per severity.
+func TestHeldOpeningAndALaterRiseAnnounceOnce(t *testing.T) {
+	w := newWorld(t, "dedupe")
+	a := w.alert("crit")
+	w.exec(`UPDATE alerts SET snoozed_until = now() + interval '1 hour' WHERE id = $1`, a)
+	w.event(a, "opened")
+	w.pass(t)
+	w.exec(`UPDATE alerts SET snoozed_until = now() - interval '1 minute' WHERE id = $1`, a)
+	w.event(a, "severity_raised")
+	w.pass(t) // the held re-check is not due: the rise announces
+	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 1 {
+		t.Fatalf("after the rise: %d items", n)
+	}
+	w.clock = w.clock.Add(HeldInterval)
+	w.pass(t) // the held opening is re-checked: already announced at crit
+	if n := w.items(w.viewer, notifyprefs.EventAlertCritical); n != 1 {
+		t.Fatalf("after the held re-check: %d items", n)
+	}
+	if n := w.count(`SELECT count(*) FROM personal_notify_alert_state WHERE state = 'held'`); n != 0 {
+		t.Fatalf("held rows left = %d", n)
 	}
 }
 

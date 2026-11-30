@@ -19,6 +19,9 @@ type Notice struct {
 	Link    string
 	AlertID uuid.UUID
 	HostID  uuid.UUID
+	// ExcludeUser is the one person the notice is not for: a request's
+	// requester (fix round 1, F11).
+	ExcludeUser uuid.UUID
 }
 
 // verdict is what the alert pass does with one alert event.
@@ -38,14 +41,16 @@ const (
 // decide is the alert pass's rule (plan R9), pure: a close resolves (to
 // the told only, whatever the mute or acknowledgement); an opening, a
 // severity rise or the end of a snooze announces the alert unless it is
-// closed or acknowledged by now, and waits while it is muted; every other
-// event says nothing.
+// closed by now or an acknowledgement still covers its severity
+// (alerts.AckCovers: an acknowledgement a rise overtook covers nothing,
+// fix round 1, F1), and waits while it is muted; every other event says
+// nothing.
 func decide(kind alerts.EventKind, a alerts.Alert, muted bool) verdict {
 	switch kind {
 	case alerts.EventClosed:
 		return verdictResolve
 	case alerts.EventOpened, alerts.EventSeverityRaised, alerts.EventUnsnoozed:
-		if a.ClosedAt != nil || a.AckAt != nil {
+		if a.ClosedAt != nil || alerts.AckCovers(a) {
 			return verdictDone
 		}
 		if muted {
@@ -103,8 +108,8 @@ type member struct {
 }
 
 // fanOut is who gets n in app, pure (plan R11): members whose role allows
-// the event, who were told when told is not nil (a resolve), and whose
-// resolved in-app cell is on.
+// the event, who were told when told is not nil (a resolve), who are not
+// the notice's excluded person, and whose resolved in-app cell is on.
 func fanOut(n Notice, members []member, prefs *notifyprefs.Prefs, org uuid.UUID, groups []notifyprefs.GroupRef, told map[uuid.UUID]bool) []uuid.UUID {
 	var out []uuid.UUID
 	c := notifyprefs.Cell{Event: n.Event, Kind: notifyprefs.KindInApp}
@@ -113,6 +118,9 @@ func fanOut(n Notice, members []member, prefs *notifyprefs.Prefs, org uuid.UUID,
 			continue
 		}
 		if told != nil && !told[m.user] {
+			continue
+		}
+		if m.user == n.ExcludeUser {
 			continue
 		}
 		if on, _ := prefs.Effective(m.user, org, groups, c); on {
