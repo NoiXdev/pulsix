@@ -1552,6 +1552,41 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+Rollout links, the rollout page, its own listener, device approval and device notifications
+(backlog 3.137b) add migrations 00151 and 00152 and no proto change. 00151 adds three org-scoped
+tables, `rollout_links`, `rollout_pairings` and `rollout_devices` (the row-level security pair,
+composite foreign keys that cascade with the organization, the zone, the link and the host), and
+a nullable `agent_enrollments.rollout_link_id` with its foreign key and a partial index; nothing
+is backfilled. The Agents page's token list leaves out a link's tokens, and a device a link
+enrolled is never chosen as a probe vantage while it waits for approval, nor at all when its link
+does not allow probing. 00152 adds `device_notify_settings`, `device_notify_channels` and
+`device_notify_state` (the shape of 00146), a partial index on `rollout_devices`, and widens
+`notification_deliveries_event_kind_check` with `devices.waiting` and `devices.cleared`. A backup
+carries every new table and the column; a link's URL is derived from the master key, so a restore
+onto an installation with another master key breaks the links already handed out (revoke and
+create them again). New settings, all optional: `PULSIX_ROLLOUT_LISTEN` (off: the main listener
+serves `/rollout/…`; set: only that listener does, and it serves nothing else),
+`PULSIX_ROLLOUT_PUBLIC_URL` (falls back to `PULSIX_PUBLIC_URL`; validated the same way) and
+`PULSIX_ROLLOUT_TLS_CERT`/`_KEY` (both or neither, only with the listener). A manager with
+`PULSIX_ROLLOUT_LISTEN` whose rollout address is not `https` (or `http` on a loopback host)
+refuses to start. Rollout links need that https address and the agent endpoint
+(`PULSIX_GRPC_LISTEN`); without them the Agents page says why and no link can be created. API
+additions, all additive: `GET /api/v1/orgs/{org}/rollout` (hosts.read), `GET`/`POST
+…/rollout-links` and `POST …/rollout-links/{id}/revoke` (hosts.write), `GET …/rollout-devices`
+and, in a signed-in session, `POST …/rollout-devices/{hostId}/approve` and `…/reject`
+(devices.approve, by role or extra), `GET`/`PUT …/device-notifications` (channels.read,
+channels.write), `extra_permissions` on `GET /api/v1/orgs/{org}`, the two event kinds in the
+delivery log and the `devices` section of a webhook's default body with its `devices.*`
+placeholders; the public routes are `/rollout/l/{token}`, `/rollout/l/{token}/connect`,
+`/rollout/download/darwin/{arch}`, `/rollout/assets/rollout.js` and
+`/rollout/v1/pairing/{preview,exchange}`. **Skew:** an older manager still running during a
+rolling upgrade does not know `rollout_link_id`: if it serves the agent endpoint, it would enrol
+a link's token as an ordinary monitored server host, past the link's device limit and approval.
+Its dispatcher also renders the two new event kinds as a test message. Stop every manager
+instance before the new version starts. A downgrade needs the usual restore; the tables and the
+column are harmless to an older manager, but a link's unused tokens would enrol as above, so
+revoke every link before downgrading in place.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
