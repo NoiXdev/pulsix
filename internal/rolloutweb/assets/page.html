@@ -1,0 +1,23 @@
+{{define "body"}}<h1>{{.Heading}}</h1>
+<p class="muted">{{.T.Intro}}</p>
+<section>
+<h2>{{.T.Step1}}</h2>
+<p class="muted">{{.T.AdminRights}}</p>
+{{if eq .System "windows"}}
+<div class="sys"><h3>{{.T.WindowsTitle}}</h3><p>{{.T.WindowsUnavailable}}</p></div>
+<div class="sys"><h3>{{.T.MacTitle}}</h3>{{template "mac" .}}</div>
+{{else if eq .System "macos"}}
+<div class="sys">{{template "mac" .}}</div>
+<div class="sys"><h3>{{.T.WindowsTitle}}</h3><p class="muted">{{.T.WindowsUnavailable}}</p></div>
+{{else}}
+<div class="sys"><h3>{{.T.MacTitle}}</h3>{{template "mac" .}}</div>
+<div class="sys"><h3>{{.T.WindowsTitle}}</h3><p class="muted">{{.T.WindowsUnavailable}}</p></div>
+<div class="sys"><h3>{{.T.OtherSystems}}</h3><p class="muted">{{.T.LinuxNote}}</p></div>
+{{end}}
+</section>
+<section>
+<h2>{{.T.Step2}}</h2>
+<p class="muted">{{.T.Step2Body}}</p>
+<form method="post" action="{{.ConnectPath}}"><button class="btn" type="submit">{{.T.ConnectButton}}</button></form>
+</section>{{end}}
+{{define "mac"}}<a class="btn" href="/rollout/download/darwin/arm64" download>{{.T.MacArm}}</a><a class="btn secondary" href="/rollout/download/darwin/amd64" download>{{.T.MacIntel}}</a>{{end}}

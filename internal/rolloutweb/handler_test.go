@@ -1,0 +1,268 @@
+package rolloutweb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/agentdist"
+	"github.com/noixdev/pulsix/internal/rollout"
+)
+
+// fakeService knows one good link token and one good code.
+type fakeService struct {
+	mu        sync.Mutex
+	pairings  int
+	exchanged bool
+	fail      error
+}
+
+const goodToken = "good-token"
+
+func (f *fakeService) Page(_ context.Context, token string) (rollout.Page, error) {
+	if f.fail != nil {
+		return rollout.Page{}, f.fail
+	}
+	if token != goodToken {
+		return rollout.Page{}, rollout.ErrRefused
+	}
+	return rollout.Page{DisplayName: "Example <GmbH>"}, nil
+}
+
+func (f *fakeService) StartPairing(_ context.Context, token string) (rollout.Connect, error) {
+	if token != goodToken {
+		return rollout.Connect{}, rollout.ErrRefused
+	}
+	f.mu.Lock()
+	f.pairings++
+	f.mu.Unlock()
+	return rollout.Connect{DisplayName: "Example <GmbH>", Code: "pxp1_code",
+		AgentURL: rollout.AgentURL("https://r.example", "pxp1_code", "a.example:8444", "abcd")}, nil
+}
+
+func (f *fakeService) Preview(_ context.Context, code string) (rollout.PairingInfo, error) {
+	if code != "pxp1_code" || f.exchanged {
+		return rollout.PairingInfo{}, rollout.ErrRefused
+	}
+	return rollout.PairingInfo{DisplayName: "Example", ManagerHost: "r.example", AgentAddress: "a.example:8444",
+		CAFingerprint: "abcd", ProbingAllowed: true, ExpiresAt: time.Date(2026, 11, 30, 12, 10, 0, 0, time.UTC)}, nil
+}
+
+func (f *fakeService) Exchange(ctx context.Context, code string) (rollout.Exchanged, uuid.UUID, uuid.UUID, error) {
+	p, err := f.Preview(ctx, code)
+	if err != nil {
+		return rollout.Exchanged{}, uuid.Nil, uuid.Nil, err
+	}
+	f.exchanged = true
+	return rollout.Exchanged{PairingInfo: p, EnrollmentToken: "pxa1.x.y.z", TokenExpiresAt: p.ExpiresAt.Add(5 * time.Minute)},
+		uuid.MustParse("00000000-0000-4000-8000-000000000001"), uuid.MustParse("00000000-0000-4000-8000-000000000002"), nil
+}
+
+type auditRec struct{ calls int }
+
+func (a *auditRec) RecordPairing(context.Context, uuid.UUID, uuid.UUID, netip.Addr) { a.calls++ }
+
+func newHandler(svc Service, audit Auditor) http.Handler {
+	return New(Deps{Service: svc, Audit: audit, Binaries: fstest.MapFS{
+		agentdist.BinaryPrefix + "darwin-arm64": {Data: []byte("MACHO")},
+		agentdist.BinaryPrefix + "linux-amd64":  {Data: []byte("ELF")},
+	}})
+}
+
+func do(t *testing.T, h http.Handler, method, path, body string, header ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, rd)
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestRolloutPageShowsTheDisplayNameAndSteps(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	rec := do(t, h, "GET", "/rollout/l/"+goodToken, "", "User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, "Connect this device to Example &lt;GmbH&gt;") ||
+		!strings.Contains(body, "not available yet") || !strings.Contains(body, `action="/rollout/l/`+goodToken+`/connect"`) ||
+		!strings.Contains(body, "/rollout/download/darwin/arm64") {
+		t.Fatalf("page %d:\n%s", rec.Code, body)
+	}
+	for _, header := range []string{"Content-Security-Policy", "Referrer-Policy", "Cache-Control"} {
+		if rec.Header().Get(header) == "" {
+			t.Errorf("missing %s", header)
+		}
+	}
+	if rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("referrer policy %q", rec.Header().Get("Referrer-Policy"))
+	}
+	de := do(t, h, "GET", "/rollout/l/"+goodToken, "", "Accept-Language", "de-DE,de;q=0.9,en;q=0.8")
+	if !strings.Contains(de.Body.String(), "Dieses Gerät mit Example &lt;GmbH&gt; verbinden") || !strings.Contains(de.Body.String(), `lang="de"`) {
+		t.Fatalf("german page:\n%s", de.Body.String())
+	}
+}
+
+func TestRolloutPageGetMintsNothing(t *testing.T) {
+	svc := &fakeService{}
+	h := newHandler(svc, nil)
+	do(t, h, "GET", "/rollout/l/"+goodToken, "")
+	if svc.pairings != 0 {
+		t.Fatalf("a GET minted %d pairing codes", svc.pairings)
+	}
+	rec := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "")
+	body := rec.Body.String()
+	if rec.Code != 200 || svc.pairings != 1 || !strings.Contains(body, `href="pulsix-agent://enroll?`) ||
+		!strings.Contains(body, "code=pxp1_code") || !strings.Contains(body, `src="/rollout/assets/rollout.js"`) {
+		t.Fatalf("connect %d:\n%s", rec.Code, body)
+	}
+}
+
+func TestRolloutPageInvalidLinksLookTheSame(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	ref := do(t, h, "GET", "/rollout/l/unknown", "")
+	if ref.Code != http.StatusNotFound || !strings.Contains(ref.Body.String(), "This link is not valid") {
+		t.Fatalf("invalid page %d:\n%s", ref.Code, ref.Body.String())
+	}
+	for _, rec := range []*httptest.ResponseRecorder{
+		do(t, h, "POST", "/rollout/l/unknown/connect", ""),
+		do(t, newHandler(&fakeService{fail: errors.New("database down")}, nil), "GET", "/rollout/l/"+goodToken, ""),
+	} {
+		if rec.Code != ref.Code || rec.Body.String() != ref.Body.String() {
+			t.Fatalf("answer differs: %d\n%s", rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestPairingCalls(t *testing.T) {
+	audit := &auditRec{}
+	h := newHandler(&fakeService{}, audit)
+	rec := do(t, h, "POST", "/rollout/v1/pairing/preview", `{"code":"pxp1_code"}`)
+	var info map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || rec.Code != 200 {
+		t.Fatalf("preview %d %s", rec.Code, rec.Body.String())
+	}
+	if info["display_name"] != "Example" || info["probing_allowed"] != true || info["agent_address"] != "a.example:8444" ||
+		info["ca_fingerprint"] != "abcd" || info["manager_host"] != "r.example" || info["enrollment_token"] != nil {
+		t.Fatalf("preview = %v", info)
+	}
+	rec = do(t, h, "POST", "/rollout/v1/pairing/exchange", `{"code":"pxp1_code"}`)
+	var ex map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &ex); err != nil || rec.Code != 200 || ex["enrollment_token"] != "pxa1.x.y.z" || ex["token_expires_at"] == nil {
+		t.Fatalf("exchange %d %s", rec.Code, rec.Body.String())
+	}
+	if audit.calls != 1 {
+		t.Fatalf("audited %d exchanges", audit.calls)
+	}
+}
+
+func TestPairingRefusalsLookTheSame(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	for _, path := range []string{"/rollout/v1/pairing/preview", "/rollout/v1/pairing/exchange"} {
+		for _, body := range []string{`{"code":"nope"}`, `{"code":""}`, `{}`} {
+			rec := do(t, h, "POST", path, body)
+			if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != `{"error":"pairing_refused"}` {
+				t.Fatalf("%s %s = %d %s", path, body, rec.Code, rec.Body.String())
+			}
+		}
+		if rec := do(t, h, "POST", path, `not json`); rec.Code != http.StatusBadRequest {
+			t.Fatalf("bad json = %d", rec.Code)
+		}
+	}
+}
+
+func TestRolloutHandlerServesOnlyRollout(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	for _, path := range []string{"/", "/login", "/api/v1/orgs", "/install.sh", "/agents/bin/linux/amd64", "/healthz",
+		"/rollout/download/linux/amd64", "/rollout/download/darwin/riscv", "/rollout/download/windows/amd64", "/rollout/"} {
+		if rec := do(t, h, "GET", path, ""); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, rec.Code)
+		}
+	}
+	if rec := do(t, h, "GET", "/rollout/v1/pairing/preview", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("GET on a pairing call = %d", rec.Code)
+	}
+	rec := do(t, h, "GET", "/rollout/download/darwin/arm64", "")
+	if rec.Code != 200 || rec.Body.String() != "MACHO" {
+		t.Fatalf("download = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := do(t, h, "GET", "/rollout/download/darwin/amd64", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing binary = %d", rec.Code)
+	}
+	if rec := do(t, h, "GET", "/rollout/assets/rollout.js", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "clipboard") {
+		t.Fatalf("script = %d", rec.Code)
+	}
+}
+
+func TestRolloutRateLimits(t *testing.T) {
+	h := newHandler(&fakeService{}, nil)
+	for i := range StrictLimit {
+		if rec := do(t, h, "POST", "/rollout/v1/pairing/preview", `{"code":"x"}`); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("refused after %d calls", i)
+		}
+	}
+	rec := do(t, h, "POST", "/rollout/v1/pairing/preview", `{"code":"x"}`)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || !strings.Contains(rec.Body.String(), "rate_limited") {
+		t.Fatalf("11th call = %d %s", rec.Code, rec.Body.String())
+	}
+	for range PageLimit {
+		do(t, h, "GET", "/rollout/l/x", "")
+	}
+	if rec := do(t, h, "GET", "/rollout/l/x", ""); rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "Too many requests") {
+		t.Fatalf("page past the limit = %d", rec.Code)
+	}
+}
+
+func TestCrossOriginFormPostRefused(t *testing.T) {
+	svc := &fakeService{}
+	h := newHandler(svc, nil)
+	rec := do(t, h, "POST", "/rollout/l/"+goodToken+"/connect", "", "Sec-Fetch-Site", "cross-site")
+	if rec.Code != http.StatusForbidden || svc.pairings != 0 {
+		t.Fatalf("cross-site post = %d, pairings %d", rec.Code, svc.pairings)
+	}
+}
+
+func TestPickLang(t *testing.T) {
+	for header, want := range map[string]lang{
+		"":                          langEN,
+		"de":                        langDE,
+		"de-AT,de;q=0.9":            langDE,
+		"en-US,en;q=0.9,de;q=0.8":   langEN,
+		"fr-FR,de;q=0.5,en;q=0.4":   langDE,
+		"fr":                        langEN,
+		"de;q=0,en":                 langEN,
+		"de;q=bogus,en;q=0.1":       langEN,
+		"EN-gb;q=0.3, De-ch;q=0.31": langDE,
+	} {
+		if got := pickLang(header); got != want {
+			t.Errorf("pickLang(%q) = %q, want %q", header, got, want)
+		}
+	}
+}
+
+func TestSystemOf(t *testing.T) {
+	for ua, want := range map[string]string{
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)": "macos",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64)":    "windows",
+		"Mozilla/5.0 (X11; Linux x86_64)":              "other",
+	} {
+		if got := systemOf(ua); got != want {
+			t.Errorf("systemOf(%q) = %q, want %q", ua, got, want)
+		}
+	}
+}

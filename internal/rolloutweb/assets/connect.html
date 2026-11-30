@@ -1,0 +1,15 @@
+{{define "body"}}<h1>{{.Heading}}</h1>
+<section>
+<p><a class="btn" href="{{.AgentHref}}">{{.T.OpenAgent}}</a></p>
+<p class="muted">{{.T.OpenAgentBody}}</p>
+<p class="muted">{{.T.Confirm}}</p>
+</section>
+<section>
+<h2>{{.T.FallbackTitle}}</h2>
+<p class="muted">{{.T.FallbackBody}}</p>
+<textarea id="connect-string" readonly aria-label="{{.T.FallbackTitle}}">{{.AgentURL}}</textarea>
+<p><button class="btn secondary" type="button" id="copy" data-copied="{{.T.Copied}}" hidden>{{.T.Copy}}</button></p>
+<p class="muted">{{.T.CodeValid}}</p>
+<p><a href="{{.PagePath}}">{{.T.Back}}</a></p>
+</section>
+<script src="/rollout/assets/rollout.js"></script>{{end}}

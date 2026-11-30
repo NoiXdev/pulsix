@@ -1,0 +1,37 @@
+{{define "layout"}}<!doctype html>
+<html lang="{{.T.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}}</title>
+<style>
+:root{--ink:#0E1117;--surface:#161B26;--border:#1E2336;--text:#F2F4F8;--muted:#9AA1AE;--accent:#00E5FF;--accent-dim:#009CB2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:40px 20px 64px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:32px}
+header svg{width:36px;height:36px}
+header span{font:800 20px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:-.045em}
+header span b{color:var(--accent);font-weight:800}
+h1{font-size:26px;line-height:1.25;margin:0 0 12px}
+h2{font-size:18px;margin:0 0 8px}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;margin:20px 0}
+.btn{display:inline-block;background:var(--accent);color:var(--ink);border:0;border-radius:8px;padding:11px 18px;font:600 15px/1.2 inherit;text-decoration:none;cursor:pointer;margin:4px 8px 4px 0}
+.btn.secondary{background:transparent;color:var(--accent);border:1px solid var(--accent-dim)}
+.btn:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.sys{margin:12px 0}
+.sys h3{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 6px}
+textarea{width:100%;min-height:96px;background:var(--ink);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font:13px/1.45 "JetBrains Mono",ui-monospace,monospace;word-break:break-all;resize:vertical}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header><svg viewBox="0 0 64 64" aria-hidden="true" fill="none"><path d="M32 5 L55 18.5 V45.5 L32 59 L9 45.5 V18.5 Z" stroke="#F2F4F8" stroke-width="4" stroke-linejoin="round"/><path d="M14 32 H23 L28 20 L35 44 L40 32 H50" stroke="#00E5FF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>pulsi<b>x</b></span></header>
+{{template "body" .}}
+</main>
+</body>
+</html>{{end}}
