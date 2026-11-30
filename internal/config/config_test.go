@@ -838,3 +838,25 @@ func TestPush(t *testing.T) {
 		})
 	}
 }
+
+// TestPushExtraHosts: PULSIX_PUSH_EXTRA_HOSTS names further push services
+// (backlog 4.44c fix round 1, F2): hosts or *.domains, comma separated; a
+// URL, a port or a bare wildcard fails start-up naming the variable.
+func TestPushExtraHosts(t *testing.T) {
+	base := map[string]string{
+		"PULSIX_DATABASE_URL": "postgres://u:p@db/pulsix",
+		"PULSIX_MASTER_KEY":   strings.Repeat("ab", 32),
+		"PULSIX_PUBLIC_URL":   "https://pulsix.example.test",
+	}
+	base["PULSIX_PUSH_EXTRA_HOSTS"] = " Push.Example.org , *.ntfy.example.net,"
+	cfg, err := config.Load(env(base))
+	if err != nil || strings.Join(cfg.PushExtraHosts, "|") != "push.example.org|*.ntfy.example.net" {
+		t.Fatalf("hosts %v, %v", cfg.PushExtraHosts, err)
+	}
+	for _, bad := range []string{"https://push.example.org", "push.example.org:443", "*", "localhost"} {
+		base["PULSIX_PUSH_EXTRA_HOSTS"] = bad
+		if _, err := config.Load(env(base)); err == nil || !strings.Contains(err.Error(), "PULSIX_PUSH_EXTRA_HOSTS") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}

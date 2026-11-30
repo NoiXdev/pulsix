@@ -6,24 +6,26 @@
 -- first manager to start (INSERT … ON CONFLICT DO NOTHING, then read back,
 -- so concurrent managers converge on one pair). The private key is sealed
 -- with the master key like instance_ca; the public key is what every
--- browser subscription is bound to. last_ok_at and last_unreachable_at
--- are the installation's latest successful and unreachable push attempts
--- (R12): while the latter is newer, the settings say this server cannot
--- reach the browsers' push services.
+-- browser subscription is bound to. A pair that no longer opens (the
+-- master key changed) is replaced, and every subscription goes with the
+-- old public key (fix round 1, F8).
 CREATE TABLE push_installation (
-  id                  integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  public_key          bytea NOT NULL,
-  private_sealed      bytea NOT NULL,
-  created_at          timestamptz NOT NULL DEFAULT now(),
-  last_ok_at          timestamptz,
-  last_unreachable_at timestamptz
+  id             integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  public_key     bytea NOT NULL,
+  private_sealed bytea NOT NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
 );
 
 -- A person's browsers (R4): one row per push endpoint, which is unique —
 -- a second person turning push on in the same browser profile takes it
 -- over by deleting the row and inserting their own (R5). session_id is the
 -- session that registered or last confirmed it (R6): signing out that
--- session removes it. browser and system are coarse names read from the
+-- session removes it; confirmed_at is when a page load last confirmed it,
+-- and the reaper removes a browser not confirmed for 30 days (fix round 1,
+-- F7). last_unreachable_at is the latest attempt that could not reach its
+-- push service: while it is newer than last_delivered_at, the person's
+-- settings say so (F2: the notice is the person's own, not the
+-- installation's). browser and system are coarse names read from the
 -- User-Agent at registration. No organization: row-level security hides
 -- every row from an organization's scope, and every query is keyed by the
 -- session's user.
@@ -36,9 +38,12 @@ CREATE TABLE push_subscriptions (
   auth              bytea NOT NULL CHECK (length(auth) = 16),
   browser           text NOT NULL DEFAULT '',
   system            text NOT NULL DEFAULT '',
-  created_at        timestamptz NOT NULL DEFAULT now(),
-  last_delivered_at timestamptz
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  confirmed_at        timestamptz NOT NULL DEFAULT now(),
+  last_delivered_at   timestamptz,
+  last_unreachable_at timestamptz
 );
+CREATE INDEX push_subscriptions_confirmed_idx ON push_subscriptions (confirmed_at);
 CREATE INDEX push_subscriptions_user_idx ON push_subscriptions (user_id);
 CREATE INDEX push_subscriptions_session_idx ON push_subscriptions (session_id) WHERE session_id IS NOT NULL;
 

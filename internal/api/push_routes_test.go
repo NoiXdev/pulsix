@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -81,15 +82,17 @@ func TestPushRoutes(t *testing.T) {
 	}
 
 	for name, body := range map[string]map[string]any{
-		"http":           newBrowserSubscription(t, "http://push.example.test/1"),
-		"no key":         {"endpoint": "https://push.example.test/1", "p256dh": "", "auth": "MDEyMzQ1Njc4OWFiY2RlZg"},
-		"a short secret": {"endpoint": "https://push.example.test/1", "p256dh": newBrowserSubscription(t, "")["p256dh"], "auth": "c2hvcnQ"},
+		"http":               newBrowserSubscription(t, "http://fcm.googleapis.com/fcm/send/1"),
+		"not a push service": newBrowserSubscription(t, "https://evil.example/fcm/send/1"),
+		"another port":       newBrowserSubscription(t, "https://fcm.googleapis.com:8443/fcm/send/1"),
+		"no key":             {"endpoint": "https://fcm.googleapis.com/fcm/send/1", "p256dh": "", "auth": "MDEyMzQ1Njc4OWFiY2RlZg"},
+		"a short secret":     {"endpoint": "https://fcm.googleapis.com/fcm/send/1", "p256dh": newBrowserSubscription(t, "")["p256dh"], "auth": "c2hvcnQ"},
 	} {
 		if code, _ := pushCall(t, c, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", body); code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d, want 422", name, code)
 		}
 	}
-	code, d = pushCall(t, c, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://push.example.test/alice"))
+	code, d = pushCall(t, c, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/alice"))
 	if code != http.StatusOK || len(d.Browsers) != 1 || !d.Browsers[0].ThisSession {
 		t.Fatalf("register = %d %+v", code, d)
 	}
@@ -153,7 +156,7 @@ func TestPushRoutesAreThePersonsOwn(t *testing.T) {
 	alice, bob := s.SeedUser("push-a@example.test", "correct horse battery"), s.SeedUser("push-b@example.test", "correct horse battery")
 	s.SeedOrg("push-own", alice)
 	ca, cb := s.LoginAs(alice), s.LoginAs(bob)
-	sub := newBrowserSubscription(t, "https://push.example.test/shared")
+	sub := newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/shared")
 	_, d := pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", sub)
 	id := d.Browsers[0].ID
 	if _, d := pushCall(t, cb, http.MethodGet, s.HTTP.URL+pushPath, nil); len(d.Browsers) != 0 {
@@ -170,7 +173,16 @@ func TestPushRoutesAreThePersonsOwn(t *testing.T) {
 	}
 	// Alice signs in to the browser again: the confirmation drops bob's
 	// subscription and does not give it to her.
-	if code, d := pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers/confirm", map[string]any{"endpoint": sub["endpoint"]}); code != http.StatusOK || len(d.Browsers) != 0 {
+	// Knowing the endpoint without the browser's keys changes nothing
+	// (fix round 1, F5).
+	forged := newBrowserSubscription(t, sub["endpoint"].(string))
+	if code, _ := pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", forged); code != http.StatusConflict {
+		t.Fatalf("taking over with other keys = %d, want 409", code)
+	}
+	if code, _ := pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers/confirm", forged); code != http.StatusOK || pushBrowserCount(t, s, bob) != 1 {
+		t.Fatalf("a confirmation with other keys = %d and dropped bob's browser", code)
+	}
+	if code, d := pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers/confirm", sub); code != http.StatusOK || len(d.Browsers) != 0 {
 		t.Fatalf("alice's confirm = %d %+v", code, d)
 	}
 	if pushBrowserCount(t, s, bob) != 0 || pushBrowserCount(t, s, alice) != 0 {
@@ -186,9 +198,9 @@ func TestSigningOutRemovesTheBrowser(t *testing.T) {
 	alice := s.SeedUser("push-out@example.test", "correct horse battery")
 	s.SeedOrg("push-out", alice)
 	c := s.LoginAs(alice)
-	pushCall(t, c, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://push.example.test/out"))
+	pushCall(t, c, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/out"))
 	other := s.LoginAs(alice)
-	pushCall(t, other, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://push.example.test/other"))
+	pushCall(t, other, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/other"))
 	if r := requestJSON(t, c, http.MethodPost, s.HTTP.URL+"/api/v1/auth/logout", nil); r.StatusCode/100 != 2 {
 		t.Fatalf("logout = %d %s", r.StatusCode, mustReadBody(t, r))
 	}
@@ -221,8 +233,8 @@ func TestPushOff(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{http.MethodPost, pushPath + "/browsers", newBrowserSubscription(t, "https://push.example.test/off")},
-		{http.MethodPost, pushPath + "/browsers/confirm", map[string]any{"endpoint": "https://push.example.test/off"}},
+		{http.MethodPost, pushPath + "/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/off")},
+		{http.MethodPost, pushPath + "/browsers/confirm", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/off")},
 		{http.MethodDelete, pushPath + "/browsers/" + uuid.NewString(), nil}, {http.MethodPost, pushPath + "/test", nil},
 		{http.MethodGet, "/api/v1/auth/me/notification-pushes", nil},
 	} {
@@ -255,6 +267,49 @@ func TestPushColumnOnTheDefaultsPages(t *testing.T) {
 	for e, want := range map[string]bool{"run_request_waiting": true, "device_waiting": true, "alert_critical": true, "alert_warning": false, "run_failed": false} {
 		if _, _, on := d.cell(t, e, "push"); on != want {
 			t.Errorf("push default for %s = %v, want %v", e, on, want)
+		}
+	}
+}
+
+// TestPushLimitsAndThePersonsOwnNotice (fix round 1, F2): the test and
+// turning browsers on are rate-limited per person, and one person's
+// unreachable push service does not put the notice on anyone else's card.
+func TestPushLimitsAndThePersonsOwnNotice(t *testing.T) {
+	s := apitest.New(t)
+	alice, bob := s.SeedUser("push-limit-a@example.test", "correct horse battery"), s.SeedUser("push-limit-b@example.test", "correct horse battery")
+	s.SeedOrg("push-limit", alice)
+	ca, cb := s.LoginAs(alice), s.LoginAs(bob)
+	pushCall(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/limit-a"))
+	pushCall(t, cb, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, "https://fcm.googleapis.com/fcm/send/limit-b"))
+	s.BrowserPush.SetErr(webpush.ErrUnreachable)
+	if r := requestJSON(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/test", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("test = %d %s", r.StatusCode, mustReadBody(t, r))
+	}
+	if _, d := pushCall(t, ca, http.MethodGet, s.HTTP.URL+pushPath, nil); !d.Unreachable {
+		t.Error("alice's card does not say unreachable")
+	}
+	if _, d := pushCall(t, cb, http.MethodGet, s.HTTP.URL+pushPath, nil); d.Unreachable {
+		t.Error("bob's card says unreachable after alice's test")
+	}
+	s.BrowserPush.SetErr(nil)
+	codes := map[int]int{}
+	for range 12 {
+		r := requestJSON(t, ca, http.MethodPost, s.HTTP.URL+pushPath+"/test", nil)
+		_ = mustReadBody(t, r)
+		codes[r.StatusCode]++
+	}
+	if codes[http.StatusTooManyRequests] == 0 || codes[http.StatusOK] != 9 {
+		t.Fatalf("12 more tests after one = %v, want 9 more allowed then 429", codes)
+	}
+	for i := range 12 {
+		code, _ := pushCall(t, cb, http.MethodPost, s.HTTP.URL+pushPath+"/browsers", newBrowserSubscription(t, fmt.Sprintf("https://fcm.googleapis.com/fcm/send/many-%d", i)))
+		if want := http.StatusOK; i >= 9 {
+			want = http.StatusTooManyRequests
+			if code != want {
+				t.Fatalf("registration %d = %d, want %d", i+2, code, want)
+			}
+		} else if code != want {
+			t.Fatalf("registration %d = %d", i+2, code)
 		}
 	}
 }

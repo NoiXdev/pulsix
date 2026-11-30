@@ -21,13 +21,14 @@ type PushBrowserDTO struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	LastDeliveredAt *time.Time `json:"last_delivered_at,omitempty"`
 	ThisSession     bool       `json:"this_session" doc:"Turned on, or last confirmed, by the session making this request"`
+	Unreachable     bool       `json:"unreachable" doc:"The latest attempt for this browser could not reach its push service"`
 }
 
 type pushStatusOutput struct {
 	Body struct {
 		Enabled     bool             `json:"enabled" doc:"False while browser notifications are turned off on this installation"`
 		PublicKey   string           `json:"public_key,omitempty" doc:"The installation's push key (base64url), the browser's applicationServerKey"`
-		Unreachable bool             `json:"unreachable" doc:"The latest attempt could not reach a browser's push service"`
+		Unreachable bool             `json:"unreachable" doc:"The latest attempt for one of the person's browsers could not reach its push service"`
 		Browsers    []PushBrowserDTO `json:"browsers"`
 	}
 }
@@ -40,9 +41,12 @@ type RegisterPushBrowserBody struct {
 	Auth     string `json:"auth" maxLength:"100" doc:"keys.auth, base64url"`
 }
 
-// ConfirmPushBrowserBody names the browser's current push endpoint.
+// ConfirmPushBrowserBody is the browser's current push subscription; the
+// keys prove the caller holds it (fix round 1, F5).
 type ConfirmPushBrowserBody struct {
 	Endpoint string `json:"endpoint" maxLength:"1024"`
+	P256dh   string `json:"p256dh" maxLength:"200" doc:"keys.p256dh, base64url"`
+	Auth     string `json:"auth" maxLength:"100" doc:"keys.auth, base64url"`
 }
 
 type pushTestOutput struct {
@@ -84,6 +88,10 @@ func mapPushErr(ctx context.Context, err error) error {
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, browserpush.ErrNotFound):
 		return huma.Error404NotFound("not found")
+	case errors.Is(err, browserpush.ErrKeysMismatch), errors.Is(err, browserpush.ErrConflict):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, browserpush.ErrRateLimited):
+		return huma.Error429TooManyRequests(err.Error())
 	}
 	slog.ErrorContext(ctx, "browser push", "err", err)
 	return huma.Error500InternalServerError("internal error")
@@ -104,7 +112,7 @@ func pushStatus(ctx context.Context, deps Deps, p auth.Principal) (*pushStatusOu
 	out.Body.PublicKey = base64.RawURLEncoding.EncodeToString(st.PublicKey)
 	for _, b := range st.Browsers {
 		out.Body.Browsers = append(out.Body.Browsers, PushBrowserDTO{ID: b.ID.String(), Browser: b.Browser, System: b.System,
-			CreatedAt: b.CreatedAt, LastDeliveredAt: b.LastDeliveredAt, ThisSession: b.Session == p.SessionID})
+			CreatedAt: b.CreatedAt, LastDeliveredAt: b.LastDeliveredAt, ThisSession: b.Session == p.SessionID, Unreachable: b.Unreachable})
 	}
 	return out, nil
 }
@@ -146,7 +154,7 @@ func registerPushRoutes(hapi huma.API, deps Deps) {
 		if deps.Push == nil {
 			return nil, errPushOff
 		}
-		if _, err := deps.Push.Confirm(ctx, p.UserID, p.SessionID, in.Body.Endpoint); err != nil {
+		if _, err := deps.Push.Confirm(ctx, p.UserID, p.SessionID, in.Body.Endpoint, in.Body.P256dh, in.Body.Auth); err != nil {
 			return nil, mapPushErr(ctx, err)
 		}
 		return pushStatus(ctx, deps, p)

@@ -68,6 +68,10 @@ type Config struct {
 	// column, the browsers card and the push routes are gone and nothing
 	// is pushed.
 	Push bool
+	// PushExtraHosts are push services a browser subscription may name
+	// beside the browsers' own (PULSIX_PUSH_EXTRA_HOSTS, comma separated:
+	// a host, or *. and a domain; backlog 4.44c fix round 1, F2).
+	PushExtraHosts []string
 	// RetestInterval is the connection re-test scheduler's pass period
 	// (PULSIX_RETEST_INTERVAL, a Go duration; the default 1h). The daily
 	// re-test's 24 h window is a plan constant, not configuration.
@@ -277,6 +281,19 @@ func Load(getenv func(string) string) (Config, error) {
 				return cfg, fmt.Errorf("PULSIX_PUSH %q is neither on nor off: %v", raw, err)
 			}
 			cfg.Push = b
+		}
+	}
+	if raw := getenv("PULSIX_PUSH_EXTRA_HOSTS"); raw != "" {
+		for _, h := range strings.Split(raw, ",") {
+			h = strings.ToLower(strings.TrimSpace(h))
+			if h == "" {
+				continue
+			}
+			host := strings.TrimPrefix(h, "*.")
+			if host == "" || strings.ContainsAny(host, "*/:@ ") || !strings.Contains(host, ".") {
+				return cfg, fmt.Errorf("PULSIX_PUSH_EXTRA_HOSTS: %q is not a host name or *.domain", h)
+			}
+			cfg.PushExtraHosts = append(cfg.PushExtraHosts, h)
 		}
 	}
 	cfg.RetestInterval = DefaultRetestInterval

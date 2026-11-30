@@ -264,17 +264,26 @@ the browser vendor's push service over HTTPS, end-to-end encrypted, with
 names only (organization, host or cluster, check) and a link. It needs:
 
 - `PULSIX_PUBLIC_URL` on HTTPS: browsers offer push only to secure pages.
-- Outgoing HTTPS from the manager to the internet. Push endpoints in
+- Outgoing HTTPS (port 443) from the manager to the browsers' push
+  services. Only those are accepted as a browser's push address:
+  `fcm.googleapis.com`, `*.push.apple.com`,
+  `updates.push.services.mozilla.com` and `*.notify.windows.com`.
+  `PULSIX_PUSH_EXTRA_HOSTS` adds more (comma separated, a host or
+  `*.domain`), for example a self-hosted push service. Addresses in
   private, loopback or link-local ranges are refused unless
-  `PULSIX_NOTIFY_ALLOW_CIDRS` lists them. When the manager cannot reach a
-  push service, the settings say so.
+  `PULSIX_NOTIFY_ALLOW_CIDRS` lists them. When a person's browser cannot be
+  reached, that person's settings say so.
 
 The push key pair is created at the first start, sealed with
-`PULSIX_MASTER_KEY` and kept in backups; restore a backup with the same
-master key, or every person has to turn notifications on again.
-`PULSIX_PUSH=off` (default `on`) turns browser notifications off for the
-whole installation: the column and the browsers card disappear and nothing
-is sent.
+`PULSIX_MASTER_KEY` and kept in backups. If the stored pair cannot be
+opened at start (the master key was changed, or the database was copied to
+an installation with another one), the manager logs an error, creates a
+new pair and removes every browser subscription, because browsers are
+bound to the old key: everyone who used browser notifications has to turn
+them on again. A browser that no page load has confirmed for 30 days is
+removed too. `PULSIX_PUSH=off` (default `on`) turns browser notifications
+off for the whole installation: the column and the browsers card disappear
+and nothing is sent.
 
 ## Optional second factor (demo and test instances only)
 

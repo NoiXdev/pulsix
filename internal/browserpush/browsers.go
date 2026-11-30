@@ -27,6 +27,15 @@ var (
 	ErrTooMany = errors.New("too many browsers")
 	// ErrNotFound: no such browser of the person's.
 	ErrNotFound = errors.New("not found")
+	// ErrKeysMismatch: the endpoint is stored with other keys than the
+	// ones presented, so the caller does not hold that subscription and
+	// nothing changes (fix round 1, F5).
+	ErrKeysMismatch = errors.New("the browser's keys do not match its subscription")
+	// ErrConflict: a concurrent registration of the endpoint kept winning;
+	// the caller may try again (F6).
+	ErrConflict = errors.New("the browser is being registered concurrently")
+	// ErrRateLimited: the person took the action too often (F2).
+	ErrRateLimited = errors.New("too many requests, try again in a minute")
 )
 
 // Registration is a browser's subscription as the person turns it on.
@@ -44,6 +53,9 @@ type Browser struct {
 	Browser, System string
 	CreatedAt       time.Time
 	LastDeliveredAt *time.Time
+	// Unreachable: the latest attempt for this browser could not reach its
+	// push service (F2: the notice is the person's own).
+	Unreachable bool
 }
 
 // Target is a browser with what a message to it needs.
@@ -57,10 +69,14 @@ type Target struct {
 type Store interface {
 	List(ctx context.Context, user uuid.UUID) ([]Browser, error)
 	Targets(ctx context.Context, user uuid.UUID) ([]Target, error)
+	// Register stores r for user (plan R5, fix round 1, F5, F6); an
+	// endpoint stored with other keys is ErrKeysMismatch.
 	Register(ctx context.Context, user, session uuid.UUID, r Registration, newID uuid.UUID) error
-	Confirm(ctx context.Context, user, session uuid.UUID, endpoint string) (bool, error)
+	// Confirm binds user's browser at r.Endpoint to session when r's keys
+	// match it, or drops another person's subscription of it when they
+	// do; it reports whether the browser is user's.
+	Confirm(ctx context.Context, user, session uuid.UUID, r Registration) (bool, error)
 	Remove(ctx context.Context, user, id uuid.UUID) (bool, error)
-	Unreachable(ctx context.Context) (bool, error)
 	Language(ctx context.Context, user uuid.UUID) (string, error)
 }
 
@@ -75,19 +91,26 @@ type TestSender interface {
 type Service struct {
 	store     Store
 	sender    TestSender
+	hosts     Hosts
 	publicKey []byte
 	publicURL string
 	newID     func() uuid.UUID
+	limits    *limiter
 }
 
-// NewService wires the service; publicKey is the installation's (the
-// browsers' applicationServerKey), publicURL where a test opens. nil
-// newID draws UUIDv7s.
-func NewService(store Store, sender TestSender, publicKey []byte, publicURL string, newID func() uuid.UUID) *Service {
+// NewService wires the service; hosts are the push services a browser may
+// name, publicKey is the installation's (the browsers'
+// applicationServerKey), publicURL where a test opens. nil newID draws
+// UUIDv7s, nil now is time.Now.
+func NewService(store Store, sender TestSender, hosts Hosts, publicKey []byte, publicURL string, newID func() uuid.UUID, now func() time.Time) *Service {
 	if newID == nil {
 		newID = func() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 	}
-	return &Service{store: store, sender: sender, publicKey: publicKey, publicURL: strings.TrimRight(publicURL, "/"), newID: newID}
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{store: store, sender: sender, hosts: hosts, publicKey: publicKey, publicURL: strings.TrimRight(publicURL, "/"),
+		newID: newID, limits: newLimiter(now)}
 }
 
 // Status is what the person's push card shows.
@@ -97,29 +120,34 @@ type Status struct {
 	Browsers    []Browser
 }
 
-// Status is user's browsers and whether the push services were
-// unreachable at the latest attempt.
+// Status is user's browsers and whether the latest attempt for one of
+// them could not reach its push service.
 func (s *Service) Status(ctx context.Context, user uuid.UUID) (Status, error) {
 	bs, err := s.store.List(ctx, user)
 	if err != nil {
 		return Status{}, err
 	}
-	un, err := s.store.Unreachable(ctx)
-	if err != nil {
-		return Status{}, err
+	un := false
+	for _, b := range bs {
+		un = un || b.Unreachable
 	}
 	return Status{PublicKey: s.publicKey, Unreachable: un, Browsers: bs}, nil
 }
 
 // Register turns push on in the caller's browser: endpoint and the
 // browser's keys as PushSubscription.toJSON gives them (base64url),
-// userAgent naming the browser. The browser is bound to session and taken
-// over from anyone else who had it (plan R5); nothing in the matrix is
-// written (R17).
+// userAgent naming the browser. The endpoint must be at one of the
+// browsers' push services (F2); an endpoint already stored is taken over
+// only with the keys stored for it (plan R5, fix round 1, F5). The browser
+// is bound to session; nothing in the matrix is written (R17). A person
+// may do this RateLimit times per RateWindow.
 func (s *Service) Register(ctx context.Context, user, session uuid.UUID, endpoint, p256dh, auth, userAgent string) error {
-	r, err := registration(endpoint, p256dh, auth)
+	r, err := s.registration(endpoint, p256dh, auth)
 	if err != nil {
 		return err
+	}
+	if !s.limits.allow(user, "register") {
+		return ErrRateLimited
 	}
 	r.Browser, r.System = browserOf(userAgent)
 	return s.store.Register(ctx, user, session, r, s.newID())
@@ -127,12 +155,14 @@ func (s *Service) Register(ctx context.Context, user, session uuid.UUID, endpoin
 
 // Confirm binds the caller's browser at endpoint to session, as the SPA
 // does on every load, and reports whether it is the caller's; another
-// person's subscription of the browser is dropped (plan R6).
-func (s *Service) Confirm(ctx context.Context, user, session uuid.UUID, endpoint string) (bool, error) {
-	if endpoint == "" {
-		return false, fmt.Errorf("%w: no endpoint", ErrInvalid)
+// person's subscription of the browser is dropped. Both only when the
+// presented keys are the stored ones (plan R6, fix round 1, F5).
+func (s *Service) Confirm(ctx context.Context, user, session uuid.UUID, endpoint, p256dh, auth string) (bool, error) {
+	r, err := s.registration(endpoint, p256dh, auth)
+	if err != nil {
+		return false, err
 	}
-	return s.store.Confirm(ctx, user, session, endpoint)
+	return s.store.Confirm(ctx, user, session, r)
 }
 
 // Remove turns push off for one of user's browsers.
@@ -161,8 +191,12 @@ var testTexts = map[string]string{
 }
 
 // Test sends a test notification to every browser of user at once, not
-// queued (plan R16), in the person's language.
+// queued (plan R16), in the person's language; RateLimit times per
+// RateWindow at most (F2).
 func (s *Service) Test(ctx context.Context, user uuid.UUID) (TestResult, error) {
+	if !s.limits.allow(user, "test") {
+		return TestResult{}, ErrRateLimited
+	}
 	ts, err := s.store.Targets(ctx, user)
 	if err != nil {
 		return TestResult{}, err
@@ -206,12 +240,15 @@ func (s *Service) Test(ctx context.Context, user uuid.UUID) (TestResult, error) 
 }
 
 // registration checks what the browser handed out (plan R4): an https
-// endpoint without credentials, at most 1024 bytes; a P-256 public key;
-// a 16-byte secret.
-func registration(endpoint, p256dh, auth string) (Registration, error) {
+// endpoint without credentials, at most 1024 bytes, on port 443 at one of
+// the allowed push services (F2); a P-256 public key; a 16-byte secret.
+func (s *Service) registration(endpoint, p256dh, auth string) (Registration, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(endpoint) > 1024 {
 		return Registration{}, fmt.Errorf("%w: the endpoint must be an https URL of at most 1024 bytes", ErrInvalid)
+	}
+	if !s.hosts.Allows(endpoint) {
+		return Registration{}, fmt.Errorf("%w: the endpoint is not at a known push service", ErrInvalid)
 	}
 	key, err := decode64(p256dh)
 	if err != nil {

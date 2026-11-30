@@ -1102,25 +1102,25 @@ type ProbeSample struct {
 }
 
 type PushInstallation struct {
-	ID                int32              `json:"id"`
-	PublicKey         []byte             `json:"public_key"`
-	PrivateSealed     []byte             `json:"private_sealed"`
-	CreatedAt         time.Time          `json:"created_at"`
-	LastOkAt          pgtype.Timestamptz `json:"last_ok_at"`
-	LastUnreachableAt pgtype.Timestamptz `json:"last_unreachable_at"`
+	ID            int32     `json:"id"`
+	PublicKey     []byte    `json:"public_key"`
+	PrivateSealed []byte    `json:"private_sealed"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 type PushSubscription struct {
-	ID              uuid.UUID          `json:"id"`
-	UserID          uuid.UUID          `json:"user_id"`
-	SessionID       pgtype.UUID        `json:"session_id"`
-	Endpoint        string             `json:"endpoint"`
-	P256dh          []byte             `json:"p256dh"`
-	Auth            []byte             `json:"auth"`
-	Browser         string             `json:"browser"`
-	System          string             `json:"system"`
-	CreatedAt       time.Time          `json:"created_at"`
-	LastDeliveredAt pgtype.Timestamptz `json:"last_delivered_at"`
+	ID                uuid.UUID          `json:"id"`
+	UserID            uuid.UUID          `json:"user_id"`
+	SessionID         pgtype.UUID        `json:"session_id"`
+	Endpoint          string             `json:"endpoint"`
+	P256dh            []byte             `json:"p256dh"`
+	Auth              []byte             `json:"auth"`
+	Browser           string             `json:"browser"`
+	System            string             `json:"system"`
+	CreatedAt         time.Time          `json:"created_at"`
+	ConfirmedAt       time.Time          `json:"confirmed_at"`
+	LastDeliveredAt   pgtype.Timestamptz `json:"last_delivered_at"`
+	LastUnreachableAt pgtype.Timestamptz `json:"last_unreachable_at"`
 }
 
 type RecoveryCode struct {

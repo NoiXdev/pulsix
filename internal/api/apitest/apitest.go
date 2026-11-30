@@ -915,13 +915,13 @@ func New(t *testing.T, opts ...Option) *Server {
 	notifyPrefs.SetReadiness(notifyprefs.KindEmail, notifyprefs.ReadinessFunc(s.Mail.Configured))
 	// Browser push (backlog 4.44c) as app.Build wires it, with the push
 	// services faked (s.Push): no test reaches a real one.
-	pushKeys, err := browserpush.EnsureKeys(context.Background(), browserpush.NewSQLStore(d), crypto.NewBox(testMasterKey), rand.Reader)
+	pushKeys, err := browserpush.EnsureKeys(context.Background(), browserpush.NewSQLStore(d), crypto.NewBox(testMasterKey), rand.Reader, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.BrowserPush = &PushFake{}
-	pushSvc := browserpush.NewService(browserpush.NewSQLStore(d), browserpush.NewSender(s.BrowserPush, browserpush.NewSQLStore(d), nil),
-		pushKeys.PublicKey(), publicURL, nil)
+	pushSvc := browserpush.NewService(browserpush.NewSQLStore(d), browserpush.NewSender(s.BrowserPush, browserpush.NewSQLStore(d), nil).OnlyTo(browserpush.NewHosts()),
+		browserpush.NewHosts(), pushKeys.PublicKey(), publicURL, nil, nil)
 	s.Deps = api.Deps{
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
 		Tokens:         auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),

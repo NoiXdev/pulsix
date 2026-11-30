@@ -1,13 +1,16 @@
 package personalnotify
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -195,5 +198,37 @@ func TestPushLogIsThePersonsOwn(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Text != "Critical: cpu on web-1" || got[0].Browser != "Firefox" || got[0].System != "Linux" || got[0].Status != "pending" {
 		t.Fatalf("viewer's log %+v, want only the critical alert (a viewer may not approve runs)", got)
+	}
+}
+
+// TestPushFailuresNeverStoreOrLogTheEndpoint (4.44c fix round 1, F1): an
+// endpoint is a capability; a push service that cannot be reached leaves
+// no endpoint path in the stored error or in the log.
+func TestPushFailuresNeverStoreOrLogTheEndpoint(t *testing.T) {
+	w := newWorld(t, "pushsecret")
+	closed := httptest.NewTLSServer(http.NotFoundHandler())
+	endpoint := closed.URL + "/push/SECRET-ENDPOINT-TOKEN"
+	client := closed.Client()
+	closed.Close()
+	browser := uuid.Must(uuid.NewV7())
+	ua, _ := ecdh.P256().GenerateKey(rand.Reader)
+	w.exec(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth) VALUES ($1, $2, $3, $4, $5)`,
+		browser, w.viewer, endpoint, ua.PublicKey().Bytes(), []byte("0123456789abcdef"))
+	id := w.queuePush(w.viewer, browser, notifyprefs.EventAlertCritical, `{}`)
+	keys, _ := webpush.GenerateKeys(rand.Reader)
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	sender := browserpush.NewSender(webpush.NewClient(client, keys, "", nil), browserpush.NewSQLStore(w.d), log)
+	d := NewPushDispatcher(NewPushSQLStore(w.d), NewPushPrefs(notifyprefs.NewSQLStore(w.d), w.groups), sender, "https://pulsix.example.test", log)
+	w.dispatchPushes(t, d)
+	var lastError string
+	if err := w.d.Pool().QueryRow(bg, `SELECT last_error FROM personal_notify_pushes WHERE id = $1`, id).Scan(&lastError); err != nil {
+		t.Fatal(err)
+	}
+	if lastError == "" || strings.Contains(lastError, "SECRET-ENDPOINT-TOKEN") {
+		t.Errorf("stored error %q", lastError)
+	}
+	if !strings.Contains(logs.String(), "personal push not sent") || strings.Contains(logs.String(), "SECRET-ENDPOINT-TOKEN") {
+		t.Errorf("log:\n%s", logs.String())
 	}
 }

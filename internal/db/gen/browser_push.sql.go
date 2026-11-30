@@ -13,26 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const bindPushSubscription = `-- name: BindPushSubscription :execrows
-UPDATE push_subscriptions SET session_id = $1::uuid WHERE endpoint = $2 AND user_id = $3
-`
-
-type BindPushSubscriptionParams struct {
-	SessionID uuid.UUID `json:"session_id"`
-	Endpoint  string    `json:"endpoint"`
-	UserID    uuid.UUID `json:"user_id"`
-}
-
-// The SPA's confirmation on load (plan R6): the caller's own row follows
-// the current session.
-func (q *Queries) BindPushSubscription(ctx context.Context, arg BindPushSubscriptionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, bindPushSubscription, arg.SessionID, arg.Endpoint, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const countPushSubscriptions = `-- name: CountPushSubscriptions :one
 SELECT count(*)::int FROM push_subscriptions WHERE user_id = $1
 `
@@ -44,23 +24,15 @@ func (q *Queries) CountPushSubscriptions(ctx context.Context, userID uuid.UUID) 
 	return column_1, err
 }
 
-const deleteForeignPushSubscription = `-- name: DeleteForeignPushSubscription :execrows
-DELETE FROM push_subscriptions WHERE endpoint = $1 AND user_id <> $2
+const deleteAllPushSubscriptions = `-- name: DeleteAllPushSubscriptions :exec
+DELETE FROM push_subscriptions
 `
 
-type DeleteForeignPushSubscriptionParams struct {
-	Endpoint string    `json:"endpoint"`
-	UserID   uuid.UUID `json:"user_id"`
-}
-
-// The same confirmation: a row of another person for this browser goes,
-// since someone else uses the browser now.
-func (q *Queries) DeleteForeignPushSubscription(ctx context.Context, arg DeleteForeignPushSubscriptionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteForeignPushSubscription, arg.Endpoint, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+// Every subscription is bound to the replaced public key; people turn
+// push on again.
+func (q *Queries) DeleteAllPushSubscriptions(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAllPushSubscriptions)
+	return err
 }
 
 const deleteOwnPushSubscription = `-- name: DeleteOwnPushSubscription :execrows
@@ -94,14 +66,12 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 
 const getPushInstallation = `-- name: GetPushInstallation :one
 
-SELECT public_key, private_sealed, last_ok_at, last_unreachable_at FROM push_installation WHERE id = 1
+SELECT public_key, private_sealed FROM push_installation WHERE id = 1
 `
 
 type GetPushInstallationRow struct {
-	PublicKey         []byte             `json:"public_key"`
-	PrivateSealed     []byte             `json:"private_sealed"`
-	LastOkAt          pgtype.Timestamptz `json:"last_ok_at"`
-	LastUnreachableAt pgtype.Timestamptz `json:"last_unreachable_at"`
+	PublicKey     []byte `json:"public_key"`
+	PrivateSealed []byte `json:"private_sealed"`
 }
 
 // Browser push (backlog 4.44c): the installation's key pair and
@@ -111,12 +81,7 @@ type GetPushInstallationRow struct {
 func (q *Queries) GetPushInstallation(ctx context.Context) (GetPushInstallationRow, error) {
 	row := q.db.QueryRow(ctx, getPushInstallation)
 	var i GetPushInstallationRow
-	err := row.Scan(
-		&i.PublicKey,
-		&i.PrivateSealed,
-		&i.LastOkAt,
-		&i.LastUnreachableAt,
-	)
+	err := row.Scan(&i.PublicKey, &i.PrivateSealed)
 	return i, err
 }
 
@@ -137,18 +102,56 @@ func (q *Queries) InsertPushInstallation(ctx context.Context, arg InsertPushInst
 	return err
 }
 
+const insertPushSubscription = `-- name: InsertPushSubscription :execrows
+INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth, browser, system)
+VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8)
+ON CONFLICT (endpoint) DO NOTHING
+`
+
+type InsertPushSubscriptionParams struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	SessionID uuid.UUID `json:"session_id"`
+	Endpoint  string    `json:"endpoint"`
+	P256dh    []byte    `json:"p256dh"`
+	Auth      []byte    `json:"auth"`
+	Browser   string    `json:"browser"`
+	System    string    `json:"system"`
+}
+
+// Turning push on in a browser nobody had (plan R5): zero rows when a
+// concurrent registration of the same endpoint committed first (fix round
+// 1, F6); the caller then looks again.
+func (q *Queries) InsertPushSubscription(ctx context.Context, arg InsertPushSubscriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPushSubscription,
+		arg.ID,
+		arg.UserID,
+		arg.SessionID,
+		arg.Endpoint,
+		arg.P256dh,
+		arg.Auth,
+		arg.Browser,
+		arg.System,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
-SELECT id, session_id, browser, system, created_at, last_delivered_at
+SELECT id, session_id, browser, system, created_at, last_delivered_at, last_unreachable_at
 FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at, id
 `
 
 type ListPushSubscriptionsRow struct {
-	ID              uuid.UUID          `json:"id"`
-	SessionID       pgtype.UUID        `json:"session_id"`
-	Browser         string             `json:"browser"`
-	System          string             `json:"system"`
-	CreatedAt       time.Time          `json:"created_at"`
-	LastDeliveredAt pgtype.Timestamptz `json:"last_delivered_at"`
+	ID                uuid.UUID          `json:"id"`
+	SessionID         pgtype.UUID        `json:"session_id"`
+	Browser           string             `json:"browser"`
+	System            string             `json:"system"`
+	CreatedAt         time.Time          `json:"created_at"`
+	LastDeliveredAt   pgtype.Timestamptz `json:"last_delivered_at"`
+	LastUnreachableAt pgtype.Timestamptz `json:"last_unreachable_at"`
 }
 
 func (q *Queries) ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]ListPushSubscriptionsRow, error) {
@@ -167,6 +170,7 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID uuid.UUID) (
 			&i.System,
 			&i.CreatedAt,
 			&i.LastDeliveredAt,
+			&i.LastUnreachableAt,
 		); err != nil {
 			return nil, err
 		}
@@ -246,18 +250,25 @@ func (q *Queries) ListPushTargets(ctx context.Context, userID uuid.UUID) ([]List
 }
 
 const lockPushSubscriptionByEndpoint = `-- name: LockPushSubscriptionByEndpoint :one
-SELECT id, user_id FROM push_subscriptions WHERE endpoint = $1 FOR UPDATE
+SELECT id, user_id, p256dh, auth FROM push_subscriptions WHERE endpoint = $1 FOR UPDATE
 `
 
 type LockPushSubscriptionByEndpointRow struct {
 	ID     uuid.UUID `json:"id"`
 	UserID uuid.UUID `json:"user_id"`
+	P256dh []byte    `json:"p256dh"`
+	Auth   []byte    `json:"auth"`
 }
 
 func (q *Queries) LockPushSubscriptionByEndpoint(ctx context.Context, endpoint string) (LockPushSubscriptionByEndpointRow, error) {
 	row := q.db.QueryRow(ctx, lockPushSubscriptionByEndpoint, endpoint)
 	var i LockPushSubscriptionByEndpointRow
-	err := row.Scan(&i.ID, &i.UserID)
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.P256dh,
+		&i.Auth,
+	)
 	return i, err
 }
 
@@ -285,60 +296,80 @@ func (q *Queries) PushSubscriptionDelivered(ctx context.Context, id uuid.UUID) e
 	return err
 }
 
-const stampPushOK = `-- name: StampPushOK :exec
-UPDATE push_installation SET last_ok_at = now()
-WHERE id = 1 AND (last_ok_at IS NULL OR last_ok_at < now() - interval '1 minute'
-                  OR (last_unreachable_at IS NOT NULL AND last_ok_at <= last_unreachable_at))
+const pushSubscriptionUnreached = `-- name: PushSubscriptionUnreached :exec
+UPDATE push_subscriptions SET last_unreachable_at = now() WHERE id = $1
 `
 
-// A push service accepted a message (plan R12). Written at most once a
-// minute unless it ends an unreachable spell.
-func (q *Queries) StampPushOK(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, stampPushOK)
+// The attempt for this browser did not reach its push service (F2).
+func (q *Queries) PushSubscriptionUnreached(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, pushSubscriptionUnreached, id)
 	return err
 }
 
-const stampPushUnreachable = `-- name: StampPushUnreachable :exec
-UPDATE push_installation SET last_unreachable_at = now() WHERE id = 1
+const reapUnconfirmedPushSubscriptions = `-- name: ReapUnconfirmedPushSubscriptions :execrows
+DELETE FROM push_subscriptions WHERE confirmed_at < $1
 `
 
-func (q *Queries) StampPushUnreachable(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, stampPushUnreachable)
-	return err
+// A browser no page load has confirmed since before (fix round 1, F7):
+// nobody signs in there any more, so its notifications stop.
+func (q *Queries) ReapUnconfirmedPushSubscriptions(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, reapUnconfirmedPushSubscriptions, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const upsertPushSubscription = `-- name: UpsertPushSubscription :exec
-INSERT INTO push_subscriptions (id, user_id, session_id, endpoint, p256dh, auth, browser, system)
-VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8)
-ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-  session_id = EXCLUDED.session_id, browser = EXCLUDED.browser, system = EXCLUDED.system
-WHERE push_subscriptions.user_id = EXCLUDED.user_id
+const refreshPushSubscription = `-- name: RefreshPushSubscription :execrows
+UPDATE push_subscriptions SET session_id = $1::uuid, confirmed_at = now(),
+  browser = CASE WHEN $2::text = '' THEN browser ELSE $2::text END,
+  system = CASE WHEN $2::text = '' THEN system ELSE $3::text END
+WHERE id = $4 AND user_id = $5
 `
 
-type UpsertPushSubscriptionParams struct {
-	ID        uuid.UUID `json:"id"`
-	UserID    uuid.UUID `json:"user_id"`
+type RefreshPushSubscriptionParams struct {
 	SessionID uuid.UUID `json:"session_id"`
-	Endpoint  string    `json:"endpoint"`
-	P256dh    []byte    `json:"p256dh"`
-	Auth      []byte    `json:"auth"`
 	Browser   string    `json:"browser"`
 	System    string    `json:"system"`
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
 }
 
-// Turning push on (plan R5): the caller's own row for the endpoint gets
-// the browser's current keys and the current session; another person's
-// row was deleted before, in the same transaction.
-func (q *Queries) UpsertPushSubscription(ctx context.Context, arg UpsertPushSubscriptionParams) error {
-	_, err := q.db.Exec(ctx, upsertPushSubscription,
-		arg.ID,
-		arg.UserID,
+// The owner's own browser, presented again with its keys (a turn-on or a
+// page load's confirmation): it follows the session and is confirmed now
+// (R6, F7).
+func (q *Queries) RefreshPushSubscription(ctx context.Context, arg RefreshPushSubscriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, refreshPushSubscription,
 		arg.SessionID,
-		arg.Endpoint,
-		arg.P256dh,
-		arg.Auth,
 		arg.Browser,
 		arg.System,
+		arg.ID,
+		arg.UserID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replacePushInstallation = `-- name: ReplacePushInstallation :execrows
+UPDATE push_installation SET public_key = $1, private_sealed = $2, created_at = now()
+WHERE id = 1 AND public_key = $3
+`
+
+type ReplacePushInstallationParams struct {
+	PublicKey     []byte `json:"public_key"`
+	PrivateSealed []byte `json:"private_sealed"`
+	OldPublicKey  []byte `json:"old_public_key"`
+}
+
+// The stored pair no longer opens (the master key changed): the first
+// manager to notice replaces it, unless another one already did
+// (fix round 1, F8).
+func (q *Queries) ReplacePushInstallation(ctx context.Context, arg ReplacePushInstallationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replacePushInstallation, arg.PublicKey, arg.PrivateSealed, arg.OldPublicKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

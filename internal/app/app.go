@@ -798,21 +798,27 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// Browser push (backlog 4.44c): on unless PULSIX_PUSH=off. The key
 	// pair is the installation's, created by the first manager to start
 	// and sealed with the master key; a pair that does not open here (a
-	// restore under another master key) leaves push off on this manager.
+	// restore under another master key) is replaced, dropping every
+	// browser subscription bound to the old one.
 	// Push endpoints are named by people, so private ranges are refused
 	// too (R10).
 	var pushSvc *browserpush.Service
 	var pushSender *browserpush.Sender
 	notifyKinds := []notifyprefs.Kind{notifyprefs.KindInApp, notifyprefs.KindEmail}
 	if cfg.Push {
-		pushKeys, err := browserpush.EnsureKeys(ctx, browserpush.NewSQLStore(appDB), box, rand.Reader)
+		// A pair that no longer opens (the master key changed) is replaced
+		// and every browser subscription dropped (fix round 1, F8).
+		pushKeys, err := browserpush.EnsureKeys(ctx, browserpush.NewSQLStore(appDB), box, rand.Reader, slog.Default())
 		if err != nil {
 			slog.ErrorContext(ctx, "browser push stays off on this manager: its key pair is unusable", "err", err)
 		} else {
+			// Only the browsers' push services, and those the installation
+			// adds, on port 443 (F2).
+			pushHosts := browserpush.NewHosts(cfg.PushExtraHosts...)
 			pushClient := webpush.NewClient(outbound.NewClient(outbound.NewPolicy(cfg.NotifyAllowCIDRs, cfg.NotifyNAT64Prefixes).WithPrivateBlocked(),
 				outbound.DefaultTimeout, nil), pushKeys, cfg.Origin(), time.Now)
-			pushSender = browserpush.NewSender(pushClient, browserpush.NewSQLStore(appDB), slog.Default())
-			pushSvc = browserpush.NewService(browserpush.NewSQLStore(appDB), pushSender, pushKeys.PublicKey(), cfg.PublicURL, nil)
+			pushSender = browserpush.NewSender(pushClient, browserpush.NewSQLStore(appDB), slog.Default()).OnlyTo(pushHosts)
+			pushSvc = browserpush.NewService(browserpush.NewSQLStore(appDB), pushSender, pushHosts, pushKeys.PublicKey(), cfg.PublicURL, nil, nil)
 			notifyKinds = append(notifyKinds, notifyprefs.KindPush)
 		}
 	}

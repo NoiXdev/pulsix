@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/notifyprefs"
 )
 
@@ -120,5 +121,28 @@ func TestPushBurstPerBrowser(t *testing.T) {
 	}
 	if d := time.Duration(wait * float64(time.Second)); d < BurstWindow-5*time.Second || d > BurstWindow+time.Second {
 		t.Fatalf("the later notice is due in %v, want about one window", d)
+	}
+}
+
+// TestReaperDropsUnconfirmedBrowsers (4.44c fix round 1, F7): a browser no
+// page load confirmed for BrowserConfirmKeep goes, with its pushes; a
+// recently confirmed one stays.
+func TestReaperDropsUnconfirmedBrowsers(t *testing.T) {
+	w := newWorld(t, "pushreap")
+	stale, fresh := w.browser(w.viewer), w.browser(w.viewer)
+	w.queuePush(w.viewer, stale, notifyprefs.EventAlertCritical, `{}`)
+	w.exec(`UPDATE push_subscriptions SET confirmed_at = now() - interval '31 days' WHERE id = $1`, stale)
+	w.exec(`UPDATE push_subscriptions SET confirmed_at = now() - interval '29 days' WHERE id = $1`, fresh)
+	if err := NewReaper(gen.New(w.d), nil, 0, nil, nil).Sweep(bg); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.count(`SELECT count(*) FROM push_subscriptions WHERE id = $1`, stale); n != 0 {
+		t.Error("an unconfirmed browser stayed")
+	}
+	if n := w.count(`SELECT count(*) FROM push_subscriptions WHERE id = $1`, fresh); n != 1 {
+		t.Error("a confirmed browser went")
+	}
+	if n := w.count(`SELECT count(*) FROM personal_notify_pushes WHERE subscription_id = $1`, stale); n != 0 {
+		t.Error("the unconfirmed browser's pushes stayed")
 	}
 }

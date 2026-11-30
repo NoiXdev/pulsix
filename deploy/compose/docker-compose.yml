@@ -59,6 +59,7 @@ x-manager-base: &manager-base
     # Browser notifications (on by default; off turns them off for the
     # installation, e.g. without internet access).
     PULSIX_PUSH: "${PULSIX_PUSH:-on}"
+    PULSIX_PUSH_EXTRA_HOSTS: "${PULSIX_PUSH_EXTRA_HOSTS:-}"
     # The reverse proxies whose X-Forwarded-For the manager believes
     # (CIDRs or addresses, comma separated). The default is the bundled
     # Traefik's fixed address below (PULSIX_PROXY_ADDR), which no other
