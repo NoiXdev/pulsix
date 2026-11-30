@@ -70,7 +70,7 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 	viewer := s.SeedUser("defaults-viewer@example.test", "correct horse battery")
 	org := s.SeedOrg("defaults-org", owner)
 	s.AddMember(org, viewer, tenancy.RoleViewer)
-	s.SeedOrg("defaults-other", s.SeedUser("defaults-other@example.test", "correct horse battery"))
+	other := s.SeedOrg("defaults-other", s.SeedUser("defaults-other@example.test", "correct horse battery"))
 	c := s.LoginAs(owner)
 	path := s.HTTP.URL + orgDefaultsPath("defaults-org")
 
@@ -122,6 +122,7 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 		"push is not available":   {"event": "alert_critical", "kind": "push", "value": "on"},
 		"an unknown event":        {"event": "alert_maybe", "kind": "in_app", "value": "on"},
 		"an unknown value":        {"event": "alert_critical", "kind": "in_app", "value": "maybe"},
+		"an unknown key":          {"event": "alert_critical", "kind": "in_app", "value": "on", "extra": 1},
 	} {
 		if resp, raw := put(c, tc); resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d %s, want 422", name, resp.StatusCode, raw)
@@ -135,8 +136,20 @@ func TestNotificationDefaultsRoutes(t *testing.T) {
 	if r, raw := put(v, map[string]any{"event": "alert_critical", "kind": "in_app", "value": "off"}); r.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer PUT: %d %s", r.StatusCode, raw)
 	}
-	if r := requestJSON(t, c, http.MethodGet, s.HTTP.URL+orgDefaultsPath("defaults-other"), nil); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusForbidden {
+	otherPath := s.HTTP.URL + orgDefaultsPath("defaults-other")
+	if r := requestJSON(t, c, http.MethodGet, otherPath, nil); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusForbidden {
 		t.Fatalf("another organization: %d", r.StatusCode)
+	}
+	if r := requestJSON(t, c, http.MethodPut, otherPath, map[string]any{"event": "alert_critical", "kind": "in_app", "value": "off"}); r.StatusCode != http.StatusNotFound && r.StatusCode != http.StatusForbidden {
+		t.Fatalf("a write to another organization: %d", r.StatusCode)
+	}
+	var foreign int
+	if err := s.DB.Pool().QueryRow(t.Context(), `SELECT (SELECT count(*) FROM personal_notify_prefs WHERE org_id = $1)
+		+ (SELECT count(*) FROM audit_events WHERE org_id = $1 AND action = $2)`, other, action).Scan(&foreign); err != nil {
+		t.Fatal(err)
+	}
+	if foreign != 0 {
+		t.Fatalf("the other organization got %d default rows or audit events", foreign)
 	}
 }
 
@@ -176,6 +189,23 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 		r := requestJSON(t, c, http.MethodPut, path, body)
 		return r, mustReadBody(t, r)
 	}
+	installationRows := func() int {
+		t.Helper()
+		var n int
+		if err := s.DB.Pool().QueryRow(t.Context(), `SELECT count(*) FROM personal_notify_prefs WHERE layer = 'installation'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// No row yet: writing the built-in value (critical alerts in app are
+	// on) changes nothing, so it stores nothing and is not audited.
+	resp, raw = put(c, map[string]any{"event": "alert_critical", "kind": "in_app", "value": "on"})
+	if v, _, on := decodeDefaults(t, raw).cell(t, "alert_critical", "in_app"); resp.StatusCode != http.StatusOK || v != "on" || !on {
+		t.Fatalf("built-in value: %d %s", resp.StatusCode, raw)
+	}
+	if n := installationRows(); n != 0 {
+		t.Fatalf("writing the built-in value stored %d rows", n)
+	}
 	resp, raw = put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "on"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT: %d %s", resp.StatusCode, raw)
@@ -185,6 +215,9 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 	}
 	if r, raw := put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "inherit"}); r.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("inherit: %d %s", r.StatusCode, raw)
+	}
+	if r, raw := put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "off", "extra": 1}); r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("an unknown key: %d %s", r.StatusCode, raw)
 	}
 	var n int
 	var orgID *uuid.UUID
@@ -204,8 +237,23 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 	if r, raw := put(s.LoginAs(plain), map[string]any{"event": "run_failed", "kind": "in_app", "value": "off"}); r.StatusCode != http.StatusForbidden {
 		t.Fatalf("not an instance admin: %d %s", r.StatusCode, raw)
 	}
-	_, tok := s.PersonalToken(t, admin, map[uuid.UUID]tenancy.Role{org: tenancy.RoleOwner})
-	if r := s.Get(t, tok, installationDefaultsPath); r.Code != http.StatusForbidden && r.Code != http.StatusUnauthorized {
-		t.Fatalf("a token reads the installation defaults: %d", r.Code)
+	// Tokens never reach the installation routes, not even the instance
+	// administrator's own personal token.
+	_, personal := s.PersonalToken(t, admin, map[uuid.UUID]tenancy.Role{org: tenancy.RoleOwner})
+	_, orgToken := s.OrgWithToken(t)
+	for name, tok := range map[string]string{"personal token": personal, "organization token": orgToken} {
+		if r := s.Get(t, tok, installationDefaultsPath); r.Code != http.StatusForbidden && r.Code != http.StatusUnauthorized {
+			t.Errorf("%s reads the installation defaults: %d", name, r.Code)
+		}
+		if r := s.Put(t, tok, installationDefaultsPath, "", map[string]any{"event": "run_failed", "kind": "in_app", "value": "off"}); r.Code != http.StatusForbidden && r.Code != http.StatusUnauthorized {
+			t.Errorf("%s writes the installation defaults: %d", name, r.Code)
+		}
+	}
+	var on bool
+	if err := s.DB.Pool().QueryRow(t.Context(), `SELECT enabled FROM personal_notify_prefs WHERE layer = 'installation' AND event = 'run_failed' AND kind = 'in_app'`).Scan(&on); err != nil {
+		t.Fatal(err)
+	}
+	if !on {
+		t.Fatal("a token changed the installation default")
 	}
 }

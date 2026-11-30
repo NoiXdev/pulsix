@@ -51,10 +51,12 @@ func (s *Service) Defaults(ctx context.Context, org uuid.UUID) (DefaultsView, er
 }
 
 // PutDefault writes one default cell of org, or of the installation when
-// org is uuid.Nil, and reports whether the stored value changed (an
-// unchanged write is not audited, plan R7). The cell must be valid and its
-// kind available; the installation takes on or off only (plan R5). It
-// sets a default, never a lock: a person's own cell still wins.
+// org is uuid.Nil, and reports whether the stored value changed. An
+// unchanged write stores nothing and is not audited (plan R7); for the
+// installation, writing the built-in value over a missing row is
+// unchanged too (R12). The cell must be valid and its kind available; the
+// installation takes on or off only (plan R5). It sets a default, never a
+// lock: a person's own cell still wins.
 func (s *Service) PutDefault(ctx context.Context, org uuid.UUID, c Cell, v Value) (bool, error) {
 	if err := s.checkCell(c, v); err != nil {
 		return false, err
@@ -70,6 +72,10 @@ func (s *Service) PutDefault(ctx context.Context, org uuid.UUID, c Cell, v Value
 	before := ValueInherit
 	if on, set := NewPrefs(rules).Stored(layer, uuid.Nil, org, uuid.Nil, c); set {
 		before = valueOf(on)
+	} else if layer == LayerInstallation {
+		// No row: the page shows the built-in value, which is also what
+		// the resolver falls back to, so writing it would change nothing.
+		before = valueOf(Default(c))
 	}
 	if before == v {
 		return false, nil

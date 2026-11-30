@@ -147,9 +147,12 @@ func TestPutDefault(t *testing.T) {
 		{org, ValueOn, false},
 		{org, ValueOff, true},
 		{org, ValueInherit, true},
-		{uuid.Nil, ValueOff, true},
+		// No installation row: the built-in value (off) is what the
+		// page shows, so writing it changes nothing and stores nothing.
 		{uuid.Nil, ValueOff, false},
 		{uuid.Nil, ValueOn, true},
+		{uuid.Nil, ValueOn, false},
+		{uuid.Nil, ValueOff, true},
 	}
 	for i, st := range steps {
 		changed, err := svc.PutDefault(ctx, st.org, runs, st.v)
@@ -158,6 +161,6 @@ func TestPutDefault(t *testing.T) {
 		}
 	}
 	if store.puts != 5 {
-		t.Fatalf("store writes = %d, want 5 (no-ops skipped)", store.puts)
+		t.Fatalf("store writes = %d, want 5 (no-ops skipped, the built-in value included)", store.puts)
 	}
 }

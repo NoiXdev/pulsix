@@ -1687,6 +1687,19 @@ manager's loop does the personal work alone; during a rolling upgrade a run requ
 announced by an older manager's notifier has no personal notice, and a failed run finished by
 an older manager queues none. A downgrade in place leaves the tables unused.
 
+Personal notifications, plan 4 (backlog 4.44d: the organization and installation defaults pages)
+add migration 00170 and no proto change. It adds one read-only row-level security policy on
+`personal_notify_prefs`, `installation_defaults_read` (`FOR SELECT USING (layer =
+'installation')`), so a session bound to an organization reads the installation defaults its own
+organization defaults inherit; writing them still needs an unscoped session, and person-layer rows
+stay hidden. No data changes. API additions: `GET`/`PUT
+/api/v1/orgs/{org}/settings/notification-defaults` (read `org.settings.read`, write `org.manage`,
+audited as `updateNotificationDefault`) and `GET`/`PUT /api/v1/admin/settings/notification-defaults`
+(instance administrators, session only, audited as `updateInstallationNotificationDefault`).
+**Skew:** an older manager does not serve the routes; the policy is invisible to it, since it
+never reads the table under an organization's scope. A downgrade in place leaves the policy
+harmless.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager

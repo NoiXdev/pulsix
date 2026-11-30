@@ -18,13 +18,10 @@ import (
 // person-layer and installation rows carry no organization, so an org
 // scope would hide them (plan R3); every query is keyed by the person or
 // organization it was asked about.
-type SQLStore struct {
-	d *db.DB
-	q *gen.Queries
-}
+type SQLStore struct{ q *gen.Queries }
 
 // NewSQLStore builds the store on d.
-func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{d: d, q: gen.New(d)} }
+func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d)} }
 
 // ForUser implements Store.
 func (s *SQLStore) ForUser(ctx context.Context, user uuid.UUID) ([]Rule, error) {
@@ -135,22 +132,20 @@ func (s *SQLStore) SeedInstallation(ctx context.Context, rules []Rule) error {
 	return nil
 }
 
-// Defaults implements Store. The organization's page is read in a request
-// bound to the organization, where row-level security hides the
-// installation rows (they carry no organization), so the read runs in an
-// instance transaction; the query itself names the organization.
+// Defaults implements Store. It runs in the caller's scope: the
+// organization's page is read bound to the organization, where row-level
+// security admits that organization's rows and, through the read-only
+// installation policy (migration 00170), the installation rows, which
+// carry no organization. The query names the two layers itself, which is
+// all that holds on the unscoped installation page.
 func (s *SQLStore) Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error) {
-	var out []Rule
-	err := s.d.WithInstanceTx(ctx, func(ctx context.Context) error {
-		rows, err := s.q.ListPersonalNotifyDefaults(ctx, org)
-		if err != nil {
-			return err
-		}
-		out = make([]Rule, len(rows))
-		for i, r := range rows {
-			out[i] = toRule(r.Layer, r.OrgID, r.UserID, r.GroupID, r.Event, r.Kind, r.Enabled)
-		}
-		return nil
-	})
-	return out, err
+	rows, err := s.q.ListPersonalNotifyDefaults(ctx, org)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Rule, len(rows))
+	for i, r := range rows {
+		out[i] = toRule(r.Layer, r.OrgID, r.UserID, r.GroupID, r.Event, r.Kind, r.Enabled)
+	}
+	return out, nil
 }

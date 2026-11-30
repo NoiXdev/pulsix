@@ -373,3 +373,59 @@ func TestSQLDefaultsUnderAnOrgScope(t *testing.T) {
 		}
 	}
 }
+
+// TestSQLStoreDefaultsReadsOnlyTheTwoLayers pins the store boundary the
+// resolved view cannot see (review 4.44d, finding 1): the defaults read
+// returns the installation rows and the asked organization's default
+// rows, never another organization's defaults nor any person's cells —
+// under the organization's request scope and unscoped alike (the
+// installation page runs unscoped, where row-level security admits
+// everything and only the query's own filter holds).
+func TestSQLStoreDefaultsReadsOnlyTheTwoLayers(t *testing.T) {
+	f, _ := setup(t)
+	org, other := f.org("narrow"), f.org("narrow-other")
+	alice := f.user("narrow@example.test")
+	f.member(org, alice, "admin")
+	g := f.group(org, "web", 1)
+	ins := `INSERT INTO personal_notify_prefs (layer, org_id, user_id, group_id, event, kind, enabled) VALUES ($1, $2, $3, $4, $5, 'in_app', true)`
+	f.exec(ins, "installation", nil, nil, nil, "run_failed")
+	f.exec(ins, "installation", nil, nil, nil, "alert_warning")
+	f.exec(ins, "org", org, nil, nil, "alert_critical")
+	f.exec(ins, "org", other, nil, nil, "alert_critical")
+	f.exec(ins, "org", other, nil, nil, "run_failed")
+	f.exec(ins, "user", nil, alice, nil, "alert_critical")
+	f.exec(ins, "user_org", org, alice, nil, "alert_critical")
+	f.exec(ins, "user_group", org, alice, g, "alert_critical")
+	store := notifyprefs.NewSQLStore(f.d)
+
+	for name, tc := range map[string]struct {
+		ctx       context.Context
+		org       uuid.UUID
+		wantOrg   int
+		wantTotal int
+	}{
+		"the organization's page, scoped": {db.WithOrgScope(bg, org), org, 1, 3},
+		"an organization, unscoped":       {bg, org, 1, 3},
+		"the installation page":           {bg, uuid.Nil, 0, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rules, err := store.Defaults(tc.ctx, tc.org)
+			if err != nil {
+				t.Fatal(err)
+			}
+			orgRows := 0
+			for _, r := range rules {
+				switch {
+				case r.Layer == notifyprefs.LayerInstallation && r.OrgID == uuid.Nil && r.UserID == uuid.Nil:
+				case r.Layer == notifyprefs.LayerOrg && r.OrgID == tc.org && r.UserID == uuid.Nil:
+					orgRows++
+				default:
+					t.Fatalf("a row outside the two layers came back: %+v", r)
+				}
+			}
+			if orgRows != tc.wantOrg || len(rules) != tc.wantTotal {
+				t.Fatalf("rules = %+v, want %d in total, %d of the organization", rules, tc.wantTotal, tc.wantOrg)
+			}
+		})
+	}
+}
