@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 )
 
 const (
@@ -84,12 +85,24 @@ type scriptPlugin struct {
 	run      runner
 	check    checker
 	checking *inflight
+	// interpreters makes the file checks also check a program's #!
+	// interpreters (interpreter.go): set when the agent runs as root.
+	interpreters bool
 }
 
 // New returns the script plugin: commands run as real processes
-// (exec.go) after the file checker passed their files (check.go).
+// (exec.go) after the file checker passed their files (check.go). As root
+// (backlog 7.125) a command's PATH keeps only root-only directories and
+// a script's #! interpreter must pass the checker too.
 func New() checks.Plugin {
-	return newPlugin(newExecRunner(), fileChecker{})
+	guard := rootpath.ForProcess()
+	r := newExecRunner()
+	if guard != nil {
+		r.safeDir = guard
+	}
+	p := newPlugin(r, fileChecker{})
+	p.interpreters = guard != nil
+	return p
 }
 
 func newPlugin(r runner, c checker) *scriptPlugin {

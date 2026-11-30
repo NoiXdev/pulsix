@@ -1,7 +1,15 @@
 package script
 
+import "strings"
+
 // unixPath is a command's PATH on Unix.
 const unixPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// noPath is the PATH when no directory of unixPath passes the guard: a
+// path that names nothing. An empty PATH would not do: an empty element
+// is the working directory, and an unset PATH makes a shell use its own
+// default, /usr/local/bin included.
+const noPath = "/nonexistent"
 
 // windowsVars are copied into a command's environment on Windows when the
 // agent's own environment sets them.
@@ -12,9 +20,16 @@ var windowsVars = []string{"SystemRoot", "windir", "SystemDrive", "ComSpec", "PA
 // on Unix a fixed PATH and the C locale; on Windows the system's own
 // locations, read through lookup from the agent's environment, and a PATH
 // of the system directories (from SystemRoot, or windir without it).
-func commandEnv(goos string, lookup func(string) (string, bool)) []string {
+//
+// safeDir, set when the agent runs as root (rootpath.Guard, backlog
+// 7.125), keeps only the Unix PATH's directories that pass it: a command
+// a script finds on its PATH runs as root, so a directory a user may
+// write (a Homebrew-owned /usr/local/bin on an Intel Mac) must not be
+// searched. A directory that does not exist is dropped too; the PATH is
+// built again for every run. nil keeps the whole PATH.
+func commandEnv(goos string, lookup func(string) (string, bool), safeDir func(string) error) []string {
 	if goos != "windows" {
-		return []string{"PATH=" + unixPath, "LANG=C", "LC_ALL=C"}
+		return []string{"PATH=" + safePath(safeDir), "LANG=C", "LC_ALL=C"}
 	}
 	env := make([]string, 0, len(windowsVars)+1)
 	for _, name := range windowsVars {
@@ -30,4 +45,22 @@ func commandEnv(goos string, lookup func(string) (string, bool)) []string {
 		env = append(env, `PATH=`+root+`\System32;`+root+`;`+root+`\System32\WindowsPowerShell\v1.0`)
 	}
 	return env
+}
+
+// safePath is unixPath with only the directories that pass safeDir, or
+// noPath when none does.
+func safePath(safeDir func(string) error) string {
+	if safeDir == nil {
+		return unixPath
+	}
+	var keep []string
+	for _, dir := range strings.Split(unixPath, ":") {
+		if safeDir(dir) == nil {
+			keep = append(keep, dir)
+		}
+	}
+	if len(keep) == 0 {
+		return noPath
+	}
+	return strings.Join(keep, ":")
 }
