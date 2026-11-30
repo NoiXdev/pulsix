@@ -379,3 +379,39 @@ func TestConcurrentRegistrationsEndWithOneBrowser(t *testing.T) {
 		}
 	}
 }
+
+// TestRefreshKeepsOrTakesTheNames (fix round 2, N2): turning push on again
+// takes the browser and system names the User-Agent gives, each on its
+// own; a confirmation, which names neither, keeps them.
+func TestRefreshKeepsOrTakesTheNames(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	svc := f.service()
+	u, s := f.person(t)
+	p, auth := browserKeys(t)
+	const endpoint = "https://fcm.googleapis.com/fcm/send/names"
+	names := func() (string, string) {
+		st, err := svc.Status(ctx, u)
+		if err != nil || len(st.Browsers) != 1 {
+			t.Fatalf("browsers %+v, %v", st.Browsers, err)
+		}
+		return st.Browsers[0].Browser, st.Browsers[0].System
+	}
+	if err := svc.Register(ctx, u, s, endpoint, p, auth, "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"); err != nil {
+		t.Fatal(err)
+	}
+	if own, err := svc.Confirm(ctx, u, s, endpoint, p, auth); err != nil || !own {
+		t.Fatalf("confirm = %v, %v", own, err)
+	}
+	if b, sys := names(); b != "Firefox" || sys != "Linux" {
+		t.Fatalf("after a confirmation: %q, %q", b, sys)
+	}
+	// A User-Agent naming a system but no known browser keeps the browser
+	// and takes the system.
+	if err := svc.Register(ctx, u, s, endpoint, p, auth, "Mozilla/5.0 (Windows NT 10.0)"); err != nil {
+		t.Fatal(err)
+	}
+	if b, sys := names(); b != "Firefox" || sys != "Windows" {
+		t.Fatalf("after a system-only agent: %q, %q", b, sys)
+	}
+}

@@ -20,23 +20,50 @@ var DefaultHosts = []string{"fcm.googleapis.com", "*.push.apple.com", "updates.p
 type Hosts struct{ patterns []string }
 
 // NewHosts is DefaultHosts plus extra; each extra pattern must pass
-// CheckHostPattern.
+// CheckHostPattern (config does), an entry that does not is ignored.
 func NewHosts(extra ...string) Hosts {
 	ps := slices.Clone(DefaultHosts)
 	for _, e := range extra {
-		ps = append(ps, strings.ToLower(strings.TrimSpace(e)))
+		e = asciiLower(strings.TrimSpace(e))
+		if CheckHostPattern(e) == nil {
+			ps = append(ps, e)
+		}
 	}
 	return Hosts{patterns: ps}
 }
 
-// CheckHostPattern refuses a pattern that is not a host name or "*." and
-// a domain (no scheme, port, path or bare wildcard).
+// CheckHostPattern refuses a pattern that is not an ASCII host name or
+// "*." and a domain (no scheme, port, path, bare wildcard or non-ASCII
+// letter, fix round 2, N1).
 func CheckHostPattern(p string) error {
 	host := strings.TrimPrefix(p, "*.")
-	if host == "" || strings.ContainsAny(host, "*/:@ ") || !strings.Contains(host, ".") {
+	if host == "" || !isASCII(host) || strings.ContainsAny(host, "*/:@ ") || !strings.Contains(host, ".") {
 		return fmt.Errorf("%q is not a host name or *.domain", p)
 	}
 	return nil
+}
+
+// isASCII reports whether s has no byte of 0x80 or above.
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiLower lower-cases A–Z only. strings.ToLower folds Unicode too and
+// maps look-alikes onto ASCII (İ to i, the Kelvin sign to k), which would
+// let a foreign host pass the list (fix round 2, N1).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
 }
 
 // Allows reports whether endpoint is an https URL on port 443 at an
@@ -46,7 +73,13 @@ func (h Hosts) Allows(endpoint string) bool {
 	if err != nil || u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") {
 		return false
 	}
-	host := strings.ToLower(u.Hostname())
+	// The parsed host is percent-decoded already; any byte of 0x80 or
+	// above is a name no listed push service has (N1).
+	host := u.Hostname()
+	if !isASCII(host) {
+		return false
+	}
+	host = asciiLower(host)
 	for _, p := range h.patterns {
 		if domain, ok := strings.CutPrefix(p, "*."); ok {
 			if strings.HasSuffix(host, "."+domain) {

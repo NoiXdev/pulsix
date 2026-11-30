@@ -850,10 +850,10 @@ func TestPushExtraHosts(t *testing.T) {
 	}
 	base["PULSIX_PUSH_EXTRA_HOSTS"] = " Push.Example.org , *.ntfy.example.net,"
 	cfg, err := config.Load(env(base))
-	if err != nil || strings.Join(cfg.PushExtraHosts, "|") != "push.example.org|*.ntfy.example.net" {
+	if err != nil || strings.Join(cfg.PushExtraHosts, "|") != "Push.Example.org|*.ntfy.example.net" {
 		t.Fatalf("hosts %v, %v", cfg.PushExtraHosts, err)
 	}
-	for _, bad := range []string{"https://push.example.org", "push.example.org:443", "*", "localhost"} {
+	for _, bad := range []string{"https://push.example.org", "push.example.org:443", "*", "localhost", "push.examp\u0130e.org"} {
 		base["PULSIX_PUSH_EXTRA_HOSTS"] = bad
 		if _, err := config.Load(env(base)); err == nil || !strings.Contains(err.Error(), "PULSIX_PUSH_EXTRA_HOSTS") {
 			t.Errorf("%q: %v", bad, err)

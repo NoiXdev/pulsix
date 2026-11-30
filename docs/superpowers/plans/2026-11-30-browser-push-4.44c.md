@@ -105,3 +105,12 @@ Backlog 4.44c, 4.44 note, `docs/upgrades.md`, compose `.env.example`/README. Com
 - **R28 (F9) Padding:** the record plaintext is padded with zeros after the delimiter to the next multiple of 256 bytes, never beyond one record. The RFC vectors run without padding. Pinned by `TestPaddingHidesTheLength`.
 - **R29 (F10) `aud` is the origin:** lower-case scheme and host, with the port only when it is not the scheme's default. Pinned by `TestAudienceIsTheOrigin`.
 - **R30 (F11) No confirmation while push is off:** `PushBinding` reads the push status only when the browser holds a subscription, and confirms only when push is enabled. Pinned by `PushBinding.test.tsx`. Whether iPhone and iPad home-screen apps deliver with the narrow worker scope is open and needs a real-device check (backlog row).
+
+## Fix round 2 (re-review of 2026-11-30)
+- **R31 (N1) Host matching is ASCII only:**
+  - **The bypass:** `strings.ToLower` folds Unicode look-alikes onto ASCII (İ to i, the Kelvin sign to k), so `fcm.googleapİs.com`, raw or percent-encoded, passed the list while the dialer resolved its punycode name.
+  - **The fix:** a host with any byte of 0x80 or above (after URL parsing, which percent-decodes) is refused; only A–Z are lower-cased; pattern entries must be ASCII.
+  - Pinned by `TestHostsAllow` (İ, `%C4%B0`, the Kelvin sign, an unlisted `xn--` host) and `TestPushExtraHosts`.
+- **R32 (N3) One rule for extra hosts:** config validates `PULSIX_PUSH_EXTRA_HOSTS` with `browserpush.CheckHostPattern`. config is imported by the manager only, so the dependency is harmless.
+- **R33 (N2)** `RefreshPushSubscription` keeps or takes `system` by its own argument. Pinned by `TestRefreshKeepsOrTakesTheNames`.
+- **R34 (info) Self-healing 409:** when turning push on answers 409 (the server holds the endpoint with other keys), the card unsubscribes, subscribes afresh (a new endpoint and keys) and registers once more, so a person whose endpoint was taken heals it themselves. Pinned by the `PushCard` Vitest case, which fails without the change (checked).

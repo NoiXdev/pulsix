@@ -323,7 +323,7 @@ func (q *Queries) ReapUnconfirmedPushSubscriptions(ctx context.Context, before t
 const refreshPushSubscription = `-- name: RefreshPushSubscription :execrows
 UPDATE push_subscriptions SET session_id = $1::uuid, confirmed_at = now(),
   browser = CASE WHEN $2::text = '' THEN browser ELSE $2::text END,
-  system = CASE WHEN $2::text = '' THEN system ELSE $3::text END
+  system = CASE WHEN $3::text = '' THEN system ELSE $3::text END
 WHERE id = $4 AND user_id = $5
 `
 

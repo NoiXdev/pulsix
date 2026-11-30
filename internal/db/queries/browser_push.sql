@@ -55,7 +55,7 @@ ON CONFLICT (endpoint) DO NOTHING;
 -- (R6, F7).
 UPDATE push_subscriptions SET session_id = @session_id::uuid, confirmed_at = now(),
   browser = CASE WHEN sqlc.arg(browser)::text = '' THEN browser ELSE sqlc.arg(browser)::text END,
-  system = CASE WHEN sqlc.arg(browser)::text = '' THEN system ELSE sqlc.arg(system)::text END
+  system = CASE WHEN sqlc.arg(system)::text = '' THEN system ELSE sqlc.arg(system)::text END
 WHERE id = @id AND user_id = @user_id;
 
 -- name: DeleteOwnPushSubscription :execrows

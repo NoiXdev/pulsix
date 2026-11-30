@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/noixdev/pulsix/internal/browserpush"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/outbound"
@@ -70,7 +71,8 @@ type Config struct {
 	Push bool
 	// PushExtraHosts are push services a browser subscription may name
 	// beside the browsers' own (PULSIX_PUSH_EXTRA_HOSTS, comma separated:
-	// a host, or *. and a domain; backlog 4.44c fix round 1, F2).
+	// an ASCII host, or *. and a domain, as given; matched case-insensitively
+	// by browserpush.Hosts; backlog 4.44c fix round 1, F2).
 	PushExtraHosts []string
 	// RetestInterval is the connection re-test scheduler's pass period
 	// (PULSIX_RETEST_INTERVAL, a Go duration; the default 1h). The daily
@@ -285,13 +287,14 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if raw := getenv("PULSIX_PUSH_EXTRA_HOSTS"); raw != "" {
 		for _, h := range strings.Split(raw, ",") {
-			h = strings.ToLower(strings.TrimSpace(h))
+			h = strings.TrimSpace(h)
 			if h == "" {
 				continue
 			}
-			host := strings.TrimPrefix(h, "*.")
-			if host == "" || strings.ContainsAny(host, "*/:@ ") || !strings.Contains(host, ".") {
-				return cfg, fmt.Errorf("PULSIX_PUSH_EXTRA_HOSTS: %q is not a host name or *.domain", h)
+			// The push package's own rule, so the two cannot drift apart
+			// (backlog 4.44c fix round 2, N3); it refuses non-ASCII names.
+			if err := browserpush.CheckHostPattern(h); err != nil {
+				return cfg, fmt.Errorf("PULSIX_PUSH_EXTRA_HOSTS: %w", err)
 			}
 			cfg.PushExtraHosts = append(cfg.PushExtraHosts, h)
 		}
