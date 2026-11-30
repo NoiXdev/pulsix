@@ -3063,17 +3063,23 @@ does not know it ignores it.
   whatever the manager assigns.
 - **The pairing page** listens on `127.0.0.1:8742` only while an agent waits to be paired
   (and two minutes after), unless `agent.yaml` has its own `status_page`, which then
-  carries it. An enrolled agent refuses pairing; the hand-off socket
-  `/var/run/pulsix-agent-pair.sock` exists only while it waits.
+  carries it. It acts only for the session the Pulsix Agent app starts through the
+  hand-off socket `/var/run/pulsix-agent/pair.sock`, which admits root and the user
+  logged in at the screen; opened any other way it only says to open the app. An
+  enrolled agent refuses pairing, and the socket exists only while it waits. A paired
+  enrolment that cannot reach the agent endpoint gives up after ten minutes and says
+  so on the page.
 - **The macOS agent binary moves to `/Library/PulsixAgent/pulsix-agent`** (review
   finding 4). `/usr/local/bin` can belong to an admin user (Homebrew on Intel Macs),
   and whoever can write that directory could swap the binary the root daemon starts.
   The new directory is created `root:wheel 0755`, and both `install.sh` and the
   package refuse to install when any directory from `/` down is not root's or can be
   written by its group or others. The launchd plist points there. **Existing Macs:**
-  the next run of the install command (roll order step 3) or of the package installs
-  the binary in the new place, rewrites the plist, restarts the daemon and removes
-  `/usr/local/bin/pulsix-agent`; the identity, the env file and the logs stay. Until
+  re-running the install command on the Mac (without a token it keeps the identity)
+  or installing the package puts the binary in the new place, rewrites the plist,
+  restarts the daemon and removes `/usr/local/bin/pulsix-agent`; the identity, the env
+  file and the logs stay. Copying a new binary over `/usr/local/bin/pulsix-agent` by
+  hand no longer reaches a daemon set up this way. Until
   then the old daemon keeps running from the old path. Uninstalling removes both
   places. Scripts or monitoring that call `/usr/local/bin/pulsix-agent` on a Mac need
   the new path. Linux keeps `/usr/local/bin`.
