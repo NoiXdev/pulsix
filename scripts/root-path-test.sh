@@ -7,13 +7,12 @@
 # (backlog 3.137c, review finding 4).
 #
 # Usage: scripts/root-path-test.sh
-# shellcheck source-path=SCRIPTDIR
 
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 lib="$repo/deploy/agent/macos/pkg/pathcheck.sh"
-# shellcheck source=../deploy/agent/macos/pkg/pathcheck.sh
+# shellcheck source=/dev/null # pathcheck.sh is checked on its own
 . "$lib"
 
 case_name=postinstall_uses_it
