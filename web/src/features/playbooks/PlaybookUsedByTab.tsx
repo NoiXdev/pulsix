@@ -45,6 +45,7 @@ export function PlaybookUsedByTab({
     canReadCredentials: may(role, 'credentials.read'),
     canCreateCredential: may(role, 'credentials.write'),
     canEnrolAgents: may(role, 'agents.write'),
+    canPickChannels: may(role, 'channels.read'),
   });
   const columns = usedByColumns(t, org);
   const view = useListView('playbook-templates', columns, { mode: 'client', urlState: false, rowKey: (tpl) => tpl.id });

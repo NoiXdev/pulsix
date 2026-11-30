@@ -14,6 +14,9 @@ import (
 // schedule id, exactly what the real store returns (one org per call).
 type fakeRuleStore struct {
 	rows map[uuid.UUID][][]string
+	// replaced records the last Replace{Trigger,Template}Rules call, keyed
+	// "trigger" or "template".
+	replaced map[string][]ChannelRule
 }
 
 func (f fakeRuleStore) ScheduleRules(context.Context, uuid.UUID, uuid.UUID) ([]ChannelRule, error) {
@@ -25,10 +28,58 @@ func (f fakeRuleStore) ReplaceScheduleRules(context.Context, uuid.UUID, uuid.UUI
 func (f fakeRuleStore) OrgScheduleCategories(context.Context, uuid.UUID) (map[uuid.UUID][][]string, error) {
 	return f.rows, nil
 }
+func (f fakeRuleStore) TriggerRules(context.Context, uuid.UUID, uuid.UUID) ([]ChannelRule, error) {
+	return f.replaced["trigger"], nil
+}
+func (f fakeRuleStore) ReplaceTriggerRules(_ context.Context, _, _ uuid.UUID, rules []ChannelRule) error {
+	f.replaced["trigger"] = rules
+	return nil
+}
+func (f fakeRuleStore) TemplateRules(context.Context, uuid.UUID, uuid.UUID) ([]ChannelRule, error) {
+	return f.replaced["template"], nil
+}
+func (f fakeRuleStore) ReplaceTemplateRules(_ context.Context, _, _ uuid.UUID, rules []ChannelRule) error {
+	f.replaced["template"] = rules
+	return nil
+}
+
+// TestRunRuleOwnersRefuseSkipped (backlog 2.72): a trigger's and a
+// template's rules take failure, change and success; skipped is a schedule
+// decision's category and is refused before anything is stored.
+func TestRunRuleOwnersRefuseSkipped(t *testing.T) {
+	org, owner, ch := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	store := fakeRuleStore{replaced: map[string][]ChannelRule{}}
+	svc := NewService(Deps{Rules: store})
+	ctx := context.Background()
+	skipped := []Rule{{On: CategorySkipped, Channels: []uuid.UUID{ch}}}
+	if _, err := svc.SetTriggerRules(ctx, org, owner, skipped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("trigger skipped = %v, want ErrInvalidInput", err)
+	}
+	if _, err := svc.SetTemplateRules(ctx, org, owner, skipped); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("template skipped = %v, want ErrInvalidInput", err)
+	}
+	if len(store.replaced) != 0 {
+		t.Fatalf("a refused set stored %+v", store.replaced)
+	}
+	ok := []Rule{{On: CategorySuccess, Channels: []uuid.UUID{ch}}, {On: CategoryFailure, Channels: []uuid.UUID{ch}}}
+	views, err := svc.SetTriggerRules(ctx, org, owner, ok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(views) != 2 || views[0].On != CategoryFailure || views[1].On != CategorySuccess {
+		t.Fatalf("trigger views = %+v", views)
+	}
+	if _, err := svc.SetTemplateRules(ctx, org, owner, ok[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.replaced["template"]; len(got) != 1 || len(got[0].Events) != 1 || got[0].Events[0] != CategorySuccess {
+		t.Fatalf("template stored = %+v", got)
+	}
+}
 
 func TestMergeAndSplitRules(t *testing.T) {
 	a, b, c := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	merged, err := mergeRules([]Rule{
+	merged, err := mergeRules(Categories(), []Rule{
 		{On: CategoryChange, Channels: []uuid.UUID{b}},
 		{On: CategoryFailure, Channels: []uuid.UUID{a, b}},
 		{On: CategorySkipped, Channels: []uuid.UUID{c}},
@@ -52,7 +103,7 @@ func TestMergeAndSplitRules(t *testing.T) {
 		{{On: CategoryFailure}},
 		make([]Rule, maxRules+1),
 	} {
-		if _, err := mergeRules(bad); !errors.Is(err, ErrInvalidInput) {
+		if _, err := mergeRules(Categories(), bad); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("mergeRules(%v) = %v", bad, err)
 		}
 	}
@@ -70,7 +121,7 @@ func TestMergeAndSplitRules(t *testing.T) {
 // channel twice.
 func TestMergeRulesDeduplicatesCategories(t *testing.T) {
 	a := uuid.Must(uuid.NewV7())
-	merged, err := mergeRules([]Rule{
+	merged, err := mergeRules(Categories(), []Rule{
 		{On: CategoryFailure, Channels: []uuid.UUID{a, a}},
 		{On: CategoryFailure, Channels: []uuid.UUID{a}},
 	})
@@ -131,16 +182,16 @@ func TestMergeRulesBoundsChannelsPerRule(t *testing.T) {
 	for i := range channels {
 		channels[i] = uuid.Must(uuid.NewV7())
 	}
-	if _, err := mergeRules([]Rule{{On: CategoryFailure, Channels: channels}}); !errors.Is(err, ErrInvalidInput) {
+	if _, err := mergeRules(Categories(), []Rule{{On: CategoryFailure, Channels: channels}}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("mergeRules with %d channels = %v, want ErrInvalidInput", len(channels), err)
 	}
-	if _, err := mergeRules([]Rule{{On: CategoryFailure, Channels: channels[:maxRuleChannels]}}); err != nil {
+	if _, err := mergeRules(Categories(), []Rule{{On: CategoryFailure, Channels: channels[:maxRuleChannels]}}); err != nil {
 		t.Fatalf("mergeRules with exactly %d channels = %v, want it accepted", maxRuleChannels, err)
 	}
 	// The bound is per rule, not across the whole set: two rules may
 	// each name a full list, and the same channel in both is one
 	// stored row.
-	merged, err := mergeRules([]Rule{
+	merged, err := mergeRules(Categories(), []Rule{
 		{On: CategoryFailure, Channels: channels[:maxRuleChannels]},
 		{On: CategoryChange, Channels: channels[:maxRuleChannels]},
 	})

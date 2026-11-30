@@ -41,7 +41,7 @@ func (st *SQLStore) Create(ctx context.Context, t Trigger, sealed []byte) (Trigg
 		row, err := q.CreateTrigger(ctx, gen.CreateTriggerParams{
 			ID: t.ID, OrgID: t.OrgID, Kind: string(t.Kind), TemplateID: db.NullUUID(t.TemplateID), RepoID: db.NullUUID(t.RepoID),
 			Name: t.Name, Enabled: t.Enabled, Preset: string(t.Preset), Auth: string(t.Auth()), SignatureHeader: t.SignatureHeader(),
-			TimestampHeader: t.TimestampHeader, Secret: sealed, AllowCidrs: cidrsOrEmpty(t.AllowCIDRs), Mapping: mapping,
+			SignaturePrefix: t.CustomSignaturePrefix, TimestampHeader: t.TimestampHeader, Secret: sealed, AllowCidrs: cidrsOrEmpty(t.AllowCIDRs), Mapping: mapping,
 			OnActive: string(t.OnActive), RateLimit: rl, CreatedBy: db.NullUUID(t.CreatedBy),
 			SettleSeconds: int32(t.SettleSeconds), MaxWaitSeconds: int32Ptr(t.MaxWaitSeconds), //nolint:gosec // bounded by checkSettle
 		})
@@ -131,7 +131,7 @@ func (st *SQLStore) Update(ctx context.Context, t Trigger, revision int64) (Trig
 		}
 		row, err := q.UpdateTrigger(ctx, gen.UpdateTriggerParams{
 			OrgID: t.OrgID, ID: t.ID, Revision: revision, Name: t.Name, Enabled: t.Enabled, Preset: string(t.Preset),
-			Auth: string(t.Auth()), SignatureHeader: t.SignatureHeader(), TimestampHeader: t.TimestampHeader,
+			Auth: string(t.Auth()), SignatureHeader: t.SignatureHeader(), SignaturePrefix: t.CustomSignaturePrefix, TimestampHeader: t.TimestampHeader,
 			AllowCidrs: cidrsOrEmpty(t.AllowCIDRs), Mapping: mapping, OnActive: string(t.OnActive), RateLimit: rl,
 			SettleSeconds: int32(t.SettleSeconds), MaxWaitSeconds: int32Ptr(t.MaxWaitSeconds), //nolint:gosec // bounded by checkSettle
 		})
@@ -437,6 +437,12 @@ func toTrigger(r gen.JobTrigger) (Trigger, error) {
 		Name: r.Name, Enabled: r.Enabled, Preset: Preset(r.Preset), TimestampHeader: r.TimestampHeader,
 		AllowCIDRs: r.AllowCidrs, OnActive: OnActive(r.OnActive), CreatedBy: db.UUIDPtr(r.CreatedBy),
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Revision: r.Revision, SettleSeconds: int(r.SettleSeconds),
+	}
+	// The stored auth, signature header and prefix are the trigger's own
+	// settings for the custom preset only; a fixed preset derives them
+	// (and a prefix an older manager left behind is ignored).
+	if t.Preset == PresetCustom {
+		t.CustomAuth, t.CustomSignatureHeader, t.CustomSignaturePrefix = Auth(r.Auth), r.SignatureHeader, r.SignaturePrefix
 	}
 	if r.MaxWaitSeconds != nil {
 		v := int(*r.MaxWaitSeconds)

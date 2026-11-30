@@ -134,7 +134,8 @@ func TestRunGroupFinishedFiltersByCategoryAndTrigger(t *testing.T) {
 	w := newOutboxWorld(t, "outbox-filter")
 	// A clean success: no rule listens to success.
 	w.finish(t, jobs.RunGroupResult{OrgID: w.org, GroupID: uuid.Must(uuid.NewV7()), Trigger: jobs.TriggerSchedule, TriggerRef: &w.schedule, Status: jobs.StatusSucceeded, Hosts: 1})
-	// A manual run: schedules' rules do not apply.
+	// A manual run: schedules' rules do not apply (its template's would,
+	// and this world's template has none).
 	w.finish(t, jobs.RunGroupResult{OrgID: w.org, GroupID: uuid.Must(uuid.NewV7()), Trigger: jobs.TriggerManual, Status: jobs.StatusFailed})
 	if got := w.queued(t); len(got) != 0 {
 		t.Fatalf("queued = %+v, want nothing", got)
@@ -409,6 +410,9 @@ func TestOutboxNotifiesChainedRunBeforeTheRowNamesIt(t *testing.T) {
 	}
 }
 
+// TestOutboxIgnoresChainedRunOfManualRoot: a chain started by hand reports
+// under its root template's rules (backlog 2.72), and this world's
+// template has none.
 func TestOutboxIgnoresChainedRunOfManualRoot(t *testing.T) {
 	w := newOutboxWorld(t, "outbox-chain-manual")
 	group := uuid.Must(uuid.NewV7())

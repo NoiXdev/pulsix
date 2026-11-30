@@ -88,9 +88,12 @@ func (r *Resolver) triggerPicture(ctx context.Context, orgID uuid.UUID, req Requ
 func (r *Resolver) triggerState(ctx context.Context, orgID uuid.UUID, spec TriggerSpec) (TriggerState, bool, error) {
 	s := TriggerState{
 		Kind: string(spec.Kind), Name: spec.Name, Enabled: spec.Enabled, Preset: string(spec.Preset),
-		SignatureHeader: triggers.Trigger{Preset: spec.Preset}.SignatureHeader(), TimestampHeader: spec.TimestampHeader,
+		SignatureHeader: specTrigger(spec).SignatureHeader(), TimestampHeader: spec.TimestampHeader,
 		AllowCIDRs: spec.AllowCIDRs, Mapping: spec.Mapping, OnActive: string(spec.OnActive), RateLimit: spec.RateLimit,
 		SettleSeconds: spec.SettleSeconds, MaxWaitSeconds: cloneInt(spec.MaxWaitSeconds),
+	}
+	if spec.Preset == triggers.PresetCustom {
+		s.Auth, s.SignaturePrefix = string(spec.Auth), spec.SignaturePrefix
 	}
 	if s.AllowCIDRs == nil {
 		s.AllowCIDRs = []string{}
@@ -110,4 +113,10 @@ func (r *Resolver) triggerState(ctx context.Context, orgID uuid.UUID, spec Trigg
 		s.RepoName, s.RepoURL, s.RepoBranch = repo.Name, repo.URL, repo.Branch
 	}
 	return s, true, nil
+}
+
+// specTrigger is the part of spec that decides how senders authenticate,
+// as a trigger, so the picture resolves it the way the trigger does.
+func specTrigger(spec TriggerSpec) triggers.Trigger {
+	return triggers.Trigger{Preset: spec.Preset, CustomAuth: spec.Auth, CustomSignatureHeader: spec.SignatureHeader, CustomSignaturePrefix: spec.SignaturePrefix}
 }

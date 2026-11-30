@@ -127,6 +127,50 @@ export function useSetScheduleNotifications(org: string, scheduleId: string) {
   });
 }
 
+/** RunNotifyRuleInput is a webhook trigger's or a job template's rule
+ * (backlog 2.72): a run's outcome only, no skipped. */
+export type RunNotifyRuleInput = { on: 'failure' | 'change' | 'success'; channels: string[] };
+
+/** useTriggerNotifications reads a webhook trigger's rules, which cover the
+ * runs it starts. */
+export function useTriggerNotifications(org: string, triggerId: string) {
+  return useQuery({
+    queryKey: ['trigger-notifications', org, triggerId],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/triggers/{id}/notifications', { params: { path: { org, id: triggerId } } })),
+    enabled: !!org && !!triggerId,
+  });
+}
+
+/** useSetTriggerNotifications replaces a webhook trigger's rules. */
+export function useSetTriggerNotifications(org: string, triggerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: RunNotifyRuleInput[]) =>
+      unwrap(api.PUT('/api/v1/orgs/{org}/triggers/{id}/notifications', { params: { path: { org, id: triggerId } }, body: { rules } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['trigger-notifications', org, triggerId] }),
+  });
+}
+
+/** useTemplateNotifications reads a job template's rules, which cover the
+ * runs started by hand from it. */
+export function useTemplateNotifications(org: string, templateId: string) {
+  return useQuery({
+    queryKey: ['template-notifications', org, templateId],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/job-templates/{id}/notifications', { params: { path: { org, id: templateId } } })),
+    enabled: !!org && !!templateId,
+  });
+}
+
+/** useSetTemplateNotifications replaces a job template's rules. */
+export function useSetTemplateNotifications(org: string, templateId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: RunNotifyRuleInput[]) =>
+      unwrap(api.PUT('/api/v1/orgs/{org}/job-templates/{id}/notifications', { params: { path: { org, id: templateId } }, body: { rules } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['template-notifications', org, templateId] }),
+  });
+}
+
 export function useDigest(org: string, enabled = true) {
   return useQuery({
     queryKey: ['notification-digest', org],

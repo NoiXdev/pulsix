@@ -9,7 +9,7 @@ import { type TriggerTarget, useCreateTrigger, useTestTrigger, useTriggers } fro
 import { Deliveries } from './Deliveries.tsx';
 import { SecretBox } from './SecretBox.tsx';
 import { TriggerForm } from './TriggerForm.tsx';
-import { presetLabel } from './presets.ts';
+import { authLabel, presetLabel } from './presets.ts';
 import { outcomeLabel } from './outcome.ts';
 import { useT } from '../../i18n/useT.ts';
 import { snippets } from './snippets.ts';
@@ -20,16 +20,20 @@ import { useSettleSummary } from './useSettleSummary.ts';
 import { ReviewNotice } from '../../ui/review-notice.tsx';
 import { reviewHref } from '../../ui/reviewHref.ts';
 import { useConfirm } from '../../ui/confirmContext.ts';
+import { TriggerNotifications } from './TriggerNotifications.tsx';
 
 /** TriggersDialog is the mockup's Triggers card for one job template or
  * git repository: every incoming webhook with URL, sender, allowlist,
  * mapping, rate limit and its delivery log, plus create, edit, rotate,
- * test call and the sender setup snippets. */
-export function TriggersDialog({ org, target, canWrite, canRun, onClose }: {
+ * test call and the sender setup snippets. A template-run trigger also
+ * shows its notification rules (backlog 2.72), editable with canWrite and
+ * canPickChannels (channels.read). */
+export function TriggersDialog({ org, target, canWrite, canRun, canPickChannels = false, onClose }: {
   org: string;
   target: TriggerTarget;
   canWrite: boolean;
   canRun: boolean;
+  canPickChannels?: boolean;
   onClose: () => void;
 }) {
   const t = useT();
@@ -60,7 +64,7 @@ export function TriggersDialog({ org, target, canWrite, canRun, onClose }: {
         </p>
         {secret && <SecretBox secret={secret} onDone={() => setSecret(null)} />}
         {list.map((t) => (
-          <TriggerCard key={t.id} org={org} target={target} trigger={t} canWrite={canWrite} canRun={canRun} onSecret={setSecret} />
+          <TriggerCard key={t.id} org={org} target={target} trigger={t} canWrite={canWrite} canRun={canRun} canNotify={canWrite && canPickChannels} onSecret={setSecret} />
         ))}
         {list.length === 0 && !creating && <p className="text-xs text-muted-foreground">{m.none}</p>}
         {creating ? (
@@ -77,12 +81,13 @@ export function TriggersDialog({ org, target, canWrite, canRun, onClose }: {
   );
 }
 
-function TriggerCard({ org, target, trigger: t, canWrite, canRun, onSecret }: {
+function TriggerCard({ org, target, trigger: t, canWrite, canRun, canNotify, onSecret }: {
   org: string;
   target: TriggerTarget;
   trigger: Trigger;
   canWrite: boolean;
   canRun: boolean;
+  canNotify: boolean;
   onSecret: (s: string) => void;
 }) {
   const i18n = useT();
@@ -144,7 +149,11 @@ function TriggerCard({ org, target, trigger: t, canWrite, canRun, onSecret }: {
           <Copy size={13} />
         </Button>
       </div>
-      <p className="text-xs">{m.auth(presetLabel(t.preset, m.preset), t.signature_header)}</p>
+      <p className="text-xs">
+        {t.preset === 'custom'
+          ? m.authCustom(presetLabel(t.preset, m.preset), authLabel(t.auth, m.authMode), t.signature_header, t.signature_prefix ?? '')
+          : m.auth(presetLabel(t.preset, m.preset), t.signature_header)}
+      </p>
       {t.timestamp_header && <p className="text-xs">{m.replay(t.timestamp_header)}</p>}
       <div className="flex flex-wrap gap-1 text-xs">
         <span>{m.allowedSources}</span>
@@ -191,6 +200,7 @@ function TriggerCard({ org, target, trigger: t, canWrite, canRun, onSecret }: {
           </Button>
         </div>
       )}
+      {t.kind === 'template_run' && <TriggerNotifications org={org} triggerId={t.id} canWrite={canNotify} />}
       <Deliveries org={org} id={t.id} />
       <details className="text-xs">
         <summary className="cursor-pointer">{m.senderSetup}</summary>

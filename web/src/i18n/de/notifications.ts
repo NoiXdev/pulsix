@@ -309,4 +309,20 @@ export const deNotifications: Messages['notifications'] = {
     standIn: 'Vertretung',
     onCallNow: 'Jetzt in Bereitschaft',
   },
+  /** The notify-rule editor a schedule, a webhook trigger and a job
+   * template share (backlog 2.72). */
+  ruleEditor: {
+    channelsFailed: 'Die Kanäle konnten nicht geladen werden, daher lassen sich diese Regeln derzeit nicht bearbeiten.',
+    noChannels: 'Noch keine Kanäle – Admins legen sie unter Einstellungen → Benachrichtigungen an.',
+    channel: 'Kanal',
+    save: 'Benachrichtigungen speichern',
+    saved: 'Benachrichtigungen gespeichert',
+    saveFailed: 'Die Benachrichtigungen konnten nicht gespeichert werden',
+    category: {
+      failure: 'bei Fehler',
+      change: 'bei Änderung',
+      success: 'bei Erfolg',
+      skipped: 'übersprungen / verpasst',
+    },
+  },
 };

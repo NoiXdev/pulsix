@@ -16,6 +16,20 @@
 # (main), so tags cut before it existed can be backfilled. A published asset
 # is never replaced: identical bytes are skipped, different bytes fail the run.
 #
+# Signed macOS agents (backlog 3.48): since then the release signs and
+# notarizes the darwin agents once, before the image is built, and the
+# image embeds that signed file. A signature cannot be rebuilt, so this
+# workflow takes the same file from the release run's darwin-agents-signed
+# artifact and swaps it in with scripts/agent-prebuilt.sh, which requires
+# the complete darwin set, made for this tag, and has machosigcheck prove
+# each file is exactly the binary built here plus an embedded Developer ID
+# signature of the NoiXdev team (a live run also refuses unsigned files);
+# the byte-identity proof against the image below then covers the signed
+# files too. A backfill of
+# such a release needs that run's id (prebuilt_run_id; the artifact is kept
+# 90 days). Without it the darwin binaries built here are unsigned, differ
+# from the image's, and the proof fails before anything is attached.
+#
 # Recovery from "already on release ... with different bytes": when the
 # published asset is the broken one (a bad build, or an upload cut off
 # half-way), remove it with `gh release delete-asset <tag> <name>` and run
@@ -45,12 +59,20 @@ on:
         description: "Commit to build on a dry run, when no tag exists yet"
         type: string
         default: ""
+      prebuilt_artifact:
+        description: "Artifact of this run holding the signed macOS agents the image embeds"
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       tag:
         description: "Tag of an existing release to attach the agent binaries to"
         type: string
         required: true
+      prebuilt_run_id:
+        description: "Id of the release run that signed this tag's macOS agents; empty for releases before signing"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -60,13 +82,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Upload only; no environment and no registry secrets are involved.
+    # actions: read lets a backfill download another run's artifact.
     permissions:
       contents: write
+      actions: read
     steps:
       - name: The tag must be a release tag, and on a backfill its release must exist
         env:
           TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
+          PREBUILT_RUN_ID: ${{ inputs.prebuilt_run_id }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -74,6 +99,10 @@ jobs:
           # line is valid. The value stays out of the annotation command.
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
             echo "::error::the tag is not a release tag" >&2
+            exit 1
+          fi
+          if [ -n "$PREBUILT_RUN_ID" ] && ! [[ "$PREBUILT_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::prebuilt_run_id is not a run id" >&2
             exit 1
           fi
           # Only a dry run has no release (the release job creates none).
@@ -150,6 +179,43 @@ jobs:
           GOFLAGS: -buildvcs=false
         run: scripts/agent-binaries.sh "$TAG"
 
+      # The signed macOS agents the image embeds (see the header). Outside
+      # the checkout, so they cannot dirty the tree the binaries came from.
+      - name: Download the signed macOS agents
+        if: ${{ inputs.prebuilt_artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.prebuilt_artifact }}
+          path: ${{ runner.temp }}/prebuilt
+
+      - name: Download the signed macOS agents of the release run
+        if: ${{ inputs.prebuilt_run_id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: darwin-agents-signed
+          path: ${{ runner.temp }}/prebuilt
+          run-id: ${{ inputs.prebuilt_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The tag's own copy, the one its image build ran, with the same
+      # Mach-O check built from the tag: each signed file must be exactly
+      # the binary built here plus a valid-looking Developer ID signature.
+      # Outside a dry run every darwin binary must be signed.
+      - name: Embed the signed macOS agents
+        if: ${{ inputs.prebuilt_artifact != '' || inputs.prebuilt_run_id != '' }}
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/machosigcheck" ./internal/agentdist/cmd/machosigcheck
+          require=""
+          if [ "$DRY_RUN" != "true" ]; then
+            require="--require-signed"
+          fi
+          # shellcheck disable=SC2086 # empty or one flag
+          sh scripts/agent-prebuilt.sh $require --checker "$RUNNER_TEMP/machosigcheck" --tag "$TAG" \
+            "$RUNNER_TEMP/prebuilt" internal/agentdist/dist
+
       # Proves the binaries were built the way the manager image builds its
       # own: no VCS stamp, -trimpath, static, and the Go the Dockerfile
       # names. With -trimpath Go leaves -ldflags out of the build info, so
@@ -205,7 +271,8 @@ jobs:
       # The docs promise these assets are identical to what the manager
       # serves, so prove it against the published image before anything is
       # attached: embed.FS stores files raw, so every binary and checksum
-      # must occur byte for byte inside the manager binary. The image name
+      # must occur byte for byte inside the manager binary, the signed macOS
+      # agents included. The image name
       # is fixed (vars.DOCKERHUB_IMAGE, see release.yml) and public, so no
       # secret is needed; the shared release workflow tags images without
       # the leading "v". Each platform's image cross-compiles the same dist

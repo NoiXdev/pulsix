@@ -37,6 +37,8 @@ func Cases() []Case {
 	return []Case{
 		{"run_failed", RunFailed()},
 		{"run_succeeded", RunSucceeded()},
+		{"run_webhook", RunOfATrigger()},
+		{"run_manual", ManualRun()},
 		{"schedule_skipped", ScheduleSkipped()},
 		{"digest", Digest()},
 		{"alerts_mixed", AlertsMixed()},
@@ -72,6 +74,28 @@ func RunSucceeded() notify.Event {
 	ev.FollowUpOf = nil
 	ev.Categories = []notify.Category{notify.CategorySuccess, notify.CategoryChange}
 	ev.Run = &notify.RunSummary{ID: ID(5), Result: "succeeded", Hosts: 3, HostsOK: 3, HostsChanged: 1, DurationSeconds: 61}
+	return ev
+}
+
+// RunOfATrigger is a failed run a webhook trigger started (backlog 2.72):
+// no schedule, the trigger instead.
+func RunOfATrigger() notify.Event {
+	ev := RunFailed()
+	ev.Schedule, ev.FollowUpOf = nil, nil
+	ev.Trigger = &notify.NamedRef{ID: ID(7), Name: "deploy on push"}
+	run := *ev.Run
+	run.Trigger, run.HostsExcluded = "webhook", 0
+	ev.Run = &run
+	return ev
+}
+
+// ManualRun is a run started by hand that succeeded (backlog 2.72): no
+// schedule and no trigger, so the template names it.
+func ManualRun() notify.Event {
+	ev := RunSucceeded()
+	ev.Schedule = nil
+	ev.Categories = []notify.Category{notify.CategorySuccess}
+	ev.Run = &notify.RunSummary{ID: ID(5), Result: "succeeded", Hosts: 3, HostsOK: 3, DurationSeconds: 61, Trigger: "manual"}
 	return ev
 }
 

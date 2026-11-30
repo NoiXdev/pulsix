@@ -284,7 +284,14 @@ function VariablesBody({ org, template, data, role, onReload, embedded }: BodyPr
         />
       )}
       {webhooks && (
-        <TriggersDialog org={org} target={target} canWrite={canWrite} canRun={may(role, 'jobs.run')} onClose={() => setWebhooks(false)} />
+        <TriggersDialog
+          org={org}
+          target={target}
+          canWrite={canWrite}
+          canRun={may(role, 'jobs.run')}
+          canPickChannels={may(role, 'channels.read')}
+          onClose={() => setWebhooks(false)}
+        />
       )}
     </div>
   );

@@ -23,9 +23,10 @@ type triggerDTO struct {
 	RepoID          string            `json:"repo_id,omitempty"`
 	Name            string            `json:"name"`
 	Enabled         bool              `json:"enabled"`
-	Preset          string            `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer"`
+	Preset          string            `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer,custom"`
 	Auth            string            `json:"auth" enum:"hmac,token"`
 	SignatureHeader string            `json:"signature_header"`
+	SignaturePrefix string            `json:"signature_prefix,omitempty" doc:"The text the signature header's value starts with (compared case-insensitively), such as sha256= or Bearer; absent when there is none"`
 	TimestampHeader string            `json:"timestamp_header,omitempty"`
 	AllowCIDRs      []string          `json:"allow_cidrs"`
 	Mapping         triggerMappingDTO `json:"mapping"`
@@ -74,8 +75,11 @@ type TriggerBody struct {
 	RepoID          string             `json:"repo_id,omitempty"`
 	Name            string             `json:"name" minLength:"1" maxLength:"100"`
 	Enabled         *bool              `json:"enabled,omitempty" doc:"default true"`
-	Preset          string             `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer"`
-	TimestampHeader string             `json:"timestamp_header,omitempty" maxLength:"64"`
+	Preset          string             `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer,custom"`
+	Auth            string             `json:"auth,omitempty" enum:"hmac,token" doc:"custom preset only (required there): hmac (lowercase hex HMAC-SHA256 of the body, or of \"<timestamp>.<body>\" with a timestamp header) or token (the value is the secret)"`
+	SignatureHeader string             `json:"signature_header,omitempty" maxLength:"64" doc:"custom preset only (required there): the header the signature or token travels in"`
+	SignaturePrefix string             `json:"signature_prefix,omitempty" maxLength:"32" doc:"custom preset only: the text before the value, such as sha256= or Bearer (printable ASCII, compared case-insensitively)"`
+	TimestampHeader string             `json:"timestamp_header,omitempty" maxLength:"64" doc:"pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body (5 minute replay window)"`
 	AllowCIDRs      []string           `json:"allow_cidrs,omitempty" maxItems:"50"`
 	Mapping         *triggerMappingDTO `json:"mapping,omitempty"`
 	OnActive        string             `json:"on_active,omitempty" enum:"queue,skip"`
@@ -87,7 +91,7 @@ type TriggerBody struct {
 func toTriggerDTO(t triggers.Trigger, url string) triggerDTO {
 	dto := triggerDTO{
 		ID: t.ID.String(), Kind: string(t.Kind), Name: t.Name, Enabled: t.Enabled, Preset: string(t.Preset),
-		Auth: string(t.Auth()), SignatureHeader: t.SignatureHeader(), TimestampHeader: t.TimestampHeader,
+		Auth: string(t.Auth()), SignatureHeader: t.SignatureHeader(), SignaturePrefix: t.SignaturePrefix(), TimestampHeader: t.TimestampHeader,
 		AllowCIDRs: make([]string, len(t.AllowCIDRs)), Mapping: triggerMappingDTO{ExtraVars: t.Mapping.ExtraVars, Limit: t.Mapping.Limit},
 		OnActive: string(t.OnActive), RateLimit: rateLimitDTO{Count: t.RateLimit.Count, Per: t.RateLimit.Per},
 		URL: url, Revision: t.Revision, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, DisabledReason: t.DisabledReason,
@@ -127,6 +131,7 @@ func triggerInput(b TriggerBody) (triggers.Input, error) {
 	in := triggers.Input{
 		Kind: triggers.Kind(b.Kind), Name: b.Name, Enabled: b.Enabled == nil || *b.Enabled, Preset: triggers.Preset(b.Preset),
 		TimestampHeader: b.TimestampHeader, AllowCIDRs: b.AllowCIDRs, OnActive: triggers.OnActive(b.OnActive),
+		CustomAuth: triggers.Auth(b.Auth), CustomSignatureHeader: b.SignatureHeader, CustomSignaturePrefix: b.SignaturePrefix,
 	}
 	in.SettleSeconds, in.MaxWaitSeconds = triggers.ChangeSettle(0, nil, b.SettleSeconds, b.MaxWaitSeconds)
 	var err error

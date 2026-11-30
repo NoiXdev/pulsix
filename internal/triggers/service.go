@@ -420,21 +420,8 @@ func (s *Service) build(ctx context.Context, orgID, id uuid.UUID, in Input) (Tri
 	if err != nil {
 		return Trigger{}, err
 	}
-	if _, ok := preset(in.Preset); !ok {
-		return Trigger{}, fmt.Errorf("%w: preset must be pulsix, github, gitea, gitlab or bearer", ErrInvalidInput)
-	}
-	if in.TimestampHeader != "" {
-		if !headerNameRE.MatchString(in.TimestampHeader) {
-			return Trigger{}, fmt.Errorf("%w: timestamp header must be a header name", ErrInvalidInput)
-		}
-		// Only the pulsix preset can use a timestamp header: GitHub and
-		// Gitea never sign "<timestamp>.<body>" (their real senders would
-		// fail every genuine delivery), and GitLab's and bearer's token
-		// does not bind a timestamp at all, so the replay window would add
-		// nothing (Task 9 review, Minor 3).
-		if in.Preset != PresetPulsix {
-			return Trigger{}, fmt.Errorf("%w: a timestamp header is only supported for the pulsix preset", ErrInvalidInput)
-		}
+	if in, err = checkSender(in); err != nil {
+		return Trigger{}, err
 	}
 	cidrs, err := parseCIDRs(in.AllowCIDRs)
 	if err != nil {
@@ -494,6 +481,7 @@ func (s *Service) build(ctx context.Context, orgID, id uuid.UUID, in Input) (Tri
 	return Trigger{
 		ID: id, OrgID: orgID, Kind: in.Kind, TemplateID: in.TemplateID, RepoID: in.RepoID, Name: name,
 		Enabled: in.Enabled, Preset: in.Preset, TimestampHeader: in.TimestampHeader, AllowCIDRs: cidrs,
+		CustomAuth: in.CustomAuth, CustomSignatureHeader: in.CustomSignatureHeader, CustomSignaturePrefix: in.CustomSignaturePrefix,
 		Mapping: in.Mapping, OnActive: onActive, RateLimit: rl,
 		SettleSeconds: in.SettleSeconds, MaxWaitSeconds: in.MaxWaitSeconds,
 	}, nil

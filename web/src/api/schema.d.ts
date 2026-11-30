@@ -2235,6 +2235,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/job-templates/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org job templates by ID notifications */
+        get: operations["get-api-v1-orgs-by-org-job-templates-by-id-notifications"];
+        /** Put API v1 orgs by org job templates by ID notifications */
+        put: operations["setTemplateNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/job-templates/{id}/run": {
         parameters: {
             query?: never;
@@ -3779,6 +3797,24 @@ export interface paths {
         put?: never;
         /** Post API v1 orgs by org triggers by ID disable */
         post: operations["disableTrigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/triggers/{id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org triggers by ID notifications */
+        get: operations["get-api-v1-orgs-by-org-triggers-by-id-notifications"];
+        /** Put API v1 orgs by org triggers by ID notifications */
+        put: operations["setTriggerNotifications"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9125,6 +9161,35 @@ export interface components {
             readonly $schema?: string;
             rule: components["schemas"]["RuleDTO"];
         };
+        RunNotifyRuleBody: {
+            /** @description Channel ids */
+            channels: string[] | null;
+            /** @enum {string} */
+            on: "failure" | "change" | "success";
+        };
+        RunNotifyRuleDTO: {
+            channels: components["schemas"]["NotifyRuleChannelDTO"][] | null;
+            /** @enum {string} */
+            on: "failure" | "change" | "success";
+        };
+        RunNotifyRulesBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunNotifyRulesBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["RunNotifyRuleBody"][] | null;
+        };
+        RunNotifyRulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RunNotifyRulesOutputBody.json
+             */
+            readonly $schema?: string;
+            rules: components["schemas"]["RunNotifyRuleDTO"][] | null;
+        };
         RunRequestApproveOutputBody: {
             /**
              * Format: uri
@@ -10076,6 +10141,11 @@ export interface components {
              */
             readonly $schema?: string;
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only (required there): hmac (lowercase hex HMAC-SHA256 of the body, or of "<timestamp>.<body>" with a timestamp header) or token (the value is the secret)
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description default true */
             enabled?: boolean;
             /** @enum {string} */
@@ -10090,7 +10160,7 @@ export interface components {
             /** @enum {string} */
             on_active?: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             repo_id?: string;
             /**
@@ -10098,7 +10168,12 @@ export interface components {
              * @description 0 (off) or 5-3600 seconds to wait for a quiet moment before one run starts for the deliveries collected meanwhile; left out on an update keeps it
              */
             settle_seconds?: number;
+            /** @description custom preset only (required there): the header the signature or token travels in */
+            signature_header?: string;
+            /** @description custom preset only: the text before the value, such as sha256= or Bearer (printable ASCII, compared case-insensitively) */
+            signature_prefix?: string;
             template_id?: string;
+            /** @description pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body (5 minute replay window) */
             timestamp_header?: string;
         };
         TriggerDTO: {
@@ -10126,7 +10201,7 @@ export interface components {
             /** @enum {string} */
             on_active: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit: components["schemas"]["RateLimitDTO"];
             repo_id?: string;
             /** @description The newest review request of a trigger disabled for review */
@@ -10139,6 +10214,8 @@ export interface components {
              */
             settle_seconds: number;
             signature_header: string;
+            /** @description The text the signature header's value starts with (compared case-insensitively), such as sha256= or Bearer; absent when there is none */
+            signature_prefix?: string;
             template_id?: string;
             timestamp_header?: string;
             /** Format: date-time */
@@ -10216,6 +10293,11 @@ export interface components {
             readonly $schema?: string;
             /** @description Addresses senders may call from; empty allows any */
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only (required there): hmac or token
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description default true: the trigger takes calls once a person approves the request */
             enabled?: boolean;
             /**
@@ -10236,7 +10318,7 @@ export interface components {
             /** @enum {string} */
             on_active?: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             /** @description Why the trigger is needed, shown to the person who approves it. The trigger's secret is drawn when a person approves the request and shown to that person only; it never appears here */
             reason: string;
@@ -10247,8 +10329,13 @@ export interface components {
              * @description 0 (off, default) or 5-3600 seconds to wait for a quiet moment: calls meanwhile are collected into one run with the last call's values
              */
             settle_seconds?: number;
+            /** @description custom preset only (required there): the header the signature or token travels in */
+            signature_header?: string;
+            /** @description custom preset only: the text before the value, such as sha256= */
+            signature_prefix?: string;
             /** @description The job template a template_run trigger runs */
             template_id?: string;
+            /** @description pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body */
             timestamp_header?: string;
         };
         TriggerRotateRequestBody: {
@@ -10296,6 +10383,11 @@ export interface components {
         TriggerState: {
             /** @description The addresses senders may call from; empty allows any */
             allow_cidrs: string[] | null;
+            /**
+             * @description custom preset: hmac (signature over the body, or over "<timestamp>.<body>" with a timestamp header) or token
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             enabled: boolean;
             /** @enum {string} */
             kind: "template_run" | "repo_sync";
@@ -10310,7 +10402,7 @@ export interface components {
             /** @enum {string} */
             on_active: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit: components["schemas"]["RateLimit"];
             repo_branch?: string;
             repo_id?: string;
@@ -10325,6 +10417,8 @@ export interface components {
             settle_seconds?: number;
             /** @description The header senders put the signature or token in */
             signature_header: string;
+            /** @description custom preset: the text before the signature or token */
+            signature_prefix?: string;
             template_id?: string;
             template_name?: string;
             timestamp_header?: string;
@@ -10365,6 +10459,11 @@ export interface components {
             readonly $schema?: string;
             /** @description The complete new list (an empty list allows any address); left out keeps it */
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description Left out, the trigger stays as enabled or disabled as it is when the request is approved */
             enabled?: boolean;
             /**
@@ -10382,8 +10481,11 @@ export interface components {
             name?: string;
             /** @enum {string} */
             on_active?: "queue" | "skip";
-            /** @enum {string} */
-            preset?: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            /**
+             * @description A move to a fixed preset drops the custom settings this body leaves out; a move to a preset (or custom auth) that takes no timestamp header drops the timestamp header unless this body sets one
+             * @enum {string}
+             */
+            preset?: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             /** @description Why the change is needed, shown to the person who approves it */
             reason: string;
@@ -10392,7 +10494,11 @@ export interface components {
              * @description 0 (off) or 5-3600 seconds to wait for a quiet moment; left out keeps it
              */
             settle_seconds?: number;
-            /** @description An empty text removes it */
+            /** @description custom preset only */
+            signature_header?: string;
+            /** @description custom preset only; an empty text removes it */
+            signature_prefix?: string;
+            /** @description pulsix preset, or custom preset with hmac; an empty text removes it */
             timestamp_header?: string;
         };
         UnlockBody: {
@@ -16695,6 +16801,74 @@ export interface operations {
             };
         };
     };
+    "get-api-v1-orgs-by-org-job-templates-by-id-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTemplateNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNotifyRulesBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     runJobTemplate: {
         parameters: {
             query?: never;
@@ -21147,6 +21321,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriggerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-triggers-by-id-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setTriggerNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNotifyRulesBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
                 };
             };
             /** @description Error */

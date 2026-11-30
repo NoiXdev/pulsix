@@ -29,8 +29,11 @@ type TriggerRequestBody struct {
 	RepoID          string             `json:"repo_id,omitempty" doc:"The repository a repo_sync trigger syncs"`
 	Name            string             `json:"name" minLength:"1" maxLength:"100"`
 	Enabled         *bool              `json:"enabled,omitempty" doc:"default true: the trigger takes calls once a person approves the request"`
-	Preset          string             `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer"`
-	TimestampHeader string             `json:"timestamp_header,omitempty" maxLength:"64"`
+	Preset          string             `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer,custom"`
+	Auth            string             `json:"auth,omitempty" enum:"hmac,token" doc:"custom preset only (required there): hmac or token"`
+	SignatureHeader string             `json:"signature_header,omitempty" maxLength:"64" doc:"custom preset only (required there): the header the signature or token travels in"`
+	SignaturePrefix string             `json:"signature_prefix,omitempty" maxLength:"32" doc:"custom preset only: the text before the value, such as sha256="`
+	TimestampHeader string             `json:"timestamp_header,omitempty" maxLength:"64" doc:"pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body"`
 	AllowCIDRs      []string           `json:"allow_cidrs,omitempty" maxItems:"50" doc:"Addresses senders may call from; empty allows any"`
 	Mapping         *triggerMappingDTO `json:"mapping,omitempty" doc:"Payload JSONPaths onto extra vars (never a secret field or a name Ansible or Pulsix acts on) and the limit; a run receives the values as untrusted text"`
 	OnActive        string             `json:"on_active,omitempty" enum:"queue,skip"`
@@ -47,8 +50,11 @@ type TriggerRequestBody struct {
 type TriggerUpdateRequestBody struct {
 	Name            *string            `json:"name,omitempty" minLength:"1" maxLength:"100"`
 	Enabled         *bool              `json:"enabled,omitempty" doc:"Left out, the trigger stays as enabled or disabled as it is when the request is approved"`
-	Preset          *string            `json:"preset,omitempty" enum:"pulsix,github,gitea,gitlab,bearer"`
-	TimestampHeader *string            `json:"timestamp_header,omitempty" maxLength:"64" doc:"An empty text removes it"`
+	Preset          *string            `json:"preset,omitempty" enum:"pulsix,github,gitea,gitlab,bearer,custom" doc:"A move to a fixed preset drops the custom settings this body leaves out; a move to a preset (or custom auth) that takes no timestamp header drops the timestamp header unless this body sets one"`
+	Auth            *string            `json:"auth,omitempty" enum:"hmac,token" doc:"custom preset only"`
+	SignatureHeader *string            `json:"signature_header,omitempty" maxLength:"64" doc:"custom preset only"`
+	SignaturePrefix *string            `json:"signature_prefix,omitempty" maxLength:"32" doc:"custom preset only; an empty text removes it"`
+	TimestampHeader *string            `json:"timestamp_header,omitempty" maxLength:"64" doc:"pulsix preset, or custom preset with hmac; an empty text removes it"`
 	AllowCIDRs      []string           `json:"allow_cidrs,omitempty" maxItems:"50" doc:"The complete new list (an empty list allows any address); left out keeps it"`
 	Mapping         *triggerMappingDTO `json:"mapping,omitempty" doc:"The complete new mapping; left out keeps it"`
 	OnActive        *string            `json:"on_active,omitempty" enum:"queue,skip"`
@@ -67,6 +73,7 @@ type triggerRotateRequestBody struct {
 func (b TriggerRequestBody) input() (runrequests.CreateInput, error) {
 	in, err := triggerInput(TriggerBody{
 		Kind: b.Kind, TemplateID: b.TemplateID, RepoID: b.RepoID, Name: b.Name, Enabled: b.Enabled, Preset: b.Preset,
+		Auth: b.Auth, SignatureHeader: b.SignatureHeader, SignaturePrefix: b.SignaturePrefix,
 		TimestampHeader: b.TimestampHeader, AllowCIDRs: b.AllowCIDRs, Mapping: b.Mapping, OnActive: b.OnActive, RateLimit: b.RateLimit,
 		SettleSeconds: b.SettleSeconds, MaxWaitSeconds: b.MaxWaitSeconds,
 	})
@@ -75,6 +82,7 @@ func (b TriggerRequestBody) input() (runrequests.CreateInput, error) {
 	}
 	spec := &runrequests.TriggerSpec{
 		Kind: in.Kind, TemplateID: in.TemplateID, RepoID: in.RepoID, Name: in.Name, Enabled: in.Enabled, Preset: in.Preset,
+		Auth: in.CustomAuth, SignatureHeader: in.CustomSignatureHeader, SignaturePrefix: in.CustomSignaturePrefix,
 		TimestampHeader: in.TimestampHeader, AllowCIDRs: in.AllowCIDRs, Mapping: in.Mapping, OnActive: in.OnActive, RateLimit: in.RateLimit,
 		SettleSeconds: in.SettleSeconds, MaxWaitSeconds: in.MaxWaitSeconds,
 	}
@@ -84,7 +92,12 @@ func (b TriggerRequestBody) input() (runrequests.CreateInput, error) {
 
 func (b TriggerUpdateRequestBody) input(id uuid.UUID) runrequests.CreateInput {
 	patch := &runrequests.TriggerPatch{Name: b.Name, Enabled: b.Enabled, TimestampHeader: b.TimestampHeader,
+		SignatureHeader: b.SignatureHeader, SignaturePrefix: b.SignaturePrefix,
 		SettleSeconds: b.SettleSeconds, MaxWaitSeconds: b.MaxWaitSeconds}
+	if b.Auth != nil {
+		a := triggers.Auth(*b.Auth)
+		patch.Auth = &a
+	}
 	if b.Preset != nil {
 		p := triggers.Preset(*b.Preset)
 		patch.Preset = &p

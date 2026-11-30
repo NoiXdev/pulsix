@@ -31,6 +31,17 @@ function renderDialog(canWrite = true) {
 }
 
 describe('TriggersDialog', () => {
+  it("shows a template-run trigger's notification rules (backlog 2.72)", async () => {
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger()] },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': { deliveries: [] },
+      'GET /api/v1/orgs/acme/triggers/tr1/notifications': { rules: [{ on: 'failure', channels: [{ id: 'c1', name: 'ops hook', kind: 'webhook' }] }] },
+    });
+    renderDialog(false);
+    const section = await screen.findByRole('region', { name: "Notifications for this trigger's runs" });
+    expect(await within(section).findByText('→ ops hook')).toBeInTheDocument();
+  });
+
   it('shows URL, auth, allowlist, mapping and rate limit', async () => {
     mockApi({ 'GET /api/v1/orgs/acme/triggers': { triggers: [trigger()] }, 'GET /api/v1/orgs/acme/triggers/tr1/deliveries': { deliveries: [] } });
     renderDialog();

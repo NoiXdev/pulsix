@@ -120,6 +120,10 @@ jobs:
           go test -count=1 ./internal/agentdist/...
           # The release workflow attaches these to the release with this script; it only runs on a tag, so its fake-gh test runs here.
           scripts/release-agent-assets-test.sh
+          # Signing and notarizing the macOS agents (backlog 3.48) needs a Mac and Apple credentials; its fake-tool test runs here.
+          scripts/macos-sign-agents-test.sh
+          # The image build and release-agents.yml swap the signed macOS agents in with this script.
+          scripts/agent-prebuilt-test.sh
           # The assistant connect script (personal tokens per organization, --org) against a fake claude and curl.
           scripts/assistant-mcp-test.sh
 
@@ -210,8 +214,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with: { go-version: "1.27.3" }
+      # internal/agentdist/machosig too: its test signing real Go builds
+      # with the real codesign runs only on a Mac (backlog 3.48).
       - name: Agent unit tests
-        run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/...
+        run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/... ./internal/agentdist/machosig/...
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0

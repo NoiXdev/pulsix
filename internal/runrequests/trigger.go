@@ -24,12 +24,18 @@ const (
 // exactly what the approval stores. It never holds a secret: a trigger's
 // secret is drawn at the approval and shown to the approving person only.
 type TriggerSpec struct {
-	Kind            triggers.Kind      `json:"kind"`
-	TemplateID      *uuid.UUID         `json:"template_id,omitempty"`
-	RepoID          *uuid.UUID         `json:"repo_id,omitempty"`
-	Name            string             `json:"name"`
-	Enabled         bool               `json:"enabled"`
-	Preset          triggers.Preset    `json:"preset"`
+	Kind       triggers.Kind   `json:"kind"`
+	TemplateID *uuid.UUID      `json:"template_id,omitempty"`
+	RepoID     *uuid.UUID      `json:"repo_id,omitempty"`
+	Name       string          `json:"name"`
+	Enabled    bool            `json:"enabled"`
+	Preset     triggers.Preset `json:"preset"`
+	// Auth, SignatureHeader and SignaturePrefix are the custom preset's
+	// settings (backlog 2.151), empty and left out of the JSON for a fixed
+	// preset, so a request stored before they existed reads as it did.
+	Auth            triggers.Auth      `json:"auth,omitempty"`
+	SignatureHeader string             `json:"signature_header,omitempty"`
+	SignaturePrefix string             `json:"signature_prefix,omitempty"`
 	TimestampHeader string             `json:"timestamp_header,omitempty"`
 	AllowCIDRs      []string           `json:"allow_cidrs"`
 	Mapping         triggers.Mapping   `json:"mapping"`
@@ -47,11 +53,17 @@ type TriggerSpec struct {
 // when given (an empty list included), is the complete new list; Mapping,
 // when given, the complete new mapping. SettleSeconds and MaxWaitSeconds
 // change as triggers.ChangeSettle does (a MaxWaitSeconds of 0 is the
-// default, turning the delay off drops the maximum wait).
+// default, turning the delay off drops the maximum wait). Auth,
+// SignatureHeader and SignaturePrefix are the custom preset's settings; a
+// patch that moves the trigger to a fixed preset drops those it leaves
+// out.
 type TriggerPatch struct {
 	Name            *string
 	Enabled         *bool
 	Preset          *triggers.Preset
+	Auth            *triggers.Auth
+	SignatureHeader *string
+	SignaturePrefix *string
 	TimestampHeader *string
 	AllowCIDRs      *[]string
 	Mapping         *triggers.Mapping
@@ -110,17 +122,22 @@ type PictureTrigger struct {
 // id and name (a repository also by URL and branch, which decide what its
 // sync fetches), never the secret.
 type TriggerState struct {
-	Kind            string             `json:"kind" enum:"template_run,repo_sync"`
-	TemplateID      string             `json:"template_id,omitempty"`
-	TemplateName    string             `json:"template_name,omitempty"`
-	RepoID          string             `json:"repo_id,omitempty"`
-	RepoName        string             `json:"repo_name,omitempty"`
-	RepoURL         string             `json:"repo_url,omitempty"`
-	RepoBranch      string             `json:"repo_branch,omitempty"`
-	Name            string             `json:"name"`
-	Enabled         bool               `json:"enabled"`
-	Preset          string             `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer"`
-	SignatureHeader string             `json:"signature_header" doc:"The header senders put the signature or token in"`
+	Kind            string `json:"kind" enum:"template_run,repo_sync"`
+	TemplateID      string `json:"template_id,omitempty"`
+	TemplateName    string `json:"template_name,omitempty"`
+	RepoID          string `json:"repo_id,omitempty"`
+	RepoName        string `json:"repo_name,omitempty"`
+	RepoURL         string `json:"repo_url,omitempty"`
+	RepoBranch      string `json:"repo_branch,omitempty"`
+	Name            string `json:"name"`
+	Enabled         bool   `json:"enabled"`
+	Preset          string `json:"preset" enum:"pulsix,github,gitea,gitlab,bearer,custom"`
+	SignatureHeader string `json:"signature_header" doc:"The header senders put the signature or token in"`
+	// Auth and SignaturePrefix are shown for the custom preset only, so the
+	// canonical JSON (and fingerprint) of a fixed preset's state is
+	// unchanged (backlog 2.151).
+	Auth            string             `json:"auth,omitempty" enum:"hmac,token" doc:"custom preset: hmac (signature over the body, or over \"<timestamp>.<body>\" with a timestamp header) or token"`
+	SignaturePrefix string             `json:"signature_prefix,omitempty" doc:"custom preset: the text before the signature or token"`
 	TimestampHeader string             `json:"timestamp_header,omitempty"`
 	AllowCIDRs      []string           `json:"allow_cidrs" doc:"The addresses senders may call from; empty allows any"`
 	Mapping         triggers.Mapping   `json:"mapping" doc:"Payload JSONPaths mapped onto extra vars and the limit; a run receives the values as untrusted text"`

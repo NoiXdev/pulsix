@@ -49,6 +49,9 @@ const (
 	PresetGitea  Preset = "gitea"
 	PresetGitLab Preset = "gitlab"
 	PresetBearer Preset = "bearer"
+	// PresetCustom takes its auth, signature header, prefix and timestamp
+	// header from the trigger's own settings (backlog 2.151).
+	PresetCustom Preset = "custom"
 )
 
 // presetSpec is how a preset authenticates: the header the credential
@@ -141,10 +144,15 @@ type Trigger struct {
 	Enabled            bool
 	Preset             Preset
 	TimestampHeader    string
-	AllowCIDRs         []netip.Prefix
-	Mapping            Mapping
-	OnActive           OnActive
-	RateLimit          RateLimit
+	// CustomAuth, CustomSignatureHeader and CustomSignaturePrefix are the
+	// custom preset's settings; empty for every fixed preset.
+	CustomAuth            Auth
+	CustomSignatureHeader string
+	CustomSignaturePrefix string
+	AllowCIDRs            []netip.Prefix
+	Mapping               Mapping
+	OnActive              OnActive
+	RateLimit             RateLimit
 	// SettleSeconds is the settle delay: 0 starts a run per delivery,
 	// otherwise deliveries are collected into one run that starts this
 	// long after the last of them, at the latest MaxWait after the first.
@@ -178,11 +186,14 @@ func (t Trigger) MaxWait() time.Duration {
 	return defaultMaxWaitFactor * t.Settle()
 }
 
-// Auth is the preset's authentication mode.
-func (t Trigger) Auth() Auth { spec, _ := preset(t.Preset); return spec.auth }
+// Auth is the trigger's authentication mode.
+func (t Trigger) Auth() Auth { spec, _ := t.spec(); return spec.auth }
 
 // SignatureHeader is the header the credential travels in.
-func (t Trigger) SignatureHeader() string { spec, _ := preset(t.Preset); return spec.header }
+func (t Trigger) SignatureHeader() string { spec, _ := t.spec(); return spec.header }
+
+// SignaturePrefix is the text the credential's value starts with.
+func (t Trigger) SignaturePrefix() string { spec, _ := t.spec(); return spec.prefix }
 
 // Input is what an operator submits.
 type Input struct {
@@ -193,10 +204,15 @@ type Input struct {
 	Enabled         bool
 	Preset          Preset
 	TimestampHeader string
-	AllowCIDRs      []string
-	Mapping         Mapping
-	OnActive        OnActive
-	RateLimit       RateLimit
+	// CustomAuth, CustomSignatureHeader and CustomSignaturePrefix: the
+	// custom preset only (backlog 2.151).
+	CustomAuth            Auth
+	CustomSignatureHeader string
+	CustomSignaturePrefix string
+	AllowCIDRs            []string
+	Mapping               Mapping
+	OnActive              OnActive
+	RateLimit             RateLimit
 	// SettleSeconds is 0 (off) or 5-3600; MaxWaitSeconds, only with a
 	// settle delay, is SettleSeconds-86400 or nil (ten times the delay).
 	SettleSeconds  int

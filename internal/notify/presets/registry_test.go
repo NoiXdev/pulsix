@@ -21,7 +21,9 @@ func TestRegistryMatchesTheSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check := regexp.MustCompile(`CHECK \(preset IN \(([^)]*)\)\)`)
+	// Only the channels' own constraint: job_triggers has a preset CHECK of
+	// its own (00026, 00152) that names webhook sender presets.
+	check := regexp.MustCompile(`notification_channels_preset_check\s+CHECK \(preset IN \(([^)]*)\)\)`)
 	for _, f := range files {
 		b, err := os.ReadFile("../../db/migrations/" + f.Name())
 		if err != nil {
