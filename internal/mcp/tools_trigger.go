@@ -31,8 +31,11 @@ type triggerCreateArgs struct {
 	RepoID          string             `json:"repo_id,omitempty" jsonschema:"repo_sync: the repository the trigger syncs"`
 	Name            string             `json:"name" jsonschema:"the trigger's name, unique in the organization"`
 	Enabled         *bool              `json:"enabled,omitempty" jsonschema:"whether the trigger takes calls once approved (default true)"`
-	Preset          string             `json:"preset" jsonschema:"how senders prove themselves: pulsix (HMAC), github, gitea, gitlab (token) or bearer"`
-	TimestampHeader string             `json:"timestamp_header,omitempty" jsonschema:"pulsix preset only: a header carrying the call's timestamp, signed with the body (5 minute replay window)"`
+	Preset          string             `json:"preset" jsonschema:"how senders prove themselves: pulsix (HMAC), github, gitea, gitlab (token), bearer, or custom (a sender that signs like pulsix or sends a token under its own header names: set auth, signature_header and optionally signature_prefix)"`
+	Auth            string             `json:"auth,omitempty" jsonschema:"custom preset only (required there): hmac (lowercase hex HMAC-SHA256 of the body, or of '<timestamp>.<body>' with a timestamp header) or token (the header value is the secret)"`
+	SignatureHeader string             `json:"signature_header,omitempty" jsonschema:"custom preset only (required there): the header the signature or token travels in, e.g. X-Hub-Signature-256; not Host, Cookie, Content-Type, Content-Length, Transfer-Encoding, Connection, Forwarded, X-Forwarded-* or X-Real-Ip"`
+	SignaturePrefix string             `json:"signature_prefix,omitempty" jsonschema:"custom preset only: the text before the value, e.g. sha256= or 'Bearer ' (printable ASCII, at most 32 characters, compared case-insensitively)"`
+	TimestampHeader string             `json:"timestamp_header,omitempty" jsonschema:"pulsix preset, or custom preset with auth hmac: a header carrying the call's Unix timestamp, signed with the body as '<timestamp>.<body>' (5 minute replay window)"`
 	AllowCIDRs      []string           `json:"allow_cidrs,omitempty" jsonschema:"addresses or CIDRs senders may call from (at most 50); empty allows any"`
 	Mapping         *triggerMappingArg `json:"mapping,omitempty" jsonschema:"template_run only: payload values mapped onto extra vars and the limit"`
 	OnActive        string             `json:"on_active,omitempty" jsonschema:"queue (default) or skip: what a call does while a run or sync it would start is active"`
@@ -47,8 +50,11 @@ type triggerUpdateArgs struct {
 	TriggerID       string             `json:"trigger_id" jsonschema:"the trigger to change"`
 	Name            string             `json:"name,omitempty"`
 	Enabled         *bool              `json:"enabled,omitempty" jsonschema:"false alone disables the trigger at once; true (or any other change) is a request a person approves. Left out, the trigger stays as enabled or disabled as it is when the request is approved"`
-	Preset          string             `json:"preset,omitempty" jsonschema:"pulsix, github, gitea, gitlab or bearer"`
-	TimestampHeader *string            `json:"timestamp_header,omitempty" jsonschema:"pulsix preset only; an empty text removes it"`
+	Preset          string             `json:"preset,omitempty" jsonschema:"pulsix, github, gitea, gitlab, bearer or custom; moving to any but custom drops the custom settings you leave out"`
+	Auth            string             `json:"auth,omitempty" jsonschema:"custom preset only: hmac or token"`
+	SignatureHeader string             `json:"signature_header,omitempty" jsonschema:"custom preset only: the header the signature or token travels in"`
+	SignaturePrefix *string            `json:"signature_prefix,omitempty" jsonschema:"custom preset only: the text before the value; an empty text removes it"`
+	TimestampHeader *string            `json:"timestamp_header,omitempty" jsonschema:"pulsix preset, or custom preset with auth hmac; an empty text removes it"`
 	AllowCIDRs      []string           `json:"allow_cidrs,omitempty" jsonschema:"the complete new list of addresses senders may call from; an empty list allows any"`
 	Mapping         *triggerMappingArg `json:"mapping,omitempty" jsonschema:"the complete new mapping (template_run only)"`
 	OnActive        string             `json:"on_active,omitempty" jsonschema:"queue or skip"`
@@ -63,6 +69,7 @@ type triggerUpdateArgs struct {
 // stops runs, so it needs no approval.
 func (in triggerUpdateArgs) disablesOnly() bool {
 	return in.Enabled != nil && !*in.Enabled && in.Name == "" && in.Preset == "" && in.TimestampHeader == nil &&
+		in.Auth == "" && in.SignatureHeader == "" && in.SignaturePrefix == nil &&
 		in.AllowCIDRs == nil && in.Mapping == nil && in.OnActive == "" && in.RateLimit == nil && in.SettleSeconds == nil && in.MaxWaitSeconds == nil
 }
 
@@ -70,7 +77,12 @@ func (in triggerUpdateArgs) body() map[string]any {
 	body := requestBody(in.Reason, in.ExpiresIn)
 	putIf(body, "name", in.Name)
 	putIf(body, "preset", in.Preset)
+	putIf(body, "auth", in.Auth)
+	putIf(body, "signature_header", in.SignatureHeader)
 	putIf(body, "on_active", in.OnActive)
+	if in.SignaturePrefix != nil {
+		body["signature_prefix"] = *in.SignaturePrefix
+	}
 	if in.Enabled != nil {
 		body["enabled"] = *in.Enabled
 	}
@@ -149,6 +161,9 @@ func triggerTools() []toolDef {
 				putIf(body, "template_id", in.TemplateID)
 				putIf(body, "repo_id", in.RepoID)
 				putIf(body, "timestamp_header", in.TimestampHeader)
+				putIf(body, "auth", in.Auth)
+				putIf(body, "signature_header", in.SignatureHeader)
+				putIf(body, "signature_prefix", in.SignaturePrefix)
 				putIf(body, "on_active", in.OnActive)
 				if in.Enabled != nil {
 					body["enabled"] = *in.Enabled

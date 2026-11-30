@@ -10071,6 +10071,11 @@ export interface components {
              */
             readonly $schema?: string;
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only (required there): hmac (lowercase hex HMAC-SHA256 of the body, or of "<timestamp>.<body>" with a timestamp header) or token (the value is the secret)
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description default true */
             enabled?: boolean;
             /** @enum {string} */
@@ -10085,7 +10090,7 @@ export interface components {
             /** @enum {string} */
             on_active?: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             repo_id?: string;
             /**
@@ -10093,7 +10098,12 @@ export interface components {
              * @description 0 (off) or 5-3600 seconds to wait for a quiet moment before one run starts for the deliveries collected meanwhile; left out on an update keeps it
              */
             settle_seconds?: number;
+            /** @description custom preset only (required there): the header the signature or token travels in */
+            signature_header?: string;
+            /** @description custom preset only: the text before the value, such as sha256= or Bearer (printable ASCII, compared case-insensitively) */
+            signature_prefix?: string;
             template_id?: string;
+            /** @description pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body (5 minute replay window) */
             timestamp_header?: string;
         };
         TriggerDTO: {
@@ -10121,7 +10131,7 @@ export interface components {
             /** @enum {string} */
             on_active: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit: components["schemas"]["RateLimitDTO"];
             repo_id?: string;
             /** @description The newest review request of a trigger disabled for review */
@@ -10134,6 +10144,8 @@ export interface components {
              */
             settle_seconds: number;
             signature_header: string;
+            /** @description The text the signature header's value starts with (compared case-insensitively), such as sha256= or Bearer; absent when there is none */
+            signature_prefix?: string;
             template_id?: string;
             timestamp_header?: string;
             /** Format: date-time */
@@ -10211,6 +10223,11 @@ export interface components {
             readonly $schema?: string;
             /** @description Addresses senders may call from; empty allows any */
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only (required there): hmac or token
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description default true: the trigger takes calls once a person approves the request */
             enabled?: boolean;
             /**
@@ -10231,7 +10248,7 @@ export interface components {
             /** @enum {string} */
             on_active?: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             /** @description Why the trigger is needed, shown to the person who approves it. The trigger's secret is drawn when a person approves the request and shown to that person only; it never appears here */
             reason: string;
@@ -10242,8 +10259,13 @@ export interface components {
              * @description 0 (off, default) or 5-3600 seconds to wait for a quiet moment: calls meanwhile are collected into one run with the last call's values
              */
             settle_seconds?: number;
+            /** @description custom preset only (required there): the header the signature or token travels in */
+            signature_header?: string;
+            /** @description custom preset only: the text before the value, such as sha256= */
+            signature_prefix?: string;
             /** @description The job template a template_run trigger runs */
             template_id?: string;
+            /** @description pulsix preset, or custom preset with hmac: a header carrying the call's Unix timestamp, signed with the body */
             timestamp_header?: string;
         };
         TriggerRotateRequestBody: {
@@ -10291,6 +10313,11 @@ export interface components {
         TriggerState: {
             /** @description The addresses senders may call from; empty allows any */
             allow_cidrs: string[] | null;
+            /**
+             * @description custom preset: hmac (signature over the body, or over "<timestamp>.<body>" with a timestamp header) or token
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             enabled: boolean;
             /** @enum {string} */
             kind: "template_run" | "repo_sync";
@@ -10305,7 +10332,7 @@ export interface components {
             /** @enum {string} */
             on_active: "queue" | "skip";
             /** @enum {string} */
-            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            preset: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit: components["schemas"]["RateLimit"];
             repo_branch?: string;
             repo_id?: string;
@@ -10320,6 +10347,8 @@ export interface components {
             settle_seconds?: number;
             /** @description The header senders put the signature or token in */
             signature_header: string;
+            /** @description custom preset: the text before the signature or token */
+            signature_prefix?: string;
             template_id?: string;
             template_name?: string;
             timestamp_header?: string;
@@ -10360,6 +10389,11 @@ export interface components {
             readonly $schema?: string;
             /** @description The complete new list (an empty list allows any address); left out keeps it */
             allow_cidrs?: string[] | null;
+            /**
+             * @description custom preset only
+             * @enum {string}
+             */
+            auth?: "hmac" | "token";
             /** @description Left out, the trigger stays as enabled or disabled as it is when the request is approved */
             enabled?: boolean;
             /**
@@ -10377,8 +10411,11 @@ export interface components {
             name?: string;
             /** @enum {string} */
             on_active?: "queue" | "skip";
-            /** @enum {string} */
-            preset?: "pulsix" | "github" | "gitea" | "gitlab" | "bearer";
+            /**
+             * @description A move to a fixed preset drops the custom settings this body leaves out
+             * @enum {string}
+             */
+            preset?: "pulsix" | "github" | "gitea" | "gitlab" | "bearer" | "custom";
             rate_limit?: components["schemas"]["RateLimitDTO"];
             /** @description Why the change is needed, shown to the person who approves it */
             reason: string;
@@ -10387,7 +10424,11 @@ export interface components {
              * @description 0 (off) or 5-3600 seconds to wait for a quiet moment; left out keeps it
              */
             settle_seconds?: number;
-            /** @description An empty text removes it */
+            /** @description custom preset only */
+            signature_header?: string;
+            /** @description custom preset only; an empty text removes it */
+            signature_prefix?: string;
+            /** @description pulsix preset, or custom preset with hmac; an empty text removes it */
             timestamp_header?: string;
         };
         UnlockBody: {
