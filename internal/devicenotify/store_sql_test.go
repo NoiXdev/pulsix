@@ -172,7 +172,9 @@ func TestDeviceNotifierBatches(t *testing.T) {
 	w.device(t)
 	w.tick(t)
 	got := w.deliveries(t)
-	if len(got) != 2 || got[0].kind != "devices.waiting" || got[0].ev.Devices == nil || got[0].ev.Devices.Waiting != 3 || got[0].ev.Devices.New != 2 ||
+	// The device that waited before the setting is counted in too (fix
+	// round 1, finding 7).
+	if len(got) != 2 || got[0].kind != "devices.waiting" || got[0].ev.Devices == nil || got[0].ev.Devices.Waiting != 3 || got[0].ev.Devices.New != 3 ||
 		got[0].ev.URL != "https://pulsix.example.test/o/dn-batch/agents#waiting" {
 		t.Fatalf("first announcement = %+v", got)
 	}
@@ -279,5 +281,34 @@ func TestSQLDeviceNotifyTwoManagers(t *testing.T) {
 	wg.Wait()
 	if got := w.deliveries(t); len(got) != 1 {
 		t.Fatalf("two managers announced %d times", len(got))
+	}
+}
+
+// TestDeviceNotifierAnnouncesTheBacklogOnceSetUp: devices that started
+// waiting before anyone could be told are announced once a setting that
+// reaches someone is saved (fix round 1, finding 7).
+func TestDeviceNotifierAnnouncesTheBacklogOnceSetUp(t *testing.T) {
+	w := newWorld(t, "dn-backlog")
+	w.device(t)
+	w.device(t)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 0 {
+		t.Fatalf("deliveries without a setting: %+v", got)
+	}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t)
+	got := w.deliveries(t)
+	if len(got) != 1 || got[0].ev.Devices.Waiting != 2 || got[0].ev.Devices.New != 2 {
+		t.Fatalf("backlog announcement = %+v", got)
+	}
+	// Saving a setting that reaches nobody resets nothing.
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{}); err != nil {
+		t.Fatal(err)
+	}
+	var unannounced int
+	if err := w.d.Pool().QueryRow(bg, `SELECT count(*) FROM rollout_devices WHERE org_id = $1 AND notified_at IS NULL`, w.org).Scan(&unannounced); err != nil || unannounced != 0 {
+		t.Fatalf("unannounced after an empty setting = %d, %v", unannounced, err)
 	}
 }

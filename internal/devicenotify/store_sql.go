@@ -90,6 +90,13 @@ func (s *SQLStore) PutSettings(ctx context.Context, orgID uuid.UUID, in Input) e
 				return fmt.Errorf("store device notification channel: %w", err)
 			}
 		}
+		// Devices that waited while nobody could be told are announced
+		// once someone can (fix round 1, finding 7).
+		if len(in.Channels) > 0 || in.RotationID != nil {
+			if err := q.ResetDevicesAnnounced(ctx, orgID); err != nil {
+				return fmt.Errorf("count the waiting devices anew: %w", err)
+			}
+		}
 		return nil
 	})
 }

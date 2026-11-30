@@ -65,3 +65,9 @@ WHERE org_id = @org_id;
 
 -- name: DeviceNotifyOrgNames :one
 SELECT slug, name FROM organizations WHERE id = @org_id;
+
+-- name: ResetDevicesAnnounced :exec
+-- A saved setting that reaches someone counts the devices still waiting
+-- anew, so the next pass announces the backlog (fix round 1, finding 7).
+UPDATE rollout_devices SET notified_at = NULL
+WHERE org_id = @org_id AND approved_at IS NULL AND notified_at IS NOT NULL;

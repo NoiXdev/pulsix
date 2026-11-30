@@ -218,6 +218,18 @@ func (q *Queries) MarkDevicesAnnounced(ctx context.Context, orgID uuid.UUID) err
 	return err
 }
 
+const resetDevicesAnnounced = `-- name: ResetDevicesAnnounced :exec
+UPDATE rollout_devices SET notified_at = NULL
+WHERE org_id = $1 AND approved_at IS NULL AND notified_at IS NOT NULL
+`
+
+// A saved setting that reaches someone counts the devices still waiting
+// anew, so the next pass announces the backlog (fix round 1, finding 7).
+func (q *Queries) ResetDevicesAnnounced(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetDevicesAnnounced, orgID)
+	return err
+}
+
 const updateDeviceNotifyState = `-- name: UpdateDeviceNotifyState :exec
 UPDATE device_notify_state
 SET seq = $1, first_seq = $2, open = $3, announced_at = $4
