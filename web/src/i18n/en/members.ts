@@ -81,7 +81,7 @@ export const enMembers = {
   extras: {
     title: 'Extra permissions',
     description:
-      'Permissions this member has on top of their role. They apply when the member is signed in and to their personal tokens, not to organization or assistant tokens.',
+      'Permissions this member has on top of their role. They apply when the member is signed in and to their personal tokens, unless a token is limited to a lower role. They never apply to organization or assistant tokens.',
     save: 'Save permissions',
     saved: 'Extra permissions saved',
     failed: 'failed to save extra permissions',

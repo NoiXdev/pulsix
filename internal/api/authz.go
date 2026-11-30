@@ -100,6 +100,7 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 	if err != nil {
 		return Scope{}, mapTenancyErr(ctx, err)
 	}
+	member := role
 	var areas []tenancy.Area
 	var kind auth.TokenKind
 	ts, hasToken := auth.TokenScopeFromContext(ctx)
@@ -120,7 +121,7 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 		kind = ts.Kind
 	}
 	if !tenancy.Allows(role, perm) {
-		allowed, err := extraAllows(ctx, deps, ts, hasToken, org.ID, p.UserID, perm)
+		allowed, err := extraAllows(ctx, deps, extrasApply(ts, hasToken, member, role), org.ID, p.UserID, perm)
 		if err != nil {
 			slog.ErrorContext(ctx, "authorize extra permission", "err", err)
 			return Scope{}, huma.Error500InternalServerError("internal error")
@@ -176,9 +177,10 @@ func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Per
 // where the effective role refused it (backlog 3.137a, spec 2026-11-28
 // agent rollout link, goal 1). Only a permission on the allow-list is
 // looked up, so every other refusal costs no query, and an extra opens
-// exactly the permission it names.
-func extraAllows(ctx context.Context, deps Deps, ts auth.TokenScope, hasToken bool, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
-	if !tenancy.Grantable(perm) || !extrasApply(ts, hasToken) {
+// exactly the permission it names. carries is extrasApply's answer for the
+// request's credential.
+func extraAllows(ctx context.Context, deps Deps, carries bool, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
+	if !carries || !tenancy.Grantable(perm) {
 		return false, nil
 	}
 	return deps.Tenancy.HasExtraPermission(ctx, orgID, userID, perm)
@@ -186,16 +188,18 @@ func extraAllows(ctx context.Context, deps Deps, ts auth.TokenScope, hasToken bo
 
 // extrasApply reports whether the request's credential carries the
 // member's extra permissions (owner decision 5 of the rollout spec): a
-// signed-in session and a personal API token do, whatever the personal
-// token's grant cap, since the cap narrows the role and the extras are the
-// member's own. An organization token and any assistant token, organization
-// or personal, never do; neither does a personal token of a kind this
-// release does not know.
-func extrasApply(ts auth.TokenScope, hasToken bool) bool {
+// signed-in session does, and so does a personal API token, but only while
+// its grant does not cap it below the member's own role (member; effective
+// is the role after the cap): a cap keeps narrowing, so a token capped at
+// viewer for an operator member carries no extras (ruling R12). An
+// organization token and any assistant token, organization or personal,
+// never do; neither does a personal token of a kind this release does not
+// know.
+func extrasApply(ts auth.TokenScope, hasToken bool, member, effective tenancy.Role) bool {
 	if !hasToken {
 		return true
 	}
-	return ts.Personal && ts.Kind == auth.TokenKindAPI
+	return ts.Personal && ts.Kind == auth.TokenKindAPI && tenancy.Lower(member, effective) == member
 }
 
 // requireOrgAny is requireOrg for a route that any one of perms opens: the

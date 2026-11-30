@@ -21,24 +21,33 @@ import (
 
 // TestExtrasApply pins owner decision 5 of the rollout spec: a member's
 // extra permissions ride on their signed-in session and their personal API
-// tokens, never on an organization token or any assistant token.
+// tokens, never on an organization token or any assistant token; and a
+// personal token's cap keeps narrowing (ruling R12): capped below the
+// member's own role, it carries no extras.
 func TestExtrasApply(t *testing.T) {
+	api, personal := auth.TokenScope{Kind: auth.TokenKindAPI}, auth.TokenScope{Kind: auth.TokenKindAPI, Personal: true}
 	cases := []struct {
-		name     string
-		ts       auth.TokenScope
-		hasToken bool
-		want     bool
+		name      string
+		ts        auth.TokenScope
+		hasToken  bool
+		member    tenancy.Role
+		effective tenancy.Role
+		want      bool
 	}{
-		{"session", auth.TokenScope{}, false, true},
-		{"organization api token", auth.TokenScope{Kind: auth.TokenKindAPI}, true, false},
-		{"organization assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant}, true, false},
-		{"personal api token", auth.TokenScope{Kind: auth.TokenKindAPI, Personal: true}, true, true},
-		{"personal assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, false},
-		{"personal token of unknown kind", auth.TokenScope{Kind: "future", Personal: true}, true, false},
+		{"session", auth.TokenScope{}, false, tenancy.RoleViewer, tenancy.RoleViewer, true},
+		{"organization api token", api, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"organization assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"personal api token at the member's role", personal, true, tenancy.RoleViewer, tenancy.RoleViewer, true},
+		{"personal api token capped above the role", personal, true, tenancy.RoleOperator, tenancy.RoleOperator, true},
+		{"personal api token capped below the role", personal, true, tenancy.RoleOperator, tenancy.RoleViewer, false},
+		{"personal api token of an owner capped at admin", personal, true, tenancy.RoleOwner, tenancy.RoleAdmin, false},
+		{"personal api token with an unknown cap", personal, true, tenancy.RoleViewer, tenancy.Role("bogus"), false},
+		{"personal assistant token", auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"personal token of unknown kind", auth.TokenScope{Kind: "future", Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := extrasApply(c.ts, c.hasToken); got != c.want {
+			if got := extrasApply(c.ts, c.hasToken, c.member, c.effective); got != c.want {
 				t.Fatalf("extrasApply = %v, want %v", got, c.want)
 			}
 		})
@@ -55,6 +64,9 @@ type extrasWorld struct {
 	org    tenancy.Org
 	holder uuid.UUID
 	plain  uuid.UUID
+	// operator holds devices.approve by role and as a stored extra, so a
+	// personal token capped below operator shows whether the cap narrows.
+	operator uuid.UUID
 }
 
 func newExtrasWorld(t *testing.T) extrasWorld {
@@ -82,8 +94,14 @@ func newExtrasWorld(t *testing.T) extrasWorld {
 			t.Fatal(err)
 		}
 	}
-	if _, err := ten.SetExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, tenancy.RoleOwner, w.holder, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+	w.operator = user("operator@example.test")
+	if err := st.AddMembership(ctx, org.ID, w.operator, tenancy.RoleOperator); err != nil {
 		t.Fatal(err)
+	}
+	for _, u := range []uuid.UUID{w.holder, w.operator} {
+		if _, err := ten.SetExtraPermissions(db.WithOrgScope(ctx, org.ID), org.ID, tenancy.RoleOwner, u, []tenancy.Permission{tenancy.PermDevicesApprove}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	w.tokens = auth.NewTokens(auth.NewSQLTokenStore(d), time.Now)
 	w.pts = personaltokens.NewSQLStore(d)
@@ -110,6 +128,12 @@ func (w extrasWorld) orgToken(t *testing.T, user uuid.UUID, areas ...string) str
 // organization at viewer; areas make it an assistant token.
 func (w extrasWorld) personalToken(t *testing.T, user uuid.UUID, areas ...string) string {
 	t.Helper()
+	return w.personalTokenAt(t, user, tenancy.RoleViewer, areas...)
+}
+
+// personalTokenAt is personalToken with the grant's cap.
+func (w extrasWorld) personalTokenAt(t *testing.T, user uuid.UUID, limit tenancy.Role, areas ...string) string {
+	t.Helper()
 	plain, hash, err := auth.MintPersonalSecret()
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +146,7 @@ func (w extrasWorld) personalToken(t *testing.T, user uuid.UUID, areas ...string
 	if _, err := w.pts.InsertToken(ctx, tok, hash); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.pts.InsertGrant(ctx, tok.ID, user, w.org.ID, tenancy.RoleViewer); err != nil {
+	if err := w.pts.InsertGrant(ctx, tok.ID, user, w.org.ID, limit); err != nil {
 		t.Fatal(err)
 	}
 	return plain
@@ -170,6 +194,8 @@ func TestRequireOrgExtras(t *testing.T) {
 		{"assistant org token", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false},
 		{"personal token", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder) }, tenancy.PermDevicesApprove, true},
 		{"personal token without the extra", w.plain, func(t *testing.T) string { return w.personalToken(t, w.plain) }, tenancy.PermDevicesApprove, false},
+		{"operator's personal token capped at operator", w.operator, func(t *testing.T) string { return w.personalTokenAt(t, w.operator, tenancy.RoleOperator) }, tenancy.PermDevicesApprove, true},
+		{"operator's personal token capped below the role", w.operator, func(t *testing.T) string { return w.personalToken(t, w.operator) }, tenancy.PermDevicesApprove, false},
 		{"personal assistant token", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false},
 	}
 	for _, c := range cases {

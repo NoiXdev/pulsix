@@ -74,7 +74,7 @@ export const deMembers: Messages['members'] = {
   extras: {
     title: 'Zusätzliche Berechtigungen',
     description:
-      'Berechtigungen, die dieses Mitglied zusätzlich zu seiner Rolle hat. Sie gelten, wenn das Mitglied angemeldet ist, und für seine persönlichen Tokens, nicht für Organisations- oder Assistenten-Tokens.',
+      'Berechtigungen, die dieses Mitglied zusätzlich zu seiner Rolle hat. Sie gelten, wenn das Mitglied angemeldet ist, und für seine persönlichen Tokens, außer ein Token ist auf eine niedrigere Rolle beschränkt. Für Organisations- und Assistenten-Tokens gelten sie nie.',
     save: 'Berechtigungen speichern',
     saved: 'Zusätzliche Berechtigungen gespeichert',
     failed: 'Zusätzliche Berechtigungen konnten nicht gespeichert werden',
