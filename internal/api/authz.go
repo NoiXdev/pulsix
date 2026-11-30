@@ -37,6 +37,14 @@ type Scope struct {
 	// one (tenancy.Grantable): it would refuse exactly the members the
 	// extra is for. Ask requireOrg again instead; within one request the
 	// extra's lookup is cached.
+	//
+	// That cache lives as long as the request. A long-lived request that
+	// re-checks access periodically (a stream) must bypass it, asking
+	// tenancy.Service.HasExtraPermission itself, or a revoked extra keeps
+	// it open. Nor may such a re-check copy streamAccessHeld's
+	// tenancy.Allows(role, …) pattern (job_sse.go) for a grantable
+	// permission: that pattern sees the role only and would drop the
+	// members whom an extra let in.
 	ViaExtra bool
 }
 

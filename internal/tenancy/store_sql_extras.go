@@ -18,6 +18,10 @@ const foreignKeyViolationCode = "23503"
 // ReplaceExtraPermissions makes perms userID's whole set of extra
 // permissions in orgID, in one statement, and reports what it granted and
 // revoked. ErrNotFound when userID is not a member of orgID.
+//
+// Test fixtures only; production writes go through UpdateExtraPermissions
+// (row lock, allow-list, R7, R13), which calls it inside its locked
+// transaction once Service.SetExtraPermissions' checks passed.
 func (s *SQLStore) ReplaceExtraPermissions(ctx context.Context, orgID, userID uuid.UUID, perms []Permission) (granted, revoked []Permission, err error) {
 	names := make([]string, len(perms))
 	for i, p := range perms {
