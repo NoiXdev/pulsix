@@ -31,11 +31,14 @@
 //
 // Subcommand:
 //
-//	pulsix-agent pair [<connect link>]
-//	                   hand a pulsix-agent:// link to the running agent and
-//	                   print the page to open ("open <url>"), or the reason
-//	                   it was refused ("error <code>"). The URL-handler app
-//	                   runs it as the logged-in user.
+//	pulsix-agent pair [--stdin]
+//	                   hand a pulsix-agent:// link, read from stdin with
+//	                   --stdin (never from the command line, where ps shows
+//	                   its single-use code), to the running agent and print
+//	                   the page to open ("open <url>"), or the reason it was
+//	                   refused ("error <code>"). Without --stdin it opens the
+//	                   paste form. The URL-handler app runs it as the
+//	                   logged-in user.
 //
 // Exit codes: 2 on a configuration error (the operator must act — a bad
 // config value, a missing token where none is on disk, a refused
@@ -55,6 +58,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -102,7 +106,7 @@ func run(args, env []string) int {
 // ends and map the outcome to the exit code.
 func runWithContext(ctx context.Context, args, env []string) int {
 	if len(args) > 0 && args[0] == "pair" {
-		return runPair(ctx, args[1:], os.Stdout, pairing.DefaultHandoffSocket)
+		return runPair(ctx, args[1:], os.Stdin, os.Stdout, pairing.DefaultHandoffSocket)
 	}
 	fs := flag.NewFlagSet("pulsix-agent", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -161,17 +165,28 @@ func runWithContext(ctx context.Context, args, env []string) int {
 // pairTimeout bounds the hand-off: the agent previews the link first.
 const pairTimeout = 30 * time.Second
 
-// runPair is the pair subcommand: it hands the link (none opens the paste
-// form) to the agent's socket and prints one line for the URL-handler
-// app: "open <url>" with exit 0, or "error <code>" with exit 1.
-func runPair(ctx context.Context, args []string, out io.Writer, socket string) int {
-	if len(args) > 1 {
-		_, _ = fmt.Fprintln(out, "error", pairing.CodeInvalidLink)
-		return 1
-	}
+// maxPairInput bounds the link read from stdin.
+const maxPairInput = 4 << 10
+
+// runPair is the pair subcommand: it hands the link from stdin (--stdin;
+// none opens the paste form) to the agent's socket and prints one line for
+// the URL-handler app: "open <url>" with exit 0, or "error <code>" with
+// exit 1 (2 for a wrong command line). A link on the command line is
+// refused: ps shows any local user the arguments (re-review C).
+func runPair(ctx context.Context, args []string, stdin io.Reader, out io.Writer, socket string) int {
 	link := ""
-	if len(args) == 1 {
-		link = args[0]
+	switch {
+	case len(args) == 0:
+	case len(args) == 1 && args[0] == "--stdin":
+		b, err := io.ReadAll(io.LimitReader(stdin, maxPairInput+1))
+		if err != nil || len(b) > maxPairInput {
+			_, _ = fmt.Fprintln(out, "error", pairing.CodeInvalidLink)
+			return 1
+		}
+		link = strings.TrimSpace(string(b))
+	default:
+		_, _ = fmt.Fprintln(out, "error usage")
+		return 2
 	}
 	ctx, cancel := context.WithTimeout(ctx, pairTimeout)
 	defer cancel()

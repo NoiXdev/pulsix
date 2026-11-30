@@ -44,11 +44,15 @@ final class LinkHandler: NSObject, NSApplicationDelegate {
     }
 }
 
-// runPair runs `pulsix-agent pair [link]` and returns its one output line.
+// runPair runs `pulsix-agent pair --stdin` with the link on stdin (never
+// in the arguments, which any local user's ps shows), or `pair` alone for
+// the paste form, and returns its one output line.
 func runPair(_ link: String?) -> String {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: agentPath)
-    process.arguments = link.map { ["pair", $0] } ?? ["pair"]
+    process.arguments = link == nil ? ["pair"] : ["pair", "--stdin"]
+    let input = Pipe()
+    process.standardInput = input
     let out = Pipe()
     process.standardOutput = out
     process.standardError = FileHandle.nullDevice
@@ -57,6 +61,10 @@ func runPair(_ link: String?) -> String {
     } catch {
         return "error unavailable"
     }
+    if let link = link {
+        input.fileHandleForWriting.write(Data(link.utf8))
+    }
+    try? input.fileHandleForWriting.close()
     let data = out.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
     let text = String(decoding: data.prefix(4096), as: UTF8.self)
