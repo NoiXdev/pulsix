@@ -70,3 +70,7 @@
 - **Finding 9:** `TestRolloutHandlersOnePublicDoor`, `TestMainListenerServesNoRolloutWithItsOwnListener`, `TestRolloutLimiterHonoursOnlyTrustedProxies`, `TestSQLExchangeRefusesALiveCodeOfADeadLink`, `TestSQLApproveReplacesTheResolveGeneration`.
 - **R27 (finding 10)** Link names and display names refuse Unicode Cf (bidi overrides and isolates, zero-width characters, direction marks) and Co. Note for plan 4: render the display name isolated in the agent's dialog regardless.
 - **Finding 11:** honest card copy, Copy link only for active links, fixtures on `#waiting`. Accepted: the link id is a UUIDv7, so the public token reveals the link's creation time; nothing about the organization.
+
+## Fix round 2 (re-review of 2026-11-30)
+- **Finding A:** the request-log redaction moved into `internal/logredact`; the rollout routes' panic log uses it, so a panicking `/rollout/l/{token}` logs `/rollout/l/[redacted]`. Pinned by `TestPanicLogCarriesNoLinkToken`, `logredact.TestPath`.
+- **Finding B (refines R25):** saving the device notification setting re-counts the waiting devices only on the change from reaching nobody to reaching someone, judged in the saving transaction. Pinned by `TestDeviceNotifierSecondSaveAnnouncesNothing`, `TestDeviceNotifierAnnouncesTheBacklogOnceSetUp`.
