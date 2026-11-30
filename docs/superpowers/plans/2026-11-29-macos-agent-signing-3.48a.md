@@ -68,6 +68,16 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 - **R21 The predicted tag travels as `release-tag` in the artifact** (finding 4). `agent-prebuilt.sh --tag` compares it with the build's `VERSION` and names both on a mismatch. `darwin-agents` also writes the predicted tag to the step summary.
 - **R22 `notarytool submit --wait --timeout 45m`**, well below the job's 60 minutes (finding 5). On any failure with a submission id, the script prints `notarytool log <id>` fetched with the same key.
 
+- **R23 The signature index is validated in full before anything is hashed** (fix round 2, finding A):
+  - each slot appears once;
+  - no two slots point at one code directory;
+  - slot 0 must hold a code directory.
+
+  Every code directory, slot 0 and the alternates 0x1000 to 0x1004 alike, must pass the policy: hardened runtime, neither ad-hoc nor linker-signed, the team. Hashing therefore covers at most six distinct code directories, one pass each. — Cost if wrong: none; codesign writes none of what is refused.
+- **R24 Entitlements (special slots 5 and 7) are refused** (finding B). The agent needs none, and entitlements would widen what the hardened runtime allows. — Cost if wrong: adding an entitlement later needs this check widened on purpose.
+- **R25 `__LINKEDIT` vmsize must equal its filesize rounded up to 16 KiB; x86_64 also accepts 4 KiB** (finding C). A code directory with version 0x20300 or later must have `codeLimit64` = 0. Measured: codesign rounds to 16 KiB on both architectures (Go agent builds and the C fixtures). — Cost if wrong: if a future codesign rounds differently, the release fails loudly in the image build.
+- **R26 Known residual, accepted** (finding D): the CMS signature and its certificate chain are not verified here. Gatekeeper and the notary service do that. The check binds Apple's notarized code directory to the bytes built here; it does not prove who signed it beyond the team field the code directory states.
+
 ## Review Focus
 - A live run without credentials fails before touching a file (`missing_credentials`).
 - A checksum mismatch stops signing (`checksum_mismatch`); Linux and Windows binaries are never touched (`sign_ok`).
