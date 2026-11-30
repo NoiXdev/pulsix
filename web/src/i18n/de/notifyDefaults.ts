@@ -7,6 +7,7 @@ export const deNotifyDefaults: Messages['notifyDefaults'] = {
     description:
       'Was jedes Mitglied dieser Organisation persönlich erreicht, solange es nichts anderes wählt. Das sind nur Vorgaben: Jedes Mitglied kann jede Einstellung auf seiner eigenen Seite „Benachrichtigungen“ ändern.',
     matrixTitle: 'Vorgaben für Mitglieder',
+    emailHint: 'Wird E-Mail hier eingeschaltet, geht Mail an jedes Mitglied, das nichts anderes gewählt hat.',
     readOnly: 'Nur Administratoren dieser Organisation können die Vorgaben ändern.',
   },
   instance: {
@@ -14,6 +15,7 @@ export const deNotifyDefaults: Messages['notifyDefaults'] = {
     description:
       'Was jede Person in dieser Installation erreicht, solange weder ihre Organisation noch sie selbst etwas anderes wählt. Das sind nur Vorgaben: Jede Person kann jede Einstellung auf ihrer eigenen Seite „Benachrichtigungen“ ändern.',
     matrixTitle: 'Vorgaben für alle',
+    emailHint: 'Wird E-Mail hier eingeschaltet, geht Mail an jede Person, die nichts anderes gewählt hat.',
   },
   resolves: (on: boolean, source: string) => `${on ? 'An' : 'Aus'} · ${source}`,
   sources: {

@@ -17,10 +17,10 @@ const DOC = {
   cells: [cell('alert_critical', 'on'), cell('run_failed', 'off')],
 };
 
-function setup() {
+function setup(doc: unknown = DOC) {
   const puts: unknown[] = [];
   mockApi({
-    'GET /api/v1/admin/settings/notification-defaults': DOC,
+    'GET /api/v1/admin/settings/notification-defaults': doc,
     'PUT /api/v1/admin/settings/notification-defaults': (req: MockRequest) => {
       puts.push(req.body);
       return DOC;
@@ -40,5 +40,19 @@ describe('InstanceNotificationDefaultsPage', () => {
     expect(screen.getByTestId('resolves-alert_critical-in_app')).toHaveTextContent('On · default of this installation');
     await user.click(within(runs).getByRole('radio', { name: 'On' }));
     await waitFor(() => expect(puts).toEqual([{ event: 'run_failed', kind: 'in_app', value: 'on' }]));
+    expect(screen.queryByText(/sends mail to every person/)).toBeNull();
+  });
+
+  it('says what an e-mail default does once e-mail is delivered', async () => {
+    setup({
+      ...DOC,
+      kinds: [
+        { kind: 'in_app', available: true },
+        { kind: 'email', available: true },
+        { kind: 'push', available: false },
+      ],
+      cells: [...DOC.cells, { event: 'alert_critical', kind: 'email', value: 'off', effective: false, source: 'installation' }],
+    });
+    expect(await screen.findByText('Turning e-mail on here sends mail to every person who has not chosen otherwise.')).toBeInTheDocument();
   });
 });

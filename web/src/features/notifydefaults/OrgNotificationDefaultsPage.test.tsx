@@ -56,6 +56,7 @@ describe('OrgNotificationDefaultsPage', () => {
     // Columns this installation does not deliver are not shown.
     expect(screen.queryByText('E-mail')).toBeNull();
     expect(screen.queryByText('Browser')).toBeNull();
+    expect(screen.queryByText(/sends mail to every member/)).toBeNull();
   });
 
   it('saves a cell at once, inherit included', async () => {
@@ -86,6 +87,9 @@ describe('OrgNotificationDefaultsPage', () => {
     expect(within(mail).getByRole('radio', { name: 'On' })).toBeChecked();
     expect(screen.getByTestId('resolves-alert_critical-email')).toHaveTextContent('E-mail: On · set by this organization');
     expect(screen.queryByRole('group', { name: /^Browser/ })).toBeNull();
+    // An administrator's e-mail default reaches every member who has not
+    // chosen otherwise, and the page says so.
+    expect(screen.getByText('Turning e-mail on here sends mail to every member who has not chosen otherwise.')).toBeInTheDocument();
   });
 
   it('shows an error when the organization cannot be read', async () => {

@@ -14,6 +14,10 @@ export interface DefaultsMatrixProps {
   allowInherit: boolean;
   canWrite: boolean;
   saving: boolean;
+  /** Said above the matrix while the e-mail column is shown: an e-mail
+   * default is an administrator's deliberate choice that sends mail to
+   * everyone who has not chosen otherwise (controller ruling, 4.44d). */
+  emailHint: string;
   footer?: ReactNode;
   onChange: (event: SetNotifyDefault['event'], kind: SetNotifyDefault['kind'], value: Value) => void;
 }
@@ -25,7 +29,7 @@ export interface DefaultsMatrixProps {
  * Delivery kinds the installation does not deliver are not shown, as on
  * the person's own page (4.44a R4).
  */
-export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, footer, onChange }: DefaultsMatrixProps) {
+export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, emailHint, footer, onChange }: DefaultsMatrixProps) {
   const t = useT();
   const s = t.inbox.settings;
   const d = t.notifyDefaults;
@@ -38,6 +42,11 @@ export function DefaultsMatrix({ title, doc, allowInherit, canWrite, saving, foo
 
   return (
     <SettingsCard title={title} footer={footer}>
+      {kinds.includes('email') && (
+        <p className="border-t border-border px-5 py-3 text-[12.5px] text-muted-foreground" data-testid="email-default-hint">
+          {emailHint}
+        </p>
+      )}
       {(doc.events ?? []).map((event) => {
         const cells = (doc.cells ?? []).filter((c) => c.event === event);
         const label = s.events[event as keyof typeof s.events];

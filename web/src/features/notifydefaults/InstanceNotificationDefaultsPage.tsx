@@ -34,6 +34,7 @@ export function InstanceNotificationDefaultsPage() {
         title={d.instance.matrixTitle}
         doc={defaults.data}
         allowInherit={false}
+        emailHint={d.instance.emailHint}
         canWrite
         saving={save.isPending}
         onChange={(event, kind, value) => save.mutate({ event, kind, value }, { onError: () => toast.show(d.saveFailed, 'destructive') })}

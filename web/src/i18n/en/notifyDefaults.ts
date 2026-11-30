@@ -6,6 +6,7 @@ export const enNotifyDefaults = {
     description:
       'What reaches each member of this organization personally unless they choose otherwise. These are defaults only: every member can change every setting on their own Notifications page.',
     matrixTitle: 'Defaults for members',
+    emailHint: 'Turning e-mail on here sends mail to every member who has not chosen otherwise.',
     readOnly: 'Only administrators of this organization can change the defaults.',
   },
   instance: {
@@ -13,6 +14,7 @@ export const enNotifyDefaults = {
     description:
       'What reaches each person on this installation unless their organization or they themselves choose otherwise. These are defaults only: every person can change every setting on their own Notifications page.',
     matrixTitle: 'Defaults for everyone',
+    emailHint: 'Turning e-mail on here sends mail to every person who has not chosen otherwise.',
   },
   resolves: (on: boolean, source: string) => `${on ? 'On' : 'Off'} · ${source}`,
   sources: {

@@ -42,6 +42,7 @@ export function OrgNotificationDefaultsPage() {
         title={d.org.matrixTitle}
         doc={defaults.data}
         allowInherit
+        emailHint={d.org.emailHint}
         canWrite={canWrite}
         saving={save.isPending}
         footer={canWrite ? undefined : <ReadOnlyNote>{d.org.readOnly}</ReadOnlyNote>}
