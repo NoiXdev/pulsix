@@ -59,6 +59,8 @@ type Store interface {
 type Service struct {
 	store     Store
 	available []Kind
+	// ready says, per kind, whether it can deliver now (4.44b R6).
+	ready map[Kind]Readiness
 }
 
 // NewService wires the service; available are the delivery kinds this
@@ -112,10 +114,12 @@ type OrgView struct {
 	Groups     []ScopeView
 }
 
-// KindInfo is a column and whether it is delivered.
+// KindInfo is a column, whether it is delivered, and whether it can
+// deliver now (Ready: e-mail needs the installation's mail settings).
 type KindInfo struct {
 	Kind      Kind
 	Available bool
+	Ready     bool
 }
 
 // Document is everything the person's settings page shows.
@@ -153,7 +157,13 @@ func (s *Service) Document(ctx context.Context, user uuid.UUID) (Document, error
 	}
 	doc := Document{}
 	for _, k := range Kinds() {
-		doc.Kinds = append(doc.Kinds, KindInfo{Kind: k, Available: s.Available(k)})
+		info := KindInfo{Kind: k, Available: s.Available(k)}
+		if info.Available {
+			if info.Ready, err = s.Ready(ctx, k); err != nil {
+				return Document{}, err
+			}
+		}
+		doc.Kinds = append(doc.Kinds, info)
 	}
 	var anywhere []Event
 	for _, e := range Events() {
@@ -224,6 +234,9 @@ func valueOf(on bool) Value {
 // an existing group of that organization only.
 func (s *Service) SetCell(ctx context.Context, user uuid.UUID, sc Scope, c Cell, v Value) error {
 	if err := s.checkCell(c, v); err != nil {
+		return err
+	}
+	if err := s.checkReady(ctx, c, v); err != nil {
 		return err
 	}
 	ms, err := s.store.Memberships(ctx, user)
