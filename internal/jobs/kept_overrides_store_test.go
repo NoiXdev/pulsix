@@ -134,3 +134,24 @@ func TestSweepWipesExpiredKeptOverrides(t *testing.T) {
 		t.Fatal("the sweep wiped a payload still in its window")
 	}
 }
+
+// TestReaperSweepWipesExpiredKeptOverrides is fix round 1 F3: the
+// reaper's pass is what wipes an expired kept payload, so losing the call
+// fails here.
+func TestReaperSweepWipesExpiredKeptOverrides(t *testing.T) {
+	w := newAtomicWorld(t, "jobs-kept-reaper")
+	j := w.insertKeptRun(t, true, false)
+	if _, err := w.q.terminate(context.Background(), terminalTransition{jobID: j.ID, status: StatusFailed, stats: w.failedStats(), from: []Status{StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(context.Background(),
+		`UPDATE jobs SET overrides_kept_until = now() - interval '1 minute' WHERE id = $1`, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := NewReaper(w.q, time.Second, 0).Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, payload := w.jobState(t, j.ID); payload {
+		t.Fatal("the reaper's sweep left an expired kept payload")
+	}
+}
