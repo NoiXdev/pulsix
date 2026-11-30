@@ -123,14 +123,15 @@ type AlertEscalation struct {
 }
 
 type AlertEvent struct {
-	ID      uuid.UUID   `json:"id"`
-	OrgID   uuid.UUID   `json:"org_id"`
-	AlertID uuid.UUID   `json:"alert_id"`
-	At      time.Time   `json:"at"`
-	Kind    string      `json:"kind"`
-	ActorID pgtype.UUID `json:"actor_id"`
-	Payload []byte      `json:"payload"`
-	Detail  *string     `json:"detail"`
+	ID         uuid.UUID          `json:"id"`
+	OrgID      uuid.UUID          `json:"org_id"`
+	AlertID    uuid.UUID          `json:"alert_id"`
+	At         time.Time          `json:"at"`
+	Kind       string             `json:"kind"`
+	ActorID    pgtype.UUID        `json:"actor_id"`
+	Payload    []byte             `json:"payload"`
+	Detail     *string            `json:"detail"`
+	RecordedAt pgtype.Timestamptz `json:"recorded_at"`
 }
 
 type AlertNotifyState struct {
@@ -914,6 +915,55 @@ type PasswordResetToken struct {
 	CreatedAt time.Time          `json:"created_at"`
 	ExpiresAt time.Time          `json:"expires_at"`
 	UsedAt    pgtype.Timestamptz `json:"used_at"`
+}
+
+type PersonalNotifyAlertState struct {
+	OrgID        uuid.UUID `json:"org_id"`
+	AlertEventID uuid.UUID `json:"alert_event_id"`
+	State        string    `json:"state"`
+	DecidedAt    time.Time `json:"decided_at"`
+}
+
+type PersonalNotifyAlertTold struct {
+	OrgID   uuid.UUID `json:"org_id"`
+	AlertID uuid.UUID `json:"alert_id"`
+	UserID  uuid.UUID `json:"user_id"`
+	ToldAt  time.Time `json:"told_at"`
+}
+
+type PersonalNotifyItem struct {
+	ID        uuid.UUID          `json:"id"`
+	OrgID     uuid.UUID          `json:"org_id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Event     string             `json:"event"`
+	ParentID  pgtype.UUID        `json:"parent_id"`
+	Summary   bool               `json:"summary"`
+	Count     int32              `json:"count"`
+	Subject   []byte             `json:"subject"`
+	Link      string             `json:"link"`
+	CreatedAt time.Time          `json:"created_at"`
+	UpdatedAt time.Time          `json:"updated_at"`
+	ReadAt    pgtype.Timestamptz `json:"read_at"`
+}
+
+type PersonalNotifyPref struct {
+	Layer     string      `json:"layer"`
+	OrgID     pgtype.UUID `json:"org_id"`
+	UserID    pgtype.UUID `json:"user_id"`
+	GroupID   pgtype.UUID `json:"group_id"`
+	Event     string      `json:"event"`
+	Kind      string      `json:"kind"`
+	Enabled   bool        `json:"enabled"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+type PersonalNotifyQueue struct {
+	ID        uuid.UUID `json:"id"`
+	OrgID     uuid.UUID `json:"org_id"`
+	Event     string    `json:"event"`
+	Subject   []byte    `json:"subject"`
+	Link      string    `json:"link"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type PersonalToken struct {
