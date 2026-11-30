@@ -64,12 +64,6 @@ export const deRuns: Messages['runs'] = {
     },
     empty: 'Keine passenden Läufe.',
   },
-  enrollment: {
-    title: 'Agents registrieren',
-    confirm: (hosts: string) =>
-      `Wird Agents registrieren auf: ${hosts}. Jeder dieser Hosts bekommt beim Start des Laufs ein einmal nutzbares Registrierungs-Token, 24 Stunden gültig.`,
-    start: 'Starten und registrieren',
-  },
   dryRun: {
     badge: 'Probelauf',
     filter: 'Nach Modus filtern',
@@ -104,15 +98,12 @@ export const deRuns: Messages['runs'] = {
     more: 'Weitere verwaltete Hosts passen zur Suche. Die Suche eingrenzen oder mehr laden.',
     selected: (n: number) => (n === 1 ? '1 Host ausgewählt' : `${n} Hosts ausgewählt`),
     command: 'Befehl',
-    submit: 'Befehl ausführen',
   },
   templateRun: {
     title: (host: string) => `Vorlage auf ${host} ausführen`,
     template: 'Vorlage',
     choose: 'Vorlage wählen',
-    run: 'Ausführen',
     none: 'Noch keine Vorlagen.',
-    failed: 'Die Vorlage konnte nicht gestartet werden',
   },
   start: {
     title: (name: string) => `${name} starten?`,
@@ -177,8 +168,6 @@ export const deRuns: Messages['runs'] = {
     },
     noResults: 'Noch keine Ergebnisse je Host.',
     noResultsFinal: 'Es wurden keine Ergebnisse je Host aufgezeichnet.',
-    retryStarted: 'Wiederholung gestartet',
-    retryFailed: 'Wiederholung fehlgeschlagen',
     cancelled: 'Lauf abgebrochen',
     cancelRequested: 'Abbruch angefordert',
     cancelFailed: 'Abbrechen fehlgeschlagen',

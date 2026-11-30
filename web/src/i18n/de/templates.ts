@@ -31,8 +31,6 @@ export const deTemplates: Messages['templates'] = {
     triggers: 'Trigger',
     schedules: 'Zeitpläne',
     run: 'Ausführen',
-    started: (name: string) => `Lauf von ${name} gestartet`,
-    startFailed: 'Der Lauf konnte nicht gestartet werden',
     empty: 'Noch keine Job-Vorlagen.',
     variables: 'Variablen',
     open: 'Öffnen',
@@ -96,9 +94,6 @@ export const deTemplates: Messages['templates'] = {
     help: 'Startet auf denselben Hosts, wenn ein Lauf dieses Templates erfolgreich war.',
     placeholder: 'Folge-Lauf hinzufügen',
     chosen: 'Gewählte Folge-Läufe',
-    runTitle: (name: string) => `${name} ausführen`,
-    run: 'Ausführen',
-    runFailed: 'Das Starten der Vorlage ist fehlgeschlagen',
   },
   playbookPicker: {
     source: 'Herkunft des Playbooks',

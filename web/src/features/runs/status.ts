@@ -99,7 +99,13 @@ function stringList(raw: unknown): string[] {
 /** hasFailedHosts is the retry-failed button's gate: the run must have
  * failed (or unreachable) hosts for the action to have anything to do. */
 export function hasFailedHosts(stats: Record<string, unknown> | undefined | null): boolean {
-  return stringList(stats?.failed_hosts).length > 0 || stringList(stats?.unreachable_hosts).length > 0;
+  return failedHostCount(stats) > 0;
+}
+
+/** failedHostCount is how many hosts a retry of the run targets: its
+ * failed and unreachable hosts, each once. */
+export function failedHostCount(stats: Record<string, unknown> | undefined | null): number {
+  return new Set([...stringList(stats?.failed_hosts), ...stringList(stats?.unreachable_hosts)]).size;
 }
 
 export type CancelHostState = 'finished' | 'interrupted' | 'never-started';

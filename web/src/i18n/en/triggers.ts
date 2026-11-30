@@ -95,7 +95,6 @@ export const enTriggers = {
       failed: 'The collected run could not start; the delivery log says why.',
       disabled: 'The trigger is disabled; the collected run was dropped.',
     },
-    runNowFailed: 'Starting the collected run failed',
     discarded: 'The collected run was discarded.',
     discardFailed: 'Discarding the collected run failed',
   },

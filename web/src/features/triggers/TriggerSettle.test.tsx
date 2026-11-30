@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider } from '@tanstack/react-router';
 import { ToastProvider } from '../../ui/toast.tsx';
 import { ConfirmProvider } from '../../ui/confirm.tsx';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { acceptConfirm } from '../../test/confirmDialog.ts';
+import { pressStart } from '../../test/runStart.ts';
 import { TriggersDialog } from './TriggersDialog.tsx';
 
 /** A trigger's settle delay and its collected run (backlog 2.137). */
@@ -20,11 +22,28 @@ const pending = { id: 'p1', first_at: '2026-11-26T10:00:00Z', last_at: '2026-11-
 
 function renderDialog({ canWrite = true, canRun = true } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // A run start moves to the run view (a dry run of the collected run).
+  const rootRoute = createRootRoute();
+  const orgRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/o/$org',
+    component: () => (
+      <>
+        <TriggersDialog org="acme" target={{ kind: 'template_run', id: 't1', name: 'patch-all' }} canWrite={canWrite} canRun={canRun} onClose={() => {}} />
+        <Outlet />
+      </>
+    ),
+  });
+  const runRoute = createRoute({ getParentRoute: () => orgRoute, path: '/runs/$id', component: () => <div>RUN VIEW</div> });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([orgRoute.addChildren([runRoute])]),
+    history: createMemoryHistory({ initialEntries: ['/o/acme'] }),
+  });
   return render(
     <QueryClientProvider client={qc}>
       <ConfirmProvider>
         <ToastProvider>
-          <TriggersDialog org="acme" target={{ kind: 'template_run', id: 't1', name: 'patch-all' }} canWrite={canWrite} canRun={canRun} onClose={() => {}} />
+          <RouterProvider router={router} />
         </ToastProvider>
       </ConfirmProvider>
     </QueryClientProvider>,
@@ -129,9 +148,52 @@ describe('TriggersDialog: a collected run', () => {
     expect(box.getByText(/^Runs at .* unless more arrive$/)).toBeInTheDocument();
     expect(box.getByText(/^At the latest at /)).toBeInTheDocument();
     await user.click(box.getByRole('button', { name: 'Run now' }));
+    const ask = await screen.findByRole('dialog', { name: 'Start the collected run of deploy on push now?' });
+    expect(ran).toBe(0);
+    await pressStart(ask);
     expect(await screen.findByText('The collected run started.')).toBeInTheDocument();
     expect(ran).toBe(1);
     await waitFor(() => expect(screen.queryByRole('region', { name: 'A collected run is waiting' })).not.toBeInTheDocument());
+  });
+
+  it('dry-runs the collected run, which keeps waiting, and Cancel starts nothing', async () => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger({ settle_seconds: 30 })] },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': { deliveries: [] },
+      'GET /api/v1/orgs/acme/triggers/tr1/pending': { pending },
+      'POST /api/v1/orgs/acme/triggers/tr1/pending/run': () => (posts.push('run'), { outcome: 'triggered', run_id: 'job-1' }),
+      'POST /api/v1/orgs/acme/triggers/tr1/pending/dry-run': () => (posts.push('dry-run'), { jobs: [{ id: 'job-2' }] }),
+    });
+    renderDialog();
+    const box = within(await screen.findByRole('region', { name: 'A collected run is waiting' }));
+    await user.click(box.getByRole('button', { name: 'Run now' }));
+    let ask = await screen.findByRole('dialog', { name: 'Start the collected run of deploy on push now?' });
+    expect(within(ask).getByText('3')).toBeInTheDocument();
+    expect(within(ask).getByText('A dry run leaves the collected run waiting: it still starts at its time.')).toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(posts).toEqual([]);
+    await user.click(box.getByRole('button', { name: 'Run now' }));
+    ask = await screen.findByRole('dialog', { name: 'Start the collected run of deploy on push now?' });
+    await pressStart(ask, true);
+    expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+    expect(posts).toEqual(['dry-run']);
+  });
+
+  it('offers no dry run of a repository sync trigger and says why', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger({ settle_seconds: 30, kind: 'repo_sync', template_id: undefined, repo_id: 'r1' })] },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': { deliveries: [] },
+      'GET /api/v1/orgs/acme/triggers/tr1/pending': { pending },
+    });
+    renderDialog();
+    const box = within(await screen.findByRole('region', { name: 'A collected run is waiting' }));
+    await user.click(box.getByRole('button', { name: 'Run now' }));
+    const ask = await screen.findByRole('dialog', { name: 'Start the collected run of deploy on push now?' });
+    expect(within(ask).queryByRole('button', { name: 'Start as dry run' })).toBeNull();
+    expect(within(ask).getByRole('note')).toHaveTextContent('A repository sync has no dry run.');
   });
 
   it('discards the waiting run after asking', async () => {

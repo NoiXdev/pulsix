@@ -69,12 +69,6 @@ export const enRuns = {
   },
   /** Dry runs (backlog 3.126): their filter, badge and the run view's banner. */
   /** Confirming the hosts a person's run enrols agents on (spec 2026-11-25 B). */
-  enrollment: {
-    title: 'Enrol agents',
-    confirm: (hosts: string) =>
-      `Will enrol agents on: ${hosts}. Each of these hosts gets a single-use enrollment token, valid for 24 hours, when the run starts.`,
-    start: 'Start and enrol',
-  },
   dryRun: {
     badge: 'Dry run',
     filter: 'Filter by mode',
@@ -110,15 +104,12 @@ export const enRuns = {
     more: 'More managed hosts match. Search to narrow the list, or load more.',
     selected: (n: number) => (n === 1 ? '1 host selected' : `${n} hosts selected`),
     command: 'Command',
-    submit: 'Run command',
   },
   templateRun: {
     title: (host: string) => `Run template on ${host}`,
     template: 'Template',
     choose: 'Choose a template',
-    run: 'Run',
     none: 'No templates yet.',
-    failed: 'Starting the template failed',
   },
   /** Starting a run: the question every run start asks first, with what
    * will run and the choice of a dry run (backlog 2.150). */
@@ -185,8 +176,6 @@ export const enRuns = {
     },
     noResults: 'No per-host results yet.',
     noResultsFinal: 'No per-host results were recorded.',
-    retryStarted: 'Retry started',
-    retryFailed: 'Retry failed',
     cancelled: 'Run cancelled',
     cancelRequested: 'Cancellation requested',
     cancelFailed: 'Cancelling failed',

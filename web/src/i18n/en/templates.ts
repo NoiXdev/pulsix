@@ -28,8 +28,6 @@ export const enTemplates = {
     triggers: 'Triggers',
     schedules: 'Schedules',
     run: 'Run',
-    started: (name: string) => `Run of ${name} started`,
-    startFailed: 'Starting the run failed',
     empty: 'No job templates yet.',
     variables: 'Variables',
     open: 'Open',
@@ -93,9 +91,6 @@ export const enTemplates = {
     help: 'Started on the same hosts when a run of this template succeeds.',
     placeholder: 'Add a follow-up',
     chosen: 'Chosen follow-ups',
-    runTitle: (name: string) => `Run ${name}`,
-    run: 'Run',
-    runFailed: 'Starting the template failed',
   },
   playbookPicker: {
     source: 'Playbook source',

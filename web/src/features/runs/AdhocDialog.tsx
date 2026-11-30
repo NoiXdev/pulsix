@@ -1,7 +1,7 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Dialog } from '../../ui/dialog.tsx';
-import { Button } from '../../ui/button.tsx';
+import { RunStartActions } from '../../ui/run-start.tsx';
 import { Label } from '../../ui/label.tsx';
 import { CodeEditor, type CodeEditorHandle } from '../../ui/code-editor.tsx';
 import { useToast } from '../../ui/toastContext.ts';
@@ -19,8 +19,11 @@ const MAX_ARGV = 8 << 10;
  * backlog 2.14): a paginated, searchable multi-select of managed hosts
  * (HostChecklist) plus the command itself. Module is fixed to shell in
  * v0.2b — the field exists server-side so v0.3 can extend it, nothing to
- * choose here yet. On success the dialog navigates to the run view of the
- * first job of the group, the same landing every other run action uses.
+ * choose here yet. The dialog is the run's confirmation (backlog 2.150):
+ * Cancel and Start run, never Enter, and no dry run — check mode skips a
+ * shell command, so the dialog says that instead. On success the dialog
+ * navigates to the run view of the first job of the group, the same
+ * landing every other run action uses.
  */
 export function AdhocDialog({
   org,
@@ -46,8 +49,7 @@ export function AdhocDialog({
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit() {
     setError(null);
     if (selected.length === 0) {
       setError(t.runs.adhoc.chooseHost);
@@ -71,7 +73,7 @@ export function AdhocDialog({
 
   return (
     <Dialog open onClose={onClose} size="wide" title={t.runs.adhoc.title}>
-      <form onSubmit={submit} className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+      <form onSubmit={(e) => e.preventDefault()} className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
         <p className="text-xs text-muted-foreground">
           {t.runs.adhoc.intro}
         </p>
@@ -95,14 +97,7 @@ export function AdhocDialog({
             {error}
           </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button type="button" onClick={onClose}>
-            {t.common.cancel}
-          </Button>
-          <Button type="submit" variant="primary" disabled={runAdhoc.isPending}>
-            {t.runs.adhoc.submit}
-          </Button>
-        </div>
+        <RunStartActions onCancel={onClose} onStart={() => void submit()} busy={runAdhoc.isPending} noDryRun={t.runs.start.noDryRun.adhoc} />
       </form>
     </Dialog>
   );

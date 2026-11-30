@@ -6,6 +6,7 @@ import { createMemoryHistory, createRootRoute, createRoute, createRouter, Router
 import { ToastProvider } from '../../ui/toast.tsx';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { pickOption } from '../../test/pickOption.ts';
+import { pressStart } from '../../test/runStart.ts';
 import { SchedulesPage } from './SchedulesPage.tsx';
 import { ConfirmProvider } from '../../ui/confirm.tsx';
 import { acceptConfirm } from '../../test/confirmDialog.ts';
@@ -137,7 +138,38 @@ describe('SchedulesPage', () => {
     await screen.findByText('Schedule saved');
     expect(ifMatch).toBe('"3"');
     await user.click(within(panel).getByRole('button', { name: 'Run now' }));
+    await pressStart(await screen.findByRole('dialog', { name: 'Run Nightly OS patching now?' }));
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+  });
+
+  it('asks before Run now: Cancel sends nothing, a dry run posts to dry-run', async () => {
+    const user = userEvent.setup();
+    const posts: string[] = [];
+    const started = { jobs: [{ id: 'job-7', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g', trigger: 'manual', created_at: '' }] };
+    mockApi({
+      ...base,
+      'GET /api/v1/orgs/acme/schedules': { schedules: [schedule()] },
+      'GET /api/v1/orgs/acme/schedules/s1': { schedule: schedule({ limit: 'web*', extra_vars: { b: 1, a: 'x' } }) },
+      'GET /api/v1/orgs/acme/schedules/s1/runs': { runs: [] },
+      'POST /api/v1/orgs/acme/schedules/preview': { cron: '0 3 * * 2,4', description: '', next: [] },
+      'POST /api/v1/orgs/acme/schedules/s1/run': () => (posts.push('run'), started),
+      'POST /api/v1/orgs/acme/schedules/s1/dry-run': () => (posts.push('dry-run'), started),
+    });
+    renderPage('/o/acme/schedules?id=s1');
+    const panel = await screen.findByRole('region', { name: 'Schedule editor' });
+    await user.click(await within(panel).findByRole('button', { name: 'Run now' }));
+    let ask = await screen.findByRole('dialog', { name: 'Run Nightly OS patching now?' });
+    expect(within(ask).getByText('patch-all')).toBeInTheDocument();
+    expect(within(ask).getByText('web*')).toBeInTheDocument();
+    expect(within(ask).getByText('a, b')).toBeInTheDocument();
+    expect(within(ask).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(posts).toEqual([]);
+    await user.click(within(panel).getByRole('button', { name: 'Run now' }));
+    ask = await screen.findByRole('dialog', { name: 'Run Nightly OS patching now?' });
+    await pressStart(ask, true);
+    expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+    expect(posts).toEqual(['dry-run']);
   });
 
   it('surfaces a toast instead of an unhandled rejection when delete fails', async () => {
