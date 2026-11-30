@@ -2,6 +2,7 @@ package script
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,14 +11,16 @@ import (
 )
 
 // portCommand is command "x": prog -p {port} {path}, port 1 to 65535
-// with default 5432, path an absolute path below /srv (no leading '-').
+// with default 5432, path an absolute path below srv under testRoot (no
+// leading '-'). The paths are the platform's own: on Windows prog is a
+// Windows program, to which a value starting with '/' is a switch.
 func portCommand(t *testing.T) fakeCommands {
 	t.Helper()
 	port, err := scriptargs.RangeRule(1, 65535)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := scriptargs.PatternRule(`/srv/[a-z0-9/ ]+`, scriptargs.PatternOptions{})
+	path, err := scriptargs.PatternRule(regexp.QuoteMeta(testRoot)+`srv/[a-z0-9/ ]+`, scriptargs.PatternOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,15 +39,15 @@ func TestScriptBindsArgs(t *testing.T) {
 	c := progOK()
 	got := collect(t, newPlugin(r, c), map[string]any{
 		"commands": []any{"x"},
-		"args":     []any{"x:port=+8080", "x:path=/srv/data"},
+		"args":     []any{"x:port=+8080", "x:path=" + abs("srv", "data")},
 	}, portCommand(t))
 	equalLines(t, got, []string{`x script.status "ok"`, `x script.output "OK"`, `x script.exit_code 0`, `x script.duration_seconds 0.25`})
 	calls := r.called()
-	if len(calls) != 1 || strings.Join(calls[0], " ") != prog+" -p 8080 /srv/data" {
+	if len(calls) != 1 || strings.Join(calls[0], " ") != prog+" -p 8080 "+abs("srv", "data") {
 		t.Fatalf("ran %q", calls)
 	}
 	// The bound path is checked like a configured argument.
-	if !containsString(c.checked, "/srv/data") {
+	if !containsString(c.checked, abs("srv", "data")) {
 		t.Errorf("checked %q, want the bound path among them", c.checked)
 	}
 }
@@ -68,40 +71,40 @@ func TestScriptArgsRefusals(t *testing.T) {
 			map[string]any{"commands": []any{"plain"}, "args": []any{"plain:port=1"}},
 			[]string{"this command takes no arguments on this host"}},
 		{"a placeholder the command does not take",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/a", "x:user=root"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "a"), "x:user=root"}},
 			[]string{`argument "user" is not one this command takes on this host`}},
 		{"no value and no default",
 			map[string]any{"commands": []any{"x"}},
 			[]string{`argument "path" needs a value (this host sets no default)`}},
 		{"out of range",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/a", "x:port=70000"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "a"), "x:port=70000"}},
 			[]string{`argument "port" must be a whole number from 1 to 65535`}},
 		{"option injection",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=--config=/etc/shadow"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=--config=" + abs("etc", "shadow")}},
 			[]string{`argument "path" must not start with '-'`}},
 		{"path traversal",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/../etc"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "..", "etc")}},
 			[]string{`argument "path" must not hold a ".." path segment`}},
 		{"outside the pattern",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/etc/passwd"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("etc", "passwd")}},
 			[]string{`argument "path" does not match the pattern this host allows`}},
 		{"not printable ASCII",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/a＂b"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "a＂b")}},
 			[]string{`argument "path" must be printable ASCII (this host's rule does not set unicode: true)`}},
 		{"malformed entry",
 			map[string]any{"commands": []any{"x", "plain"}, "args": []any{"x-path=/srv/a"}},
 			[]string{textBadArgs, textBadArgs}},
 		{"entry for a command not listed",
-			map[string]any{"commands": []any{"plain"}, "args": []any{"x:path=/srv/a"}},
+			map[string]any{"commands": []any{"plain"}, "args": []any{"x:path=" + abs("srv", "a")}},
 			[]string{textBadArgs}},
 		{"a placeholder twice",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/a", "x:path=/srv/b"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "a"), "x:path=" + abs("srv", "b")}},
 			[]string{textBadArgs}},
 		{"control character",
-			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/a\nb"}},
+			map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", "a\nb")}},
 			[]string{textBadArgs}},
 		{"not a list",
-			map[string]any{"commands": []any{"x"}, "args": "x:path=/srv/a"},
+			map[string]any{"commands": []any{"x"}, "args": "x:path=" + abs("srv", "a")},
 			[]string{textBadArgs}},
 	}
 	for _, c := range cases {
@@ -122,7 +125,7 @@ func TestScriptArgsRefusals(t *testing.T) {
 }
 
 func TestScriptArgsRefusalNeverQuotesValue(t *testing.T) {
-	for _, v := range []string{"/srv/" + marker + "/../x", "-" + marker, "/etc/" + marker} {
+	for _, v := range []string{abs("srv", marker, "..", "x"), "-" + marker, abs("etc", marker)} {
 		got := collect(t, newPlugin(exitedWith(0, "OK"), progOK()), map[string]any{
 			"commands": []any{"x"}, "args": []any{"x:path=" + v, "x:port=" + marker},
 		}, portCommand(t))
@@ -137,12 +140,12 @@ func TestScriptArgsRefusalNeverQuotesValue(t *testing.T) {
 // text that says neither whether the path exists nor who may write it
 // (review fix round 1). A literal argument keeps 3.6g's wording.
 func TestScriptFileCheckOnValuesIsGeneric(t *testing.T) {
-	params := map[string]any{"commands": []any{"x"}, "args": []any{"x:path=/srv/" + strings.ToLower("secretdir")}}
+	params := map[string]any{"commands": []any{"x"}, "args": []any{"x:path=" + abs("srv", strings.ToLower("secretdir"))}}
 	for name, err := range map[string]error{
 		"refused":   refuse("writable by others"),
 		"unchecked": errors.New("stat failed"),
 	} {
-		c := &fakeChecker{files: map[string]error{prog: nil, "/srv/secretdir": err}}
+		c := &fakeChecker{files: map[string]error{prog: nil, abs("srv", "secretdir"): err}}
 		r := exitedWith(0, "OK")
 		got := collect(t, newPlugin(r, c), params, portCommand(t))
 		want := []string{`x script.status "unknown"`, `x script.output "argument \"path\" was refused by the file check"`}
