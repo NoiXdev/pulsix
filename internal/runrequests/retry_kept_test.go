@@ -21,11 +21,17 @@ type fakeKept struct {
 	ov    *jobs.RunOverrides
 	err   error
 	asked []uuid.UUID
+	ended []uuid.UUID // jobs whose kept values were ended
 }
 
 func (f *fakeKept) KeptOverrides(_ context.Context, _, jobID uuid.UUID) (*jobs.RunOverrides, error) {
 	f.asked = append(f.asked, jobID)
 	return f.ov, f.err
+}
+
+func (f *fakeKept) EndKeptOverrides(_ context.Context, _, jobID uuid.UUID) error {
+	f.ended = append(f.ended, jobID)
+	return nil
 }
 
 func (w *world) keptResolver(kept *fakeKept) *runrequests.Resolver {
@@ -93,8 +99,12 @@ func TestKeptRetryOverridesRefusals(t *testing.T) {
 	}
 	w := newWorld()
 	w.invSecrets.names["version"] = true
-	if _, err := w.keptResolver(webhook()).KeptRetryOverrides(ctx, org, job); !errors.Is(err, runrequests.ErrInvalidInput) {
+	shadowed := webhook()
+	if _, err := w.keptResolver(shadowed).KeptRetryOverrides(ctx, org, job); !errors.Is(err, runrequests.ErrInvalidInput) {
 		t.Fatalf("over an inventory secret: %v, want ErrInvalidInput", err)
+	}
+	if len(shadowed.ended) != 0 {
+		t.Fatalf("a shadow refusal ended the kept values: %v", shadowed.ended)
 	}
 	w = newWorld()
 	w.ovr.err = errors.New("extra_vars.version: secret fields cannot be set from a webhook payload")
@@ -156,9 +166,14 @@ func TestKeptRetryOverridesRefuseAFieldNowSecret(t *testing.T) {
 		tm := w.tmpls.fakeTemplates[w.x]
 		tm.ExtraVarsSchema = &schema.Schema{Fields: []schema.Field{{Name: "tag", Type: schema.TypeString}, {Name: "version", Type: schema.TypeSecret}}}
 		w.tmpls.fakeTemplates[w.x] = tm
-		_, err := w.keptResolver(&fakeKept{ov: ov}).KeptRetryOverrides(ctx, org, job)
+		kept := &fakeKept{ov: ov}
+		_, err := w.keptResolver(kept).KeptRetryOverrides(ctx, org, job)
 		if !errors.Is(err, runrequests.ErrInvalidInput) || !strings.Contains(err.Error(), "version") || strings.Contains(err.Error(), "s3cret") {
 			t.Fatalf("%s: %v, want ErrInvalidInput naming version", name, err)
+		}
+		// Fix round 2 N2: what may no longer be repeated is not kept either.
+		if !slices.Equal(kept.ended, []uuid.UUID{job}) {
+			t.Fatalf("%s: ended %v, want the retried job's kept values ended", name, kept.ended)
 		}
 	}
 }

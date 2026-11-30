@@ -58,6 +58,8 @@ type (
 	// for its retry: nil when it kept nothing or its time has passed.
 	KeptOverrideSource interface {
 		KeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*jobs.RunOverrides, error)
+		// EndKeptOverrides wipes what the run kept and ends its kept time.
+		EndKeptOverrides(ctx context.Context, orgID, jobID uuid.UUID) error
 	}
 	HostSource interface {
 		ListHostsByIDs(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]hosts.Host, error)

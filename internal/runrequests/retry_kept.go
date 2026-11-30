@@ -47,6 +47,12 @@ func (r *Resolver) KeptRetryOverrides(ctx context.Context, orgID, jobID uuid.UUI
 	// whose field the template has made secret since the run refuses the
 	// retry, whoever set it.
 	if name := setsSecretNow(tmpl.ExtraVarsSchema, kept.ExtraVars); name != "" {
+		// A value for a secret field is never kept at rest (decision C):
+		// the run's kept values end here, not at their time (fix round 2
+		// N2).
+		if err := r.src.KeptOverrides.EndKeptOverrides(ctx, orgID, jobID); err != nil {
+			return nil, fmt.Errorf("end the kept values of a field now secret: %w", err)
+		}
 		return nil, fmt.Errorf("%w: extra var %s is now a secret field of the template, which a kept value may not set", ErrInvalidInput, name)
 	}
 	if r.src.Overrides == nil {

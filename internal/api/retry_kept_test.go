@@ -32,7 +32,7 @@ func TestRetryFailedKeepsWebhookOverrides(t *testing.T) {
 	}
 	const value = "{{ lookup('pipe','id') }}"
 	const inert = `{"__ansible_unsafe":"{{ lookup('pipe','id') }}"}`
-	ref := uuid.Must(uuid.NewV7())
+	ref := seedWebhookTrigger(t, f)
 	started, err := f.s.Deps.Jobs.EnqueueRunWith(f.scoped, f.orgID, f.templateID, jobs.RunRequest{
 		Trigger: jobs.TriggerWebhook, TriggerRef: &ref,
 		Overrides: &jobs.RunOverrides{ExtraVars: map[string]any{"version": value}, Untrusted: true, UntrustedSource: jobs.UntrustedFromWebhook, KeepForRetry: true},
@@ -117,6 +117,25 @@ func TestRetryFailedKeepsWebhookOverrides(t *testing.T) {
 		!strings.Contains(text, "version") || strings.Contains(text, "lookup") {
 		t.Fatalf("retry of a value no longer allowed = %d %s", refused.StatusCode, text)
 	}
+	// Fix round 2 N2: a value for a field now secret is not kept either.
+	ended, err := f.s.Deps.Jobs.Get(f.scoped, f.orgID, uuid.MustParse(second))
+	if err != nil || len(ended.Payload) != 0 || ended.OverridesKeptUntil == nil || ended.OverridesKeptUntil.After(time.Now().Add(time.Minute)) {
+		t.Fatalf("refused run = payload %d bytes, kept until %v, %v; want its kept values ended", len(ended.Payload), ended.OverridesKeptUntil, err)
+	}
+}
+
+// seedWebhookTrigger stores a webhook trigger of f's template, the source
+// kept values must still have when a retry reads them (fix round 2 N1).
+func seedWebhookTrigger(t *testing.T, f runRequestFixture) uuid.UUID {
+	t.Helper()
+	id := uuid.Must(uuid.NewV7())
+	if _, err := f.s.DB.Pool().Exec(context.Background(),
+		`INSERT INTO job_triggers (id, org_id, kind, template_id, name, preset, auth, signature_header, secret, rate_limit)
+		 VALUES ($1, $2, 'template_run', $3, $4, 'pulsix', 'hmac', 'X-Signature', '\x04', '{}')`,
+		id, f.orgID, f.templateID, "hook-"+id.String()); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // TestRetryFailedWithoutKeptValuesUsesTheTemplates is backlog 2.55 R3/R8:
@@ -126,7 +145,7 @@ func TestRetryFailedKeepsWebhookOverrides(t *testing.T) {
 func TestRetryFailedWithoutKeptValuesUsesTheTemplates(t *testing.T) {
 	f := newRunRequestFixture(t, "retry-kept-none")
 	f.overridesTemplate(t)
-	ref := uuid.Must(uuid.NewV7())
+	ref := seedWebhookTrigger(t, f)
 	cases := []struct {
 		name string
 		req  jobs.RunRequest
