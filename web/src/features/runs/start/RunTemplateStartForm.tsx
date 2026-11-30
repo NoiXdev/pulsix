@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { RunStartActions, RunStartFacts, type RunStartFact, type RunStartMode } from '../../../ui/run-start.tsx';
-import { useRunTemplateById, useTemplateEnrollment } from '../../../api/hooks/useTemplates.ts';
+import { useDryRunTemplateById, useRunTemplateById, useTemplateEnrollment } from '../../../api/hooks/useTemplates.ts';
 import type { Template } from '../../../api/types.ts';
 import { useT } from '../../../i18n/useT.ts';
 import { FollowUpsField } from '../../templates/FollowUpsField.tsx';
@@ -18,7 +18,7 @@ import { useOpenStartedRun } from './useOpenStartedRun.ts';
  *
  * Start run sends the follow-ups only when they differ from the
  * template's (order-sensitive; deselecting all sends an empty list) and
- * the enrollment hosts shown. Start as dry run sends `check_mode` only: a
+ * the enrollment hosts shown. Start as dry run posts to the template's dry-run route with the host only: a
  * dry run starts no follow-ups and enrols no agent. Either way a toast
  * says so and the page moves to the run; `onDone` follows. Once pressed,
  * neither start can be pressed again until a failure, shown here.
@@ -45,6 +45,7 @@ export function RunTemplateStartForm({
   const t = useT();
   const s = t.runs.start;
   const run = useRunTemplateById(org);
+  const dryRun = useDryRunTemplateById(org);
   const preview = useTemplateEnrollment(org, template.id, host?.id);
   const openRun = useOpenStartedRun(org);
   // Frozen at mount: a refetch of the list must not turn an untouched
@@ -75,7 +76,7 @@ export function RunTemplateStartForm({
     try {
       const { jobs } =
         mode === 'dry'
-          ? await run.mutateAsync({ id: template.id, hostId: host?.id, checkMode: true })
+          ? await dryRun.mutateAsync({ id: template.id, hostId: host?.id })
           : await run.mutateAsync({
               id: template.id,
               hostId: host?.id,

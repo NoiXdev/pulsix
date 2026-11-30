@@ -92,32 +92,35 @@ export function useTemplateEnrollment(org: string, id: string, hostId?: string) 
  * left out of the body when unset, because the server refuses an empty
  * `host_id`. `followUps` replaces the template's own follow-ups for this
  * run (an empty list starts none); left undefined, the template's list
- * applies and the field is not sent. `checkMode` starts it as a dry run
- * (backlog 2.150; the server refuses follow-ups and enrollment hosts with
- * it, and turns diffs on). */
+ * applies and the field is not sent. */
 export function useRunTemplateById(org: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
-      id,
-      hostId,
-      followUps,
-      enrollHostIds,
-      checkMode,
-    }: {
-      id: string;
-      hostId?: string;
-      followUps?: string[];
-      enrollHostIds?: string[];
-      checkMode?: boolean;
-    }) =>
+    mutationFn: ({ id, hostId, followUps, enrollHostIds }: { id: string; hostId?: string; followUps?: string[]; enrollHostIds?: string[] }) =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/job-templates/{id}/run', {
           params: { path: { org, id } },
           body:
-            hostId || followUps || enrollHostIds || checkMode
-              ? { host_id: hostId, follow_ups: followUps, enroll_host_ids: enrollHostIds, ...(checkMode ? { check_mode: true } : {}) }
+            hostId || followUps || enrollHostIds
+              ? { host_id: hostId, follow_ups: followUps, enroll_host_ids: enrollHostIds }
               : undefined,
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['jobs', org] }),
+  });
+}
+
+/** useDryRunTemplateById starts a template's dry run (backlog 2.150) on
+ * its own route: check mode, diffs on, no follow-ups, no agents; with
+ * `hostId` narrowed to that one host. 202 with the run's jobs. */
+export function useDryRunTemplateById(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, hostId }: { id: string; hostId?: string }) =>
+      unwrap(
+        api.POST('/api/v1/orgs/{org}/job-templates/{id}/dry-run', {
+          params: { path: { org, id } },
+          body: hostId ? { host_id: hostId } : undefined,
         }),
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['jobs', org] }),

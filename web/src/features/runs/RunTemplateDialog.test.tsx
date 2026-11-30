@@ -229,7 +229,7 @@ describe('RunTemplateDialog', () => {
     expect(posted).toEqual({ host_id: 'h1', enroll_host_ids: ['h1'] });
   });
 
-  it('starts a dry run on this host with check_mode only, and Cancel sends nothing', async () => {
+  it('starts a dry run on this host on the dry-run route, and Cancel sends nothing', async () => {
     const user = userEvent.setup();
     const posts: unknown[] = [];
     let closed = 0;
@@ -237,7 +237,11 @@ describe('RunTemplateDialog', () => {
     mockApi({
       'GET /api/v1/orgs/acme/job-templates': { templates: [withFollowUps, template('t2', 'patch-all')] },
       'POST /api/v1/orgs/acme/job-templates/t1/run': (req: MockRequest) => {
-        posts.push(req.body);
+        posts.push(['run', req.body]);
+        return new Response(JSON.stringify({ jobs: [job] }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+      },
+      'POST /api/v1/orgs/acme/job-templates/t1/dry-run': (req: MockRequest) => {
+        posts.push(['dry-run', req.body]);
         return new Response(JSON.stringify({ jobs: [job] }), { status: 202, headers: { 'Content-Type': 'application/json' } });
       },
     });
@@ -253,6 +257,6 @@ describe('RunTemplateDialog', () => {
     expect(within(dialog).getByText('A dry run starts no follow-ups.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
-    expect(posts).toEqual([{ host_id: 'h1', check_mode: true }]);
+    expect(posts).toEqual([['dry-run', { host_id: 'h1' }]]);
   });
 });

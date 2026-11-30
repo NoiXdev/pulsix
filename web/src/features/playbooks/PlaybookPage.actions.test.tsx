@@ -12,7 +12,11 @@ const problem = (status: number, detail: string) =>
 const runRoute = (started: string[], id: string, bodies: unknown[] = []) => ({
   [`POST /api/v1/orgs/acme/job-templates/${id}/run`]: (req: MockRequest) => {
     started.push(id);
-    bodies.push(req.body);
+    bodies.push(['run', req.body]);
+    return { jobs: [{ id: 'j9' }] };
+  },
+  [`POST /api/v1/orgs/acme/job-templates/${id}/dry-run`]: (req: MockRequest) => {
+    bodies.push(['dry-run', req.body]);
     return { jobs: [{ id: 'j9' }] };
   },
 });
@@ -55,7 +59,7 @@ describe('PlaybookPage Run…', () => {
     await user.click(screen.getByRole('button', { name: 'Run…' }));
     dialog = await screen.findByRole('dialog', { name: 'Run Install nginx' });
     await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
-    await waitFor(() => expect(bodies).toEqual([{ check_mode: true }]));
+    await waitFor(() => expect(bodies).toEqual([['dry-run', undefined]]));
   });
 
   it('lets the person pick when several templates use the playbook', async () => {

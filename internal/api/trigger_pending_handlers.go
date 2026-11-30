@@ -8,7 +8,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/triggers"
 )
 
@@ -81,7 +80,7 @@ func registerTriggerPendingRoutes(hapi huma.API, deps Deps) {
 			return nil, mapTriggerDryRunErr(ctx, err)
 		}
 		setAuditObject(ctx, t.ID.String(), fmt.Sprintf("started a dry run of the collected run of webhook trigger %s (%d job(s)); the collected run keeps waiting", t.Name, len(created)))
-		auditDryRunStart(ctx, &jobs.RunOverrides{Check: true, Diff: diff})
+		auditDryRunStart(ctx, diff)
 		return jobStart(created), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("dryRunPendingTrigger", "trigger"))
 

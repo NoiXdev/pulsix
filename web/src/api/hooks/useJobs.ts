@@ -204,18 +204,28 @@ export function useRetryEnrollment(org: string, id: string, enabled: boolean) {
 /** useRetryFailedJobs re-runs a finished run's failed hosts (202, { jobs })
  * — one job per involved zone, sharing a new run group. `enrollHostIds`
  * are the hosts the person confirmed the retry enrols the agent on, for a
- * template with agent enrollment; `checkMode` retries them as a dry run
- * (backlog 2.150), which enrols nothing. */
+ * template with agent enrollment. */
 export function useRetryFailedJobs(org: string, id: string) {
   const invalidate = useInvalidateJobs(org);
   return useMutation({
-    mutationFn: ({ enrollHostIds, checkMode }: { enrollHostIds?: string[]; checkMode?: boolean } = {}) =>
+    mutationFn: ({ enrollHostIds }: { enrollHostIds?: string[] } = {}) =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/jobs/{id}/retry-failed', {
           params: { path: { org, id } },
-          body: checkMode ? { check_mode: true } : enrollHostIds ? { enroll_host_ids: enrollHostIds } : undefined,
+          body: enrollHostIds ? { enroll_host_ids: enrollHostIds } : undefined,
         }),
       ),
+    onSuccess: invalidate,
+  });
+}
+
+/** useDryRunRetryFailed checks a finished run's failed hosts as a dry run
+ * (backlog 2.150) on its own route: check mode, diffs on, no follow-ups,
+ * no agents. 202 with the run's jobs. */
+export function useDryRunRetryFailed(org: string, id: string) {
+  const invalidate = useInvalidateJobs(org);
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/orgs/{org}/jobs/{id}/retry-failed/dry-run', { params: { path: { org, id } } })),
     onSuccess: invalidate,
   });
 }

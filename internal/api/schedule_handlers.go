@@ -337,7 +337,7 @@ func registerScheduleRoutes(hapi huma.API, deps Deps) {
 			return nil, mapSchedulesErr(ctx, err)
 		}
 		setAuditObject(ctx, id.String(), fmt.Sprintf("started a dry run of schedule %s (%d job(s))", id, len(created)))
-		auditDryRunStart(ctx, &jobs.RunOverrides{Check: true, Diff: diff})
+		auditDryRunStart(ctx, diff)
 		return jobStart(created), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("dryRunSchedule", "schedule"))
 

@@ -33,7 +33,14 @@ describe('TemplateHeader actions', () => {
   it('starts a dry run from the Run question, and Cancel starts nothing', async () => {
     const user = userEvent.setup();
     const posted: unknown[] = [];
-    mockApi(pageRoutes({ over: { 'POST /api/v1/orgs/acme/job-templates/t1/run': (req: MockRequest) => (posted.push(req.body), started('job-9')) } }));
+    mockApi(
+      pageRoutes({
+        over: {
+          'POST /api/v1/orgs/acme/job-templates/t1/run': (req: MockRequest) => (posted.push(['run', req.body]), started('job-9')),
+          'POST /api/v1/orgs/acme/job-templates/t1/dry-run': (req: MockRequest) => (posted.push(['dry-run', req.body]), started('job-9')),
+        },
+      }),
+    );
     renderTemplatePage();
     await user.click((await header()).getByRole('button', { name: 'Run' }));
     await user.click(within(await findRunStart('deploy-site')).getByRole('button', { name: 'Cancel' }));
@@ -42,7 +49,7 @@ describe('TemplateHeader actions', () => {
     await user.click((await header()).getByRole('button', { name: 'Run' }));
     await pressStart(await findRunStart('deploy-site'), true);
     expect(await screen.findByText(/RUN PAGE job-9/)).toBeInTheDocument();
-    expect(posted).toEqual([{ check_mode: true }]);
+    expect(posted).toEqual([['dry-run', undefined]]);
   });
 
   it('names the hosts a run enrols the agent on in the question, and sends them', async () => {

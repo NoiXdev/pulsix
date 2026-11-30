@@ -355,10 +355,7 @@ type templateRunInput struct {
 		FollowUps *[]string `json:"follow_ups,omitempty" maxItems:"10" doc:"Template ids to start after this run succeeds, instead of the template's own follow-ups; an empty list starts none"`
 		// EnrollHostIDs is the hosts the person confirmed the run enrols
 		// the agent on (spec 2026-11-25 B).
-		EnrollHostIDs *[]string `json:"enroll_host_ids,omitempty" doc:"For a template that enrols agents: the hosts you confirmed the run enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other and for a dry run"`
-		// CheckMode and Diff start the run as a dry run (backlog 2.150).
-		CheckMode bool  `json:"check_mode,omitempty" doc:"Start it as a dry run: Ansible's check mode, which changes nothing except tasks marked to run anyway; the run starts no follow-ups (follow_ups is refused) and enrols no agents"`
-		Diff      *bool `json:"diff,omitempty" doc:"With check_mode: show the differences a task would make; true when omitted. Refused without check_mode"`
+		EnrollHostIDs *[]string `json:"enroll_host_ids,omitempty" doc:"For a template that enrols agents: the hosts you confirmed the run enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other"`
 	}
 }
 
@@ -369,9 +366,7 @@ type jobRetryInput struct {
 	ID   string `path:"id"`
 	Body *struct {
 		_             struct{}  `nullable:"true"`
-		EnrollHostIDs *[]string `json:"enroll_host_ids,omitempty" doc:"For a template that enrols agents: the failed hosts you confirmed the retry enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other and for a dry run"`
-		CheckMode     bool      `json:"check_mode,omitempty" doc:"Retry the failed hosts as a dry run: Ansible's check mode, which changes nothing except tasks marked to run anyway; it copies no follow-ups and enrols no agents"`
-		Diff          *bool     `json:"diff,omitempty" doc:"With check_mode: show the differences a task would make; true when omitted. Refused without check_mode"`
+		EnrollHostIDs *[]string `json:"enroll_host_ids,omitempty" doc:"For a template that enrols agents: the failed hosts you confirmed the retry enrols the agent on, as the enrollment preview listed them; required for such a template, refused for any other"`
 	}
 }
 
@@ -490,18 +485,14 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 			onlyHost = &hostID
 		}
 		var confirmed *[]uuid.UUID
-		var check *jobs.RunOverrides
 		if in.Body != nil {
 			if confirmed, err = parseEnrollHostIDs(in.Body.EnrollHostIDs); err != nil {
 				return nil, err
 			}
-			if check, err = dryRunOverrides(in.Body.CheckMode, in.Body.Diff); err != nil {
-				return nil, err
-			}
 		}
-		enroll, err := confirmRunEnrollment(ctx, deps, scope, id, onlyHost, confirmed, check)
+		enroll, err := deps.AgentEnroll.ConfirmRun(ctx, scope.OrgID, id, onlyHost, confirmed, mayEnrolAgents(scope))
 		if err != nil {
-			return nil, err
+			return nil, mapEnrollErr(ctx, err)
 		}
 		var override *[]uuid.UUID
 		if in.Body != nil && in.Body.FollowUps != nil {
@@ -515,7 +506,7 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 		}
 		actor := scope.UserID
 		created, err := deps.Jobs.EnqueueRunWith(ctx, scope.OrgID, id, jobs.RunRequest{
-			Trigger: jobs.TriggerManual, Actor: &actor, OnlyHost: onlyHost, FollowUps: override, EnrollHostIDs: enroll, Overrides: check,
+			Trigger: jobs.TriggerManual, Actor: &actor, OnlyHost: onlyHost, FollowUps: override, EnrollHostIDs: enroll,
 		})
 		if err != nil {
 			var fe *jobs.FollowUpsError
@@ -524,11 +515,10 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 			}
 			return nil, mapJobsErr(ctx, err)
 		}
-		summary := fmt.Sprintf("started %s of job template %s (%d job(s))", startKind(check), id, len(created))
+		summary := fmt.Sprintf("started run of job template %s (%d job(s))", id, len(created))
 		if onlyHost != nil {
-			summary = fmt.Sprintf("started %s of job template %s on host %s (%d job(s))", startKind(check), id, *onlyHost, len(created))
+			summary = fmt.Sprintf("started run of job template %s on host %s (%d job(s))", id, *onlyHost, len(created))
 		}
-		auditDryRunStart(ctx, check)
 		if override != nil {
 			summary += " with follow-ups " + followUpNames(ctx, deps, scope.OrgID, *override)
 		}
@@ -567,18 +557,14 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 			return nil, err
 		}
 		var confirmed *[]uuid.UUID
-		var check *jobs.RunOverrides
 		if in.Body != nil {
 			if confirmed, err = parseEnrollHostIDs(in.Body.EnrollHostIDs); err != nil {
 				return nil, err
 			}
-			if check, err = dryRunOverrides(in.Body.CheckMode, in.Body.Diff); err != nil {
-				return nil, err
-			}
 		}
-		enroll, err := confirmRetryEnrollment(ctx, deps, scope, id, confirmed, check)
+		enroll, err := deps.AgentEnroll.ConfirmRetry(ctx, scope.OrgID, id, confirmed, mayEnrolAgents(scope))
 		if err != nil {
-			return nil, err
+			return nil, mapEnrollErr(ctx, err)
 		}
 		actor := scope.UserID
 		// A retry of a run an approved run request started repeats the
@@ -587,16 +573,11 @@ func registerJobRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapRunRequestErr(ctx, err)
 		}
-		created, err := deps.Jobs.RetryFailedWith(ctx, scope.OrgID, id, &actor, withCheck(repeated, check), enroll)
+		created, err := deps.Jobs.RetryFailedWith(ctx, scope.OrgID, id, &actor, repeated, enroll)
 		if err != nil {
 			return nil, mapJobsErr(ctx, err)
 		}
-		verb := "retried"
-		if check != nil {
-			verb = "started a dry run retrying"
-		}
-		setAuditObject(ctx, id.String(), fmt.Sprintf("%s %d failed host(s) of job %s", verb, len(created), id))
-		auditDryRunStart(ctx, check)
+		setAuditObject(ctx, id.String(), fmt.Sprintf("retried %d failed host(s) of job %s", len(created), id))
 		return jobStart(created), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusAccepted }, withAudit("retryFailedJobs", "job"))
 

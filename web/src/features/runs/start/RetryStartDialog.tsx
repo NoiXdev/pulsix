@@ -1,4 +1,4 @@
-import { useRetryEnrollment, useRetryFailedJobs } from '../../../api/hooks/useJobs.ts';
+import { useDryRunRetryFailed, useRetryEnrollment, useRetryFailedJobs } from '../../../api/hooks/useJobs.ts';
 import type { JobDetail } from '../../../api/types.ts';
 import type { RunStartFact } from '../../../ui/run-start.tsx';
 import { useT } from '../../../i18n/useT.ts';
@@ -18,6 +18,7 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
   const t = useT();
   const s = t.runs.start;
   const retry = useRetryFailedJobs(org, job.id);
+  const dryRun = useDryRunRetryFailed(org, job.id);
   const preview = useRetryEnrollment(org, job.id, true);
   const openRun = useOpenStartedRun(org);
 
@@ -45,7 +46,7 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
       onStart={async (mode) => {
         const { jobs } =
           mode === 'dry'
-            ? await retry.mutateAsync({ checkMode: true })
+            ? await dryRun.mutateAsync()
             : await retry.mutateAsync({ enrollHostIds: preview.data?.enrols ? enrolHosts.map((h) => h.id) : undefined });
         await openRun(jobs, mode === 'dry' ? s.retry.dryRunStarted : s.retry.started);
       }}

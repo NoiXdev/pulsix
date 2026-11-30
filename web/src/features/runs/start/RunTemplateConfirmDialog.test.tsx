@@ -56,6 +56,10 @@ function setup(id = 'a', preview?: unknown) {
       posts.push(req);
       return new Response(JSON.stringify({ jobs: [{ id: 'job-1' }] }), { status: 202, headers: { 'Content-Type': 'application/json' } });
     },
+    [`POST /api/v1/orgs/acme/job-templates/${id}/dry-run`]: (req: MockRequest) => {
+      posts.push(req);
+      return new Response(JSON.stringify({ jobs: [{ id: 'job-1' }] }), { status: 202, headers: { 'Content-Type': 'application/json' } });
+    },
   });
   return posts;
 }
@@ -92,7 +96,7 @@ describe('RunTemplateConfirmDialog', () => {
     expect(await screen.findByText('Run of plain started')).toBeInTheDocument();
   });
 
-  it('starts a dry run with check_mode only, never the follow-ups', async () => {
+  it('starts a dry run on the dry-run route with no body, never the follow-ups', async () => {
     const user = userEvent.setup();
     const posts = setup();
     renderDialog(A);
@@ -101,7 +105,7 @@ describe('RunTemplateConfirmDialog', () => {
     expect(within(dialog).getByText('A dry run starts no follow-ups.')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Start as dry run' }));
     expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
-    expect(posts.map((p) => p.body)).toEqual([{ check_mode: true }]);
+    expect(posts.map((p) => [p.path, p.body])).toEqual([['/api/v1/orgs/acme/job-templates/a/dry-run', undefined]]);
     expect(await screen.findByText('Dry run of alpha started')).toBeInTheDocument();
   });
 

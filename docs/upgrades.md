@@ -1523,16 +1523,16 @@ row that is a projection, which an older manager already handles. A downgrade in
 working: the column and the index are harmless to an older manager.
 
 Confirming every run start and dry runs from every start (backlog 2.150) add no migration and no
-proto change. API additions, all additive: optional `check_mode` and `diff` on
-`POST …/job-templates/{id}/run` and `POST …/jobs/{id}/retry-failed`, and two routes,
-`POST …/schedules/{id}/dry-run` and `POST …/triggers/{id}/pending/dry-run` (`{diff}`). Every such
-dry run is an ordinary manual check-mode run (3.126), so the claim and the worker rules of 3.126
-apply unchanged: an older worker never gets one. **Skew:** an older manager still running during a
-rolling upgrade refuses `check_mode` and `diff` on the two existing routes with 422 (their bodies
-refuse unknown fields) and answers the two new paths with 404 or 405, so a dry run sent to it fails
-instead of running for real; that is why the schedule and the collected trigger run have their own
-paths rather than a body on their body-less start routes, which an older manager would ignore. An
-older SPA (a tab opened before the upgrade) starts runs without asking, as before.
+proto change. API additions, all additive: four routes that each start only a dry run,
+`POST …/job-templates/{id}/dry-run` (`{host_id, diff}`), `POST …/jobs/{id}/retry-failed/dry-run`,
+`POST …/schedules/{id}/dry-run` and `POST …/triggers/{id}/pending/dry-run` (each `{diff}`). The
+real start routes are unchanged and take no `check_mode`. Every such dry run is an ordinary manual
+check-mode run (3.126), so the claim and the worker rules of 3.126 apply unchanged: an older
+worker never gets one. **Skew:** a manager older than this release answers every dry-run path with
+404 or 405, whatever release it is, so a dry run sent to it fails and never runs for real. (A
+`check_mode` field on the real routes would not be safe: before v0.1.0-rc.6 the retry route read
+no body at all and would have retried for real.) An older SPA (a tab opened before the upgrade)
+starts runs without asking, as before.
 
 ## Behaviour changes to check after an upgrade
 

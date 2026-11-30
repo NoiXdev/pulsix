@@ -55,28 +55,32 @@ func (f runFixture) jobHosts(t *testing.T, id string) []uuid.UUID {
 
 func isDryRun(j jobDTO) bool { return j.CheckMode != nil && *j.CheckMode && j.DryRun != nil }
 
-// TestTemplateRunDryRun (backlog 2.150): the template run route starts a
-// dry run with check_mode, diff on unless turned off, narrowed to one host
-// when asked; the template's follow-ups are not planned, and the audit row
-// says it was a dry run. Without check_mode the run is real, as before.
-func TestTemplateRunDryRun(t *testing.T) {
+func (f runFixture) templateDryRunURL(id uuid.UUID) string {
+	return f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/job-templates/" + id.String() + "/dry-run"
+}
+
+// TestTemplateDryRun (backlog 2.150): POST .../job-templates/{id}/dry-run
+// starts a manual check-mode run, diff on unless turned off, narrowed to
+// one host when asked; the template's follow-ups are not planned, and the
+// audit row says it was a dry run. Permission as running the template.
+func TestTemplateDryRun(t *testing.T) {
 	f := newRunFixture(t, "tpl-dry-run")
 	next := f.followUpTemplate(t, "after")
 	tmpl := f.followUpTemplate(t, "with-follow-ups", next)
 
-	dry := startJobs(t, f.operatorC, f.runURLFor(tmpl), map[string]any{"check_mode": true})
+	dry := startJobs(t, f.operatorC, f.templateDryRunURL(tmpl), nil)
 	if len(dry) != 1 || !isDryRun(dry[0]) || !dry[0].DryRun.Diff || dry[0].Trigger != "manual" {
 		t.Fatalf("dry run = %+v", dry)
 	}
 	if rows := f.followUpRows(t, dry[0].RunGroupID); len(rows) != 0 {
 		t.Fatalf("follow-ups planned for a dry run: %v", rows)
 	}
-	summary, meta := f.lastAudit(t, "POST runJobTemplate")
+	summary, meta := f.lastAudit(t, "POST dryRunJobTemplate")
 	if !strings.Contains(summary, "dry run") || meta["check_mode"] != true || meta["diff"] != true {
 		t.Fatalf("audit = %q %v", summary, meta)
 	}
 
-	noDiff := startJobs(t, f.operatorC, f.runURL(), map[string]any{"check_mode": true, "diff": false, "host_id": f.hostA.String()})
+	noDiff := startJobs(t, f.operatorC, f.templateDryRunURL(f.templateID), map[string]any{"diff": false, "host_id": f.hostA.String()})
 	if len(noDiff) != 1 || !isDryRun(noDiff[0]) || noDiff[0].DryRun.Diff {
 		t.Fatalf("dry run without diff = %+v", noDiff)
 	}
@@ -91,23 +95,85 @@ func TestTemplateRunDryRun(t *testing.T) {
 	if summary, meta := f.lastAudit(t, "POST runJobTemplate"); strings.Contains(summary, "dry run") || meta["check_mode"] != nil {
 		t.Fatalf("real run audit = %q %v", summary, meta)
 	}
-	if resp := postJSON(t, f.viewerC, f.runURL(), map[string]any{"check_mode": true}); resp.StatusCode != http.StatusForbidden {
+	if resp := postJSON(t, f.viewerC, f.templateDryRunURL(f.templateID), nil); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer dry run: status %d", resp.StatusCode)
 	}
 }
 
-// TestTemplateRunDryRunRefusals: follow-ups or agent enrollment hosts
-// with check_mode, and diff without it, are refused before anything runs.
-func TestTemplateRunDryRunRefusals(t *testing.T) {
+// TestRealStartsRefuseCheckMode (fix round 1): the real template run and
+// retry routes take no check_mode or diff; either is refused before
+// anything runs, so a dry run can only start on its own path.
+func TestRealStartsRefuseCheckMode(t *testing.T) {
+	f := newRunFixture(t, "real-refuse-check")
+	failed := runJob(t, f.operatorC, f.runURL())[0]
+	finishJob(t, f.s, f.zoneA, mustUUID(t, failed.ID), jobs.StatusFailed, map[string]any{
+		jobs.StatsFailedHosts: []any{f.hostA.String()}, jobs.StatsUnreachableHosts: []any{},
+	}, "playbook failed")
+	before := f.countJobs(t)
+	for _, url := range []string{f.runURL(), f.baseURL() + "/" + failed.ID + "/retry-failed"} {
+		for _, body := range []map[string]any{{"check_mode": true}, {"check_mode": false}, {"diff": true}} {
+			resp := postJSON(t, f.operatorC, url, body)
+			if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "unexpected property") {
+				t.Fatalf("POST %s %v: status %d %s, want 422", url, body, resp.StatusCode, body)
+			}
+		}
+	}
+	if got := f.countJobs(t); got != before {
+		t.Fatalf("jobs %d → %d, want none started", before, got)
+	}
+}
+
+// TestRunStartRoutesRefuseUnknownFields (fix round 1, version skew): every
+// real and dry-run start route refuses a body field it does not know with
+// 422. The dry-run paths rely on it (an older manager answers them 404),
+// and so does the claim that a newer client's fields never reach an
+// older route silently: a route set to allow additional properties would
+// break this test.
+func TestRunStartRoutesRefuseUnknownFields(t *testing.T) {
+	f := newRunFixture(t, "start-unknown-field")
+	failed := runJob(t, f.operatorC, f.runURL())[0]
+	finishJob(t, f.s, f.zoneA, mustUUID(t, failed.ID), jobs.StatusFailed, map[string]any{
+		jobs.StatsFailedHosts: []any{f.hostA.String()}, jobs.StatsUnreachableHosts: []any{},
+	}, "playbook failed")
+	sched := postJSON(t, f.operatorC, f.schedulesURL(), f.scheduleBody("Nightly"))
+	var created struct {
+		Schedule scheduleOut `json:"schedule"`
+	}
+	decodeInto(t, sched, &created)
+	tr := f.createTrigger(t, func(in *triggers.Input) { in.SettleSeconds = 600 })
+	body := []byte(`{"ref":"v1"}`)
+	hook(t, tr.URL, body, signedHeaders(tr, body))
+
+	before := f.countJobs(t)
+	for _, url := range []string{
+		f.runURL(),
+		f.baseURL() + "/" + failed.ID + "/retry-failed",
+		f.templateDryRunURL(f.templateID),
+		f.baseURL() + "/" + failed.ID + "/retry-failed/dry-run",
+		f.schedulesURL() + "/" + created.Schedule.ID + "/dry-run",
+		f.triggersURL() + "/" + tr.Trigger.ID.String() + "/pending/dry-run",
+	} {
+		resp := postJSON(t, f.operatorC, url, map[string]any{"from_a_newer_client": true})
+		if body := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "unexpected property") {
+			t.Fatalf("POST %s with an unknown field: status %d %s, want 422", url, resp.StatusCode, body)
+		}
+	}
+	if got := f.countJobs(t); got != before {
+		t.Fatalf("jobs %d → %d, want none started", before, got)
+	}
+}
+
+// TestTemplateDryRunTakesNoFollowUpsOrEnrollment: the dry-run route has no
+// follow_ups or enroll_host_ids (a dry run starts and enrols none).
+func TestTemplateDryRunTakesNoFollowUpsOrEnrollment(t *testing.T) {
 	f := newRunFixture(t, "tpl-dry-run-refuse")
 	before := f.countJobs(t)
 	for name, body := range map[string]map[string]any{
-		"follow-ups":      {"check_mode": true, "follow_ups": []string{}},
-		"enroll hosts":    {"check_mode": true, "enroll_host_ids": []string{f.hostA.String()}},
-		"diff, no check":  {"diff": true},
-		"diff false only": {"diff": false},
+		"follow-ups":   {"follow_ups": []string{}},
+		"enroll hosts": {"enroll_host_ids": []string{f.hostA.String()}},
+		"check_mode":   {"check_mode": true},
 	} {
-		resp := postJSON(t, f.operatorC, f.runURL(), body)
+		resp := postJSON(t, f.operatorC, f.templateDryRunURL(f.templateID), body)
 		if resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Fatalf("%s: status %d, body %s", name, resp.StatusCode, mustReadBody(t, resp))
 		}
@@ -117,9 +183,9 @@ func TestTemplateRunDryRunRefusals(t *testing.T) {
 	}
 }
 
-// TestRetryFailedDryRun: a real run's failed hosts can be retried as a
-// dry run (only those hosts, check mode, no follow-ups copied); a dry
-// run's own failures still cannot be retried at all.
+// TestRetryFailedDryRun: POST .../jobs/{id}/retry-failed/dry-run checks a
+// real run's failed hosts (only those hosts, check mode, no follow-ups
+// copied); a dry run's own failures still cannot be retried at all.
 func TestRetryFailedDryRun(t *testing.T) {
 	f := newRunFixture(t, "retry-dry-run")
 	tmpl, err := f.s.Deps.Templates.Create(db.WithOrgScope(context.Background(), f.orgID), f.orgID, templates.CreateInput{
@@ -134,23 +200,23 @@ func TestRetryFailedDryRun(t *testing.T) {
 	finishJob(t, f.s, mustUUID(t, failed.ZoneID), mustUUID(t, failed.ID), jobs.StatusFailed, map[string]any{
 		jobs.StatsFailedHosts: []any{host.String()}, jobs.StatsUnreachableHosts: []any{},
 	}, "playbook failed")
-	retryURL := f.baseURL() + "/" + failed.ID + "/retry-failed"
+	dryURL := f.baseURL() + "/" + failed.ID + "/retry-failed/dry-run"
 
-	if resp := postJSON(t, f.viewerC, retryURL, map[string]any{"check_mode": true}); resp.StatusCode != http.StatusForbidden {
+	if resp := postJSON(t, f.viewerC, dryURL, nil); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("viewer: status %d", resp.StatusCode)
 	}
-	if resp := postJSON(t, f.operatorC, retryURL, map[string]any{"diff": true}); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("diff without check: status %d", resp.StatusCode)
-	}
-	dry := startJobs(t, f.operatorC, retryURL, map[string]any{"check_mode": true})
+	dry := startJobs(t, f.operatorC, dryURL, nil)
 	if len(dry) != 1 || !isDryRun(dry[0]) || !dry[0].DryRun.Diff {
 		t.Fatalf("retry dry run = %+v", dry)
 	}
 	if got := f.jobHosts(t, dry[0].ID); len(got) != 1 || got[0] != host {
 		t.Fatalf("retry dry run hosts = %v, want only the failed host %s", got, host)
 	}
-	if summary, meta := f.lastAudit(t, "POST retryFailedJobs"); !strings.Contains(summary, "dry run") || meta["check_mode"] != true {
+	if summary, meta := f.lastAudit(t, "POST dryRunRetryFailedJobs"); !strings.Contains(summary, "dry run") || meta["check_mode"] != true {
 		t.Fatalf("audit = %q %v", summary, meta)
+	}
+	if noDiff := startJobs(t, f.operatorC, dryURL, map[string]any{"diff": false}); !isDryRun(noDiff[0]) || noDiff[0].DryRun.Diff {
+		t.Fatalf("retry dry run without diff = %+v", noDiff)
 	}
 
 	// The dry run fails too (a worker announcing check mode would claim
@@ -161,9 +227,9 @@ func TestRetryFailedDryRun(t *testing.T) {
 		dry[0].ID, host.String()); err != nil {
 		t.Fatal(err)
 	}
-	for _, body := range []map[string]any{{"check_mode": true}, {}} {
-		if resp := postJSON(t, f.operatorC, f.baseURL()+"/"+dry[0].ID+"/retry-failed", body); resp.StatusCode != http.StatusConflict {
-			t.Fatalf("retry of a dry run %v: status %d", body, resp.StatusCode)
+	for _, url := range []string{f.baseURL() + "/" + dry[0].ID + "/retry-failed/dry-run", f.baseURL() + "/" + dry[0].ID + "/retry-failed"} {
+		if resp := postJSON(t, f.operatorC, url, nil); resp.StatusCode != http.StatusConflict {
+			t.Fatalf("retry of a dry run %s: status %d", url, resp.StatusCode)
 		}
 	}
 }

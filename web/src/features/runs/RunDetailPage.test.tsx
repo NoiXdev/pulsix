@@ -127,7 +127,7 @@ describe('RunDetailPage', () => {
     expect(posted).toEqual([null]);
   });
 
-  it('retries the failed hosts as a dry run with check_mode', async () => {
+  it('retries the failed hosts as a dry run on the dry-run route', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     const user = userEvent.setup();
     const posted: unknown[] = [];
@@ -136,7 +136,11 @@ describe('RunDetailPage', () => {
       'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': { job: detail({ status: 'failed', stats: { failed_hosts: ['h2'], unreachable_hosts: ['h3', 'h2'] } }).job },
       'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
       'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed': (req: MockRequest) => {
-        posted.push(req.body);
+        posted.push(['run', req.body]);
+        return { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] };
+      },
+      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed/dry-run': (req: MockRequest) => {
+        posted.push(['dry-run', req.body]);
         return { jobs: [{ id: '0197c0bb-0000-7000-8000-00000000000c', zone_id: 'z', kind: 'run', status: 'queued', run_group_id: 'g2', trigger: 'manual', created_at: '' }] };
       },
       'GET /api/v1/orgs/acme/jobs/0197c0bb-0000-7000-8000-00000000000c': { job: detail({ id: '0197c0bb-0000-7000-8000-00000000000c', status: 'queued', run_group_id: 'g2' }).job },
@@ -148,7 +152,7 @@ describe('RunDetailPage', () => {
     expect(within(ask).getByText('2', { selector: 'dd *' })).toBeInTheDocument();
     await pressStart(ask, true);
     expect(await screen.findByText('0197c0bb')).toBeInTheDocument();
-    expect(posted).toEqual([{ check_mode: true }]);
+    expect(posted).toEqual([['dry-run', undefined]]);
   });
 
   // Spec 2026-11-25 B: a retry of a template with agent enrollment names
