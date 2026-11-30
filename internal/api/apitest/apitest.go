@@ -56,9 +56,11 @@ import (
 	"github.com/noixdev/pulsix/internal/monitorsettings"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/notify/presets"
+	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/oncall"
 	"github.com/noixdev/pulsix/internal/orgsecrets"
 	"github.com/noixdev/pulsix/internal/outbound"
+	"github.com/noixdev/pulsix/internal/personalnotify"
 	"github.com/noixdev/pulsix/internal/personaltokens"
 	"github.com/noixdev/pulsix/internal/playbooks"
 	"github.com/noixdev/pulsix/internal/preferences"
@@ -865,6 +867,8 @@ func New(t *testing.T, opts ...Option) *Server {
 		Enrolment:   auth.NewEnrolment(totp, passkeys, s.Sessions, d),
 		ScreenLock:  screenlock.NewService(screenlock.NewSQLStore(appQ)),
 		Preferences: preferences.NewService(preferences.NewSQLStore(appQ)),
+		NotifyPrefs: notifyprefs.NewService(notifyprefs.NewSQLStore(d), notifyprefs.KindInApp),
+		Inbox:       personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),
 		Tenancy:     tenancySvc,
 		Accounts:    accounts.NewService(accounts.NewSQLStore(d), s.Mail, publicURL, time.Now, rand.Reader),
 		Audit:       auditRec,
