@@ -61,28 +61,36 @@ func TestCheckRefusesATempFile(t *testing.T) {
 	}
 }
 
-// TestCheckRefusesAFileChownedAway needs root: a root-owned directory
-// holding a file chowned to nobody refuses the file by its owner.
+// TestCheckRefusesAFileChownedAway needs root: in a fresh root-owned 0700
+// directory right under a root-only /, a file chowned to nobody is
+// refused by its owner, the file branch of the rule on the real file
+// system.
 func TestCheckRefusesAFileChownedAway(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root to chown")
 	}
-	dir := t.TempDir()
+	if err := Check("/"); err != nil {
+		t.Skipf("/ is not root-only here: %v", err)
+	}
+	dir, err := os.MkdirTemp("/", "pulsix-rootpath-test-")
+	if err != nil {
+		t.Skipf("cannot make a directory under /: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	p := filepath.Join(dir, "smartctl")
 	if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := Check(p); err != nil {
+		t.Fatalf("Check(%s) before the chown = %v, want it to pass", p, err)
+	}
 	if err := os.Chown(p, 65534, 65534); err != nil {
 		t.Fatal(err)
 	}
-	err := Check(p)
-	if !errors.Is(err, ErrUnsafe) {
-		t.Fatalf("Check(%s) = %v, want a refusal", p, err)
-	}
-	// The first refusal may be a directory above (a world-writable /tmp);
-	// when the temp tree is closed it is the file's owner.
-	if strings.HasPrefix(err.Error(), p) && !strings.Contains(err.Error(), "owned by uid 65534") {
-		t.Fatalf("Check(%s) = %v, want the owner named", p, err)
+	err = Check(p)
+	var u *UnsafeError
+	if !errors.As(err, &u) || u.Path != p || u.Role != RoleFile || u.Reason != "owned by uid 65534, not by root" {
+		t.Fatalf("Check(%s) = %v, want the file refused by its owner", p, err)
 	}
 }
 
