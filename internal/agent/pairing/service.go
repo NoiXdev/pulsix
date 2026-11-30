@@ -87,6 +87,9 @@ type request struct {
 	View
 	link    Link
 	created time.Time
+	// owner is the session that made the request (its secretKey); only
+	// that session sees and decides it.
+	owner string
 }
 
 // Service holds the pairing requests of an agent awaiting pairing. It is
@@ -100,10 +103,13 @@ type Service struct {
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
 
-	mu     sync.Mutex
-	active bool
-	busy   bool
-	reqs   map[string]*request
+	mu         sync.Mutex
+	active     bool
+	busy       bool
+	reqs       map[string]*request
+	grants     map[string]grant
+	sessions   map[string]time.Time
+	grantTimes []time.Time
 }
 
 // New builds the service, inactive until SetActive(true).
@@ -121,7 +127,8 @@ func New(p Pairer, opts Options) *Service {
 		opts.PageURL = func() string { return "" }
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &Service{pairer: p, opts: opts, results: make(chan Result, 1), ctx: ctx, stop: stop, reqs: map[string]*request{}}
+	return &Service{pairer: p, opts: opts, results: make(chan Result, 1), ctx: ctx, stop: stop,
+		reqs: map[string]*request{}, grants: map[string]grant{}, sessions: map[string]time.Time{}}
 }
 
 // SetActive opens (true: the agent awaits pairing) or closes pairing.
@@ -150,7 +157,7 @@ func (s *Service) PageURL() string { return s.opts.PageURL() }
 // at once, under the lock, so concurrent submits cannot overrun the limit
 // (review finding 7); the preview runs in the background, and a preview
 // that fails leaves an unusable request whose page says why.
-func (s *Service) Submit(raw string) (string, error) {
+func (s *Service) Submit(session, raw string) (string, error) {
 	l, err := ParseLink(raw)
 	if err != nil {
 		return "", err
@@ -164,11 +171,14 @@ func (s *Service) Submit(raw string) (string, error) {
 	if !s.active {
 		return "", ErrEnrolled
 	}
+	if !s.sessionLocked(session) {
+		return "", ErrNoSession
+	}
 	s.pruneLocked()
 	if len(s.reqs) >= maxOpenRequests {
 		return "", ErrBusy
 	}
-	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, created: s.opts.Now()}
+	s.reqs[id] = &request{View: View{ID: id, Status: StatusPreviewing}, link: l, created: s.opts.Now(), owner: secretKey(session)}
 	s.wg.Add(1)
 	go s.preview(id, l)
 	return id, nil
@@ -214,26 +224,35 @@ func (s *Service) pruneLocked() {
 	}
 }
 
-// Get returns a request's view.
-func (s *Service) Get(id string) (View, bool) {
+// Get returns a request's view to the session that made it.
+func (s *Service) Get(session, id string) (View, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked()
-	r, ok := s.reqs[id]
+	r, ok := s.ownedLocked(session, id)
 	if !ok {
 		return View{}, false
 	}
 	return r.View, true
 }
 
-// Confirm is the user's yes: the exchange starts in the background, and
+// ownedLocked is the request id when session made it; s.mu is held.
+func (s *Service) ownedLocked(session, id string) (*request, bool) {
+	r, ok := s.reqs[id]
+	if !ok || !s.sessionLocked(session) || r.owner != secretKey(session) {
+		return nil, false
+	}
+	return r, true
+}
+
+// Confirm is the user's yes, from the session that made the request: the exchange starts in the background, and
 // its result goes to the loop. Only a request waiting for its answer can
 // be confirmed, and only one at a time.
-func (s *Service) Confirm(id string) error {
+func (s *Service) Confirm(session, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneLocked()
-	r, ok := s.reqs[id]
+	r, ok := s.ownedLocked(session, id)
 	switch {
 	case !s.active:
 		return ErrEnrolled
@@ -275,10 +294,10 @@ func (s *Service) exchange(id string, l Link, asked Info) {
 }
 
 // Cancel is the user's no.
-func (s *Service) Cancel(id string) error {
+func (s *Service) Cancel(session, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.reqs[id]
+	r, ok := s.ownedLocked(session, id)
 	if !ok {
 		return ErrUnknownRequest
 	}

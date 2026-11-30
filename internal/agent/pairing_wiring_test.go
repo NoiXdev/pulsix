@@ -75,19 +75,24 @@ func (lt *loopTest) newPairingLoop(p pairing.Pairer, extra ...LoopOption) *Loop 
 	return NewLoop(lt.cfg, lt.dialer, lt.facts, append(opts, extra...)...)
 }
 
-// confirmPairing submits the link and says yes, as the page would.
-func confirmPairing(t *testing.T, l *Loop) string {
+// confirmPairing opens the link through a grant, as the hand-off and the
+// page would, and says yes; it returns the session and the request.
+func confirmPairing(t *testing.T, l *Loop) (string, string) {
 	t.Helper()
 	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() && l.pairing.PageURL() != "" })
-	id, err := l.pairing.Submit(pairingLink)
+	secret, err := l.pairing.Grant(pairingLink)
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(id); return v.Status == pairing.StatusAsk })
-	if err := l.pairing.Confirm(id); err != nil {
+	session, id, err := l.pairing.Redeem(secret)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return id
+	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(session, id); return v.Status == pairing.StatusAsk })
+	if err := l.pairing.Confirm(session, id); err != nil {
+		t.Fatal(err)
+	}
+	return session, id
 }
 
 // TestLoopPairsAndEnrols: an agent without token and manager waits; the
@@ -109,7 +114,7 @@ func TestLoopPairsAndEnrols(t *testing.T) {
 	if lt.dialer.enrollDialCount() != 0 {
 		t.Fatal("enrolled before any pairing")
 	}
-	id := confirmPairing(t, l)
+	session, id := confirmPairing(t, l)
 	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })
 
 	reqs := lt.dialer.enrollConn.recorded()
@@ -123,7 +128,7 @@ func TestLoopPairsAndEnrols(t *testing.T) {
 	if err != nil || rec == nil || rec.ManagerAddr != "paired.example:8444" || rec.Probing || rec.RolloutHost != "rollout.example" {
 		t.Fatalf("record = %+v, %v", rec, err)
 	}
-	if v, _ := l.pairing.Get(id); v.Status != pairing.StatusConnected {
+	if v, _ := l.pairing.Get(session, id); v.Status != pairing.StatusConnected {
 		t.Fatalf("request = %+v", v)
 	}
 	if l.pairing.Active() {
@@ -132,7 +137,7 @@ func TestLoopPairsAndEnrols(t *testing.T) {
 	if l.probes.Enabled() {
 		t.Fatal("a paired agent probes without consent")
 	}
-	if _, err := l.pairing.Submit(pairingLink); !errors.Is(err, pairing.ErrEnrolled) {
+	if _, err := l.pairing.Grant(pairingLink); !errors.Is(err, pairing.ErrEnrolled) {
 		t.Fatalf("pairing an enrolled agent = %v", err)
 	}
 	cancel()
@@ -149,9 +154,9 @@ func TestLoopReturnsToPairingOnRefusal(t *testing.T) {
 	lt.dialer.enrollConn = &fakeEnrollConn{respond: enrollResponder(caInst, nil, status.Error(codes.Unauthenticated, "enrollment refused"))}
 	l := lt.newPairingLoop(newFakeRollout(caInst, true))
 	cancel, done := runLoop(t, l)
-	id := confirmPairing(t, l)
+	session, id := confirmPairing(t, l)
 	waitFor(t, 2*time.Second, func() bool {
-		v, _ := l.pairing.Get(id)
+		v, _ := l.pairing.Get(session, id)
 		return v.Status == pairing.StatusFailed && errors.Is(v.Err, pairing.ErrEnrolFailed) && l.pairing.Active()
 	})
 	if l.managerAddr() != "" {
@@ -161,7 +166,7 @@ func TestLoopReturnsToPairingOnRefusal(t *testing.T) {
 	lt.dialer.enrollConn.setRespond(enrollResponder(caInst, nil, nil))
 	stream := newFakeStream()
 	lt.dialer.setAgentConn(&fakeAgentConn{streams: []*fakeStream{stream}})
-	confirmPairing(t, l)
+	_, _ = confirmPairing(t, l)
 	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })
 	cancel()
 	if err := <-done; err != nil {
@@ -243,8 +248,9 @@ func TestLoopPairingPageOverHTTP(t *testing.T) {
 	cancel, done := runLoop(t, l)
 	defer stopLoop(t, cancel, done)
 	waitFor(t, 2*time.Second, func() bool { return l.pairing.Active() && l.statusPage.LoopbackURL() != "" })
+	// Opened without the hand-off, the page only points to the app.
 	resp, body := httpGet(t, l.statusPage.LoopbackURL()+"/")
-	if resp != 200 || !strings.Contains(body, `action="/pair"`) {
+	if resp != 403 || !strings.Contains(body, "Pulsix Agent app") || strings.Contains(body, `action="/pair"`) {
 		t.Fatalf("/ = %d %s", resp, body)
 	}
 }
@@ -330,7 +336,12 @@ func TestPairingHandoffThroughTheLoop(t *testing.T) {
 		return err == nil
 	})
 	u, _ := url.Parse(page)
-	if err := l.pairing.Confirm(u.Query().Get("r")); err != nil {
+	session, id, err := l.pairing.Redeem(u.Query().Get("s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 2*time.Second, func() bool { v, _ := l.pairing.Get(session, id); return v.Status == pairing.StatusAsk })
+	if err := l.pairing.Confirm(session, id); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 2*time.Second, func() bool { return len(stream.sentMessages()) > 0 })

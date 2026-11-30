@@ -51,11 +51,11 @@ func TestRunPair(t *testing.T) {
 	t.Cleanup(h.Close)
 
 	out.Reset()
-	if code := runPair(context.Background(), []string{pairLink}, &out, sock); code != 0 || !strings.HasPrefix(out.String(), "open http://127.0.0.1:8742/pair?r=") {
+	if code := runPair(context.Background(), []string{pairLink}, &out, sock); code != 0 || !strings.HasPrefix(out.String(), "open http://127.0.0.1:8742/pair?s=") {
 		t.Fatalf("link = %d %q", code, out.String())
 	}
 	out.Reset()
-	if code := runPair(context.Background(), nil, &out, sock); code != 0 || out.String() != "open http://127.0.0.1:8742/pair\n" {
+	if code := runPair(context.Background(), nil, &out, sock); code != 0 || !strings.HasPrefix(out.String(), "open http://127.0.0.1:8742/pair?s=") {
 		t.Fatalf("no link = %d %q", code, out.String())
 	}
 	out.Reset()

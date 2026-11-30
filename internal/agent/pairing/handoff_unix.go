@@ -28,8 +28,10 @@ type handoffAnswer struct {
 	Error string `json:"error,omitempty"`
 }
 
-// answer turns a hand-off into the page URL to open: the paste form for
-// no link, the request's confirmation for one.
+// answer turns a hand-off into the page URL to open: a one-time secret
+// (plan R18) the page exchanges for the session every pairing action
+// needs, carrying the link, or none for the paste form. The manager is
+// not contacted here: the preview waits for the page to be opened.
 func (s *Service) answer(link string) handoffAnswer {
 	if !s.Active() {
 		return handoffAnswer{Error: CodeEnrolled}
@@ -38,10 +40,7 @@ func (s *Service) answer(link string) handoffAnswer {
 	if base == "" {
 		return handoffAnswer{Error: CodeUnavailable}
 	}
-	if link == "" {
-		return handoffAnswer{URL: base + "/pair"}
-	}
-	id, err := s.Submit(link)
+	secret, err := s.Grant(link)
 	switch {
 	case errors.Is(err, ErrInvalidLink):
 		return handoffAnswer{Error: CodeInvalidLink}
@@ -53,7 +52,7 @@ func (s *Service) answer(link string) handoffAnswer {
 		s.opts.Log.Warn("a pairing hand-off failed", "err", err)
 		return handoffAnswer{Error: CodeInternal}
 	}
-	return handoffAnswer{URL: base + "/pair?r=" + url.QueryEscape(id)}
+	return handoffAnswer{URL: base + "/pair?s=" + url.QueryEscape(secret)}
 }
 
 // DefaultHandoffSocket is where the agent listens for the URL handler

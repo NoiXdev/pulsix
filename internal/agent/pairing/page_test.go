@@ -10,6 +10,26 @@ import (
 )
 
 // pageDo sends one request to the page as a loopback browser would.
+// anonymous marks a request sent without the test's session cookie.
+func anonymous(r *http.Request) { r.Header.Set("X-Test-Anonymous", "1") }
+
+// sessionHandler is s's page with the test's session cookie on every
+// request not marked anonymous.
+func sessionHandler(t *testing.T, s *Service) http.Handler {
+	t.Helper()
+	session := sess(t, s)
+	h := s.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Test-Anonymous") == "" {
+			if _, err := r.Cookie(sessionCookie); err != nil {
+				r.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+			}
+		}
+		r.Header.Del("X-Test-Anonymous")
+		h.ServeHTTP(w, r)
+	})
+}
+
 func pageDo(t *testing.T, h http.Handler, method, target string, form url.Values, edit ...func(*http.Request)) *httptest.ResponseRecorder {
 	t.Helper()
 	var req *http.Request
@@ -44,7 +64,7 @@ func requestID(t *testing.T, rec *httptest.ResponseRecorder) string {
 func TestPairPageFlow(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(true)}
 	s, _ := newTestService(t, p)
-	h := s.Handler()
+	h := sessionHandler(t, s)
 
 	rec := pageDo(t, h, "GET", "/pair", nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `action="/pair"`) ||
@@ -83,7 +103,7 @@ func TestPairPageFlow(t *testing.T) {
 func TestPairPageGermanAndNoProbingLine(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	h := s.Handler()
+	h := sessionHandler(t, s)
 	de := func(r *http.Request) { r.Header.Set("Accept-Language", "de-DE,de;q=0.9,en;q=0.5") }
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}, de))
 	settle(t, s, id)
@@ -104,7 +124,7 @@ func TestDisplayNameIsIsolated(t *testing.T) {
 	info := acmeInfo(false)
 	info.DisplayName = CleanDisplayName("Evil\u202e<b>moc.knab</b>\u202c")
 	s, _ := newTestService(t, &fakePairer{info: info})
-	h := s.Handler()
+	h := sessionHandler(t, s)
 	id := requestID(t, pageDo(t, h, "POST", "/pair", url.Values{"link": {goodLink}}))
 	settle(t, s, id)
 	body := pageDo(t, h, "GET", "/pair?r="+id, nil).Body.String()
@@ -117,7 +137,7 @@ func TestDisplayNameIsIsolated(t *testing.T) {
 // reaches the page (plan R4).
 func TestPairRoutesLoopbackOnly(t *testing.T) {
 	s, _ := newTestService(t, &fakePairer{info: acmeInfo(false)})
-	h := s.Handler()
+	h := sessionHandler(t, s)
 	for name, edit := range map[string]func(*http.Request){
 		"network peer":    func(r *http.Request) { r.RemoteAddr = "192.0.2.10:4000" },
 		"rebinding host":  func(r *http.Request) { r.Host = "evil.example:8742" },
@@ -137,7 +157,7 @@ func TestPairRoutesLoopbackOnly(t *testing.T) {
 func TestPairRoutesRefuseCrossOrigin(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	h := s.Handler()
+	h := sessionHandler(t, s)
 	id, _ := submitSettled(t, s, goodLink)
 	cross := func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }
 	origin := func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") }
@@ -162,7 +182,7 @@ func TestPairRoutesRefuseCrossOrigin(t *testing.T) {
 func TestPairPageStates(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	s, _ := newTestService(t, p)
-	h := s.Handler()
+	h := sessionHandler(t, s)
 	if rec := pageDo(t, h, "GET", "/pair?r=unknown", nil); rec.Code != 404 || !strings.Contains(rec.Body.String(), "expired") {
 		t.Fatalf("unknown = %d %s", rec.Code, rec.Body.String())
 	}

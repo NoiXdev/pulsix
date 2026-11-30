@@ -43,6 +43,7 @@ type texts struct {
 	WhyEnrol      string
 	WhyOther      string
 	Forbidden     string
+	NoAccess      string
 }
 
 var english = texts{
@@ -78,6 +79,7 @@ var english = texts{
 	WhyEnrol:      "The server refused to connect this device. Start again from the connection page.",
 	WhyOther:      "Something went wrong. Start again from the connection page.",
 	Forbidden:     "This page is only available on this device.",
+	NoAccess:      "To connect this device, open the Pulsix Agent app in your Applications folder, or choose Connect this device on the connection page again. The app opens this page for the person logged in at this device.",
 }
 
 var german = texts{
@@ -113,6 +115,7 @@ var german = texts{
 	WhyEnrol:      "Der Server hat das Verbinden dieses Geräts abgelehnt. Fang auf der Verbindungsseite neu an.",
 	WhyOther:      "Etwas ist schiefgegangen. Fang auf der Verbindungsseite neu an.",
 	Forbidden:     "Diese Seite ist nur auf diesem Gerät erreichbar.",
+	NoAccess:      "Um dieses Gerät zu verbinden, öffne die App „Pulsix Agent“ im Ordner „Programme“ oder wähle auf der Verbindungsseite erneut „Dieses Gerät verbinden“. Die App öffnet diese Seite für die Person, die an diesem Gerät angemeldet ist.",
 }
 
 // textsFor picks the page language from Accept-Language: German when it

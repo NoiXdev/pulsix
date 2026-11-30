@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // maxForm bounds a posted form: a connect string plus a request id.
@@ -77,6 +78,8 @@ var pageTmpl = template.Must(template.New("pair").Parse(`<!doctype html>
 <h1>{{.T.Title}}</h1><p>{{.T.Cancelled}}</p><p><a href="/pair">{{.T.StartAgain}}</a></p>
 {{- else if eq .State "expired"}}
 <h1>{{.T.Title}}</h1><p>{{.T.Expired}}</p><p><a href="/pair">{{.T.StartAgain}}</a></p>
+{{- else if eq .State "noaccess"}}
+<h1>{{.T.Title}}</h1><p>{{.T.NoAccess}}</p>
 {{- else if eq .State "busy"}}
 <h1>{{.T.Title}}</h1><p>{{.T.WhyBusy}}</p><p><a href="/pair">{{.T.StartAgain}}</a></p>
 {{- else}}
@@ -96,6 +99,9 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST /pair", s.servePaste)
 	mux.HandleFunc("POST /pair/confirm", s.serveDecide(s.Confirm))
 	mux.HandleFunc("POST /pair/cancel", s.serveDecide(s.Cancel))
+	// Every action needs the session the hand-off's secret starts (plan
+	// R18): only root and the console user reach the hand-off, so no other
+	// local account or process gets this far.
 	protected := http.NewCrossOriginProtection().Handler(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -125,17 +131,79 @@ func LoopbackRequest(r *http.Request) bool {
 	return loopbackHost(h)
 }
 
-func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("r")
-	if id == "" {
-		state := "paste"
-		if !s.Active() {
-			state = "enrolled"
-		}
-		s.render(w, r, http.StatusOK, pageView{State: state})
+// sessionCookie names the pairing session's cookie.
+const sessionCookie = "pulsix_pair"
+
+// sessionOf is the request's session, "" without one.
+func sessionOf(r *http.Request) string {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// noSession answers a caller the hand-off did not send: a page that says
+// to open the app.
+func (s *Service) noSession(w http.ResponseWriter, r *http.Request) {
+	if !s.Active() {
+		s.render(w, r, http.StatusConflict, pageView{State: "enrolled"})
 		return
 	}
-	v, ok := s.Get(id)
+	s.render(w, r, http.StatusForbidden, pageView{State: "noaccess"})
+}
+
+// redeem exchanges the hand-off's secret for the session cookie and goes
+// on to the request it carried, or to the paste form.
+func (s *Service) redeem(w http.ResponseWriter, r *http.Request, secret string) {
+	session, id, err := s.Redeem(secret)
+	switch {
+	case errors.Is(err, ErrEnrolled):
+		s.render(w, r, http.StatusConflict, pageView{State: "enrolled"})
+		return
+	case errors.Is(err, ErrNoSession):
+		s.render(w, r, http.StatusForbidden, pageView{State: "noaccess"})
+		return
+	case session == "":
+		s.render(w, r, http.StatusInternalServerError, pageView{State: "failed", Why: textsFor(r).WhyOther})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: session, Path: "/pair", MaxAge: int(sessionTTL / time.Second),
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
+	})
+	switch {
+	case errors.Is(err, ErrBusy):
+		s.render(w, r, http.StatusTooManyRequests, pageView{State: "busy"})
+	case err != nil:
+		s.render(w, r, http.StatusInternalServerError, pageView{State: "failed", Why: textsFor(r).WhyOther})
+	case id != "":
+		http.Redirect(w, r, "/pair?r="+url.QueryEscape(id), http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, "/pair", http.StatusSeeOther)
+	}
+}
+
+func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if secret := q.Get("s"); secret != "" {
+		s.redeem(w, r, secret)
+		return
+	}
+	session := sessionOf(r)
+	id := q.Get("r")
+	if id == "" {
+		switch {
+		case !s.Active():
+			s.render(w, r, http.StatusOK, pageView{State: "enrolled"})
+		case !s.HasSession(session):
+			s.noSession(w, r)
+		default:
+			s.render(w, r, http.StatusOK, pageView{State: "paste"})
+		}
+		return
+	}
+	v, ok := s.Get(session, id)
 	if !ok {
 		s.render(w, r, http.StatusNotFound, pageView{State: "expired"})
 		return
@@ -173,8 +241,10 @@ func (s *Service) servePaste(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
-	id, err := s.Submit(r.PostForm.Get("link"))
+	id, err := s.Submit(sessionOf(r), r.PostForm.Get("link"))
 	switch {
+	case errors.Is(err, ErrNoSession):
+		s.noSession(w, r)
 	case errors.Is(err, ErrInvalidLink):
 		s.render(w, r, http.StatusBadRequest, pageView{State: "paste", Invalid: true})
 	case errors.Is(err, ErrEnrolled):
@@ -188,7 +258,7 @@ func (s *Service) servePaste(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Service) serveDecide(decide func(string) error) http.HandlerFunc {
+func (s *Service) serveDecide(decide func(session, id string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 		if err := r.ParseForm(); err != nil {
@@ -196,7 +266,12 @@ func (s *Service) serveDecide(decide func(string) error) http.HandlerFunc {
 			return
 		}
 		id := r.PostForm.Get("r")
-		switch err := decide(id); {
+		session := sessionOf(r)
+		if !s.HasSession(session) {
+			s.noSession(w, r)
+			return
+		}
+		switch err := decide(session, id); {
 		case errors.Is(err, ErrUnknownRequest):
 			s.render(w, r, http.StatusNotFound, pageView{State: "expired"})
 		case errors.Is(err, ErrEnrolled):

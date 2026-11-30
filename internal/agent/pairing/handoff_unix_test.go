@@ -42,6 +42,9 @@ func handoffCode(err error) string {
 	return ""
 }
 
+// TestHandoffOpensTheRequest: the hand-off answers a one-time secret, not
+// a request, and contacts no manager; the page opening the secret makes
+// the request and starts the preview (review findings 1 and 7).
 func TestHandoffOpensTheRequest(t *testing.T) {
 	p := &fakePairer{info: acmeInfo(false)}
 	clock := &testClock{}
@@ -55,13 +58,25 @@ func TestHandoffOpensTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(got)
-	if !strings.HasPrefix(got, "http://127.0.0.1:8742/pair?r=") {
+	secret := u.Query().Get("s")
+	if !strings.HasPrefix(got, "http://127.0.0.1:8742/pair?s=") || secret == "" {
 		t.Fatalf("url = %q", got)
 	}
-	if v, ok := s.Get(u.Query().Get("r")); !ok || v.Status != StatusAsk {
+	if pv, _ := p.count(); pv != 0 {
+		t.Fatal("the hand-off contacted the manager before the page was opened")
+	}
+	session, id, err := s.Redeem(secret)
+	if err != nil || id == "" {
+		t.Fatalf("Redeem = %q, %q, %v", session, id, err)
+	}
+	if v, ok := s.Get(session, id); !ok || (v.Status != StatusAsk && v.Status != StatusPreviewing) {
 		t.Fatalf("request = %+v, %v", v, ok)
 	}
-	if got, err := RequestPage(bg, path, ""); err != nil || got != "http://127.0.0.1:8742/pair" {
+	if _, _, err := s.Redeem(secret); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("a secret redeemed twice: %v", err)
+	}
+	got, err = RequestPage(bg, path, "")
+	if err != nil || !strings.HasPrefix(got, "http://127.0.0.1:8742/pair?s=") {
 		t.Fatalf("no link = %q, %v", got, err)
 	}
 	if _, err := RequestPage(bg, path, "nonsense"); handoffCode(err) != CodeInvalidLink {
@@ -78,9 +93,13 @@ func TestHandoffOpensTheRequest(t *testing.T) {
 }
 
 // TestHandoffChecksPeer: the socket's own peer credentials decide; the
-// policy sees this process's uid (plan R3).
+// policy sees this process's uid (plan R3), and a refused caller gets no
+// secret and makes the agent contact nobody.
 func TestHandoffChecksPeer(t *testing.T) {
-	s, _ := newTestService(t, &fakePairer{info: acmeInfo(false)})
+	p := &fakePairer{info: acmeInfo(false)}
+	s := New(p, Options{PageURL: func() string { return "http://127.0.0.1:8742" }})
+	s.SetActive(true)
+	t.Cleanup(s.Close)
 	var mu sync.Mutex
 	var seen []uint32
 	path := listen(t, s, func(uid uint32) bool {
@@ -96,6 +115,12 @@ func TestHandoffChecksPeer(t *testing.T) {
 	defer mu.Unlock()
 	if len(seen) != 1 || seen[0] != uint32(os.Getuid()) {
 		t.Fatalf("policy saw %v, want [%d]", seen, os.Getuid())
+	}
+	s.mu.Lock()
+	grants := len(s.grants)
+	s.mu.Unlock()
+	if pv, _ := p.count(); pv != 0 || grants != 0 {
+		t.Fatalf("a refused hand-off left %d grants and %d previews", grants, pv)
 	}
 }
 
