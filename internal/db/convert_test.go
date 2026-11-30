@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/noixdev/pulsix/internal/db"
 )
@@ -26,6 +27,21 @@ func TestNullConversions(t *testing.T) {
 	}
 	if db.NullTime(nil).Valid || db.TimePtr(db.NullTime(nil)) != nil {
 		t.Fatal("nil time must stay NULL")
+	}
+}
+
+// TestNilUUIDConversions: for an id whose absence is uuid.Nil, uuid.Nil
+// and NULL stand for each other both ways, and any other id round-trips.
+func TestNilUUIDConversions(t *testing.T) {
+	id := uuid.Must(uuid.NewV7())
+	if v := db.NullUUIDUnlessNil(id); !v.Valid || db.UUIDOrNil(v) != id {
+		t.Fatalf("uuid round trip = %+v", v)
+	}
+	if v := db.NullUUIDUnlessNil(uuid.Nil); v.Valid {
+		t.Fatalf("uuid.Nil stored as %+v, want NULL", v)
+	}
+	if got := db.UUIDOrNil(pgtype.UUID{}); got != uuid.Nil {
+		t.Fatalf("NULL read as %v, want uuid.Nil", got)
 	}
 }
 

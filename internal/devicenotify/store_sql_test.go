@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
 	"github.com/noixdev/pulsix/internal/db"
@@ -357,5 +361,110 @@ func TestDeviceNotifierQueuesThePersonalNotice(t *testing.T) {
 	}
 	if n != 1 || devices != 2 || link != "agents#waiting" {
 		t.Fatalf("personal notices = %d (devices %d, link %q), want one for two devices", n, devices, link)
+	}
+}
+
+// TestSQLSettingsGetAndUnknownRotation: Get returns the setting as Set
+// stored it, and a rotation that does not exist is an invalid setting
+// (400), not a storage failure.
+func TestSQLSettingsGetAndUnknownRotation(t *testing.T) {
+	w := newWorld(t, "dn-get")
+	if s, err := w.settings.Get(w.ctx, w.org); err != nil || s.ReachesAnyone() {
+		t.Fatalf("get before any setting = %+v, %v; want the zero setting", s, err)
+	}
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chB}}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := w.settings.Get(w.ctx, w.org)
+	if err != nil || len(s.Channels) != 1 || s.Channels[0].ID != w.chB || s.Channels[0].Name != "bravo" || s.Rotation != nil || s.Window != nil {
+		t.Fatalf("get = %+v, %v", s, err)
+	}
+	unknown := uuid.Must(uuid.NewV7())
+	_, err = w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}, RotationID: &unknown})
+	if !errors.Is(err, devicenotify.ErrInvalidInput) {
+		t.Fatalf("unknown rotation = %v, want ErrInvalidInput", err)
+	}
+	if s, err := w.settings.Get(w.ctx, w.org); err != nil || len(s.Channels) != 1 || s.Channels[0].ID != w.chB {
+		t.Fatalf("a refused setting changed the stored one: %+v, %v", s, err)
+	}
+}
+
+// TestSQLLockStateSkipsAHeldRow: while one manager's pass holds an
+// organization's state row, another's LockState reports it held instead of
+// waiting, and its pass leaves the organization alone.
+func TestSQLLockStateSkipsAHeldRow(t *testing.T) {
+	w := newWorld(t, "dn-held-row")
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
+		t.Fatal(err)
+	}
+	w.device(t)
+	// The state row exists before the two passes meet, as after any
+	// earlier pass: a row one transaction is still inserting would make
+	// the other's insert wait for it.
+	if err := w.store.InOrgTx(bg, w.org, func(tx pgx.Tx) error {
+		_, _, err := w.store.LockState(bg, tx, w.org)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err := w.store.InOrgTx(bg, w.org, func(tx pgx.Tx) error {
+		if _, ok, err := w.store.LockState(bg, tx, w.org); err != nil || !ok {
+			t.Fatalf("first lock = %v, %v", ok, err)
+		}
+		other := devicenotify.NewSQLStore(w.d)
+		return other.InOrgTx(bg, w.org, func(tx2 pgx.Tx) error {
+			_, ok, err := other.LockState(bg, tx2, w.org)
+			if err != nil || ok {
+				t.Fatalf("second lock while held = %v, %v; want not ok", ok, err)
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := w.deliveries(t); len(got) != 0 {
+		t.Fatalf("deliveries = %+v", got)
+	}
+}
+
+// TestDeviceNotifierClearsChannelsAWithdrawnAttemptMayHaveReached (2.117
+// R15): an announcement that failed once and waits for its retry is
+// withdrawn when the list empties, but that attempt may have reached
+// someone, so its channel hears the all-clear along with the one the
+// announcement reached.
+func TestDeviceNotifierClearsChannelsAWithdrawnAttemptMayHaveReached(t *testing.T) {
+	w := newWorld(t, "dn-retrying")
+	if _, err := w.settings.Set(w.ctx, w.org, devicenotify.Input{Channels: []uuid.UUID{w.chA, w.chB}}); err != nil {
+		t.Fatal(err)
+	}
+	host := w.device(t)
+	w.tick(t)
+	if got := w.deliveries(t); len(got) != 2 {
+		t.Fatalf("announcement = %+v", got)
+	}
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1 AND channel_id = $2`, w.org, w.chA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET attempts = 1 WHERE org_id = $1 AND channel_id = $2`, w.org, w.chB); err != nil {
+		t.Fatal(err)
+	}
+	w.approve(t, host)
+	w.tick(t)
+	got := w.deliveries(t)
+	var cleared []uuid.UUID
+	for _, d := range got {
+		switch {
+		case d.kind == "devices.cleared":
+			cleared = append(cleared, d.channel)
+		case d.channel == w.chB:
+			t.Fatalf("the retrying announcement was not withdrawn: %+v", got)
+		}
+	}
+	slices.SortFunc(cleared, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	want := []uuid.UUID{w.chA, w.chB}
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	if !slices.Equal(cleared, want) {
+		t.Fatalf("all-clear to %v, want both channels %v (deliveries %+v)", cleared, want, got)
 	}
 }

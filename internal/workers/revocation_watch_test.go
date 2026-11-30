@@ -290,6 +290,14 @@ func TestRevocationWatcherRescansWhenQuiet(t *testing.T) {
 // notifications keep arriving, yet once the deadline has passed the
 // watcher rescans every worker with open streams — the safety net for a
 // revocation an older manager served without a notification.
+//
+// The clock moves only once the watcher waits in Next: the rescan's query
+// arrives before the watcher reads the clock for its next deadline, so
+// moving the clock right after wantQuery raced that read and, when the
+// watcher lost the race, pushed the deadline past the end of the test (the
+// CI flake of 2026-11-30). Each advance is followed by a send the watcher
+// must take, and the advances before the last stay short of the deadline,
+// so the last notification is the one that finds it passed.
 func TestRevocationWatcherRescansOnAFixedDeadline(t *testing.T) {
 	revoked := uuid.Must(uuid.NewV7())
 	streams := newFakeOpenStreams(revoked)
@@ -302,11 +310,12 @@ func TestRevocationWatcherRescansOnAFixedDeadline(t *testing.T) {
 	sess.mu.Lock()
 	sess.notActive[revoked] = true // revoked without a notification
 	sess.mu.Unlock()
-	for range 3 {
-		clock.advance(10 * time.Second)
+	send(t, sess, nextResult{id: uuid.Nil}) // the deadline is set: the watcher waits
+	for _, d := range []time.Duration{10 * time.Second, 10 * time.Second, 9 * time.Second} {
+		clock.advance(d)
 		send(t, sess, nextResult{id: uuid.Must(uuid.NewV7())}) // no streams here
 	}
-	clock.advance(time.Second)                             // 31 s since the last rescan
+	clock.advance(2 * time.Second)                         // 31 s since the last rescan
 	send(t, sess, nextResult{id: uuid.Must(uuid.NewV7())}) // still unrelated
 	wantQuery(t, sess, revoked)
 	wantClosed(t, streams, revoked)
