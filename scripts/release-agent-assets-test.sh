@@ -181,6 +181,23 @@ run_script "$tag"
 want_fail
 [ -z "$(ls "$work/release")" ] || bad "uploaded despite a missing checksum"
 
+# The macOS package (backlog 3.137c) goes up like a binary, from its own
+# directory.
+case_name=macos_package
+setup with-release
+dist_pair pulsix-agent-darwin-universal.pkg "package"
+run_script "$tag"
+want_ok
+want_same pulsix-agent-darwin-universal.pkg
+want_same pulsix-agent-darwin-universal.pkg.sha256
+
+case_name=other_extension
+setup with-release
+dist_pair pulsix-agent-darwin-universal.dmg "image"
+run_script "$tag"
+want_fail
+[ -z "$(ls "$work/release")" ] || bad "uploaded a file of another kind"
+
 if [ "$fail" -ne 0 ]; then
 	exit 1
 fi

@@ -12,6 +12,9 @@
 #
 #   pulsix-agent-<os>-<arch>          the binary (Windows without ".exe")
 #   pulsix-agent-<os>-<arch>.sha256   "<hash>  <name>", from the same bytes
+#   pulsix-agent-darwin-universal.pkg (and its .sha256) the signed macOS
+#                                     package (backlog 3.137c), uploaded
+#                                     from its own directory
 #
 # Any <os>-<arch> is accepted, not a fixed list: agent-binaries.sh's
 # target list is the one place a target is added, and a release built from
@@ -66,7 +69,7 @@ for path in "$dist"/*; do
 	name="${path##*/}"
 	# Letters and digits only, so no name can carry a glob character into
 	# `gh release download --pattern` below.
-	if ! printf '%s\n' "$name" | grep -Eq '^pulsix-agent-[a-z0-9]+-[a-z0-9]+(\.sha256)?$'; then
+	if ! printf '%s\n' "$name" | grep -Eq '^pulsix-agent-[a-z0-9]+-[a-z0-9]+(\.pkg)?(\.sha256)?$'; then
 		die "unexpected file in $dist: $name"
 	fi
 	case "$name" in

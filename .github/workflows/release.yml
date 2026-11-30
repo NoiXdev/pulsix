@@ -167,6 +167,11 @@ jobs:
 
   # Signs and notarizes them the way macSCP's release does, with the
   # NoiXdev Developer ID certificate and App Store Connect API key.
+  # Then it builds the macOS package from those signed agents (backlog
+  # 3.137c): the URL-handler app signed with the Application identity, the
+  # package with the Installer identity, notarized and stapled
+  # (scripts/macos-build-pkg.sh). The package rides in the same artifact,
+  # so the image and the release carry that one file too.
   # A live release without those secrets fails here, before anything is
   # pushed. A dry run without them (a fork) passes the binaries on unsigned,
   # which the image build then embeds unchanged, as before 3.48.
@@ -187,7 +192,9 @@ jobs:
   sign-darwin-agents:
     needs: [guard, darwin-agents]
     runs-on: macos-latest
-    timeout-minutes: 60
+    # Two notarizations (the agents, then the package), each given up
+    # after 45 minutes.
+    timeout-minutes: 100
     environment: release
     permissions:
       contents: read
@@ -197,7 +204,11 @@ jobs:
           ref: ${{ needs.guard.outputs.sha }}
           fetch-depth: 1
           persist-credentials: false
-          sparse-checkout: scripts/macos-sign-agents.sh
+          sparse-checkout: |
+            scripts/macos-sign-agents.sh
+            scripts/macos-build-pkg.sh
+            deploy/agent/macos/
+            deploy/agent/launchd/
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -265,6 +276,23 @@ jobs:
             scripts/macos-sign-agents.sh "$dist"
           fi
           cp "$dist"/pulsix-agent-darwin-* "$out/"
+          ls -l "$out"
+
+      # The package from the signed agents just made: a live release
+      # requires the credentials, a dry run without them builds it
+      # unsigned, which the image never embeds.
+      - name: Build, sign and notarize the macOS package
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          TAG: ${{ needs.darwin-agents.outputs.tag }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          out="$RUNNER_TEMP/prebuilt"
+          if [ "$DRY_RUN" = "true" ]; then
+            scripts/macos-build-pkg.sh --skip-without-credentials --tag "$TAG" "$dist" "$out"
+          else
+            scripts/macos-build-pkg.sh --tag "$TAG" "$dist" "$out"
+          fi
           ls -l "$out"
 
       - name: Remove the notarization key
