@@ -170,7 +170,7 @@ ORDER BY created_at, id;
 -- name: InsertPersonalItems :exec
 INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, subject, link, created_at, updated_at)
 SELECT unnest(@ids::uuid[]), @org_id, @user_id, @event, sqlc.narg(parent_id)::uuid,
-       unnest(@subjects::jsonb[]), unnest(@links::text[]), @now, @now;
+       unnest(@subjects::text[])::jsonb, unnest(@links::text[]), @now, @now;
 
 -- name: InsertPersonalSummary :exec
 INSERT INTO personal_notify_items (id, org_id, user_id, event, summary, count, created_at, updated_at)

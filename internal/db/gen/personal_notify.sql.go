@@ -313,7 +313,7 @@ func (q *Queries) InsertPersonalAlertTold(ctx context.Context, arg InsertPersona
 const insertPersonalItems = `-- name: InsertPersonalItems :exec
 INSERT INTO personal_notify_items (id, org_id, user_id, event, parent_id, subject, link, created_at, updated_at)
 SELECT unnest($1::uuid[]), $2, $3, $4, $5::uuid,
-       unnest($6::jsonb[]), unnest($7::text[]), $8, $8
+       unnest($6::text[])::jsonb, unnest($7::text[]), $8, $8
 `
 
 type InsertPersonalItemsParams struct {
@@ -322,7 +322,7 @@ type InsertPersonalItemsParams struct {
 	UserID   uuid.UUID   `json:"user_id"`
 	Event    string      `json:"event"`
 	ParentID pgtype.UUID `json:"parent_id"`
-	Subjects [][]byte    `json:"subjects"`
+	Subjects []string    `json:"subjects"`
 	Links    []string    `json:"links"`
 	Now      time.Time   `json:"now"`
 }
