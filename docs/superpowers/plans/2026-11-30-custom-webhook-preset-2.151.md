@@ -33,19 +33,19 @@
 
 ## Task 1: Domain, verify, validation
 **Files:** `internal/triggers/trigger.go`, `auth.go`, `sender.go` (new: `spec`, `checkSender`), `service.go` (`build`), `receive.go` (test delivery), tests `custom_preset_test.go`.
-- [ ] Tests first: `TestVerifyCustom` (hub accepted, case-insensitive prefix, every rejection of the brief, token right/wrong), `TestSignCustomRoundTrip`, `TestCustomPresetValidation`, `TestCheckSenderFixedPresetRefusesCustomFields`, canonical storage. Commit `feat(triggers): custom sender preset`.
+- [x] Tests first: `TestVerifyCustom` (hub accepted, case-insensitive prefix, every rejection of the brief, token right/wrong), `TestSignCustomRoundTrip`, `TestCustomPresetValidation`, `TestCheckSenderFixedPresetRefusesCustomFields`, canonical storage. Commit `feat(triggers): custom sender preset`.
 
 ## Task 2: Migration and store
 **Files:** `internal/db/migrations/00185_trigger_custom_preset.sql`, `internal/db/queries/triggers.sql`, sqlc, `store_sql.go`, `store_sql_test.go`, `internal/backup/fixture_test.go`.
-- [ ] `TestStoreCustomPresetRoundTrip`; backup tests. Commit `feat(triggers,db): store the custom preset's settings`.
+- [x] `TestStoreCustomPresetRoundTrip`; backup tests. Commit `feat(triggers,db): store the custom preset's settings`.
 
 ## Task 3: API, trigger requests, MCP
 **Files:** `internal/api/trigger_dto.go`, `trigger_request_handlers.go`, tests; `internal/runrequests/trigger.go`, `resolve_trigger.go`, `resolve_trigger_picture.go`, tests; `internal/mcp/tools_trigger.go`, test.
-- [ ] `TestHookCustomPresetHub` (create via API, hub POST triggered, bad signature/unknown id uniform 404), DTO fields; `TestTriggerPictureCustom`, merge rule R6; MCP create/update carry the fields. Commit `feat(api,runrequests,mcp): custom trigger preset`.
+- [x] `TestHookCustomPresetHub` (create via API, hub POST triggered, bad signature/unknown id uniform 404), DTO fields; `TestTriggerPictureCustom`, merge rule R6; MCP create/update carry the fields. Commit `feat(api,runrequests,mcp): custom trigger preset`.
 
 ## Task 4: SPA
 **Files:** `web/src/api` (regenerated), `features/triggers/{presets.ts,TriggerForm.tsx,snippets.ts,TriggersDialog.tsx}`, `features/runs/TriggerRequestSections.tsx`, i18n en/de, tests.
-- [ ] Form shows/hides custom fields and the timestamp header, sends the custom body; snippet; request picture row. Commit `feat(web): custom trigger preset`.
+- [x] Form shows/hides custom fields and the timestamp header, sends the custom body; snippet; request picture row. Commit `feat(web): custom trigger preset`.
 
 ## Task 5: Docs
-- [ ] Backlog 2.151 → done; `docs/upgrades.md` (migration, skew note). Commit `docs: backlog 2.151 done`.
+- [x] Backlog 2.151 → done; `docs/upgrades.md` (migration, skew note). Commit `docs: backlog 2.151 done`.

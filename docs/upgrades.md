@@ -1552,6 +1552,28 @@ trigger as before; an older manager claiming a job with the field ignores it and
 trigger, which for a trigger's dry run means the stricter run-request rules (the claim fails, nothing
 runs).
 
+The webhook trigger sender preset `custom` (backlog 2.151) adds migration 00185 and no proto
+change: the `job_triggers_preset_check` CHECK is dropped and re-added with `custom` (widen-only;
+every stored row passes, the re-added CHECK scans the small trigger table once) and a column
+`job_triggers.signature_prefix` (text, NOT NULL DEFAULT `''`; a catalog change that rewrites
+nothing). For a custom trigger, the existing `auth` and `signature_header` columns hold its own
+settings and `signature_prefix` its prefix; every fixed preset keeps deriving them, stores `''` as
+its prefix and authenticates exactly as before. A backup carries the column. API additions, all
+additive: `auth`, `signature_header` and `signature_prefix` on the trigger body and both trigger
+request bodies (custom preset only; a fixed preset with any of them is a 400), the preset value
+`custom`, and `signature_prefix` on every trigger response (the fixed preset's own prefix, such as
+`sha256=`, when it has one). A trigger request's picture shows `auth` and `signature_prefix` for a
+custom trigger only, so the picture, and the fingerprint, of an open request for a fixed preset is
+unchanged by the upgrade. **Skew:** an older manager still running during a rolling upgrade reads
+a custom trigger like any other (listing, the trigger dialog, settling and collected runs work; its
+queries name their columns, so the new column is ignored, and its SPA shows the preset's raw name),
+but it cannot resolve the preset: it rejects that trigger's deliveries with the uniform 404 (logged
+`rejected_auth`), its test call fails the same way, an edit of the trigger is refused (400 on the
+preset), and approving a trigger request that asks for a custom trigger fails. Only custom triggers
+are affected. Create custom triggers once every manager runs this release. An older manager that
+moves a custom trigger to a fixed preset leaves the prefix behind in the row; this release ignores
+it for every fixed preset.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2778,6 +2800,11 @@ file turned the page on.
   windows when it mutes, so an alert muted only through a monitoring-group window can
   still be notified from that manager until it is replaced. Create such windows after
   every manager runs this release.
+- **Webhook triggers have a custom sender preset (backlog 2.151, migration 00185):** a trigger
+  can take its own signature header, prefix and, for HMAC, timestamp header, or a token in a
+  header of its choice, for senders that sign like Pulsix under other header names. Existing
+  triggers are unchanged. The trigger form now shows the replay protection header only where the
+  server accepts it (the Pulsix signature preset, and the custom preset with HMAC).
 - **Every run start asks first and offers a dry run (backlog 2.150, no migration):** starting
   a template (from the templates list, the template page, the playbook page or a host), Retry
   failed, a schedule's Run now and a settling trigger's collected Run now open a dialog that
