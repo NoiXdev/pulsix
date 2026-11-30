@@ -20,10 +20,14 @@
 # below — never silently, always printed as SKIP so the exclusion is
 # visible in CI output.
 #
-# The test harnesses, internal/api/apitest, internal/db/testdb and
-# internal/worker/requirements/requirementstest, are excluded the same way
-# (backlog 1.36): they are infrastructure other packages' tests run on,
-# measured through those tests.
+# The test harnesses are excluded the same way (backlog 1.36):
+# internal/api/apitest, internal/db/testdb,
+# internal/worker/requirements/requirementstest, internal/probe/probetest
+# and, under internal/agent/checks/plugins/internal/, fastcgi/fastcgitest,
+# testpki and webcheck/webchecktest. They are infrastructure other
+# packages' tests run on, measured through those tests; none has a
+# non-test importer (a harness that gains one belongs back under the
+# floor). The list lives in the awk condition further down.
 #
 # Machine-generated packages (sqlc, protoc, mockgen, ...) are excluded
 # too, but the exclusion is EARNED BY EVIDENCE IN THE FILES, never
@@ -162,14 +166,23 @@ awk -v module="$module" -v generated="$generated_list" '
 		}
 
 		# Test harnesses (backlog 1.36): internal/api/apitest,
-		# internal/db/testdb and internal/worker/requirements/requirementstest
-		# (the fake galaxy and the tarball builder, 7.88) are infrastructure
-		# the tests of other packages run on, the way cmd/... is wiring;
-		# those tests exercise them, no
-		# suite of their own measures them. Placed after the FAIL check, so
-		# a failing harness test still fails the gate. (No apostrophes in
+		# internal/db/testdb, internal/worker/requirements/requirementstest
+		# (the fake galaxy and the tarball builder, 7.88),
+		# internal/probe/probetest (the probe packages loopback guard and
+		# assertions) and the check plugins fastcgitest (an in-process
+		# FastCGI responder), testpki (throwaway CAs) and webchecktest (a
+		# status page server and assertions) are infrastructure the tests
+		# of other packages run on, the way cmd/... is wiring; those tests
+		# exercise them, no suite of their own measures them, and only
+		# _test.go files import them. Placed after the FAIL check, so a
+		# failing harness test still fails the gate. (No apostrophes in
 		# this awk program: it sits inside single quotes.)
-		if (pkg == module "/internal/api/apitest" || pkg == module "/internal/db/testdb" || pkg == module "/internal/worker/requirements/requirementstest") {
+		if (pkg == module "/internal/api/apitest" || pkg == module "/internal/db/testdb" ||
+		    pkg == module "/internal/worker/requirements/requirementstest" ||
+		    pkg == module "/internal/probe/probetest" ||
+		    pkg == module "/internal/agent/checks/plugins/internal/fastcgi/fastcgitest" ||
+		    pkg == module "/internal/agent/checks/plugins/internal/testpki" ||
+		    pkg == module "/internal/agent/checks/plugins/internal/webcheck/webchecktest") {
 			printf "SKIP  %-55s (test harness, exercised by the tests of other packages, excluded from gate)\n", pkg
 			next
 		}
