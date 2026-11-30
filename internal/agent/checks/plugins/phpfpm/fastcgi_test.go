@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,12 @@ import (
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/internal/fastcgi/fastcgitest"
 	"github.com/noixdev/pulsix/internal/agent/checks/plugins/internal/webcheck/webchecktest"
 )
+
+// unixEntries is whether this platform can name a socket in the
+// unix:/socket:/path form: the grammar (checkplugins.ParsePHPFPMFastCGI)
+// wants a '/'-rooted path without ':', which no Windows path is, and
+// PHP-FPM, the only server behind such an entry, does not run on Windows.
+const unixEntries = runtime.GOOS != "windows"
 
 // fcgiEntry is a FastCGI pool entry for s as an operator writes it.
 func fcgiEntry(s *fastcgitest.Server) string {
@@ -33,10 +40,11 @@ func mustNoAddress(t *testing.T, obs []checks.Observation, addr string) {
 }
 
 func TestFastCGIPoolOverTCPAndSocket(t *testing.T) {
-	for _, s := range []*fastcgitest.Server{
-		fastcgitest.NewTCP(t, fastcgitest.Respond(200, page(100, 1000, 5, 10, 3, 1))),
-		fastcgitest.NewUnix(t, fastcgitest.Respond(0, page(100, 1000, 5, 10, 3, 1))),
-	} {
+	servers := []*fastcgitest.Server{fastcgitest.NewTCP(t, fastcgitest.Respond(200, page(100, 1000, 5, 10, 3, 1)))}
+	if unixEntries {
+		servers = append(servers, fastcgitest.NewUnix(t, fastcgitest.Respond(0, page(100, 1000, 5, 10, 3, 1))))
+	}
+	for _, s := range servers {
 		t.Run(s.Network, func(t *testing.T) {
 			p, clk := newTestPlugin()
 			e := fcgiEntry(s)
@@ -113,60 +121,61 @@ func TestFastCGIFailuresReportThePoolDown(t *testing.T) {
 // TestFastCGIDialFailures: a socket that is missing, refuses or may not be
 // opened says so; none of the texts names the path.
 func TestFastCGIDialFailures(t *testing.T) {
-	dir, err := os.MkdirTemp("", "fcgi")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-
-	missing := "unix:" + filepath.Join(dir, "missing.sock") + ":/status"
-
-	// A socket file nobody listens on any more.
-	stale := filepath.Join(dir, "stale.sock")
-	ln, err := net.Listen("unix", stale)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ln.(*net.UnixListener).SetUnlinkOnClose(false)
-	_ = ln.Close()
-
-	// A socket the agent may not open.
-	locked := filepath.Join(dir, "locked")
-	if err := os.Mkdir(locked, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	lockedSock := filepath.Join(locked, "fpm.sock")
-	ln2, err := net.Listen("unix", lockedSock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ln2.Close() })
-	if err := os.Chmod(locked, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
-
 	tcp, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	refusedTCP := "fcgi://" + tcp.Addr().String() + "/status"
+	tcpAddr := tcp.Addr().String()
 	_ = tcp.Close()
 
-	tests := []struct{ entry, want string }{
-		{missing, "socket not found"},
-		{"unix:" + stale + ":/status", "connection refused"},
-		{refusedTCP, "connection refused"},
-	}
-	if os.Geteuid() != 0 { // root opens the socket anyway
-		tests = append(tests, struct{ entry, want string }{"unix:" + lockedSock + ":/status", "permission denied"})
+	// addr is what no text may name.
+	type dialCase struct{ entry, want, addr string }
+	tests := []dialCase{{"fcgi://" + tcpAddr + "/status", "connection refused", tcpAddr}}
+	if unixEntries {
+		// Not t.TempDir: its long name would push the socket paths past
+		// macOS's 104-byte sun_path.
+		dir, err := os.MkdirTemp("", "fcgi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		missing := "unix:" + filepath.Join(dir, "missing.sock") + ":/status"
+
+		// A socket file nobody listens on any more.
+		stale := filepath.Join(dir, "stale.sock")
+		ln, err := net.Listen("unix", stale)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln.(*net.UnixListener).SetUnlinkOnClose(false)
+		_ = ln.Close()
+		tests = append(tests, dialCase{missing, "socket not found", dir}, dialCase{"unix:" + stale + ":/status", "connection refused", dir})
+
+		// A socket the agent may not open; root opens it anyway.
+		if os.Geteuid() != 0 {
+			locked := filepath.Join(dir, "locked")
+			if err := os.Mkdir(locked, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			lockedSock := filepath.Join(locked, "fpm.sock")
+			ln2, err := net.Listen("unix", lockedSock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ln2.Close() })
+			if err := os.Chmod(locked, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+			tests = append(tests, dialCase{"unix:" + lockedSock + ":/status", "permission denied", dir})
+		}
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			p, _ := newTestPlugin()
 			obs := collect(t, p, urls(tt.entry))
 			mustPoolDown(t, obs, tt.entry, tt.want)
-			mustNoAddress(t, obs, dir)
+			mustNoAddress(t, obs, tt.addr)
 		})
 	}
 }
