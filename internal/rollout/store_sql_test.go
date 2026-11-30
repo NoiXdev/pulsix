@@ -521,3 +521,65 @@ func TestSQLZoneKeepsItsLinks(t *testing.T) {
 		t.Fatalf("links left = %d, %v", n, err)
 	}
 }
+
+// TestSQLExchangeRefusesALiveCodeOfADeadLink: a code minted while the link
+// was open is refused once the link filled up or expired (fix round 1,
+// finding 9).
+func TestSQLExchangeRefusesALiveCodeOfADeadLink(t *testing.T) {
+	w := newWorld(t, "deadcode")
+	full := w.link(t, func(in *rollout.LinkInput) { in.MaxDevices = 1 })
+	fullCode, err := w.svc.StartPairing(bg, w.svc.LinkToken(full.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.enrol(full.ID, "first"); err != nil {
+		t.Fatal(err)
+	}
+	expired := w.link(t, func(in *rollout.LinkInput) { in.Name = "exp" })
+	expCode, err := w.svc.StartPairing(bg, w.svc.LinkToken(expired.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_links SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, code := range map[string]string{"full": fullCode.Code, "expired": expCode.Code} {
+		if _, err := w.svc.Preview(bg, code); !errors.Is(err, rollout.ErrRefused) {
+			t.Errorf("%s preview = %v", name, err)
+		}
+		if _, _, _, err := w.svc.Exchange(bg, code); !errors.Is(err, rollout.ErrRefused) {
+			t.Errorf("%s exchange = %v", name, err)
+		}
+	}
+}
+
+// TestSQLApproveReplacesTheResolveGeneration: approval turns monitoring on
+// in a way every manager's heartbeat sees at once, so the agent's next
+// heartbeat brings its checks (plan R13, fix round 1 finding 9).
+func TestSQLApproveReplacesTheResolveGeneration(t *testing.T) {
+	w := newWorld(t, "approvegen")
+	l := w.link(t)
+	d, err := w.enrol(l.ID, "mac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := func() string {
+		var g string
+		if err := w.d.Pool().QueryRow(bg, `SELECT check_resolve_generation::text FROM organizations WHERE id = $1`, w.org).Scan(&g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	before := gen()
+	if _, err := w.svc.Approve(w.ctx, w.org, d.HostID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if after := gen(); after == before {
+		t.Fatal("approval left the resolve generation as it was")
+	}
+	on := true
+	monitored, _, err := w.hosts.ListHosts(w.ctx, w.org, hosts.ListFilter{Monitored: &on, IDs: []uuid.UUID{d.HostID}}, "", 0)
+	if err != nil || len(monitored) != 1 {
+		t.Fatalf("approved device among the monitored hosts = %v, %v", monitored, err)
+	}
+}

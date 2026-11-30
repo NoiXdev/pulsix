@@ -470,3 +470,36 @@ func TestDeviceApprovalCredentials(t *testing.T) {
 		}
 	}
 }
+
+// TestMainListenerServesNoRolloutWithItsOwnListener: with the rollout
+// routes on their own listener, the main one never answers a link or a
+// pairing call (fix round 1, finding 9: one public door).
+func TestMainListenerServesNoRolloutWithItsOwnListener(t *testing.T) {
+	s := apitest.New(t, apitest.WithRolloutOnItsOwnListener())
+	admin := s.SeedUser("door-admin@example.test", "correct horse battery")
+	org := s.SeedOrg("door", admin)
+	ctx := db.WithOrgScope(context.Background(), org)
+	zones, err := s.Deps.Hosts.ListZones(ctx, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.Rollout.CreateLink(ctx, org, rollout.LinkInput{Name: "staff", DisplayName: "Door Display Name", ZoneID: zones[0].ID,
+		MaxDevices: 5, ExpiresAt: time.Now().Add(time.Hour), NeedsApproval: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(s.Rollout.LinkURL(l.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := mustReadBody(t, resp); strings.Contains(body, "Door Display Name") || strings.Contains(body, "Connect this device") {
+		t.Fatalf("main listener served the rollout page: %d", resp.StatusCode)
+	}
+	resp, err = http.Post(s.HTTP.URL+"/rollout/v1/pairing/preview", "application/json", strings.NewReader(`{"code":"pxp1_x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body := mustReadBody(t, resp); resp.StatusCode == http.StatusOK || strings.Contains(body, "pairing_refused") {
+		t.Fatalf("main listener answered a pairing call: %d %s", resp.StatusCode, body)
+	}
+}

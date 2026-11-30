@@ -680,12 +680,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Service: rolloutSvc, Audit: NewRolloutAuditor(auditRec),
 		ClientIP: clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})
-	// Without its own listener the main one serves the rollout routes
-	// (owner decision 2); with it, only that listener does.
-	var rolloutOnMain, rolloutSeparate http.Handler = rolloutWeb, nil
-	if cfg.RolloutListen != "" {
-		rolloutOnMain, rolloutSeparate = nil, rolloutWeb
-	}
+	rolloutOnMain, rolloutSeparate := rolloutHandlers(cfg.RolloutListen, rolloutWeb)
 
 	// Notifications (spec §5): every outbound request goes through the
 	// outbound client, which refuses internal destinations unless

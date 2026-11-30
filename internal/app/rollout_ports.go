@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/netip"
 
 	"github.com/google/uuid"
@@ -98,4 +99,15 @@ func (a rolloutAuditor) RecordPairing(ctx context.Context, orgID, linkID uuid.UU
 	if err != nil {
 		slog.ErrorContext(ctx, "audit rollout pairing", "link_id", linkID, "err", err)
 	}
+}
+
+// rolloutHandlers places the rollout routes (owner decision 2, plan R6):
+// without their own listener the main one serves them; with it, only that
+// listener does, so the main listener never answers a link (one public
+// door).
+func rolloutHandlers(rolloutListen string, h http.Handler) (onMain, separate http.Handler) {
+	if rolloutListen != "" {
+		return nil, h
+	}
+	return h, nil
 }

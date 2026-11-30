@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 	"time"
 
@@ -96,5 +97,17 @@ func TestRolloutClaimThroughTheRealStores(t *testing.T) {
 	toks, err := agentSvc.ListTokens(ctx, org.ID)
 	if err != nil || len(toks) != 0 {
 		t.Fatalf("listed tokens = %+v, %v", toks, err)
+	}
+}
+
+// TestRolloutHandlersOnePublicDoor: with a listener of their own the
+// rollout routes are served there only (fix round 1, finding 9).
+func TestRolloutHandlersOnePublicDoor(t *testing.T) {
+	h := http.NotFoundHandler()
+	if main, sep := rolloutHandlers("", h); main == nil || sep != nil {
+		t.Fatalf("without a listener: main %v separate %v", main, sep)
+	}
+	if main, sep := rolloutHandlers(":8445", h); main != nil || sep == nil {
+		t.Fatalf("with a listener: main %v separate %v", main, sep)
 	}
 }

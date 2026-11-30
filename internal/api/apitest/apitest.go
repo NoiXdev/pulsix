@@ -264,6 +264,12 @@ type Server struct {
 	rolloutWith func(rollout.Endpoint)
 }
 
+// WithRolloutOnItsOwnListener leaves the rollout routes off the main
+// handler, as PULSIX_ROLLOUT_LISTEN does (owner decision 2).
+func WithRolloutOnItsOwnListener() Option {
+	return func(s *Server) { s.Deps.RolloutWeb = nil }
+}
+
 // WithoutRolloutInstallers wires rollout as this release ships it: no
 // signed installer, so rollout is unavailable (fix round 1, finding 2).
 func WithoutRolloutInstallers() Option {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
 
@@ -317,5 +319,37 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if got := rec.Header().Get("Strict-Transport-Security"); !strings.HasPrefix(got, "max-age=31536000") {
 		t.Fatalf("TLS HSTS = %q", got)
+	}
+}
+
+// TestRolloutLimiterHonoursOnlyTrustedProxies: a spoofed X-Forwarded-For
+// from an untrusted peer buys no fresh budget; a trusted proxy's names
+// each client (fix round 1, finding 9).
+func TestRolloutLimiterHonoursOnlyTrustedProxies(t *testing.T) {
+	h := New(Deps{Service: &fakeService{}, ClientIP: clientip.New([]netip.Prefix{netip.MustParsePrefix("10.0.0.1/32")})})
+	post := func(peer, xff string) int {
+		req := httptest.NewRequest("POST", "/rollout/v1/pairing/preview", strings.NewReader(`{"code":"x"}`))
+		req.RemoteAddr = peer + ":4711"
+		if xff != "" {
+			req.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for i := range StrictLimit {
+		post("192.0.2.9", "198.51.100."+strconv.Itoa(i))
+	}
+	if code := post("192.0.2.9", "198.51.100.200"); code != http.StatusTooManyRequests {
+		t.Fatalf("an untrusted peer's spoofed address bought a fresh budget: %d", code)
+	}
+	for range StrictLimit {
+		post("10.0.0.1", "198.51.100.1")
+	}
+	if code := post("10.0.0.1", "198.51.100.1"); code != http.StatusTooManyRequests {
+		t.Fatalf("the client behind the proxy is not limited: %d", code)
+	}
+	if code := post("10.0.0.1", "198.51.100.2"); code == http.StatusTooManyRequests {
+		t.Fatalf("another client behind the trusted proxy shares the budget: %d", code)
 	}
 }
