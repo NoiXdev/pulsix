@@ -220,15 +220,15 @@ func TestBadSecretFields(t *testing.T) {
 		{"host with comma", map[string]string{"user": "u", "host": plantedHost + ",b"}, "postgres: secret field `host` is not a single host name or a socket directory"},
 		{"NUL in password", map[string]string{"user": "u", "password": "a\x00b"}, "postgres: secret field `password` is not text without NUL bytes"},
 		{"relative sslrootcert", map[string]string{"user": "u", "sslrootcert": plantedHost + ".pem"}, "postgres: secret field `sslrootcert` is not an absolute path or system"},
-		{"relative sslcert", map[string]string{"user": "u", "sslcert": plantedHost + ".pem", "sslkey": "/k"}, "postgres: secret field `sslcert` is not an absolute path"},
-		{"relative sslkey", map[string]string{"user": "u", "sslcert": "/c", "sslkey": plantedHost + ".key"}, "postgres: secret field `sslkey` is not an absolute path"},
-		{"sslcert without TLS", map[string]string{"user": "u", "sslmode": "disable", "sslcert": "/c", "sslkey": "/k"}, "postgres: secret field `sslcert` needs `sslmode` other than disable"},
-		{"sslkey without TLS", map[string]string{"user": "u", "sslmode": "disable", "sslkey": "/k"}, "postgres: secret field `sslkey` needs `sslmode` other than disable"},
-		{"sslcert without sslkey", map[string]string{"user": "u", "sslcert": "/" + plantedHost + ".pem"}, "postgres: secret field `sslcert` needs `sslkey`"},
-		{"sslkey without sslcert", map[string]string{"user": "u", "sslkey": "/" + plantedHost + ".key"}, "postgres: secret field `sslkey` needs `sslcert`"},
-		{"sslcert over a socket", map[string]string{"user": "u", "host": "/var/run/postgresql", "sslcert": "/c", "sslkey": "/k"}, "postgres: secret field `sslcert` needs a TCP host, not a socket directory"},
-		{"sslkey over a socket", map[string]string{"user": "u", "host": "/var/run/postgresql", "sslkey": "/k"}, "postgres: secret field `sslkey` needs a TCP host, not a socket directory"},
-		{"unreadable sslcert", map[string]string{"user": "u", "sslcert": "/" + plantedHost + ".pem", "sslkey": "/k"}, "postgres: secret field `sslcert` cannot be read"},
+		{"relative sslcert", map[string]string{"user": "u", "sslcert": plantedHost + ".pem", "sslkey": absPath("k")}, "postgres: secret field `sslcert` is not an absolute path"},
+		{"relative sslkey", map[string]string{"user": "u", "sslcert": absPath("c"), "sslkey": plantedHost + ".key"}, "postgres: secret field `sslkey` is not an absolute path"},
+		{"sslcert without TLS", map[string]string{"user": "u", "sslmode": "disable", "sslcert": absPath("c"), "sslkey": absPath("k")}, "postgres: secret field `sslcert` needs `sslmode` other than disable"},
+		{"sslkey without TLS", map[string]string{"user": "u", "sslmode": "disable", "sslkey": absPath("k")}, "postgres: secret field `sslkey` needs `sslmode` other than disable"},
+		{"sslcert without sslkey", map[string]string{"user": "u", "sslcert": absPath(plantedHost + ".pem")}, "postgres: secret field `sslcert` needs `sslkey`"},
+		{"sslkey without sslcert", map[string]string{"user": "u", "sslkey": absPath(plantedHost + ".key")}, "postgres: secret field `sslkey` needs `sslcert`"},
+		{"sslcert over a socket", map[string]string{"user": "u", "host": "/var/run/postgresql", "sslcert": absPath("c"), "sslkey": absPath("k")}, "postgres: secret field `sslcert` needs a TCP host, not a socket directory"},
+		{"sslkey over a socket", map[string]string{"user": "u", "host": "/var/run/postgresql", "sslkey": absPath("k")}, "postgres: secret field `sslkey` needs a TCP host, not a socket directory"},
+		{"unreadable sslcert", map[string]string{"user": "u", "sslcert": absPath(plantedHost + ".pem"), "sslkey": absPath("k")}, "postgres: secret field `sslcert` cannot be read"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -244,7 +244,7 @@ func TestBadSecretFields(t *testing.T) {
 }
 
 func TestUnreadableRootCertIsNamedWithoutThePath(t *testing.T) {
-	f := map[string]string{"user": "u", "sslrootcert": "/nonexistent/" + plantedHost + ".pem"}
+	f := map[string]string{"user": "u", "sslrootcert": absPath(filepath.Join("nonexistent", plantedHost+".pem"))}
 	obs, err := collect(t, newTestPlugin(&fakeSession{}, nil, nil), nil, f)
 	if len(obs) != 1 {
 		t.Fatalf("obs = %+v", obs)

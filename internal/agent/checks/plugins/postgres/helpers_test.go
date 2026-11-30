@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,6 +17,13 @@ const (
 	plantedUser     = "planted-user-name"
 	plantedHost     = "planted-host.example"
 )
+
+// absPath is name under the file system root: absolute on every OS
+// ("/name", or `C:\name` on Windows, where "/name" is drive-relative and
+// the secret validation rightly refuses it). Nothing creates it.
+func absPath(name string) string {
+	return filepath.Join(filepath.VolumeName(os.TempDir())+string(filepath.Separator), name)
+}
 
 // fakeSession answers from fixed rows.
 type fakeSession struct {
