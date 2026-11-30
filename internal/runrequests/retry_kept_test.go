@@ -126,7 +126,8 @@ func TestRetryOverridesFallsBackToKeptValues(t *testing.T) {
 	w.val.keptErr = fmt.Errorf("%w: extra var branch: no longer allowed", runrequests.ErrInvalidInput)
 	_, err = w.svc.RetryOverrides(ctx, w.org, job)
 	var refusal *runrequests.RetryVarsError
-	if !errors.As(err, &refusal) || !errors.Is(err, runrequests.ErrInvalidInput) || !strings.Contains(err.Error(), "kept") || strings.Contains(err.Error(), "main") {
+	if !errors.As(err, &refusal) || !errors.Is(err, runrequests.ErrInvalidInput) || !strings.Contains(err.Error(), "kept") || strings.Contains(err.Error(), "main") ||
+		!strings.HasSuffix(err.Error(), "; to run with the template's own values, start the template directly") {
 		t.Fatalf("refusal = %v", err)
 	}
 

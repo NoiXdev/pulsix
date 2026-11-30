@@ -1,3 +1,4 @@
+import { ApiError } from '../../api/client.ts';
 import type { JobDetail } from '../../api/types.ts';
 import type { Messages } from '../../i18n/types.ts';
 
@@ -20,4 +21,17 @@ export function retryNote(
   if (retryable && until && Date.parse(until) > now) return t.runs.detail.retryKeptNote(until.slice(0, 16).replace('T', ' '));
   if (job.trigger === 'schedule' || job.trigger === 'webhook') return t.runs.detail.retryNote(job.trigger);
   return null;
+}
+
+const KEPT_REFUSAL = /kept for its retry are no longer allowed: (.*?); to run with the template's own values/;
+
+/**
+ * keptRefusal turns the server's refusal of a run's kept values (a 422,
+ * fix round 1 F6) into the localized message that says what to do; any
+ * other error comes back unchanged.
+ */
+export function keptRefusal(err: unknown, t: Messages): unknown {
+  if (!(err instanceof ApiError) || err.status !== 422) return err;
+  const m = KEPT_REFUSAL.exec(err.message);
+  return m ? new Error(t.runs.start.retry.keptRefused(m[1])) : err;
 }

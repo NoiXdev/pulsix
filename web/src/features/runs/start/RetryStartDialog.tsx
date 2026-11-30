@@ -3,7 +3,7 @@ import type { JobDetail } from '../../../api/types.ts';
 import type { RunStartFact } from '../../../ui/run-start.tsx';
 import { useT } from '../../../i18n/useT.ts';
 import { failedHostCount } from '../status.ts';
-import { retryNote } from '../retryValues.ts';
+import { keptRefusal, retryNote } from '../retryValues.ts';
 import { RunStartDialog } from './RunStartDialog.tsx';
 import { useOpenStartedRun } from './useOpenStartedRun.ts';
 
@@ -47,10 +47,15 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
         </>
       }
       onStart={async (mode) => {
-        const { jobs } =
-          mode === 'dry'
-            ? await dryRun.mutateAsync()
-            : await retry.mutateAsync({ enrollHostIds: preview.data?.enrols ? enrolHosts.map((h) => h.id) : undefined });
+        let jobs;
+        try {
+          ({ jobs } =
+            mode === 'dry'
+              ? await dryRun.mutateAsync()
+              : await retry.mutateAsync({ enrollHostIds: preview.data?.enrols ? enrolHosts.map((h) => h.id) : undefined }));
+        } catch (err) {
+          throw keptRefusal(err, t);
+        }
         await openRun(jobs, mode === 'dry' ? s.retry.dryRunStarted : s.retry.started);
       }}
       onClose={onClose}

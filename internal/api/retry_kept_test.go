@@ -113,6 +113,7 @@ func TestRetryFailedKeepsWebhookOverrides(t *testing.T) {
 	refused := postJSON(t, f.adminC, f.baseURL()+"/"+second+"/retry-failed", nil)
 	text := mustReadBody(t, refused)
 	if refused.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(text, "kept for its retry are no longer allowed") ||
+		!strings.Contains(text, "to run with the template's own values, start the template directly") ||
 		!strings.Contains(text, "version") || strings.Contains(text, "lookup") {
 		t.Fatalf("retry of a value no longer allowed = %d %s", refused.StatusCode, text)
 	}

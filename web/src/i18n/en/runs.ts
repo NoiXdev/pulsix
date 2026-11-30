@@ -139,6 +139,8 @@ export const enRuns = {
       title: 'Retry the failed hosts?',
       started: 'Retry started',
       dryRunStarted: 'Dry run of the failed hosts started',
+      keptRefused: (reason: string) =>
+        `The values this run kept are no longer allowed (${reason}). To run with the template's own values, start the template directly.`,
     },
     schedule: {
       title: (name: string) => `Run ${name} now?`,

@@ -64,6 +64,10 @@ func (s *Service) RetryOverrides(ctx context.Context, orgID, jobID uuid.UUID) (*
 	return run, err
 }
 
+// KeptRefusalRemedy ends a refusal of kept values: how to run with the
+// template's own values instead.
+const KeptRefusalRemedy = "to run with the template's own values, start the template directly"
+
 // RetryVarsError refuses a person's retry whose repeated values (the
 // original run's, RetryOverrides) are no longer allowed; Reason names the
 // variable and the rule, never a value. Kept says they are what a
@@ -75,7 +79,10 @@ type RetryVarsError struct {
 
 func (e *RetryVarsError) Error() string {
 	if e.Kept {
-		return "the limit and extra variables the run kept for its retry are no longer allowed: " + e.Reason
+		// The refusal says what to do (fix round 1 F6): the retry never
+		// falls back to the template's values on its own.
+		return "the limit and extra variables the run kept for its retry are no longer allowed: " + e.Reason +
+			"; " + KeptRefusalRemedy
 	}
 	return "the extra variables of the run this retries are no longer allowed: " + e.Reason
 }

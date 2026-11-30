@@ -131,6 +131,8 @@ export const deRuns: Messages['runs'] = {
       title: 'Fehlgeschlagene Hosts erneut ausführen?',
       started: 'Wiederholung gestartet',
       dryRunStarted: 'Probelauf der fehlgeschlagenen Hosts gestartet',
+      keptRefused: (reason: string) =>
+        `Die aufbewahrten Werte dieses Laufs sind nicht mehr erlaubt (${reason}). Um mit den Werten der Vorlage zu laufen, starte die Vorlage direkt.`,
     },
     schedule: {
       title: (name: string) => `${name} jetzt ausführen?`,

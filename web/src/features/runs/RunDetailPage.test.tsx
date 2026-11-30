@@ -248,6 +248,33 @@ describe('RunDetailPage', () => {
     expect(screen.queryByText(/this run's limit and extra vars/)).not.toBeInTheDocument();
   });
 
+  // Fix round 1 F6: a refusal of the kept values says what to do.
+  it('tells how to run with the template values when the kept values are refused', async () => {
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const user = userEvent.setup();
+    const detailText =
+      "the limit and extra variables the run kept for its retry are no longer allowed: extra var version is now a secret field of the template, which a kept value may not set; to run with the template's own values, start the template directly";
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': {
+        job: detail({
+          status: 'failed', stats: { failed_hosts: ['h2'] }, trigger: 'webhook', trigger_ref: '0197c0cc-0000-7000-8000-00000000000d',
+          actor_name: undefined, overrides_kept_until: new Date(Date.now() + 3600_000).toISOString(),
+        }).job,
+      },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
+      'POST /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/retry-failed': () =>
+        new Response(JSON.stringify({ title: 'Unprocessable Entity', status: 422, detail: detailText }), { status: 422 }),
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Retry failed' }));
+    const ask = await screen.findByRole('dialog', { name: 'Retry the failed hosts?' });
+    await pressStart(ask);
+    const alert = await within(ask).findByRole('alert');
+    expect(alert).toHaveTextContent('The values this run kept are no longer allowed (extra var version is now a secret field');
+    expect(alert).toHaveTextContent("To run with the template's own values, start the template directly.");
+  });
+
   it('says a webhook run whose kept values expired is retried with the template values', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     mockApi({
