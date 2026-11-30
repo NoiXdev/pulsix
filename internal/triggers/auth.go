@@ -26,10 +26,16 @@ func mac(secret, timestamp string, body []byte) []byte {
 	return m.Sum(nil)
 }
 
-// Sign returns the header value a sender presents for preset p: the
-// prefixed hex HMAC, or the prefixed token itself.
+// Sign returns the header value a sender presents for the fixed preset p:
+// the prefixed hex HMAC, or the prefixed token itself.
 func Sign(p Preset, secret, timestamp string, body []byte) string {
-	spec, _ := preset(p)
+	return Trigger{Preset: p}.Sign(secret, timestamp, body)
+}
+
+// Sign returns the header value a sender presents for this trigger, the
+// custom preset's settings included (the test delivery signs with it).
+func (t Trigger) Sign(secret, timestamp string, body []byte) string {
+	spec, _ := t.spec()
 	if spec.auth == AuthToken {
 		return spec.prefix + secret
 	}
@@ -49,7 +55,7 @@ func verify(t Trigger, secret string, header func(string) string, body []byte, n
 			return false
 		}
 	}
-	spec, ok := preset(t.Preset)
+	spec, ok := t.spec()
 	if !ok {
 		return false
 	}

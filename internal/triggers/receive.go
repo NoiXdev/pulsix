@@ -191,7 +191,7 @@ func (s *Service) TestCall(ctx context.Context, orgID, id uuid.UUID, body []byte
 		ts = strconv.FormatInt(s.d.Now().Unix(), 10)
 		h.Set(t.TimestampHeader, ts)
 	}
-	h.Set(t.SignatureHeader(), Sign(t.Preset, string(secret), ts, body))
+	h.Set(t.SignatureHeader(), t.Sign(string(secret), ts, body))
 	return s.Receive(ctx, Request{TriggerID: id.String(), Kind: t.Kind, Body: body, Header: h.Get,
 		SourceIP: netip.MustParseAddr("127.0.0.1"), Test: true})
 }
