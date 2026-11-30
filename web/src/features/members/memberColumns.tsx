@@ -4,6 +4,7 @@ import type { Member } from '../../api/types.ts';
 import type { Format } from '../../i18n/format.ts';
 import type { Messages } from '../../i18n/types.ts';
 import { roleRank } from './roles.ts';
+import { extraLabel, heldExtras } from './extras.ts';
 
 function initials(name: string): string {
   return name
@@ -55,11 +56,22 @@ export function memberColumns(t: Messages, fmt: Format): DataListColumn<Member>[
       sortKey: 'role',
       sortValue: (m) => roleRank(m.role),
       defaultVisible: true,
-      render: (m) => (
-        <span>
-          <RoleBadge role={m.role} />
-        </span>
-      ),
+      render: (m) => {
+        // A member with extra permissions gets a "+n" after the role; its
+        // accessible name spells them out (backlog 3.137a).
+        const extras = heldExtras(m);
+        const names = extras.map((p) => extraLabel(t, p)).join(', ');
+        return (
+          <span className="inline-flex items-center gap-1">
+            <RoleBadge role={m.role} />
+            {extras.length > 0 && (
+              <span role="img" aria-label={t.members.extras.marker(names)} title={names} className="text-[11px] font-semibold text-muted-foreground">
+                +{extras.length}
+              </span>
+            )}
+          </span>
+        );
+      },
     },
     {
       id: 'joined',

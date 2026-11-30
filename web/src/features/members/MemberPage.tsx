@@ -24,6 +24,7 @@ import { roleLabel } from '../../i18n/roleLabel.ts';
 import { AccountActions } from '../users/AccountActions.tsx';
 import { AccountSignIn } from '../users/AccountSignIn.tsx';
 import { roleOptions } from './roles.ts';
+import { MemberExtras } from './MemberExtras.tsx';
 import { useConfirm } from '../../ui/confirmContext.ts';
 
 const ROLES = ['viewer', 'operator', 'admin', 'owner'] as const;
@@ -31,7 +32,8 @@ const ROLES = ['viewer', 'operator', 'admin', 'owner'] as const;
 /**
  * MemberPage is one member of this organization, opened from a row on
  * Members. It replaces the role dialog: a role that may manage members
- * changes the role or removes the member here, under the server's own
+ * changes the role and the extra permissions (MemberExtras) or removes
+ * the member here, under the server's own
  * rules (the last owner stays, only an owner touches an owner), whose
  * refusals are shown as they come.
  *
@@ -48,10 +50,12 @@ export function MemberPage() {
   const instanceAdmin = me.data?.instance_admin === true;
   const account = useAdminUser(userId, { enabled: instanceAdmin });
   const orgInfo = useOrg(org);
-  // The role card's draft is guarded here, so a removal (which leaves the
-  // page on purpose) can switch the question off before it navigates.
+  // The role and extra permissions cards' drafts are guarded here, once,
+  // so a removal (which leaves the page on purpose) can switch the
+  // question off before it navigates.
   const [roleDirty, setRoleDirty] = useState(false);
-  const releaseGuard = useUnsavedGuard(roleDirty);
+  const [extrasDirty, setExtrasDirty] = useState(false);
+  const releaseGuard = useUnsavedGuard(roleDirty || extrasDirty);
 
   const guard = useQueryGuard(members);
   if (guard) return guard;
@@ -67,6 +71,7 @@ export function MemberPage() {
     <SettingsPage title={member.display_name}>
       <MemberFacts member={member} />
       <MemberRole org={org} member={member} canManage={canManage} loaded={!!orgInfo.data} onDirtyChange={setRoleDirty} />
+      <MemberExtras org={org} member={member} canManage={canManage} loaded={!!orgInfo.data} onDirtyChange={setExtrasDirty} />
       {instanceAdmin && (
         <>
           {account.data ? (
@@ -196,7 +201,7 @@ function MemberRole({
 
 /** The Danger zone row that removes the member after a confirmation, then
  * leaves for the list; `beforeLeave` switches the unsaved-changes question
- * off first, since an unsaved role draft of a removed member is moot. */
+ * off first, since an unsaved draft of a removed member is moot. */
 function RemoveMemberRow({ org, member, beforeLeave }: { org: string; member: Member; beforeLeave: () => Promise<void> }) {
   const t = useT();
   const toast = useToast();

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -22,6 +23,34 @@ type orgRoute struct {
 	slug string
 	org  tenancy.Org
 	err  error
+
+	// extras caches requireOrg's extra-permission lookups for this one
+	// request (backlog 3.137a), by user and permission.
+	mu     sync.Mutex
+	extras map[extraKey]bool
+}
+
+type extraKey struct {
+	user uuid.UUID
+	perm tenancy.Permission
+}
+
+// cachedExtra returns the cached answer for user and perm, if any.
+func (r *orgRoute) cachedExtra(user uuid.UUID, perm tenancy.Permission) (has, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	has, ok = r.extras[extraKey{user, perm}]
+	return has, ok
+}
+
+// cacheExtra records the answer for user and perm.
+func (r *orgRoute) cacheExtra(user uuid.UUID, perm tenancy.Permission, has bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.extras == nil {
+		r.extras = map[extraKey]bool{}
+	}
+	r.extras[extraKey{user, perm}] = has
 }
 
 // orgScopeMiddleware binds every operation on the org-scoped group to the

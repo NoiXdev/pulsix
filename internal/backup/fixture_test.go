@@ -23,6 +23,7 @@ const everyTableSQL = `
 INSERT INTO organizations (id, slug, name) VALUES ('00000000-0000-4000-8000-000000000001', 'fixture', 'Fixture');
 INSERT INTO users (id, email, display_name, password_hash, locale) VALUES ('00000000-0000-4000-8000-000000000002', 'fixture@example.com', 'Fixture', 'hash', 'en');
 INSERT INTO org_memberships (org_id, user_id, role) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'owner');
+INSERT INTO org_member_permissions (org_id, user_id, permission) VALUES ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'devices.approve');
 INSERT INTO credentials (id, org_id, name, kind, secret, created_by) VALUES ('00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000001', 'key', 'ssh_key', '\x01', '00000000-0000-4000-8000-000000000002');
 INSERT INTO bastions (id, org_id, name, address, username, credential_id) VALUES ('00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000001', 'jump', '10.0.0.1', 'root', '00000000-0000-4000-8000-000000000005');
 INSERT INTO bastions (id, org_id, name, address, username, via_bastion_id) VALUES ('00000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-000000000001', 'inner', '10.0.0.9', 'root', '00000000-0000-4000-8000-000000000006');

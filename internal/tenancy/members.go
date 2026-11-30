@@ -25,27 +25,31 @@ import (
 // (see Store.UpdateMembershipRole) so two concurrent demotions of the same
 // two owners can never both succeed (Finding 3, Task 10 fix round 1) — this
 // no longer calls CountOwners at all.
-func (s *Service) ChangeRole(ctx context.Context, orgID uuid.UUID, actorRole Role, actor, target uuid.UUID, role Role) error {
+//
+// It returns the member's extra permissions the change dropped because the
+// new role holds them (backlog 3.137a, ruling R13), for the audit event.
+func (s *Service) ChangeRole(ctx context.Context, orgID uuid.UUID, actorRole Role, actor, target uuid.UUID, role Role) (droppedExtras []Permission, err error) {
 	if !Valid(role) {
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
 	current, err := s.store.GetMembership(ctx, orgID, target)
 	if err != nil {
-		return err // ErrNotFound when target genuinely isn't a member; propagated unchanged otherwise
+		return nil, err // ErrNotFound when target genuinely isn't a member; propagated unchanged otherwise
 	}
 	if (role == RoleOwner || current == RoleOwner) && actorRole != RoleOwner {
-		return ErrForbidden
+		return nil, ErrForbidden
 	}
-	if err := s.store.UpdateMembershipRole(ctx, orgID, target, role); err != nil {
+	dropped, err := s.store.UpdateMembershipRole(ctx, orgID, target, role)
+	if err != nil {
 		if errors.Is(err, ErrNotFound) && current == RoleOwner && role != RoleOwner {
 			// GetMembership above just confirmed target exists, so the only
 			// way the guarded UPDATE can have matched no row is its own
 			// atomic last-owner check.
-			return ErrLastOwner
+			return nil, ErrLastOwner
 		}
-		return err
+		return nil, err
 	}
-	return nil
+	return dropped, nil
 }
 
 // RemoveMember removes target from orgID, with the same actor-role and

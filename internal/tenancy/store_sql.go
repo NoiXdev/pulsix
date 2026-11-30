@@ -18,14 +18,17 @@ import (
 // SQLStore implements Store with sqlc queries, mirroring auth.SQLStore's
 // seam: the service never imports gen or pgx directly, so it can be driven
 // from the in-memory fake in service_test.go as well as the real database.
-type SQLStore struct{ q *gen.Queries }
+type SQLStore struct {
+	d *db.DB
+	q *gen.Queries
+}
 
 // NewSQLStore builds the store on d itself, never on its raw pool: *db.DB
 // runs each statement inside the organization bound to the request context
 // (db.WithOrgScope), which is what makes row-level security enforce the
 // tenant boundary for memberships and invitations independently of each
 // query's own WHERE clause.
-func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d)} }
+func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{d: d, q: gen.New(d)} }
 
 // uniqueViolationCode is the PostgreSQL error code for a unique constraint
 // violation (organizations.slug here).
@@ -124,15 +127,41 @@ func (s *SQLStore) AddMembership(ctx context.Context, orgID, userID uuid.UUID, r
 // service (ChangeRole) is the one that knows which of those two it is,
 // since it already looked the target's current membership up before
 // calling this; the store itself makes no attempt to tell them apart.
-func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) error {
-	n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
+//
+// In the same transaction it drops the member's extra permissions that role
+// already holds (backlog 3.137a, ruling R13), so a later demotion cannot
+// bring one back to life, and returns the ones it dropped; extras the new
+// role lacks are kept.
+func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.UUID, role Role) (dropped []Permission, err error) {
+	err = s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
+		n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		held := extrasHeldBy(role)
+		if len(held) == 0 {
+			return nil
+		}
+		names := make([]string, len(held))
+		for i, p := range held {
+			names[i] = string(p)
+		}
+		gone, err := s.q.DeleteMemberPermissions(ctx, gen.DeleteMemberPermissionsParams{OrgID: orgID, UserID: userID, Permissions: names})
+		if err != nil {
+			return fmt.Errorf("drop extras the role holds: %w", err)
+		}
+		if len(gone) > 0 {
+			dropped = toPermissions(gone)
+		}
+		return nil
+	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return dropped, nil
 }
 
 // DeleteMembership returns ErrNotFound when no matching row existed, so a
@@ -166,6 +195,7 @@ func (s *SQLStore) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, 
 		out[i] = Member{
 			UserID: r.UserID, Email: r.Email, DisplayName: r.DisplayName, Role: Role(r.Role),
 			DisabledAt: fromPgTimestamptz(r.DisabledAt), CreatedAt: r.CreatedAt,
+			ExtraPermissions: toPermissions(r.ExtraPermissions),
 		}
 	}
 	return out, nil
