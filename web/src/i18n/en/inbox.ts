@@ -37,7 +37,6 @@ export const enInbox = {
       alert_unknown: (n: number) => `${n} hosts or agents unreachable`,
       alert_resolved: (n: number) => `${n} alerts resolved`,
       run_request_waiting: (n: number) => `${n} run requests wait for approval`,
-      device_waiting: (n: number) => `${n} device notices`,
       run_failed: (n: number) => `${n} runs failed`,
     },
   },

@@ -38,7 +38,6 @@ export const deInbox: Messages['inbox'] = {
       alert_unknown: (n: number) => `${n} Hosts oder Agents nicht erreichbar`,
       alert_resolved: (n: number) => `${n} Alarme behoben`,
       run_request_waiting: (n: number) => `${n} Laufanfragen warten auf Freigabe`,
-      device_waiting: (n: number) => `${n} Gerätemeldungen`,
       run_failed: (n: number) => `${n} Läufe fehlgeschlagen`,
     },
   },

@@ -24,6 +24,8 @@ describe('itemText', () => {
   it('counts a summary', () => {
     expect(itemText(en.inbox, { summary: true, count: 37, event: 'alert_critical', subject: {} })).toBe('37 critical alerts');
     expect(itemText(de.inbox, { summary: true, count: 4, event: 'run_failed', subject: {} })).toBe('4 Läufe fehlgeschlagen');
+    // Device notices count devices, never notices.
+    expect(itemText(en.inbox, { summary: true, count: 2, event: 'device_waiting', subject: { devices: 9 } })).toBe('9 devices wait for approval');
   });
 });
 

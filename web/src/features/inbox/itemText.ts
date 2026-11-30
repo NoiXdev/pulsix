@@ -14,8 +14,11 @@ function checkName(s: InboxItem['subject']): string {
  * names its host and check, request kind and template, device count or
  * template — never more than the server stored (backlog 4.44a, R18). */
 export function itemText(t: Inbox, item: Pick<InboxItem, 'event' | 'summary' | 'count' | 'subject'>): string {
-  if (item.summary) return t.item.summary[item.event](item.count);
   const s = item.subject;
+  // A device notice counts devices, never notices: it is not folded into
+  // summaries, as each already batches up to 15 minutes (4.44a F3).
+  if (item.event === 'device_waiting') return t.item.devices(s.devices ?? 1);
+  if (item.summary) return t.item.summary[item.event](item.count);
   const host = s.host ?? '';
   switch (item.event) {
     case 'alert_critical':
@@ -28,8 +31,6 @@ export function itemText(t: Inbox, item: Pick<InboxItem, 'event' | 'summary' | '
       return t.item.alertResolved(host, checkName(s));
     case 'run_request_waiting':
       return t.item.runRequest(t.item.requestKinds[s.request_kind ?? ''] ?? t.item.requestKinds.other, s.template ?? '');
-    case 'device_waiting':
-      return t.item.devices(s.devices ?? 1);
     case 'run_failed':
       return t.item.runFailed(s.template ?? '');
   }
