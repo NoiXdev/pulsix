@@ -113,6 +113,8 @@ func TestPlistContent(t *testing.T) {
 		"<string>/Library/Application Support/Pulsix/agent.env</string>",
 		"<string>--log-file</string>",
 		"<string>/Library/Logs/Pulsix/agent.log</string>",
+		// The macOS package's agent waits to be paired (backlog 3.137c).
+		"<string>--pairing</string>",
 		"<key>RunAtLoad</key>\n\t<true/>",
 		"<key>SuccessfulExit</key>\n\t\t<false/>",
 		"<key>ThrottleInterval</key>\n\t<integer>5</integer>",

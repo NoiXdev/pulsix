@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Pulsix Agent package's installer description (backlog 3.137c).
+     The version placeholder is replaced by scripts/macos-build-pkg.sh; the component
+     package it names is built next to it. One package for Apple silicon
+     and Intel: postinstall picks the agent binary for the machine. -->
+<installer-gui-script minSpecVersion="2">
+	<title>Pulsix Agent</title>
+	<options customize="never" require-scripts="true" hostArchitectures="arm64,x86_64"/>
+	<domains enable_localSystem="true" enable_anywhere="false" enable_currentUserHome="false"/>
+	<allowed-os-versions>
+		<os-version min="12.0"/>
+	</allowed-os-versions>
+	<choices-outline>
+		<line choice="default">
+			<line choice="dev.noix.pulsix-agent"/>
+		</line>
+	</choices-outline>
+	<choice id="default"/>
+	<choice id="dev.noix.pulsix-agent" visible="false">
+		<pkg-ref id="dev.noix.pulsix-agent"/>
+	</choice>
+	<pkg-ref id="dev.noix.pulsix-agent" version="__VERSION__" onConclusion="none">pulsix-agent-component.pkg</pkg-ref>
+</installer-gui-script>
