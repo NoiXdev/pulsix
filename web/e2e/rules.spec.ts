@@ -47,6 +47,12 @@ test('an operator creates a form rule, sees it listed, edits its threshold, and 
   // threshold itself (backlog: RuleDTO's own row has no value column) —
   // The row menu's "Actions for …" names the rule, so it doubles as the
   // listing's own proof without a brittle row-by-CSS-class lookup.
+  //
+  // Found through the list's search, the way an operator finds one rule
+  // among many: the list is paged (25 rows by default) in creation order,
+  // and the seed set alone outgrew one page with the Proxmox rules
+  // (backlog 3.133a), so a new rule lands on a later page.
+  await page.getByRole('searchbox', { name: 'Search rules' }).fill(RULE_NAME);
   await expect(page.getByText(RULE_NAME)).toBeVisible();
   const rowActions = page.getByRole('button', { name: `Actions for ${RULE_NAME}` });
   await expect(rowActions).toBeVisible();
