@@ -2,7 +2,9 @@
 
 **Goal:** the darwin agent binaries Pulsix ships (`pulsix-agent-darwin-amd64`, `-arm64`) are signed with the NoiXdev Developer ID Application identity, with the hardened runtime and a secure timestamp, and notarized, so a copy fetched by hand is not blocked by Gatekeeper. Prerequisite of plan 2 in `docs/superpowers/specs/2026-11-28-agent-rollout-link-design.md` (goal 9).
 
-**Architecture:** a POSIX `sh` script, `scripts/macos-sign-agents.sh`, signs and notarizes the darwin binaries of an agent dist directory in place and rewrites their `.sha256`. It runs on a macOS runner after the certificate is imported, the way macSCP's release does it (`apple-actions/import-codesign-certs`, `codesign`, `xcrun notarytool` with the App Store Connect API key). Where in the release it runs is **open** (see "Decision needed"): this plan builds and tests the script only.
+**Architecture:** a POSIX `sh` script, `scripts/macos-sign-agents.sh`, signs and notarizes the darwin binaries of an agent dist directory in place and rewrites their `.sha256`. It runs on a macOS runner after the certificate is imported, the way macSCP's release does it (`apple-actions/import-codesign-certs`, `codesign`, `xcrun notarytool` with the App Store Connect API key). The owner chose option 1 below on 2026-11-29: the signed files are made before the image is built and handed to the image build through a new optional input of the shared workflow, and to `release-agents.yml` through the same artifact. `scripts/agent-prebuilt.sh` swaps them in at both places.
+
+**Merge order:** first NoiXdev/github-workflows branch `feat/docker-release-prebuilt-artifacts` (the `context_artifact` input) onto its `main`, then this branch. Merged the other way round, a release fails at the start because the shared workflow does not know the input.
 
 **Spec:** backlog row 3.48; rollout spec goal 9 and its Open questions answer; release pipeline 7.5 and `docs/superpowers/specs/2026-11-17-release-agent-assets-design.md`.
 
@@ -10,9 +12,9 @@
 - Shared workflows by tag or `@main`, third-party actions SHA-pinned. Never push, tag or run a workflow.
 - The script is testable without a Mac and without credentials: a fake `codesign`, `xcrun`, `security` and `ditto` on `PATH` (pattern of `scripts/release-agent-assets-test.sh`), run in CI's `go` job next to that test.
 - `shellcheck` clean; `actionlint` clean on any touched workflow.
-- No change to NoiXdev/github-workflows or to the docs repository.
+- The shared-workflow change lives on its own branch in NoiXdev/github-workflows, not pushed. No change to the docs repository.
 
-## Decision needed (owner): where signing sits relative to the manager image
+## Decision (owner, 2026-11-29: option 1): where signing sits relative to the manager image
 
 `release-agents.yml` proves every release asset byte-identical to the copy embedded in the published `noixdev/pulsix-manager` image, so that what users download equals what the manager serves. Signing changes the bytes, and a signature with a secure timestamp is not reproducible: signing the same binary twice gives two different files. So exactly one signing run has to feed both the image and the release. The manager image is built by the **shared** workflow (`create_docker_changelog_version_release`), which builds `Dockerfile.manager` from its own checkout of `ref` with `VERSION=<tag>` as its only input, and the Dockerfile cross-compiles the agents itself. Nothing produced by a Pulsix job can reach that build today.
 
@@ -28,8 +30,8 @@
 What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `release.yml` (predict tag, `macos-sign` job before `release`), `Dockerfile.manager` (prefer injected darwin binaries, with the Mach-O check), `release-agents.yml` (download the signed artifact instead of rebuilding darwin, proof unchanged). 3 → `release-agents.yml` gains a macOS job between build and proof, and the proof compares darwin assets with the signature removed.
 
 ## Rulings
-- **R1 Build only the uncontested part now: the signing script and its test.** — Every option except 2 signs on a macOS runner with these steps; only where and when differ. — Cost if wrong: none; an unwired script costs nothing at release time.
-- **R2 No reusable workflow yet.** Its inputs (artifact in and out, before or after the release) depend on the decision. — Cost if wrong: one small workflow to write after the decision.
+- **R1 (superseded by the owner's decision)** First round built only the signing script; the wiring followed option 1.
+- **R2 Jobs in `release.yml`, no separate reusable workflow.** Only the release uses them. — Cost if wrong: a move when plan 4's `.pkg` needs the same macOS job.
 - **R3 Sign every `pulsix-agent-darwin-<arch>` in the dist, nothing else; refuse a darwin binary whose `.sha256` does not match before signing.** — Signing must never bless a corrupted file. — Cost if wrong: none.
 - **R4 `codesign --force --options runtime --timestamp`, no entitlements.** Hardened runtime and a secure timestamp are what notarization requires; the agent needs no entitlement (macSCP's reasoning). After signing, `codesign --verify --strict` and `codesign -dvv` must show `Authority=Developer ID Application` and the `runtime` flag. — Cost if wrong: notarization rejects the submission, loudly.
 - **R5 The identity is found, not named.** `MACOS_SIGN_IDENTITY` if set, else the one `Developer ID Application` identity `security find-identity -v -p codesigning` lists, by its SHA-1 hash; none or several fail. — Keeps a personal name out of a public repository and fails loudly if the imported p12 changes. — Cost if wrong: one env variable to set.
@@ -38,6 +40,12 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 - **R8 Checksums are rewritten only after notarization is accepted**, same format (`<hash>  <name>`). — A run that fails half-way leaves signed binaries with stale checksums, which every consumer rejects: fail-closed. — Cost if wrong: none.
 - **R9 Three modes.** Default: credentials required, missing ones fail (a release must never ship unsigned silently). `--dry-run`: validate the dist, sign nothing, call no Apple tool. `--skip-without-credentials`: sign when all credentials are present, skip with a notice when all are absent (forks, PR CI), fail when only some are present. — Cost if wrong: none.
 - **R10 POSIX `sh`**, like the sibling release scripts; the macOS runner's `/bin/bash` is 3.2.
+- **R11 Shared workflow input: `context_artifact` + `context_artifact_path`.** An artifact of the same run is downloaded into the build context before either image is built. The path must be relative, must match `[A-Za-z0-9_][A-Za-z0-9._-]*` per segment, and must not exist in the checkout. It goes into `.git/info/exclude`, so the release commit's `git add -A` never takes the files, whichever later step fails. All three new steps are skipped when the input is empty, so other callers see no change. Uses `actions/download-artifact` v8.0.2, whose digest check fails on mismatch by default. — Cost if wrong: one more input to change in a shared workflow.
+- **R12 The tag is predicted** in `darwin-agents` with `compute-version@main`, from the same commit, version file and inputs as the shared job. — A wrong prediction cannot ship: the image's swap check sees a file signed from other bytes and fails before the push. — Cost if wrong: a failed release run, nothing published.
+- **R13 Unsigned darwin binaries are built on Linux**, not on the Mac. `release-agents.yml` already proves an ubuntu-runner build equals the image's alpine build, so the swap check does not depend on cross-host reproducibility. — Cost if wrong: one extra job and artifact.
+- **R14 `scripts/agent-prebuilt.sh <prebuilt> <dist>`** swaps `<name>` in when `<name>.sha256` matches its bytes and `<name>.unsigned.sha256` equals the hash of `dist/<name>`. It validates everything before replacing anything and rewrites `dist/<name>.sha256`. A missing prebuilt dir is a no-op, for local and CI image builds; an empty one fails. It is generic over `<os>-<arch>`, so Windows signing can reuse it. — Cost if wrong: none; it fails closed.
+- **R15 `release-agents.yml` runs the tag's own `agent-prebuilt.sh`** (the one its image ran) on the downloaded artifact, before the build-info checks and the unchanged proof. A backfill of a signed release takes `prebuilt_run_id`, which needs `actions: read`. — Cost if wrong: a backfill without the run id fails the proof for darwin, before attaching anything.
+- **R16 Signing job modes:** live runs the script without flags (credentials required, so a release never ships unsigned silently); a dry run uses `--skip-without-credentials` (forks pass unsigned, the org's dry run signs for real). It runs in the `release` environment because it holds secrets. The `.p8` is removed in an `always()` step. — Cost if wrong: an extra notarization per dry run.
 
 ## Review Focus
 - A live run without credentials fails before touching a file (`missing_credentials`).
@@ -47,10 +55,26 @@ What the owner's answer unlocks, per option: 1 → a shared-workflow PR plus `re
 - The notarized zip holds the signed bytes (`sign_ok`), and the new `.sha256` matches the signed file.
 - Identity: none or two fail, one is used by hash (`identity_none`, `identity_two`, `sign_ok`).
 - Dry run and skip-without-credentials change nothing and call no Apple tool.
+- A signed file is embedded only if it was signed from exactly the image's own build (`signed_from_another_build`, `all_or_nothing`); local builds without a prebuilt dir are unchanged (`no_prebuilt_dir`).
+- The shared workflow with an empty `context_artifact` behaves exactly as before (all new steps `if:`-gated; review the diff).
+- The downloaded files never reach the release commit (`.git/info/exclude`, checked by `git check-ignore` in the workflow).
 
 ## Task 1: Signing script
 **Files:** `scripts/macos-sign-agents.sh`, `scripts/macos-sign-agents-test.sh`, `.github/workflows/ci.yml` (run the test next to `release-agent-assets-test.sh`).
 - Failing test first (fakes for `codesign`, `xcrun`, `security`, `ditto`), then the script. `shellcheck`, `actionlint`. Commit `feat(release): add a script that signs and notarizes the macOS agent binaries`.
 
-## Task 2: Docs
-- Backlog 3.48: note what landed and the open decision; stays `planned`. `docs/upgrades.md`: nothing ships differently yet, so no entry. Commit `docs: backlog 3.48 macOS signing script and open decision`.
+## Task 2: Docs (first round)
+- Backlog 3.48: note what landed and the open decision. Commit `docs: backlog 3.48 macOS signing script and open decision`.
+
+## Task 3: Shared workflow input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`, not pushed)
+- `create_docker_changelog_version_release.yaml`: the inputs, the path validation, then make room, download and check steps (R11). README section. actionlint. Commit `feat(docker-release): download a caller's artifact into the build context`.
+
+## Task 4: Swap script and image
+**Files:** `scripts/agent-prebuilt.sh`, `scripts/agent-prebuilt-test.sh`, `deploy/docker/Dockerfile.manager`, `.gitignore`, `.github/workflows/ci.yml`.
+- Failing test first. Cases: apply, no_prebuilt_dir, unsigned_skip_mode, signed_from_another_build, signed_checksum_mismatch, missing_unsigned_checksum, missing_checksum, not_in_dist, empty_prebuilt_dir, foreign_file, all_or_nothing, two_binaries, usage. Then the script. Commit `feat(release): embed prebuilt signed agent binaries in the manager image`.
+
+## Task 5: Release wiring
+**Files:** `.github/workflows/release.yml` (`darwin-agents`, `sign-darwin-agents`, the shared job's new inputs, `agents` passes the artifact), `.github/workflows/release-agents.yml` (`prebuilt_artifact`, `prebuilt_run_id`, swap step). actionlint. Commit `feat(release): sign and notarize the macOS agents before the image is built`.
+
+## Task 6: Docs
+- Backlog 3.48 with the merge order (stays planned for Windows), `docs/upgrades.md` section, this plan. Commit `docs: backlog 3.48 macOS signing wired into the release`.

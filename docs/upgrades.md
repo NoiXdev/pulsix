@@ -2824,6 +2824,39 @@ certificate needs a re-run with a new token; a revoked agent keeps a locally val
 certificate and never uses a token, so it needs an uninstall without `--keep-data` and
 a fresh install, as before.
 
+## Signed and notarized macOS agents (no migration)
+
+Backlog 3.48 (macOS half) changes how a release is built, not the manager or the
+agent. From the first release cut with it, the `darwin/amd64` and `darwin/arm64` agent
+binaries are signed with the NoiXdev Developer ID (hardened runtime, secure timestamp)
+and notarized by Apple. The manager image embeds those signed files and serves them at
+`/agents/bin/darwin/<arch>`, and the release page carries the same files. Their
+`.sha256` are the checksums of the signed bytes, so they differ from an unsigned build
+of the same source. The agent code is unchanged. There is no migration and no version
+skew: an older manager or agent is unaffected. The Linux and Windows binaries are not
+touched (Windows signing is still open).
+
+- **Existing Macs** keep running the binary they have. The next agent upgrade (roll
+  order step 3) installs the signed one. Nothing else changes, and the identity in the
+  data folder survives as before.
+- **Gatekeeper:** a copy downloaded in a browser now opens without a warning. Copies
+  fetched by `install.sh` or `curl` were never quarantined and behave as before. A bare
+  binary cannot carry a stapled ticket, so macOS checks the notarization online the
+  first time a quarantined copy starts. A Mac without internet access can still ask
+  for confirmation.
+- **Older releases** keep their unsigned macOS binaries. Nothing is re-signed after
+  the fact: the image of each release embeds its own bytes.
+- **Release operators:** the release workflow now needs the organization secrets
+  `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD`, `APPLE_API_KEY`,
+  `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`. A live release without them fails before
+  anything is pushed. A dry run without them builds unsigned binaries as before. A
+  manual backfill of a signed release (`release-agents.yml`) needs the release run's
+  id as `prebuilt_run_id`. The signed artifact is kept for 90 days.
+- **Merge order:** the release wiring needs the shared workflow's `context_artifact`
+  input (NoiXdev/github-workflows, branch `feat/docker-release-prebuilt-artifacts`)
+  on its `main` first. Until then a release from this code fails at the start with an
+  unknown input.
+
 ## Downgrading
 
 There is none in place. A newer schema is refused (above), and migrations do
