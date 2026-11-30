@@ -108,7 +108,7 @@ func TestPlistContent(t *testing.T) {
 		"<!DOCTYPE plist PUBLIC",
 		`<plist version="1.0">`,
 		"<key>Label</key>\n\t<string>dev.noix.pulsix-agent</string>",
-		"<string>/usr/local/bin/pulsix-agent</string>",
+		"<string>/Library/PulsixAgent/pulsix-agent</string>",
 		"<string>--env-file</string>",
 		"<string>/Library/Application Support/Pulsix/agent.env</string>",
 		"<string>--log-file</string>",

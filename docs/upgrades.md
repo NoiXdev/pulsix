@@ -3061,6 +3061,18 @@ does not know it ignores it.
   (and two minutes after), unless `agent.yaml` has its own `status_page`, which then
   carries it. An enrolled agent refuses pairing; the hand-off socket
   `/var/run/pulsix-agent-pair.sock` exists only while it waits.
+- **The macOS agent binary moves to `/Library/PulsixAgent/pulsix-agent`** (review
+  finding 4). `/usr/local/bin` can belong to an admin user (Homebrew on Intel Macs),
+  and whoever can write that directory could swap the binary the root daemon starts.
+  The new directory is created `root:wheel 0755`, and both `install.sh` and the
+  package refuse to install when any directory from `/` down is not root's or can be
+  written by its group or others. The launchd plist points there. **Existing Macs:**
+  the next run of the install command (roll order step 3) or of the package installs
+  the binary in the new place, rewrites the plist, restarts the daemon and removes
+  `/usr/local/bin/pulsix-agent`; the identity, the env file and the logs stay. Until
+  then the old daemon keeps running from the old path. Uninstalling removes both
+  places. Scripts or monitoring that call `/usr/local/bin/pulsix-agent` on a Mac need
+  the new path. Linux keeps `/usr/local/bin`.
 - **Linux** is unchanged: no `--pairing` in the systemd unit, the install command as
   before.
 - **Release operators:** the `sign-darwin-agents` job now also builds the package

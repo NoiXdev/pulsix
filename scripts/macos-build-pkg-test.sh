@@ -248,6 +248,8 @@ want_package() {
 	grep -Fq "<string>--pairing</string>" "$work/out/$pkg" || bad "the daemon does not await pairing"
 	grep -Fxq "== scripts/postinstall" "$work/out/$pkg" || bad "no postinstall"
 	grep -Fxq "== scripts/preinstall" "$work/out/$pkg" || bad "no preinstall"
+	grep -Fxq "== scripts/pathcheck.sh" "$work/out/$pkg" || bad "no path check for postinstall"
+	grep -Fq "<string>/Library/PulsixAgent/pulsix-agent</string>" "$work/out/$pkg" || bad "the daemon does not start the root-only binary"
 	grep -Fq "root ./Applications/Pulsix Agent.app/Contents/MacOS/pulsix-agent-connect: app for arm64-apple-macos12" "$work/out/$pkg" ||
 		bad "the app is not in /Applications or not universal"
 	grep -Fq "app for x86_64-apple-macos12" "$work/out/$pkg" || bad "the app lacks x86_64"
@@ -409,7 +411,7 @@ if [ "$(uname -s)" = Darwin ] && PATH="$real_path" command -v swiftc > /dev/null
 		printf '%s\n' "$files" | grep -Fxq "./Applications/Pulsix Agent.app/Contents/MacOS/pulsix-agent-connect" || bad "no app: $files"
 		pkgutil --expand "$work/out/$pkg" "$work/expanded"
 		comp="$work/expanded/pulsix-agent-component.pkg"
-		for f in "$arm" "$intel" preinstall postinstall dev.noix.pulsix-agent.plist; do
+		for f in "$arm" "$intel" preinstall postinstall pathcheck.sh dev.noix.pulsix-agent.plist; do
 			[ -f "$comp/Scripts/$f" ] || bad "no $f in the scripts"
 		done
 		cmp -s "$comp/Scripts/$arm" "$work/agents/$arm" || bad "the packaged arm64 agent differs"

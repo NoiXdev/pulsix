@@ -110,7 +110,7 @@ fi
 
 [ -d "$agents" ] || die "agents directory '$agents' does not exist"
 for f in "$macos/helper/main.swift" "$macos/helper/Info.plist" "$macos/pkg/distribution.xml" \
-	"$macos/pkg/preinstall" "$macos/pkg/postinstall" "$plist_src"; do
+	"$macos/pkg/preinstall" "$macos/pkg/postinstall" "$macos/pkg/pathcheck.sh" "$plist_src"; do
 	[ -f "$f" ] || die "missing $f"
 done
 
@@ -210,14 +210,15 @@ else
 	codesign --force --sign - "$app" || die "cannot sign the app ad hoc"
 fi
 
-# The scripts: both agents, the launchd plist, pre- and postinstall.
+# The scripts: both agents, the launchd plist, pre- and postinstall and
+# the path check postinstall sources.
 mkdir "$tmp/scripts"
 for arch in arm64 amd64; do
 	cp "$agents/pulsix-agent-darwin-$arch" "$tmp/scripts/"
 	chmod 0755 "$tmp/scripts/pulsix-agent-darwin-$arch"
 done
 cp "$plist_src" "$tmp/scripts/$label.plist"
-cp "$macos/pkg/preinstall" "$macos/pkg/postinstall" "$tmp/scripts/"
+cp "$macos/pkg/preinstall" "$macos/pkg/postinstall" "$macos/pkg/pathcheck.sh" "$tmp/scripts/"
 chmod 0755 "$tmp/scripts/preinstall" "$tmp/scripts/postinstall"
 xattr -cr "$tmp/root" "$tmp/scripts" || die "cannot clear extended attributes"
 

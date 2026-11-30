@@ -59,6 +59,10 @@ set -eu
 BASE_URL="{{.BaseURL}}"
 BIN_DIR="/usr/local/bin"
 SERVICE_NAME="pulsix-agent"
+# Where earlier versions put the macOS agent: /usr/local/bin can belong to
+# an admin user (Homebrew on Intel Macs), so the root daemon's binary
+# moved to a root-only path (backlog 3.137c, review finding 4).
+LEGACY_DARWIN_BIN="/usr/local/bin/pulsix-agent"
 
 PULSIX_TOKEN=""
 PULSIX_TOKEN_FILE=""
@@ -152,6 +156,9 @@ Darwin)
 	LOG_DIR="/Library/Logs/Pulsix"
 	LAUNCHD_LABEL="dev.noix.pulsix-agent"
 	PLIST_PATH="/Library/LaunchDaemons/$LAUNCHD_LABEL.plist"
+	# Root-owned from / down, so no other user can swap the binary the
+	# root daemon starts (the macOS package uses the same path).
+	BIN_DIR="/Library/PulsixAgent"
 	;;
 *) die "unsupported system $SYSTEM (Linux, macOS and Windows have agents; on Windows use install.ps1)" ;;
 esac
@@ -237,7 +244,8 @@ uninstall_darwin() {
 		REMOVED=1
 	fi
 	remove_path "$PLIST_PATH"
-	remove_path "$BIN_DIR/pulsix-agent"
+	remove_path "$BIN_DIR"
+	remove_path "$LEGACY_DARWIN_BIN"
 	remove_path "$LOG_DIR"
 	remove_data_dir
 }
@@ -269,6 +277,43 @@ read_token_file() {
 	*) die "token file $1 must be owned by root with mode 0600 or 0400 (found uid and mode $owner_mode)" ;;
 	esac
 	head -n1 "$1" | tr -d '[:space:]'
+}
+
+# root_only_path <dir> [<uid>]: every component from <dir> up to / is a
+# real directory owned by root (or <uid>, tests only) that neither its
+# group nor others may write. The same function as the macOS package's
+# deploy/agent/macos/pkg/pathcheck.sh; scripts/root-path-test.sh keeps the
+# two identical.
+root_only_path() {
+	rop_path="$1"
+	rop_uid="${2:-0}"
+	while :; do
+		if [ -L "$rop_path" ] || [ ! -d "$rop_path" ]; then
+			echo "$rop_path is not a real directory" >&2
+			return 1
+		fi
+		case "$(uname -s)" in
+		Darwin) rop_om="$(stat -f '%u %Lp' "$rop_path" 2> /dev/null)" || return 1 ;;
+		*) rop_om="$(stat -c '%u %a' "$rop_path" 2> /dev/null)" || return 1 ;;
+		esac
+		rop_owner="${rop_om% *}"
+		rop_mode="${rop_om#* }"
+		if [ "$rop_owner" != 0 ] && [ "$rop_owner" != "$rop_uid" ]; then
+			echo "$rop_path belongs to uid $rop_owner, not root" >&2
+			return 1
+		fi
+		rop_other="${rop_mode#"${rop_mode%?}"}"
+		rop_group="${rop_mode%?}"
+		rop_group="${rop_group#"${rop_group%?}"}"
+		case "$rop_group$rop_other" in
+		*[2367]*)
+			echo "$rop_path can be written by its group or others (mode $rop_mode)" >&2
+			return 1
+			;;
+		esac
+		[ "$rop_path" != / ] || return 0
+		rop_path="$(dirname "$rop_path")"
+	done
 }
 
 # read_token_tty: the token from the terminal, without echo. stdin is this
@@ -364,7 +409,16 @@ ACTUAL="$(sha256_of "$TMP/pulsix-agent")"
 
 # A new Apple silicon Mac has no /usr/local/bin.
 mkdir -p "$BIN_DIR"
+if [ "$SYSTEM" = Darwin ]; then
+	chown root:wheel "$BIN_DIR"
+	chmod 755 "$BIN_DIR"
+	root_only_path "$BIN_DIR" || die "$BIN_DIR is not owned by root all the way down; refusing to install the root agent below it"
+fi
 install -m 0755 "$TMP/pulsix-agent" "$BIN_DIR/pulsix-agent"
+if [ "$SYSTEM" = Darwin ] && { [ -e "$LEGACY_DARWIN_BIN" ] || [ -L "$LEGACY_DARWIN_BIN" ]; }; then
+	rm -f -- "$LEGACY_DARWIN_BIN"
+	echo "pulsix-agent: removed the old binary $LEGACY_DARWIN_BIN"
+fi
 
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"

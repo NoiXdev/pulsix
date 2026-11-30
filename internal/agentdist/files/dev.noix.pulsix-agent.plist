@@ -16,7 +16,7 @@
 	<string>dev.noix.pulsix-agent</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/pulsix-agent</string>
+		<string>/Library/PulsixAgent/pulsix-agent</string>
 		<string>--env-file</string>
 		<string>/Library/Application Support/Pulsix/agent.env</string>
 		<string>--log-file</string>

@@ -8,7 +8,7 @@
 // pairing page.
 import AppKit
 
-let agentPath = "/usr/local/bin/pulsix-agent"
+let agentPath = "/Library/PulsixAgent/pulsix-agent"
 
 final class LinkHandler: NSObject, NSApplicationDelegate {
     private var started = false

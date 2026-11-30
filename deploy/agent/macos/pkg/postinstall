@@ -9,8 +9,11 @@
 set -eu
 
 scripts="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=pathcheck.sh
+. "$scripts/pathcheck.sh"
 label="dev.noix.pulsix-agent"
-bin_dir="/usr/local/bin"
+bin_dir="/Library/PulsixAgent"
+legacy_bin="/usr/local/bin/pulsix-agent"
 data_dir="/Library/Application Support/Pulsix"
 log_dir="/Library/Logs/Pulsix"
 env_file="$data_dir/agent.env"
@@ -25,7 +28,18 @@ else
 fi
 
 mkdir -p "$bin_dir"
+chown root:wheel "$bin_dir"
+chmod 755 "$bin_dir"
+if ! root_only_path "$bin_dir"; then
+	echo "pulsix-agent: $bin_dir is not owned by root all the way down; not installing a root daemon below it" >&2
+	exit 1
+fi
 install -m 0755 -o root -g wheel "$scripts/pulsix-agent-darwin-$arch" "$bin_dir/pulsix-agent"
+# Earlier versions ran the agent from /usr/local/bin, which an admin user
+# can own; the daemon now starts the copy above.
+if [ -e "$legacy_bin" ] || [ -L "$legacy_bin" ]; then
+	rm -f -- "$legacy_bin"
+fi
 
 mkdir -p "$data_dir" "$log_dir"
 chown root:wheel "$data_dir" "$log_dir"
