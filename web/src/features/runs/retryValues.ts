@@ -1,0 +1,16 @@
+import type { JobDetail } from '../../api/types.ts';
+import type { Messages } from '../../i18n/types.ts';
+
+/**
+ * retryNote says what Retry failed repeats of a run (backlog 2.55): the
+ * run's own limit and extra vars while a failed schedule or webhook run
+ * keeps them (with until when), the template's own values for a schedule
+ * or webhook run that kept none or whose time has passed, and nothing
+ * (null) for any other run. The values themselves are never served.
+ */
+export function retryNote(job: Pick<JobDetail, 'trigger' | 'overrides_kept_until'>, t: Messages, now: number = Date.now()): string | null {
+  const until = job.overrides_kept_until;
+  if (until && Date.parse(until) > now) return t.runs.detail.retryKeptNote(until.slice(0, 16).replace('T', ' '));
+  if (job.trigger === 'schedule' || job.trigger === 'webhook') return t.runs.detail.retryNote(job.trigger);
+  return null;
+}

@@ -3,6 +3,7 @@ import type { JobDetail } from '../../../api/types.ts';
 import type { RunStartFact } from '../../../ui/run-start.tsx';
 import { useT } from '../../../i18n/useT.ts';
 import { failedHostCount } from '../status.ts';
+import { retryNote } from '../retryValues.ts';
 import { RunStartDialog } from './RunStartDialog.tsx';
 import { useOpenStartedRun } from './useOpenStartedRun.ts';
 
@@ -10,7 +11,8 @@ import { useOpenStartedRun } from './useOpenStartedRun.ts';
  * RetryStartDialog asks before a run's failed hosts run again (backlog
  * 2.150): the template, how many hosts the retry targets, the hosts it
  * enrols the agent on (read fresh, spec 2026-11-25 B) and, for a schedule's
- * or webhook's run, that their overrides are not repeated; then Cancel,
+ * or webhook's run, whether it repeats the run's values (kept for a week,
+ * backlog 2.55) or the template's; then Cancel,
  * Start as dry run (check mode on the failed hosts; no follow-ups, no
  * agents) and Start run.
  */
@@ -27,7 +29,7 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
   if (job.template) facts.push({ label: s.template, value: <span className="font-mono">{job.template.name}</span> });
   facts.push({ label: s.failedHosts, value: <span className="font-mono">{failedHostCount(job.stats)}</span> });
   if (enrolHosts.length > 0) facts.push({ label: s.enrols, value: <span className="font-mono">{enrolHosts.map((h) => h.name).join(', ')}</span> });
-  const dropsOverrides = job.trigger === 'schedule' || job.trigger === 'webhook';
+  const values = retryNote(job, t);
   const hasFollowUps = (job.chain?.follow_ups ?? []).length > 0;
 
   return (
@@ -37,7 +39,7 @@ export function RetryStartDialog({ org, job, onClose }: { org: string; job: JobD
       startDisabled={!preview.data}
       note={
         <>
-          {dropsOverrides && <p>{t.runs.detail.retryNote(job.trigger)}</p>}
+          {values && <p>{values}</p>}
           <p>{s.dryRun}</p>
           {hasFollowUps && <p>{s.dryRunNoFollowUps}</p>}
           {enrolHosts.length > 0 && <p>{s.dryRunNoAgents}</p>}

@@ -181,6 +181,7 @@ export const enRuns = {
     cancelFailed: 'Cancelling failed',
     retryNote: (trigger: string) =>
       `Retry runs with the template's own limit and extra vars: overrides from the ${trigger} are not kept.`,
+    retryKeptNote: (until: string) => `Retry runs with this run's limit and extra vars, kept until ${until}; after that it uses the template's own.`,
     cancel: 'Cancel run',
     retry: 'Retry failed',
     zone: 'Zone',

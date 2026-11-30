@@ -6866,6 +6866,11 @@ export interface components {
             id: string;
             /** @enum {string} */
             kind: "run" | "adhoc" | "connection_test" | "bootstrap" | "rotate_key" | "revoke_key" | "sync_repo";
+            /**
+             * Format: date-time
+             * @description Until when Retry failed repeats the limit and extra vars the schedule or webhook gave this failed run; afterwards a retry uses the template's own. Absent when the run kept none
+             */
+            overrides_kept_until?: string;
             /** @description The commit the run checks out instead of its repository's branch tip: the commit the person who approved its run request saw. Absent for a run of the branch tip */
             pinned_commit?: string;
             run_group_id: string;

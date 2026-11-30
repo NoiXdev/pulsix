@@ -202,6 +202,50 @@ describe('RunDetailPage', () => {
     expect(retry).toHaveAccessibleDescription(note.textContent ?? '');
   });
 
+  // Backlog 2.55: a failed schedule or webhook run keeps its values for
+  // a week; while it does, the note says the retry keeps them and until
+  // when, in the run view and in the retry question.
+  it('says next to retry-failed that a webhook run keeps its values, and until when', async () => {
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    const user = userEvent.setup();
+    const until = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': {
+        job: detail({ status: 'failed', stats: { failed_hosts: ['h2'] }, trigger: 'webhook', trigger_ref: '0197c0cc-0000-7000-8000-00000000000d', actor_name: undefined, overrides_kept_until: until }).job,
+      },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/enrollment-preview': { enrols: false, hosts: [] },
+    });
+    renderPage();
+    const retry = await screen.findByRole('button', { name: 'Retry failed' });
+    const note = screen.getByText(/this run's limit and extra vars/);
+    expect(note).toHaveTextContent(`kept until ${until.slice(0, 16).replace('T', ' ')}`);
+    expect(retry).toHaveAccessibleDescription(note.textContent ?? '');
+    expect(screen.queryByText(/template's own limit and extra vars/)).not.toBeInTheDocument();
+    await user.click(retry);
+    const ask = await screen.findByRole('dialog', { name: 'Retry the failed hosts?' });
+    expect(within(ask).getByText(/this run's limit and extra vars/)).toBeInTheDocument();
+  });
+
+  it('says a webhook run whose kept values expired is retried with the template values', async () => {
+    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001': {
+        job: detail({
+          status: 'failed', stats: { failed_hosts: ['h2'] }, trigger: 'webhook', trigger_ref: '0197c0cc-0000-7000-8000-00000000000d',
+          actor_name: undefined, overrides_kept_until: new Date(Date.now() - 60_000).toISOString(),
+        }).job,
+      },
+      'GET /api/v1/orgs/acme/jobs/0197c0a2-0000-7000-8000-000000000001/events': { events: [] },
+    });
+    renderPage();
+    await screen.findByRole('button', { name: 'Retry failed' });
+    expect(screen.getByText(/template's own limit and extra vars/)).toBeInTheDocument();
+    expect(screen.queryByText(/this run's limit and extra vars/)).not.toBeInTheDocument();
+  });
+
   it('shows no override notice next to retry-failed for a manual run', async () => {
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
     mockApi({
