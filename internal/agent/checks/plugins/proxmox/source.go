@@ -52,6 +52,10 @@ var errOutputTooLarge = errors.New("pvesh output exceeds 4 MiB")
 
 type execSource struct {
 	pvesh string
+	// safe vets pvesh before every call (rootpath.Guard, backlog 7.125):
+	// set when the agent runs as root, so a pvesh someone other than root
+	// could replace is never run. nil runs it unchecked.
+	safe func(string) error
 	// timeout overrides callTimeout; zero means the default.
 	timeout time.Duration
 }
@@ -68,6 +72,11 @@ func (s execSource) Get(ctx context.Context, path string, args ...string) ([]byt
 	timeout := s.timeout
 	if timeout <= 0 {
 		timeout = callTimeout
+	}
+	if s.safe != nil {
+		if err := s.safe(s.pvesh); err != nil {
+			return nil, fmt.Errorf("pvesh at %s is not safe to run as root (%w)", s.pvesh, err)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

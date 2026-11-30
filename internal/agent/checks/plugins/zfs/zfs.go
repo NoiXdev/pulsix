@@ -104,6 +104,7 @@ import (
 	"time"
 
 	"github.com/noixdev/pulsix/internal/agent/checks"
+	"github.com/noixdev/pulsix/internal/agent/rootpath"
 	"github.com/noixdev/pulsix/internal/checkplugins"
 )
 
@@ -140,7 +141,7 @@ type zfsPlugin struct {
 func New() checks.Plugin {
 	return zfsPlugin{
 		hasZFS: zfsLoaded,
-		run:    execRunner{find: locator{lookPath: exec.LookPath}.find, busy: newInflight()},
+		run:    execRunner{find: locator{lookPath: exec.LookPath, safe: rootpath.ForProcess()}.find, busy: newInflight()},
 		now:    time.Now,
 		scrubs: newScrubMemory(),
 	}
