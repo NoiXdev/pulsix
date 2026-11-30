@@ -31,18 +31,12 @@ else
 	arch="amd64"
 fi
 
-mkdir -p "$bin_dir"
-chown root:wheel "$bin_dir"
-chmod 755 "$bin_dir"
-if ! root_only_path "$bin_dir"; then
-	echo "pulsix-agent: $bin_dir is not owned by root all the way down; not installing a root daemon below it" >&2
+if ! make_root_dir "$bin_dir"; then
+	echo "pulsix-agent: $bin_dir is not a root-only directory; not installing a root daemon below it" >&2
 	exit 1
 fi
-mkdir -p "$helper_dir"
-chown root:wheel "$helper_dir"
-chmod 755 "$helper_dir"
-if ! root_only_path "$helper_dir"; then
-	echo "pulsix-agent: $helper_dir is not owned by root all the way down; not leaving a helper directory the root agent searches" >&2
+if ! make_root_dir "$helper_dir"; then
+	echo "pulsix-agent: $helper_dir is not a root-only directory; not leaving a helper directory the root agent searches" >&2
 	exit 1
 fi
 install -m 0755 -o root -g wheel "$scripts/pulsix-agent-darwin-$arch" "$bin_dir/pulsix-agent"

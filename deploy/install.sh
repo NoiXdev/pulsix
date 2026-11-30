@@ -335,6 +335,27 @@ root_only_path() {
 	done
 }
 
+# make_root_dir <dir>: make <dir> a root:wheel 0755 directory that passes
+# root_only_path (backlog 7.125). A symbolic link at <dir> is refused
+# before anything changes, and <dir>'s parent must pass root_only_path
+# first, so nobody but root can swap a link in before the chown and
+# chmod.
+make_root_dir() {
+	if [ -L "$1" ]; then
+		echo "$1 is a symbolic link" >&2
+		return 1
+	fi
+	root_only_path "$(dirname "$1")" || return 1
+	mkdir -p "$1" || return 1
+	if [ -L "$1" ] || [ ! -d "$1" ]; then
+		echo "$1 is not a real directory" >&2
+		return 1
+	fi
+	chown -h root:wheel "$1" || return 1
+	chmod 755 "$1" || return 1
+	root_only_path "$1"
+}
+
 # read_token_tty: the token from the terminal, without echo. stdin is this
 # script itself (sh -s), so the prompt reads /dev/tty.
 read_token_tty() {
@@ -426,16 +447,11 @@ esac
 ACTUAL="$(sha256_of "$TMP/pulsix-agent")"
 [ "$ACTUAL" = "$EXPECTED" ] || die "checksum mismatch (got $ACTUAL, expected $EXPECTED — do not install an unverified binary)"
 
-# A new Apple silicon Mac has no /usr/local/bin.
-mkdir -p "$BIN_DIR"
 if [ "$SYSTEM" = Darwin ]; then
-	chown root:wheel "$BIN_DIR"
-	chmod 755 "$BIN_DIR"
-	root_only_path "$BIN_DIR" || die "$BIN_DIR is not owned by root all the way down; refusing to install the root agent below it"
-	mkdir -p "$HELPER_DIR"
-	chown root:wheel "$HELPER_DIR"
-	chmod 755 "$HELPER_DIR"
-	root_only_path "$HELPER_DIR" || die "$HELPER_DIR is not owned by root all the way down; refusing to leave a helper directory the root agent searches"
+	make_root_dir "$BIN_DIR" || die "$BIN_DIR is not a root-only directory; refusing to install the root agent below it"
+	make_root_dir "$HELPER_DIR" || die "$HELPER_DIR is not a root-only directory; refusing to leave a helper directory the root agent searches"
+else
+	mkdir -p "$BIN_DIR"
 fi
 install -m 0755 "$TMP/pulsix-agent" "$BIN_DIR/pulsix-agent"
 if [ "$SYSTEM" = Darwin ] && { [ -e "$LEGACY_DARWIN_BIN" ] || [ -L "$LEGACY_DARWIN_BIN" ]; }; then

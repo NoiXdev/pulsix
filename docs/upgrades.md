@@ -1861,7 +1861,8 @@ file turned the page on.
     instead of readings. The agent now looks first in its own root-only helper directory,
     `/Library/PulsixAgent/bin`, next to the agent binary in `/Library/PulsixAgent` (3.137c).
     The install command and the macOS package of this release create it `root:wheel 0755`
-    and refuse to go on unless it is root's all the way from `/`; re-running either on an
+    and refuse to go on unless it is root's all the way from `/` (a symbolic link at
+    `/Library/PulsixAgent` or its `bin` is refused before anything is changed); re-running either on an
     older install creates it (or by hand:
     `sudo install -d -o root -g wheel -m 755 /Library/PulsixAgent/bin`). Uninstalling
     removes the agent binary but keeps `/Library/PulsixAgent/bin`, and with it

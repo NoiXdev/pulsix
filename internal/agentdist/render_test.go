@@ -80,10 +80,11 @@ func TestInstallScriptKnowsDarwin(t *testing.T) {
 		// Its parent is the binary's directory (3.137c), checked the same way.
 		`HELPER_DIR="` + rootpath.DarwinHelperDir + `"`,
 		`BIN_DIR="` + path.Dir(rootpath.DarwinHelperDir) + `"`,
-		`mkdir -p "$HELPER_DIR"`,
-		`chown root:wheel "$HELPER_DIR"`,
-		`chmod 755 "$HELPER_DIR"`,
-		`root_only_path "$HELPER_DIR" || die`,
+		// Both through make_root_dir, which refuses a planted link before
+		// any chown or chmod (fix round 2, N2).
+		`make_root_dir "$BIN_DIR" || die`,
+		`make_root_dir "$HELPER_DIR" || die`,
+		`chown -h root:wheel "$1"`,
 		// The uninstall keeps an administrator's copies: the helper
 		// directory and the binary's directory go only when empty.
 		`remove_empty_dir "$HELPER_DIR"`,
