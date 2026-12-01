@@ -165,27 +165,43 @@ func link(s string) (label, target string, n int, ok bool) {
 }
 
 // allowedTarget is the spec's link rule: an https, http or mailto target
-// (scheme in any case) with something after the scheme, and without
-// white space, control characters, quotes, angle brackets, backslashes or
-// backticks, so the attribute reads the same to every parser.
+// with something after the scheme, and without white space, control
+// characters, quotes, angle brackets, backslashes or backticks, so the
+// attribute reads the same to every parser. The scheme is compared byte
+// for byte with ASCII-only case folding: Unicode folding would let
+// "ma\u0130lto:" through, which a browser reads as a relative URL (fix
+// round 1, finding 1).
 func allowedTarget(t string) bool {
-	lower := strings.ToLower(t)
-	var rest string
-	switch {
-	case strings.HasPrefix(lower, "https://"):
-		rest = t[len("https://"):]
-	case strings.HasPrefix(lower, "http://"):
-		rest = t[len("http://"):]
-	case strings.HasPrefix(lower, "mailto:"):
-		rest = t[len("mailto:"):]
-	default:
-		return false
+	n := 0
+	for _, scheme := range []string{"https://", "http://", "mailto:"} {
+		if asciiPrefix(t, scheme) {
+			n = len(scheme)
+			break
+		}
 	}
-	if rest == "" {
+	if n == 0 || len(t) == n {
 		return false
 	}
 	for _, r := range t {
-		if r <= ' ' || r == 0x7f || strings.ContainsRune("\"'<>\\`", r) {
+		if r <= ' ' || r == 0x7f || (r >= 0x80 && r <= 0x9f) || strings.ContainsRune("\"'<>\\`", r) {
+			return false
+		}
+	}
+	return true
+}
+
+// asciiPrefix reports whether s starts with prefix (lower-case ASCII),
+// with only the ASCII letters A-Z folded.
+func asciiPrefix(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		b := s[i]
+		if 'A' <= b && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if b != prefix[i] {
 			return false
 		}
 	}

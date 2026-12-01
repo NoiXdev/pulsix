@@ -37,6 +37,18 @@ func TestRender(t *testing.T) {
 		{"bare scheme", "[x](https://)", "<p>[x](https://)</p>"},
 		{"raw html", `<script>alert(1)</script><img src=x onerror="y">`, "<p>&lt;script&gt;alert(1)&lt;/script&gt;&lt;img src=x onerror=&#34;y&#34;&gt;</p>"},
 		{"heading stays text", "# Title", "<p># Title</p>"},
+		// Fix round 1, finding 1: the scheme is compared byte for byte with
+		// ASCII-only case folding. U+0130 lower-cases to an ASCII "i" under
+		// Unicode rules, and a browser would read such a target as a
+		// relative URL on the status page's own origin.
+		{"dotted capital I", "[x](ma\u0130lto:foo)", "<p>[x](ma\u0130lto:foo)</p>"},
+		{"long s", "[x](http\u017f://e.com)", "<p>[x](http\u017f://e.com)</p>"},
+		{"kelvin sign", "[x](\u212aelvin://e.com)", "<p>[x](\u212aelvin://e.com)</p>"},
+		{"full-width h", "[x](\uff48ttps://e.com)", "<p>[x](\uff48ttps://e.com)</p>"},
+		{"mixed-case ascii", "[x](hTtPs://e.com)", `<p><a href="hTtPs://e.com"` + rel + `>x</a></p>`},
+		{"percent-encoded scheme", "[x](%68ttps://e.com)", "<p>[x](%68ttps://e.com)</p>"},
+		{"entity-encoded https", "[x](&#104;ttps://e.com)", "<p>[x](&amp;#104;ttps://e.com)</p>"},
+		{"named entity colon", "[x](https&colon;//e.com)", "<p>[x](https&amp;colon;//e.com)</p>"},
 		{"ampersand", "R&D", "<p>R&amp;D</p>"},
 	}
 	for _, c := range cases {
