@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Activity, ArrowLeft, Bell, Boxes, CalendarClock, ClipboardList, Cpu, FileCode2, Gauge, GitBranch, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
+import { Activity, ArrowLeft, Bell, Boxes, CalendarClock, ClipboardList, Cpu, FileCode2, Gauge, GitBranch, Globe, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
 import { NavGroup } from './NavGroup.tsx';
 import { may } from '../lib/roles.ts';
 import { useT } from '../i18n/useT.ts';
@@ -116,6 +116,14 @@ export function OrgNav({ org, pendingRunRequests }: { org: ShellOrg; pendingRunR
           <Wrench size={16} />
           <span className="flex-1">{t.shell.nav.maintenance}</span>
         </Link>
+        {/* Status pages (plan 5A-1): what the organization publishes, read
+            by every member, edited by operators. */}
+        {may(org.role, 'statuspages.read') && (
+          <Link to="/o/$org/status-pages" params={{ org: org.slug }} {...NAV_LINK_PROPS}>
+            <Globe size={16} />
+            <span className="flex-1">{t.shell.nav.statusPages}</span>
+          </Link>
+        )}
       </NavGroup>
 
       <NavGroup label={t.shell.nav.automation}>

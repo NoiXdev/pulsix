@@ -17,6 +17,7 @@ export const deShell: Messages['shell'] = {
     alerts: 'Alarme',
     checks: 'Checks',
     maintenance: 'Wartung',
+    statusPages: 'Statusseiten',
     clusters: 'Cluster',
     repositories: 'Repositories',
     playbooks: 'Playbooks',

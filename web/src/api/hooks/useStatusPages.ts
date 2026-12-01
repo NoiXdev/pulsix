@@ -1,0 +1,167 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, unwrap } from '../client.ts';
+import type { StatusComponentInput, StatusPageInput } from '../types.ts';
+
+/** Status pages (plan 5A-1): pages, sections, components, the state
+ * preview and the host and group cards. Every key starts with
+ * ['status-pages', org], so one invalidation refreshes them all. */
+
+function useInvalidate(org: string) {
+  const qc = useQueryClient();
+  return () => void qc.invalidateQueries({ queryKey: ['status-pages', org] });
+}
+
+export function useStatusPages(org: string, enabled = true) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'list'],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages', { params: { path: { org } } })),
+    enabled: !!org && enabled,
+  });
+}
+
+export function useStatusPage(org: string, id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'page', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } } })),
+    enabled: !!org && !!id && enabled,
+  });
+}
+
+export function useStatusSections(org: string, id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'sections', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/sections', { params: { path: { org, id } } })),
+    enabled: !!org && !!id && enabled,
+  });
+}
+
+export function useStatusComponents(org: string, id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'components', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path: { org, id } } })),
+    enabled: !!org && !!id && enabled,
+  });
+}
+
+/** useStatusPreview is what the page would show now, refreshed every 30 s
+ * (the public page's own cache time). */
+export function useStatusPreview(org: string, id: string, enabled = true) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'preview', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/preview', { params: { path: { org, id } } })),
+    enabled: !!org && !!id && enabled,
+    refetchInterval: 30_000,
+  });
+}
+
+/** useStatusPlacements lists the components on one host (its own and its
+ * checks') or one monitoring group. */
+export function useStatusPlacements(org: string, target: { hostId: string } | { groupId: string }, enabled = true) {
+  const query = 'hostId' in target ? { host_id: target.hostId } : { group_id: target.groupId };
+  return useQuery({
+    queryKey: ['status-pages', org, 'placements', query],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-components', { params: { path: { org }, query } })),
+    enabled: !!org && enabled,
+  });
+}
+
+export function useCreateStatusPage(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: (body: { name: string; slug: string; language?: string; timezone?: string }) =>
+      unwrap(api.POST('/api/v1/orgs/{org}/status-pages', { params: { path: { org } }, body })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateStatusPage(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: (body: StatusPageInput) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } }, body })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteStatusPage(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** useStatusSectionWrites adds, renames, deletes and reorders a page's
+ * sections. */
+export function useStatusSectionWrites(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  const path = { org, id };
+  return {
+    create: useMutation({
+      mutationFn: (title: string) => unwrap(api.POST('/api/v1/orgs/{org}/status-pages/{id}/sections', { params: { path }, body: { title } })),
+      onSuccess: invalidate,
+    }),
+    rename: useMutation({
+      mutationFn: ({ sectionId, title }: { sectionId: string; title: string }) =>
+        unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/sections/{sectionId}', { params: { path: { ...path, sectionId } }, body: { title } })),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (sectionId: string) =>
+        unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/sections/{sectionId}', { params: { path: { ...path, sectionId } } })),
+      onSuccess: invalidate,
+    }),
+    reorder: useMutation({
+      mutationFn: (ids: string[]) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/sections/order', { params: { path }, body: { ids } })),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+/** useStatusComponentWrites adds, changes, removes and reorders the
+ * components of the page `id`. */
+export function useStatusComponentWrites(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  const path = { org, id };
+  return {
+    create: useMutation({
+      mutationFn: (body: StatusComponentInput) => unwrap(api.POST('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path }, body })),
+      onSuccess: invalidate,
+    }),
+    update: useMutation({
+      mutationFn: ({ componentId, body }: { componentId: string; body: StatusComponentInput }) =>
+        unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/components/{componentId}', { params: { path: { ...path, componentId } }, body })),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (componentId: string) =>
+        unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/components/{componentId}', { params: { path: { ...path, componentId } } })),
+      onSuccess: invalidate,
+    }),
+    reorder: useMutation({
+      mutationFn: (ids: string[]) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/components/order', { params: { path }, body: { ids } })),
+      onSuccess: invalidate,
+    }),
+  };
+}
+
+/** useRemoveStatusComponent removes a component from whichever page it is
+ * on (the host and group cards list components of several pages). */
+export function useRemoveStatusComponent(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: ({ pageId, componentId }: { pageId: string; componentId: string }) =>
+      unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/components/{componentId}', { params: { path: { org, id: pageId, componentId } } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** useAddStatusComponent adds a component to a page the caller picks (the
+ * host and group cards' "Show on status page…"). */
+export function useAddStatusComponent(org: string) {
+  const invalidate = useInvalidate(org);
+  return useMutation({
+    mutationFn: ({ pageId, body }: { pageId: string; body: StatusComponentInput }) =>
+      unwrap(api.POST('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path: { org, id: pageId } }, body })),
+    onSuccess: invalidate,
+  });
+}

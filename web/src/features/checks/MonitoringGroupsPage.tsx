@@ -49,7 +49,15 @@ export function MonitoringGroupsPage() {
     org,
     canWrite,
     (group, onClose) => <GroupDialog org={org} group={group} onClose={onClose} />,
-    (group, onClose) => <GroupMembersDialog org={org} group={group} canWrite={canWrite} onClose={onClose} />,
+    (group, onClose) => (
+      <GroupMembersDialog
+        org={org}
+        group={group}
+        canWrite={canWrite}
+        statusPages={{ canRead: may(role, 'statuspages.read'), canWrite: may(role, 'statuspages.write') }}
+        onClose={onClose}
+      />
+    ),
   );
   const columns = monitoringGroupColumns(t);
   const { filters, active, setFilter, reset } = useListFilters(MONITORING_GROUPS_FILTERS);

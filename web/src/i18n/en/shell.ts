@@ -20,6 +20,7 @@ export const enShell = {
     alerts: 'Alerts',
     checks: 'Checks',
     maintenance: 'Maintenance',
+    statusPages: 'Status pages',
     clusters: 'Clusters',
     repositories: 'Repositories',
     playbooks: 'Playbooks',

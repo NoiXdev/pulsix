@@ -333,3 +333,15 @@ export type ClusterNode = components['schemas']['ClusterNodeDTO'];
 export type Guest = components['schemas']['GuestDTO'];
 export type VirtStorage = components['schemas']['StorageDTO'];
 export type HostVirtualization = components['schemas']['HostVirtOutputBody'];
+
+/** Status pages (plan 5A-1): a page, its address status, its sections and
+ * components, a component placed on a page (the host and group cards), and
+ * the public state a component shows. */
+export type StatusPage = components['schemas']['StatusPageDTO'];
+export type StatusAddress = components['schemas']['StatusAddressDTO'];
+export type StatusSection = components['schemas']['StatusSectionDTO'];
+export type StatusComponent = components['schemas']['StatusComponentDTO'];
+export type StatusPlacement = components['schemas']['StatusPlacementDTO'];
+export type StatusState = components['schemas']['StatusComponentStateDTO']['state'];
+export type StatusComponentInput = Omit<components['schemas']['StatusComponentBody'], '$schema'>;
+export type StatusPageInput = Omit<components['schemas']['StatusPageBody'], '$schema'>;

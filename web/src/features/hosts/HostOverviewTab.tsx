@@ -3,6 +3,7 @@ import type { Host } from '../../api/types.ts';
 import { may } from '../../lib/roles.ts';
 import { useT } from '../../i18n/useT.ts';
 import { HostAlertsCard } from '../alerts/HostAlertsCard.tsx';
+import { StatusPagesCard } from '../statuspages/StatusPagesCard.tsx';
 import { MonitoringOffHint } from './hostHints.tsx';
 import { ChecksSummary, ConnectionSummary, SectionAction } from './HostOverviewCards.tsx';
 import { HostRunsSection } from './HostRunsSection.tsx';
@@ -42,6 +43,11 @@ export function HostOverviewTab({ org, host, role, actions, openAlerts, frozen, 
     <HostRunsSection org={org} hostId={host.id} limit={OVERVIEW_RUNS} actions={<SectionAction onClick={() => onTab('runs')}>{o.allRuns}</SectionAction>} />
   );
   const connection = <ConnectionSummary org={org} host={host} canChange={may(role, 'inventory.write')} canReadCredentials={may(role, 'credentials.read')} onChange={onSshAccess} />;
+  // The status pages this host appears on (backlog 5.4), for every member
+  // who reads status pages.
+  const statusPages = may(role, 'statuspages.read') && (
+    <StatusPagesCard org={org} target={{ kind: 'host', hostId: host.id, client: host.kind === 'client' }} canWrite={may(role, 'statuspages.write')} />
+  );
 
   if (!host.monitored) {
     return (
@@ -50,6 +56,7 @@ export function HostOverviewTab({ org, host, role, actions, openAlerts, frozen, 
         <div className={COLUMNS}>
           {runs}
           {connection}
+          {statusPages}
         </div>
       </div>
     );
@@ -69,6 +76,7 @@ export function HostOverviewTab({ org, host, role, actions, openAlerts, frozen, 
         <div className="flex min-w-0 flex-col gap-8">
           {connection}
           <ChecksSummary org={org} hostId={host.id} canRead={canRead} frozen={frozen} onAll={() => onTab('checks')} />
+          {statusPages}
         </div>
       </div>
     </div>

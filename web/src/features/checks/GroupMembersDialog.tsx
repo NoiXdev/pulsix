@@ -7,6 +7,7 @@ import { useT } from '../../i18n/useT.ts';
 import { useHosts } from '../../api/hooks/useHosts.ts';
 import { useMonitoringGroupMemberWrites, useMonitoringGroupMembers } from '../../api/hooks/useChecks.ts';
 import type { MonitoringGroup, MonitoringGroupHost } from '../../api/types.ts';
+import { StatusPagesCard } from '../statuspages/StatusPagesCard.tsx';
 
 // The search <input> stays a plain text field, as in HostPicker.
 const SEARCH = 'h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-50';
@@ -16,9 +17,20 @@ const SEARCH = 'h-8 w-full rounded-md border border-border bg-background px-2 te
  * listed — the selector matches it, it was added by hand, or it was
  * excluded by hand (backlog 4.1) — and lets a writer add or exclude a
  * host or remove its entry. Each change is saved at once: there is no form
- * to submit, unlike the group's own editor.
+ * to submit, unlike the group's own editor. Monitoring groups have no page
+ * of their own, so the group's Status pages card (backlog 5.4) sits here,
+ * for a member who reads status pages.
  */
-export function GroupMembersDialog({ org, group, canWrite, onClose }: { org: string; group: MonitoringGroup; canWrite: boolean; onClose: () => void }) {
+export function GroupMembersDialog({
+  org, group, canWrite, statusPages, onClose,
+}: {
+  org: string;
+  group: MonitoringGroup;
+  canWrite: boolean;
+  /** Whether the caller reads and writes status pages; absent shows no card. */
+  statusPages?: { canRead: boolean; canWrite: boolean };
+  onClose: () => void;
+}) {
   const t = useT();
   const m = t.checks.groups.members;
   const members = useMonitoringGroupMembers(org, group.id);
@@ -68,6 +80,7 @@ export function GroupMembersDialog({ org, group, canWrite, onClose }: { org: str
             )}
           </>
         )}
+        {statusPages?.canRead && <StatusPagesCard org={org} target={{ kind: 'group', groupId: group.id }} canWrite={statusPages.canWrite} />}
         <div className="flex justify-end">
           <Button type="button" variant="ghost" onClick={onClose}>
             {m.close}

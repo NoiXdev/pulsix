@@ -35,6 +35,7 @@ import { enSettings } from './settings.ts';
 import { enSession } from './session.ts';
 import { enSetup } from './setup.ts';
 import { enShell } from './shell.ts';
+import { enStatusPages } from './statusPages.ts';
 import { enTemplates } from './templates.ts';
 import { enTokens } from './tokens.ts';
 import { enPersonalTokens } from './personalTokens.ts';
@@ -95,6 +96,7 @@ export const en = {
   settings: enSettings,
   setup: enSetup,
   shell: enShell,
+  statusPages: enStatusPages,
   templates: enTemplates,
   personalTokens: enPersonalTokens,
   tokens: enTokens,
