@@ -540,6 +540,43 @@ type HostTag struct {
 	Source string    `json:"source"`
 }
 
+type Incident struct {
+	ID         uuid.UUID          `json:"id"`
+	OrgID      uuid.UUID          `json:"org_id"`
+	Title      string             `json:"title"`
+	Status     string             `json:"status"`
+	Impact     string             `json:"impact"`
+	AlertID    pgtype.UUID        `json:"alert_id"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	CreatedAt  time.Time          `json:"created_at"`
+	UpdatedAt  time.Time          `json:"updated_at"`
+	ResolvedAt pgtype.Timestamptz `json:"resolved_at"`
+}
+
+type IncidentComponent struct {
+	OrgID       uuid.UUID `json:"org_id"`
+	IncidentID  uuid.UUID `json:"incident_id"`
+	ComponentID uuid.UUID `json:"component_id"`
+}
+
+type IncidentPage struct {
+	OrgID      uuid.UUID `json:"org_id"`
+	IncidentID uuid.UUID `json:"incident_id"`
+	PageID     uuid.UUID `json:"page_id"`
+}
+
+type IncidentUpdate struct {
+	ID         uuid.UUID          `json:"id"`
+	OrgID      uuid.UUID          `json:"org_id"`
+	IncidentID uuid.UUID          `json:"incident_id"`
+	Status     string             `json:"status"`
+	Body       string             `json:"body"`
+	CreatedAt  time.Time          `json:"created_at"`
+	CreatedBy  pgtype.UUID        `json:"created_by"`
+	EditedAt   pgtype.Timestamptz `json:"edited_at"`
+	EditedBy   pgtype.UUID        `json:"edited_by"`
+}
+
 type InstanceCa struct {
 	ID        int32     `json:"id"`
 	Sealed    []byte    `json:"sealed"`
