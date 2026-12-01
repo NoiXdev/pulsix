@@ -26,15 +26,15 @@
 ## Review Focus
 - An organization assistant token must never decide, even holding the area by a planted row: `TestDeviceApprovalCredentials` (api), `TestRequireOrgExtras/assistant_org_token`.
 - A personal assistant token decides only with role-or-extra **and** the area: `TestDeviceApprovalCredentials` cases via role, via extra, without, areas without devices.approve; `TestRequireOrgExtras` personal assistant rows.
-- Approving and rejecting keep 3.137b's effects and audit the token: `TestAssistantApprovesAndRejectsDevices` (mcp: monitoring on, host gone, audit row names the token).
-- The org token form must refuse the personal-only area: `TestCreateTokenRefusesPersonalOnlyArea`.
+- Approving and rejecting keep 3.137b's effects and audit the token: `TestAssistantApprovesAndRejectsDevices` (mcp: monitoring on, host gone, audit rows name the token).
+- The org token form must refuse the personal-only area: `TestCreateAssistantTokenValidation/personal-only area` and `TestPatchTokenValidation`.
 - A capped personal token must not list or reach the decision tools: `TestToolsForDevicesFollowExtras`.
 - The entry tools must push and audit like the route: `TestAssistantMonitoringGroupEntries`.
 
 ## Tasks
 1. **tenancy:** `AreaMonitoringWrite`, `AreaDevicesApprove`, `PersonalOnlyArea`, `RoleWithExtrasAllowsArea`. Tests in `areas_test.go`, `extras_test.go` (replaces `TestNoAreaGrantsAGrantableExtra` with `TestOnlyAPersonalOnlyAreaGrantsAnExtra`).
-2. **api authz + rollout + tokens:** `extrasApply`, `requirePersonCredential`, `validateTokenAreas` refusing personal-only areas, areas doc string, `mcpAccess.Extras`. Tests: `TestExtrasApply`, `TestRequireOrgExtras`, `TestDeviceApprovalCredentials`, `TestCreateTokenRefusesPersonalOnlyArea`.
-3. **personaltokens:** `Members.HasExtraPermission`, grant-aware `checkAreas`. Tests: `TestCreateAssistantAreaViaExtra` (allowed via extra, refused without, refused when the cap narrows).
+2. **api authz + rollout + tokens:** `extrasApply`, `requirePersonCredential`, `validateTokenAreas` refusing personal-only areas, areas doc string, `mcpAccess.Extras`. Tests: `TestExtrasApply`, `TestRequireOrgExtras`, `TestDeviceApprovalCredentials`, `TestCreateAssistantTokenValidation/personal-only area` and `TestPatchTokenValidation`.
+3. **personaltokens:** `Members.HasExtraPermission`, grant-aware `checkAreas`. Tests: `TestAssistantAreaViaExtra`, `TestUpdateRevalidatesAnAreaHeldViaExtra`, and `TestPersonalAssistantTokenHoldsDevicesViaExtra` (api).
 4. **mcp:** `toolDef.personal`, destructive kind, `OrgAccess.Extras`, `tools_groups.go`, `tools_devices.go`, registry. Tests: `TestAssistantMonitoringGroupEntries`, `TestMonitoringWriteListsEntryTools`, `TestAssistantApprovesAndRejectsDevices`, `TestToolsForDevicesFollowExtras`, sweep/registry pins.
 5. **SPA:** `areas.ts`, `AreaGrid`, `PersonalTokenDialog`, i18n, regenerated client. Tests: `areas.test.ts`, the dialog test.
 6. **e2e + docs:** e2e edits; `docs/upgrades.md`; backlog row done.
