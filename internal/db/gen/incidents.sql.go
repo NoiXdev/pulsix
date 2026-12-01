@@ -366,6 +366,46 @@ func (q *Queries) ListIncidentComponents(ctx context.Context, arg ListIncidentCo
 	return items, nil
 }
 
+const listIncidentPageComponents = `-- name: ListIncidentPageComponents :many
+SELECT l.incident_id, l.component_id
+FROM incident_components AS l
+JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
+WHERE l.org_id = $1 AND c.page_id = $2 AND l.incident_id = ANY($3::uuid[])
+ORDER BY c.position, c.id
+`
+
+type ListIncidentPageComponentsParams struct {
+	OrgID       uuid.UUID   `json:"org_id"`
+	PageID      uuid.UUID   `json:"page_id"`
+	IncidentIds []uuid.UUID `json:"incident_ids"`
+}
+
+type ListIncidentPageComponentsRow struct {
+	IncidentID  uuid.UUID `json:"incident_id"`
+	ComponentID uuid.UUID `json:"component_id"`
+}
+
+// The page's components the given incidents affect.
+func (q *Queries) ListIncidentPageComponents(ctx context.Context, arg ListIncidentPageComponentsParams) ([]ListIncidentPageComponentsRow, error) {
+	rows, err := q.db.Query(ctx, listIncidentPageComponents, arg.OrgID, arg.PageID, arg.IncidentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListIncidentPageComponentsRow
+	for rows.Next() {
+		var i ListIncidentPageComponentsRow
+		if err := rows.Scan(&i.IncidentID, &i.ComponentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidentPages = `-- name: ListIncidentPages :many
 SELECT l.incident_id, l.page_id, p.name AS page_name
 FROM incident_pages AS l
@@ -504,21 +544,77 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 	return items, nil
 }
 
-const listPageIncidents = `-- name: ListPageIncidents :many
-SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+const listPageOpenImpacts = `-- name: ListPageOpenImpacts :many
+
+SELECT DISTINCT i.impact, c.id AS component_id
 FROM incidents AS i
-JOIN incident_pages AS l ON l.org_id = i.org_id AND l.incident_id = i.id
-WHERE i.org_id = $1 AND l.page_id = $2 AND (i.resolved_at IS NULL OR i.resolved_at >= $3)
-ORDER BY i.created_at DESC, i.id DESC
+JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+LEFT JOIN incident_components AS l ON l.org_id = i.org_id AND l.incident_id = i.id
+LEFT JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id AND c.page_id = $1
+WHERE i.org_id = $2 AND p.page_id = $1 AND i.resolved_at IS NULL
 `
 
-type ListPageIncidentsParams struct {
-	OrgID  uuid.UUID          `json:"org_id"`
-	PageID uuid.UUID          `json:"page_id"`
-	Since  pgtype.Timestamptz `json:"since"`
+type ListPageOpenImpactsParams struct {
+	PageID uuid.UUID `json:"page_id"`
+	OrgID  uuid.UUID `json:"org_id"`
 }
 
-type ListPageIncidentsRow struct {
+type ListPageOpenImpactsRow struct {
+	Impact      string      `json:"impact"`
+	ComponentID pgtype.UUID `json:"component_id"`
+}
+
+// The public page (plan 5B R9-R12; fix round 1, finding 2): every read
+// is bounded by the page's size or by a LIMIT, and update bodies are read
+// only for the incidents the page shows.
+// The impacts of the page's open incidents and the page's components
+// they affect (component_id NULL for an incident without one), for the
+// banner and the markers: at most 2 x (components + 1) rows.
+func (q *Queries) ListPageOpenImpacts(ctx context.Context, arg ListPageOpenImpactsParams) ([]ListPageOpenImpactsRow, error) {
+	rows, err := q.db.Query(ctx, listPageOpenImpacts, arg.PageID, arg.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPageOpenImpactsRow
+	for rows.Next() {
+		var i ListPageOpenImpactsRow
+		if err := rows.Scan(&i.Impact, &i.ComponentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPageShownIncidents = `-- name: ListPageShownIncidents :many
+(SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+ FROM incidents AS i
+ JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+ WHERE i.org_id = $1 AND p.page_id = $2 AND i.resolved_at IS NULL
+ ORDER BY i.created_at DESC, i.id DESC
+ LIMIT $3)
+UNION ALL
+(SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+ FROM incidents AS i
+ JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+ WHERE i.org_id = $1 AND p.page_id = $2 AND i.resolved_at >= $4
+ ORDER BY i.resolved_at DESC, i.id DESC
+ LIMIT $5)
+`
+
+type ListPageShownIncidentsParams struct {
+	OrgID     uuid.UUID          `json:"org_id"`
+	PageID    uuid.UUID          `json:"page_id"`
+	MaxOpen   int32              `json:"max_open"`
+	PastSince pgtype.Timestamptz `json:"past_since"`
+	MaxPast   int32              `json:"max_past"`
+}
+
+type ListPageShownIncidentsRow struct {
 	ID         uuid.UUID          `json:"id"`
 	Title      string             `json:"title"`
 	Status     string             `json:"status"`
@@ -527,17 +623,23 @@ type ListPageIncidentsRow struct {
 	ResolvedAt pgtype.Timestamptz `json:"resolved_at"`
 }
 
-// The public page (plan 5B R9, R11, R12): the page's open incidents and
-// those resolved since @since, with only what a visitor sees.
-func (q *Queries) ListPageIncidents(ctx context.Context, arg ListPageIncidentsParams) ([]ListPageIncidentsRow, error) {
-	rows, err := q.db.Query(ctx, listPageIncidents, arg.OrgID, arg.PageID, arg.Since)
+// The incidents the page lists: its newest @max_open open ones and the
+// @max_past last resolved since @past_since.
+func (q *Queries) ListPageShownIncidents(ctx context.Context, arg ListPageShownIncidentsParams) ([]ListPageShownIncidentsRow, error) {
+	rows, err := q.db.Query(ctx, listPageShownIncidents,
+		arg.OrgID,
+		arg.PageID,
+		arg.MaxOpen,
+		arg.PastSince,
+		arg.MaxPast,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListPageIncidentsRow
+	var items []ListPageShownIncidentsRow
 	for rows.Next() {
-		var i ListPageIncidentsRow
+		var i ListPageShownIncidentsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Title,
@@ -545,6 +647,69 @@ func (q *Queries) ListPageIncidents(ctx context.Context, arg ListPageIncidentsPa
 			&i.Impact,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPageTimeline = `-- name: ListPageTimeline :many
+WITH inc AS (
+  SELECT DISTINCT i.id, i.title, i.created_at
+  FROM incidents AS i
+  JOIN incident_components AS l ON l.org_id = i.org_id AND l.incident_id = i.id
+  JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
+  WHERE i.org_id = $1 AND c.page_id = $2 AND (i.resolved_at IS NULL OR i.resolved_at >= $3)
+  ORDER BY i.created_at DESC, i.id DESC
+  LIMIT $4
+)
+SELECT inc.id, inc.title, u.status, u.created_at
+FROM inc
+JOIN incident_updates AS u ON u.org_id = $1 AND u.incident_id = inc.id
+ORDER BY inc.id, u.created_at, u.id
+`
+
+type ListPageTimelineParams struct {
+	OrgID        uuid.UUID          `json:"org_id"`
+	PageID       uuid.UUID          `json:"page_id"`
+	Since        pgtype.Timestamptz `json:"since"`
+	MaxIncidents int32              `json:"max_incidents"`
+}
+
+type ListPageTimelineRow struct {
+	ID        uuid.UUID `json:"id"`
+	Title     string    `json:"title"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// The newest @max_incidents incidents affecting the page's components
+// that were open some time since @since, with each update's status and
+// time (no body): the bars' tooltips.
+func (q *Queries) ListPageTimeline(ctx context.Context, arg ListPageTimelineParams) ([]ListPageTimelineRow, error) {
+	rows, err := q.db.Query(ctx, listPageTimeline,
+		arg.OrgID,
+		arg.PageID,
+		arg.Since,
+		arg.MaxIncidents,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPageTimelineRow
+	for rows.Next() {
+		var i ListPageTimelineRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Status,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

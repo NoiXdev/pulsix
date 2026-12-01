@@ -33,6 +33,13 @@ const (
 	MaxUpdates       = 50
 	MaxListed        = 200
 	PastIncidentDays = 14
+	// A public page lists at most MaxShownOpen open and MaxShownPast
+	// resolved incidents, and its bars' tooltips name the newest
+	// MaxTimelineIncidents incidents of the shown history (fix round 1,
+	// finding 2).
+	MaxShownOpen         = 20
+	MaxShownPast         = 10
+	MaxTimelineIncidents = 100
 )
 
 // Status is where an incident stands, as its newest update says.
@@ -125,4 +132,27 @@ type Filter struct {
 type Suggestion struct {
 	PageIDs      []uuid.UUID
 	ComponentIDs []uuid.UUID
+}
+
+// PageQuery bounds a public page's read (fix round 1, finding 2).
+type PageQuery struct {
+	// PastSince is the earliest resolution a past incident may have;
+	// TimelineSince the start of the shown history.
+	PastSince, TimelineSince time.Time
+	MaxOpen, MaxPast         int
+	MaxTimeline              int
+}
+
+// PageRead is what a public page knows about incidents. Shown are the
+// open incidents it lists (newest first) and then the past ones (last
+// resolved first), with the page's components and every update, bodies
+// included; OpenImpacts and Affected cover every open incident on the
+// page, for the banner and the markers; Timeline holds the newest
+// incidents affecting the page's components in the history, with their
+// page components and the updates' status and time only (no body).
+type PageRead struct {
+	Shown       []Incident
+	OpenImpacts []Impact
+	Affected    []uuid.UUID
+	Timeline    []Incident
 }

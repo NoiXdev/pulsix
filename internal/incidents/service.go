@@ -52,10 +52,8 @@ type Store interface {
 	// cluster's); ErrNotFound for an alert the organization does not
 	// have.
 	AlertHost(ctx context.Context, orgID, alertID uuid.UUID) (*uuid.UUID, error)
-	// PageIncidents reads the page's incidents that are open or were
-	// resolved since since, newest first, with their components and
-	// updates.
-	PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) ([]Incident, error)
+	// PageIncidents reads what a public page shows, within q's bounds.
+	PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, q PageQuery) (PageRead, error)
 }
 
 // Membership is the monitoring groups' membership (backlog 4.1),
@@ -370,10 +368,15 @@ func (s *Service) Suggest(ctx context.Context, orgID uuid.UUID, hostID, groupID,
 	return out, nil
 }
 
-// PageIncidents is the public page's read (plan R9, R11): the page's
-// incidents still open or resolved since since, newest first, with the
-// components and updates the page shows. Call it scoped to the
-// organization.
-func (s *Service) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) ([]Incident, error) {
-	return s.store.PageIncidents(ctx, orgID, pageID, since)
+// PageIncidents is the public page's read (plan R9-R12): at most
+// MaxShownOpen open and MaxShownPast incidents resolved in the last
+// PastIncidentDays days, the impacts and affected components of every
+// open one, and the newest MaxTimelineIncidents incidents of the page's
+// components open some time since since, for the tooltips (fix round 1,
+// finding 2). Call it scoped to the organization.
+func (s *Service) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) (PageRead, error) {
+	return s.store.PageIncidents(ctx, orgID, pageID, PageQuery{
+		PastSince: s.now().Add(-PastIncidentDays * 24 * time.Hour), TimelineSince: since,
+		MaxOpen: MaxShownOpen, MaxPast: MaxShownPast, MaxTimeline: MaxTimelineIncidents,
+	})
 }

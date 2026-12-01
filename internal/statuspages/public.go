@@ -27,7 +27,7 @@ type PublicPage struct {
 	// order (plan 5A-3 R9).
 	Maintenance []PublicMaintenance
 	// Incidents are the open incidents, newest first; PastIncidents those
-	// resolved within PastIncidentWindow, last resolved first (plan 5B
+	// resolved within 14 days, last resolved first (plan 5B
 	// R9, R12).
 	Incidents, PastIncidents []PublicIncident
 }

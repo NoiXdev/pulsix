@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -253,39 +254,79 @@ func (s *SQLStore) AlertHost(ctx context.Context, orgID, alertID uuid.UUID) (*uu
 	return db.UUIDPtr(h), nil
 }
 
-// PageIncidents implements Store. Only the page's own components are
-// kept on each incident.
-func (s *SQLStore) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) ([]Incident, error) {
-	rows, err := s.q.ListPageIncidents(ctx, gen.ListPageIncidentsParams{OrgID: orgID, PageID: pageID, Since: pgtype.Timestamptz{Time: since, Valid: true}})
+// PageIncidents implements Store in five bounded statements: the open
+// impacts and markers, the shown incidents, the tooltips' timeline, the
+// page components of both, and the shown incidents' updates.
+func (s *SQLStore) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, q PageQuery) (PageRead, error) {
+	var out PageRead
+	impacts, err := s.q.ListPageOpenImpacts(ctx, gen.ListPageOpenImpactsParams{OrgID: orgID, PageID: pageID})
 	if err != nil {
-		return nil, fmt.Errorf("list page incidents: %w", err)
+		return PageRead{}, fmt.Errorf("list open incident impacts: %w", err)
 	}
-	if len(rows) == 0 {
-		return nil, nil
-	}
-	out := make([]Incident, len(rows))
-	ids := make([]uuid.UUID, len(rows))
-	at := make(map[uuid.UUID]int, len(rows))
-	for i, r := range rows {
-		out[i] = Incident{ID: r.ID, OrgID: orgID, Title: r.Title, Status: Status(r.Status), Impact: Impact(r.Impact), CreatedAt: r.CreatedAt, ResolvedAt: db.TimePtr(r.ResolvedAt)}
-		ids[i], at[r.ID] = r.ID, i
-	}
-	comps, err := s.q.ListIncidentComponents(ctx, gen.ListIncidentComponentsParams{OrgID: orgID, IncidentIds: ids})
-	if err != nil {
-		return nil, fmt.Errorf("list incident components: %w", err)
-	}
-	for _, c := range comps {
-		if c.PageID == pageID {
-			inc := &out[at[c.IncidentID]]
-			inc.Components = append(inc.Components, ComponentRef{ID: c.ComponentID, PageID: c.PageID, Name: c.DisplayName})
+	for _, r := range impacts {
+		if imp := Impact(r.Impact); !slices.Contains(out.OpenImpacts, imp) {
+			out.OpenImpacts = append(out.OpenImpacts, imp)
+		}
+		if c := db.UUIDPtr(r.ComponentID); c != nil && !slices.Contains(out.Affected, *c) {
+			out.Affected = append(out.Affected, *c)
 		}
 	}
-	ups, err := s.Updates(ctx, orgID, ids)
+	shown, err := s.q.ListPageShownIncidents(ctx, gen.ListPageShownIncidentsParams{
+		OrgID: orgID, PageID: pageID, PastSince: pgtype.Timestamptz{Time: q.PastSince, Valid: true},
+		MaxOpen: int32(q.MaxOpen), MaxPast: int32(q.MaxPast), //nolint:gosec // small constants
+	})
 	if err != nil {
-		return nil, err
+		return PageRead{}, fmt.Errorf("list shown incidents: %w", err)
 	}
-	for i := range out {
-		out[i].Updates = ups[out[i].ID]
+	ids := make([]uuid.UUID, len(shown))
+	for i, r := range shown {
+		out.Shown = append(out.Shown, Incident{ID: r.ID, OrgID: orgID, Title: r.Title, Status: Status(r.Status), Impact: Impact(r.Impact), CreatedAt: r.CreatedAt, ResolvedAt: db.TimePtr(r.ResolvedAt)})
+		ids[i] = r.ID
+	}
+	timeline, err := s.q.ListPageTimeline(ctx, gen.ListPageTimelineParams{
+		OrgID: orgID, PageID: pageID, Since: pgtype.Timestamptz{Time: q.TimelineSince, Valid: true}, MaxIncidents: int32(q.MaxTimeline), //nolint:gosec // a small constant
+	})
+	if err != nil {
+		return PageRead{}, fmt.Errorf("list incident timeline: %w", err)
+	}
+	at := map[uuid.UUID]int{}
+	for _, r := range timeline {
+		i, ok := at[r.ID]
+		if !ok {
+			i = len(out.Timeline)
+			at[r.ID] = i
+			out.Timeline = append(out.Timeline, Incident{ID: r.ID, OrgID: orgID, Title: r.Title})
+			ids = append(ids, r.ID)
+		}
+		out.Timeline[i].Updates = append(out.Timeline[i].Updates, Update{IncidentID: r.ID, Status: Status(r.Status), CreatedAt: r.CreatedAt})
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	comps, err := s.q.ListIncidentPageComponents(ctx, gen.ListIncidentPageComponentsParams{OrgID: orgID, PageID: pageID, IncidentIds: ids})
+	if err != nil {
+		return PageRead{}, fmt.Errorf("list incident page components: %w", err)
+	}
+	for _, c := range comps {
+		ref := ComponentRef{ID: c.ComponentID, PageID: pageID}
+		for i := range out.Shown {
+			if out.Shown[i].ID == c.IncidentID {
+				out.Shown[i].Components = append(out.Shown[i].Components, ref)
+			}
+		}
+		if i, ok := at[c.IncidentID]; ok {
+			out.Timeline[i].Components = append(out.Timeline[i].Components, ref)
+		}
+	}
+	if len(out.Shown) == 0 {
+		return out, nil
+	}
+	ups, err := s.Updates(ctx, orgID, ids[:len(out.Shown)])
+	if err != nil {
+		return PageRead{}, err
+	}
+	for i := range out.Shown {
+		out.Shown[i].Updates = ups[out.Shown[i].ID]
 	}
 	return out, nil
 }

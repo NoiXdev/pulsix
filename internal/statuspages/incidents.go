@@ -8,16 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// Incident limits on the public page (plan 5B R12).
-const (
-	// PastIncidentWindow is how long a resolved incident stays listed.
-	PastIncidentWindow = 14 * 24 * time.Hour
-	// MaxPublicIncidents bounds each of the open and past lists; the
-	// banner and the markers count every open incident.
-	MaxPublicIncidents = 20
-	// maxDayIncidents is how many titles a day's tooltip names.
-	maxDayIncidents = 3
-)
+// maxDayIncidents is how many titles a day's tooltip names.
+const maxDayIncidents = 3
 
 // IncidentImpact is what an incident's author states it does.
 type IncidentImpact string
@@ -35,14 +27,27 @@ const IncidentResolved = "resolved"
 // internal/app adapts internal/incidents to it. Called scoped to the
 // page's organization.
 type Incidents interface {
-	// PageIncidents lists the page's incidents still open or resolved
-	// since since, with their affected component ids (this page's only),
-	// updates oldest first and open spans.
-	PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) ([]PageIncident, error)
+	// PageIncidents reads the page's incidents for the history since
+	// since, within the incidents package's bounds (fix round 1, finding
+	// 2).
+	PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) (PageIncidents, error)
+}
+
+// PageIncidents is what a page knows about incidents. Shown are the open
+// incidents it lists, newest first, then the past ones, last resolved
+// first, with their updates oldest first; OpenImpacts and Affected cover
+// every open incident on the page (the banner and the markers);
+// Timeline holds the incidents the bars' tooltips name, with their
+// affected component ids and open spans only.
+type PageIncidents struct {
+	Shown       []PageIncident
+	OpenImpacts []IncidentImpact
+	Affected    []uuid.UUID
+	Timeline    []PageIncident
 }
 
 // PageIncident is an incident as the page reads it: nothing but what its
-// author wrote, the affected components and its times.
+// author wrote, the affected components (this page's) and its times.
 type PageIncident struct {
 	Title        string
 	Status       string
@@ -98,14 +103,21 @@ func raise(overall State, impact IncidentImpact) State {
 // applyIncidents adds the incidents to the page: the open and past lists,
 // the banner, the markers and the days' incident titles. comps are the
 // page's components in page order, pcs their public rows by id.
-func applyIncidents(out *PublicPage, list []PageIncident, comps []Component, pcs map[uuid.UUID]*PublicComponent, now time.Time, loc *time.Location) {
+func applyIncidents(out *PublicPage, read PageIncidents, comps []Component, pcs map[uuid.UUID]*PublicComponent, now time.Time, loc *time.Location) {
 	names := make(map[uuid.UUID]string, len(comps))
 	order := make(map[uuid.UUID]int, len(comps))
 	for i, c := range comps {
 		names[c.ID], order[c.ID] = c.DisplayName, i
 	}
-	spans := map[uuid.UUID][]titledSpan{}
-	for _, inc := range list {
+	for _, impact := range read.OpenImpacts {
+		out.Overall = raise(out.Overall, impact)
+	}
+	for _, id := range read.Affected {
+		if pc := pcs[id]; pc != nil {
+			pc.Incident = true
+		}
+	}
+	for _, inc := range read.Shown {
 		ids := slices.Clone(inc.ComponentIDs)
 		slices.SortStableFunc(ids, func(a, b uuid.UUID) int { return order[a] - order[b] })
 		pub := PublicIncident{Title: inc.Title, Status: inc.Status, Impact: inc.Impact}
@@ -113,62 +125,58 @@ func applyIncidents(out *PublicPage, list []PageIncident, comps []Component, pcs
 			if n, ok := names[id]; ok {
 				pub.Components = append(pub.Components, n)
 			}
-			for _, sp := range inc.Spans {
-				spans[id] = append(spans[id], titledSpan{inc.Title, sp})
-			}
 		}
 		for i := len(inc.Updates) - 1; i >= 0; i-- {
 			u := inc.Updates[i]
 			u.At = u.At.In(loc)
 			pub.Updates = append(pub.Updates, u)
 		}
-		switch {
-		case inc.ResolvedAt == nil:
-			out.Overall = raise(out.Overall, inc.Impact)
-			for _, id := range ids {
-				if pc := pcs[id]; pc != nil {
-					pc.Incident = true
-				}
-			}
+		if inc.ResolvedAt == nil {
 			out.Incidents = append(out.Incidents, pub)
-		case !inc.ResolvedAt.Before(now.Add(-PastIncidentWindow)):
-			pub.ResolvedAt = inc.ResolvedAt.In(loc)
-			out.PastIncidents = append(out.PastIncidents, pub)
+			continue
 		}
+		pub.ResolvedAt = inc.ResolvedAt.In(loc)
+		out.PastIncidents = append(out.PastIncidents, pub)
 	}
-	slices.SortStableFunc(out.PastIncidents, func(a, b PublicIncident) int { return b.ResolvedAt.Compare(a.ResolvedAt) })
-	if len(out.Incidents) > MaxPublicIncidents {
-		out.Incidents = out.Incidents[:MaxPublicIncidents]
-	}
-	if len(out.PastIncidents) > MaxPublicIncidents {
-		out.PastIncidents = out.PastIncidents[:MaxPublicIncidents]
+	spans := map[uuid.UUID][]incidentSpan{}
+	for n, inc := range read.Timeline {
+		for _, id := range inc.ComponentIDs {
+			for _, sp := range inc.Spans {
+				spans[id] = append(spans[id], incidentSpan{n, inc.Title, sp})
+			}
+		}
 	}
 	for id, pc := range pcs {
 		dayIncidents(pc.Days, spans[id], now)
 	}
 }
 
-type titledSpan struct {
+// incidentSpan is one open stretch of the incident numbered n.
+type incidentSpan struct {
+	n     int
 	title string
 	span  IncidentSpan
 }
 
 // dayIncidents names on each day the incidents open some time that day
-// (plan 5B R11), each once, at most maxDayIncidents; More counts the
-// rest.
-func dayIncidents(days []Day, spans []titledSpan, now time.Time) {
+// (plan 5B R11), each incident once even with several spans that day
+// (two incidents of one title count twice: fix round 1, finding 8), at
+// most maxDayIncidents; MoreIncidents counts the rest.
+func dayIncidents(days []Day, spans []incidentSpan, now time.Time) {
 	if len(spans) == 0 {
 		return
 	}
 	for i := range days {
 		from, to := days[i].Date, days[i].Date.AddDate(0, 0, 1)
+		var seen []int
 		var titles []string
 		for _, s := range spans {
 			end := s.span.End
 			if end.IsZero() {
 				end = now
 			}
-			if s.span.Start.Before(to) && end.After(from) && !slices.Contains(titles, s.title) {
+			if s.span.Start.Before(to) && end.After(from) && !slices.Contains(seen, s.n) {
+				seen = append(seen, s.n)
 				titles = append(titles, s.title)
 			}
 		}

@@ -101,11 +101,60 @@ ORDER BY lower(p.name), p.id, c.position, c.id;
 -- name: GetAlertHost :one
 SELECT host_id FROM alerts WHERE org_id = @org_id AND id = @id;
 
--- The public page (plan 5B R9, R11, R12): the page's open incidents and
--- those resolved since @since, with only what a visitor sees.
--- name: ListPageIncidents :many
-SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+-- The public page (plan 5B R9-R12; fix round 1, finding 2): every read
+-- is bounded by the page's size or by a LIMIT, and update bodies are read
+-- only for the incidents the page shows.
+
+-- The impacts of the page's open incidents and the page's components
+-- they affect (component_id NULL for an incident without one), for the
+-- banner and the markers: at most 2 x (components + 1) rows.
+-- name: ListPageOpenImpacts :many
+SELECT DISTINCT i.impact, c.id AS component_id
 FROM incidents AS i
-JOIN incident_pages AS l ON l.org_id = i.org_id AND l.incident_id = i.id
-WHERE i.org_id = @org_id AND l.page_id = @page_id AND (i.resolved_at IS NULL OR i.resolved_at >= @since)
-ORDER BY i.created_at DESC, i.id DESC;
+JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+LEFT JOIN incident_components AS l ON l.org_id = i.org_id AND l.incident_id = i.id
+LEFT JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id AND c.page_id = @page_id
+WHERE i.org_id = @org_id AND p.page_id = @page_id AND i.resolved_at IS NULL;
+
+-- The incidents the page lists: its newest @max_open open ones and the
+-- @max_past last resolved since @past_since.
+-- name: ListPageShownIncidents :many
+(SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+ FROM incidents AS i
+ JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+ WHERE i.org_id = @org_id AND p.page_id = @page_id AND i.resolved_at IS NULL
+ ORDER BY i.created_at DESC, i.id DESC
+ LIMIT @max_open)
+UNION ALL
+(SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
+ FROM incidents AS i
+ JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id
+ WHERE i.org_id = @org_id AND p.page_id = @page_id AND i.resolved_at >= @past_since
+ ORDER BY i.resolved_at DESC, i.id DESC
+ LIMIT @max_past);
+
+-- The newest @max_incidents incidents affecting the page's components
+-- that were open some time since @since, with each update's status and
+-- time (no body): the bars' tooltips.
+-- name: ListPageTimeline :many
+WITH inc AS (
+  SELECT DISTINCT i.id, i.title, i.created_at
+  FROM incidents AS i
+  JOIN incident_components AS l ON l.org_id = i.org_id AND l.incident_id = i.id
+  JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
+  WHERE i.org_id = @org_id AND c.page_id = @page_id AND (i.resolved_at IS NULL OR i.resolved_at >= @since)
+  ORDER BY i.created_at DESC, i.id DESC
+  LIMIT @max_incidents
+)
+SELECT inc.id, inc.title, u.status, u.created_at
+FROM inc
+JOIN incident_updates AS u ON u.org_id = @org_id AND u.incident_id = inc.id
+ORDER BY inc.id, u.created_at, u.id;
+
+-- The page's components the given incidents affect.
+-- name: ListIncidentPageComponents :many
+SELECT l.incident_id, l.component_id
+FROM incident_components AS l
+JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
+WHERE l.org_id = @org_id AND c.page_id = @page_id AND l.incident_id = ANY(@incident_ids::uuid[])
+ORDER BY c.position, c.id;

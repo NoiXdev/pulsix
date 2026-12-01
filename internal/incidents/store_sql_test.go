@@ -349,32 +349,87 @@ func TestSQLSuggest(t *testing.T) {
 	}
 }
 
-// TestSQLPageIncidents (plan R9): a page reads its open incidents and
-// those resolved since the given instant, newest first, with only its own
-// components and every update.
+// TestSQLPageIncidents (plan R9-R12, fix round 1 finding 2): a page
+// reads its newest open and last resolved incidents within the limits,
+// with only its own components and, for those, every update; the
+// impacts and markers of every open incident; and the newest incidents
+// of its components for the tooltips, updates without bodies.
 func TestSQLPageIncidents(t *testing.T) {
 	w := newWorld(t, testdb.Open(t), "inc-page")
 	h := w.host("web")
 	a, b := w.page("A"), w.page("B")
 	ca, cb := w.component(a, "Website", &h, nil, ""), w.component(b, "Shop", &h, nil, "")
-	old := w.create(incidents.Input{Title: "Old", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{a}})
+	open := func(title string, impact incidents.Impact, comps ...uuid.UUID) incidents.Incident {
+		w.clock = w.clock.Add(time.Minute)
+		return w.create(incidents.Input{Title: title, Impact: impact, Status: incidents.StatusInvestigating, Body: "body of " + title, PageIDs: []uuid.UUID{a, b}, ComponentIDs: comps})
+	}
+	old := open("Old", incidents.ImpactOutage, ca)
 	w.post(old.ID, incidents.StatusResolved, "done")
-	since := w.clock.Add(time.Second)
-	w.clock = w.clock.Add(time.Hour)
-	both := w.create(incidents.Input{Title: "Both", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{a, b}, ComponentIDs: []uuid.UUID{ca, cb}})
-	w.post(both.ID, incidents.StatusIdentified, "found")
-	w.create(incidents.Input{Title: "Other page", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{b}})
+	pastSince := w.clock.Add(time.Second)
+	recent := open("Recent", incidents.ImpactDegraded, ca, cb)
+	w.post(recent.ID, incidents.StatusResolved, "done")
+	open("Quiet", incidents.ImpactDegraded)
+	outage := open("Outage", incidents.ImpactOutage, ca, cb)
+	w.post(outage.ID, incidents.StatusIdentified, "found")
+	open("Newest", incidents.ImpactDegraded, cb)
+	w.create(incidents.Input{Title: "Other page", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{b}})
 
-	got, err := w.svc.PageIncidents(w.ctx, w.org, a, since)
-	if err != nil {
-		t.Fatal(err)
+	store := incidents.NewSQLStore(w.d)
+	read := func(maxOpen, maxPast, maxTimeline int) incidents.PageRead {
+		t.Helper()
+		r, err := store.PageIncidents(w.ctx, w.org, a, incidents.PageQuery{
+			PastSince: pastSince, TimelineSince: w.clock.Add(-24 * time.Hour), MaxOpen: maxOpen, MaxPast: maxPast, MaxTimeline: maxTimeline,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
 	}
-	if len(got) != 1 || got[0].Title != "Both" || len(got[0].Components) != 1 || got[0].Components[0].ID != ca || len(got[0].Updates) != 2 {
-		t.Fatalf("page incidents: %+v", got)
+	got := read(2, 1, 10)
+	titles := func(list []incidents.Incident) (out []string) {
+		for _, i := range list {
+			out = append(out, i.Title)
+		}
+		return out
 	}
-	if got, _ = w.svc.PageIncidents(w.ctx, w.org, a, since.Add(-time.Hour)); len(got) != 2 || got[1].Title != "Old" {
-		t.Fatalf("with the resolved one: %+v", got)
+	if g := titles(got.Shown); len(g) != 3 || g[0] != "Newest" || g[1] != "Outage" || g[2] != "Recent" {
+		t.Fatalf("shown = %v, want the two newest open and the one resolved since", g)
 	}
+	if o := got.Shown[1]; len(o.Updates) != 2 || o.Updates[1].Body != "found" || len(o.Components) != 1 || o.Components[0].ID != ca {
+		t.Fatalf("shown incident = %+v", o)
+	}
+	if len(got.Shown[0].Components) != 0 {
+		t.Fatalf("another page's component on this page: %+v", got.Shown[0].Components)
+	}
+	// Banner and markers count every open incident, also beyond MaxOpen.
+	if len(got.OpenImpacts) != 2 || !same(got.Affected, ca) {
+		t.Fatalf("impacts %v, affected %v", got.OpenImpacts, got.Affected)
+	}
+	if g := titles(got.Timeline); len(g) != 3 || !contains(g, "Old") || !contains(g, "Recent") || !contains(g, "Outage") || contains(g, "Quiet") {
+		t.Fatalf("timeline = %v, want the incidents on this page's components", g)
+	}
+	for _, i := range got.Timeline {
+		for _, u := range i.Updates {
+			if u.Body != "" {
+				t.Fatalf("a tooltip read a body: %+v", u)
+			}
+		}
+	}
+	if g := titles(read(0, 0, 1).Timeline); len(g) != 1 || g[0] != "Outage" {
+		t.Fatalf("timeline capped at one = %v, want the newest", g)
+	}
+	if got := read(0, 0, 0); len(got.Shown) != 0 || len(got.OpenImpacts) != 2 {
+		t.Fatalf("nothing shown = %+v", got)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func same(got []uuid.UUID, want ...uuid.UUID) bool {
