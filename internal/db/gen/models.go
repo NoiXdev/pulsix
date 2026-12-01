@@ -1431,19 +1431,30 @@ type StatusComponentDay struct {
 }
 
 type StatusPage struct {
-	ID          uuid.UUID `json:"id"`
-	OrgID       uuid.UUID `json:"org_id"`
-	Slug        string    `json:"slug"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Published   bool      `json:"published"`
-	Language    string    `json:"language"`
-	Timezone    string    `json:"timezone"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
-	AccentColor string    `json:"accent_color"`
-	Labels      []byte    `json:"labels"`
-	Indexable   bool      `json:"indexable"`
+	ID                   uuid.UUID `json:"id"`
+	OrgID                uuid.UUID `json:"org_id"`
+	Slug                 string    `json:"slug"`
+	Name                 string    `json:"name"`
+	Description          string    `json:"description"`
+	Published            bool      `json:"published"`
+	Language             string    `json:"language"`
+	Timezone             string    `json:"timezone"`
+	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	AccentColor          string    `json:"accent_color"`
+	Labels               []byte    `json:"labels"`
+	Indexable            bool      `json:"indexable"`
+	SubscriptionsEnabled bool      `json:"subscriptions_enabled"`
+	PrivacyUrl           string    `json:"privacy_url"`
+}
+
+type StatusPageAnnounced struct {
+	OrgID       uuid.UUID          `json:"org_id"`
+	PageID      uuid.UUID          `json:"page_id"`
+	WindowID    uuid.UUID          `json:"window_id"`
+	Fingerprint string             `json:"fingerprint"`
+	StartedFor  pgtype.Timestamptz `json:"started_for"`
+	UpdatedAt   time.Time          `json:"updated_at"`
 }
 
 type StatusPageDomain struct {
@@ -1470,6 +1481,30 @@ type StatusPageLogo struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type StatusPageMail struct {
+	ID           uuid.UUID          `json:"id"`
+	OrgID        uuid.UUID          `json:"org_id"`
+	SubscriberID uuid.UUID          `json:"subscriber_id"`
+	Kind         string             `json:"kind"`
+	RefID        pgtype.UUID        `json:"ref_id"`
+	What         string             `json:"what"`
+	UpdateIds    []uuid.UUID        `json:"update_ids"`
+	Status       string             `json:"status"`
+	Attempts     int32              `json:"attempts"`
+	DueAt        time.Time          `json:"due_at"`
+	LockedUntil  pgtype.Timestamptz `json:"locked_until"`
+	LastError    string             `json:"last_error"`
+	CreatedAt    time.Time          `json:"created_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
+}
+
+type StatusPageMailEvent struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	PageID    uuid.UUID `json:"page_id"`
+	EventKey  string    `json:"event_key"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type StatusPageSection struct {
 	ID        uuid.UUID `json:"id"`
 	OrgID     uuid.UUID `json:"org_id"`
@@ -1477,6 +1512,20 @@ type StatusPageSection struct {
 	Title     string    `json:"title"`
 	Position  int32     `json:"position"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type StatusPageSubscriber struct {
+	OrgID           uuid.UUID          `json:"org_id"`
+	PageID          uuid.UUID          `json:"page_id"`
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	Nonce           []byte             `json:"nonce"`
+	ConfirmHash     []byte             `json:"confirm_hash"`
+	UnsubscribeHash []byte             `json:"unsubscribe_hash"`
+	CreatedAt       time.Time          `json:"created_at"`
+	ConfirmSentAt   time.Time          `json:"confirm_sent_at"`
+	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
+	ConfirmedAt     pgtype.Timestamptz `json:"confirmed_at"`
 }
 
 type TemplateNotification struct {

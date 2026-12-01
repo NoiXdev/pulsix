@@ -30,7 +30,7 @@ func (q *Queries) DeleteStatusPageDomain(ctx context.Context, arg DeleteStatusPa
 }
 
 const getPublishedStatusPageByDomain = `-- name: GetPublishedStatusPageByDomain :one
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable, p.subscriptions_enabled, p.privacy_url,
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_page_domains d
 JOIN status_pages p ON p.org_id = d.org_id AND p.id = d.page_id
@@ -68,6 +68,8 @@ func (q *Queries) GetPublishedStatusPageByDomain(ctx context.Context, arg GetPub
 		&i.StatusPage.AccentColor,
 		&i.StatusPage.Labels,
 		&i.StatusPage.Indexable,
+		&i.StatusPage.SubscriptionsEnabled,
+		&i.StatusPage.PrivacyUrl,
 		&i.LogoHash,
 	)
 	return i, err

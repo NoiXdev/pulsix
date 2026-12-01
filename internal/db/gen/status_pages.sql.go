@@ -102,7 +102,7 @@ const createStatusPage = `-- name: CreateStatusPage :one
 
 INSERT INTO status_pages (id, org_id, slug, name, description, language, timezone)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable
+RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable, subscriptions_enabled, privacy_url
 `
 
 type CreateStatusPageParams struct {
@@ -144,6 +144,8 @@ func (q *Queries) CreateStatusPage(ctx context.Context, arg CreateStatusPagePara
 		&i.AccentColor,
 		&i.Labels,
 		&i.Indexable,
+		&i.SubscriptionsEnabled,
+		&i.PrivacyUrl,
 	)
 	return i, err
 }
@@ -297,7 +299,7 @@ func (q *Queries) GetStatusComponent(ctx context.Context, arg GetStatusComponent
 }
 
 const getStatusPage = `-- name: GetStatusPage :one
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable, p.subscriptions_enabled, p.privacy_url,
        (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
@@ -332,6 +334,8 @@ func (q *Queries) GetStatusPage(ctx context.Context, arg GetStatusPageParams) (G
 		&i.StatusPage.AccentColor,
 		&i.StatusPage.Labels,
 		&i.StatusPage.Indexable,
+		&i.StatusPage.SubscriptionsEnabled,
+		&i.StatusPage.PrivacyUrl,
 		&i.ComponentCount,
 		&i.LogoHash,
 	)
@@ -674,7 +678,7 @@ func (q *Queries) ListStatusHostStates(ctx context.Context, arg ListStatusHostSt
 }
 
 const listStatusPages = `-- name: ListStatusPages :many
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable, p.subscriptions_enabled, p.privacy_url,
        (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
@@ -711,6 +715,8 @@ func (q *Queries) ListStatusPages(ctx context.Context, orgID uuid.UUID) ([]ListS
 			&i.StatusPage.AccentColor,
 			&i.StatusPage.Labels,
 			&i.StatusPage.Indexable,
+			&i.StatusPage.SubscriptionsEnabled,
+			&i.StatusPage.PrivacyUrl,
 			&i.ComponentCount,
 			&i.LogoHash,
 		); err != nil {
@@ -895,7 +901,7 @@ const updateStatusPage = `-- name: UpdateStatusPage :one
 UPDATE status_pages SET slug = $1, name = $2, description = $3,
   published = $4, language = $5, timezone = $6, updated_at = now()
 WHERE org_id = $7 AND id = $8
-RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable
+RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable, subscriptions_enabled, privacy_url
 `
 
 type UpdateStatusPageParams struct {
@@ -935,6 +941,8 @@ func (q *Queries) UpdateStatusPage(ctx context.Context, arg UpdateStatusPagePara
 		&i.AccentColor,
 		&i.Labels,
 		&i.Indexable,
+		&i.SubscriptionsEnabled,
+		&i.PrivacyUrl,
 	)
 	return i, err
 }

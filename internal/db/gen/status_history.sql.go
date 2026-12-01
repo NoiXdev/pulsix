@@ -89,7 +89,7 @@ func (q *Queries) DeleteOldStatusComponentDays(ctx context.Context, before pgtyp
 
 const getPublishedStatusPageBySlug = `-- name: GetPublishedStatusPageBySlug :one
 
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable, p.subscriptions_enabled, p.privacy_url,
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p WHERE p.slug = $1 AND p.published
 `
@@ -122,6 +122,8 @@ func (q *Queries) GetPublishedStatusPageBySlug(ctx context.Context, slug string)
 		&i.StatusPage.AccentColor,
 		&i.StatusPage.Labels,
 		&i.StatusPage.Indexable,
+		&i.StatusPage.SubscriptionsEnabled,
+		&i.StatusPage.PrivacyUrl,
 		&i.LogoHash,
 	)
 	return i, err
