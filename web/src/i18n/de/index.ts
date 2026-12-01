@@ -12,6 +12,7 @@ import { deChecks } from './checks.ts';
 import { deClusters } from './clusters.ts';
 import { deCommon } from './common.ts';
 import { deCredentials } from './credentials.ts';
+import { deDeveloper } from './developer.ts';
 import { deFleet } from './fleet.ts';
 import { deHosts } from './hosts.ts';
 import { deInbox } from './inbox.ts';
@@ -86,6 +87,7 @@ export const de: Messages = {
   clusters: deClusters,
   common: deCommon,
   credentials: deCredentials,
+  developer: deDeveloper,
   fleet: deFleet,
   hosts: deHosts,
   inbox: deInbox,

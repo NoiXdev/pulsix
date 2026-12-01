@@ -345,3 +345,7 @@ export type StatusPlacement = components['schemas']['StatusPlacementDTO'];
 export type StatusState = components['schemas']['StatusComponentStateDTO']['state'];
 export type StatusComponentInput = Omit<components['schemas']['StatusComponentBody'], '$schema'>;
 export type StatusPageInput = Omit<components['schemas']['StatusPageBody'], '$schema'>;
+/** One assistant tool as the Developer area's catalogue shows it (backlog
+ * 2.153), and the catalogue itself (GET /orgs/{org}/assistant/tools). */
+export type AssistantTool = components['schemas']['AssistantToolDTO'];
+export type AssistantToolCatalogue = components['schemas']['AssistantToolsOutputBody'];

@@ -26,6 +26,7 @@ export const deShell: Messages['shell'] = {
     runs: 'Läufe',
     runRequestsBadge: (n: number) => (n === 1 ? '1 offene Laufanfrage' : `${n} offene Laufanfragen`),
     settings: 'Einstellungen',
+    developer: 'Entwickler',
   },
   search: {
     placeholder: 'Hosts suchen…',
@@ -39,6 +40,7 @@ export const deShell: Messages['shell'] = {
   notifications: 'Benachrichtigungen',
   version: 'Pulsix-Version',
   crumbs: {
+    developer: 'Entwickler',
     users: 'Benutzer',
     organizations: 'Organisationen',
     hosts: 'Hosts',

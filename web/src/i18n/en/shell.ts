@@ -29,6 +29,7 @@ export const enShell = {
     runs: 'Runs',
     runRequestsBadge: (n: number) => (n === 1 ? '1 pending run request' : `${n} pending run requests`),
     settings: 'Settings',
+    developer: 'Developer',
   },
   search: {
     placeholder: 'Search hosts…',
@@ -44,6 +45,7 @@ export const enShell = {
   version: 'Pulsix version',
   /** Breadcrumb labels, keyed by the URL segment they stand for. */
   crumbs: {
+    developer: 'Developer',
     users: 'Users',
     organizations: 'Organizations',
     hosts: 'Hosts',
