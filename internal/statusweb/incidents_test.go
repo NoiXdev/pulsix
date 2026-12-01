@@ -90,3 +90,48 @@ func TestPageRenderedOncePerLanguage(t *testing.T) {
 		t.Fatalf("%d renders after the cache expired, want 3", n)
 	}
 }
+
+// TestCacheKeepsAByteBudget (5B fix round 3, R2-2): the kept models and
+// renders stay under the cache's byte budget, the oldest pages going
+// first, and a render above the per-entry cap is served but not kept.
+func TestCacheKeepsAByteBudget(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	c := newPageCache(func() time.Time { return now })
+	c.budget, c.renderMax = 1000, 400
+	render := func(n int) func() (string, error) {
+		return func() (string, error) { return strings.Repeat("x", n), nil }
+	}
+	for _, slug := range []string{"one", "two", "three"} {
+		now = now.Add(time.Second)
+		e := c.put(slug, statuspages.PublicPage{Name: slug})
+		if _, err := c.rendered(e, "en", render(300)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.rendered(e, "de", render(100)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if c.bytes > c.budget {
+		t.Fatalf("%d bytes kept, budget %d", c.bytes, c.budget)
+	}
+	if _, _, ok := c.get("one"); ok {
+		t.Fatal("the oldest page outlived the budget")
+	}
+	if _, _, ok := c.get("three"); !ok {
+		t.Fatal("the newest page was evicted")
+	}
+
+	e := c.put("big", statuspages.PublicPage{Name: "big"})
+	before := c.bytes
+	calls := 0
+	big := func() (string, error) { calls++; return strings.Repeat("y", 500), nil }
+	for range 2 {
+		out, err := c.rendered(e, "en", big)
+		if err != nil || len(out) != 500 {
+			t.Fatalf("big render = %d bytes, %v", len(out), err)
+		}
+	}
+	if calls != 2 || c.bytes != before {
+		t.Fatalf("a render over the cap was kept: %d calls, %d bytes (was %d)", calls, c.bytes, before)
+	}
+}

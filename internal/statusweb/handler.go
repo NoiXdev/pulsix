@@ -238,7 +238,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 	if t.Lang == "" {
 		t = catalogue["en"]
 	}
-	body, err := entry.rendered(t.Lang, func() (string, error) {
+	body, err := h.cache.rendered(entry, t.Lang, func() (string, error) {
 		h.renders.Add(1)
 		return execute(statusPage, pageView(t, entry.page))
 	})
