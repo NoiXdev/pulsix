@@ -66,3 +66,27 @@ func TestPageRendersIncidents(t *testing.T) {
 		t.Fatal("a page without incidents shows incident parts")
 	}
 }
+
+// TestPageRenderedOncePerLanguage (5B fix round 2, N1b): a page, its
+// Markdown included, is rendered once per language per cache fill;
+// further visitors get the same bytes.
+func TestPageRenderedOncePerLanguage(t *testing.T) {
+	w := newWorld("")
+	w.pages.page.Incidents = []statuspages.PublicIncident{{Title: "Down", Status: "identified", Impact: statuspages.ImpactOutage,
+		Updates: []statuspages.PublicUpdate{{Status: "identified", Body: "**bold**", At: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}}}}
+	first := w.get("/status/acme", "Accept-Language", "en").Body.String()
+	for range 3 {
+		if again := w.get("/status/acme", "Accept-Language", "en").Body.String(); again != first {
+			t.Fatal("a cached page answered other bytes")
+		}
+	}
+	w.get("/status/acme", "Accept-Language", "de")
+	if n := w.h.renders.Load(); n != 2 {
+		t.Fatalf("%d renders for two languages", n)
+	}
+	w.now = w.now.Add(CacheTTL + time.Second)
+	w.get("/status/acme", "Accept-Language", "en")
+	if n := w.h.renders.Load(); n != 3 {
+		t.Fatalf("%d renders after the cache expired, want 3", n)
+	}
+}

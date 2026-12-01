@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/noixdev/pulsix/internal/clientip"
@@ -91,6 +92,8 @@ type Handler struct {
 	log     *slog.Logger
 	handler http.Handler
 	exclude map[string]bool
+	// renders counts pages rendered into the cache (a test observes it).
+	renders atomic.Int64
 }
 
 // New builds the handler.
@@ -210,7 +213,7 @@ func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string) {
-	p, age, ok := h.cache.get(slug)
+	entry, age, ok := h.cache.get(slug)
 	if ok {
 		// Browsers and proxies keep it only for the rest of its time
 		// here, so nobody sees a page more than CacheTTL after it was
@@ -218,8 +221,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 		left := int((CacheTTL - age) / time.Second)
 		w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(left))
 	} else {
-		var err error
-		p, err = h.deps.Pages.PublicPage(r.Context(), slug)
+		p, err := h.deps.Pages.PublicPage(r.Context(), slug)
 		if err != nil {
 			if !errors.Is(err, statuspages.ErrNotFound) {
 				// Logged without the slug's page or organization; the
@@ -230,27 +232,54 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 			h.notFound(w, r)
 			return
 		}
-		h.cache.put(slug, p)
+		entry = h.cache.put(slug, p)
 	}
-	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), p.Language, "en", "de")]
+	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), entry.page.Language, "en", "de")]
 	if t.Lang == "" {
 		t = catalogue["en"]
 	}
-	h.render(w, r, http.StatusOK, statusPage, pageView(t, p))
+	body, err := entry.rendered(t.Lang, func() (string, error) {
+		h.renders.Add(1)
+		return execute(statusPage, pageView(t, entry.page))
+	})
+	if err != nil {
+		h.failed(w, r, err)
+		return
+	}
+	write(w, http.StatusOK, body)
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, tpl *template.Template, v view) {
-	var b strings.Builder
-	if err := tpl.ExecuteTemplate(&b, "layout", v); err != nil {
-		h.log.ErrorContext(r.Context(), "render status page", "err", err)
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	body, err := execute(tpl, v)
+	if err != nil {
+		h.failed(w, r, err)
 		return
 	}
+	write(w, status, body)
+}
+
+// execute renders a page.
+func execute(tpl *template.Template, v view) (string, error) {
+	var b strings.Builder
+	if err := tpl.ExecuteTemplate(&b, "layout", v); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// failed answers a page that did not render.
+func (h *Handler) failed(w http.ResponseWriter, r *http.Request, err error) {
+	h.log.ErrorContext(r.Context(), "render status page", "err", err)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// write sends a rendered page.
+func write(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Vary", "Accept-Language")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, b.String())
+	_, _ = io.WriteString(w, body)
 }
 
 // view is what the templates read.
