@@ -108,6 +108,7 @@ export const deMaintenance: Messages['maintenance'] = {
       unpublished: 'nicht veröffentlicht',
       noPages: 'Es gibt noch keine Statusseiten. Lege zuerst unter Statusseiten eine an.',
       orphaned: 'Die Statusseiten, auf denen dieses Fenster angekündigt war, wurden gelöscht. Es erscheint auf keiner Seite, bis du eine wählst.',
+      silenceWithdraws: 'Als Stummschaltung gespeichert, wird seine öffentliche Ankündigung von den Statusseiten zurückgezogen.',
     },
   },
 };

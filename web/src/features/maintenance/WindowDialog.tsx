@@ -213,6 +213,11 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
             </div>
           </div>
         )}
+        {reason === 'silence' && w?.visibility === 'public' && (
+          <p role="status" className="text-xs text-[var(--px-warn)]">
+            {t.maintenance.dialog.visibility.silenceWithdraws}
+          </p>
+        )}
         {reason === 'maintenance' && (
           <VisibilitySection
             org={org}

@@ -120,6 +120,30 @@ describe('public maintenance windows', () => {
     expect(posted).not.toHaveProperty('page_ids');
   });
 
+  it('warns that saving a public window as a silence withdraws it', async () => {
+    const user = userEvent.setup();
+    let put: Record<string, unknown> | undefined;
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/maintenance-windows': { windows: [announced] },
+      'GET /api/v1/orgs/acme/hosts': { hosts: [], next_cursor: '' },
+      'GET /api/v1/orgs/acme/inventory/groups': { groups: [] },
+      'GET /api/v1/orgs/acme/status-pages': pages,
+      'PUT /api/v1/orgs/acme/maintenance-windows/w5': (req: MockRequest) => {
+        put = req.body as Record<string, unknown>;
+        return { window: announced };
+      },
+    });
+    renderPage();
+    await chooseRowAction(user, 'db upgrade', 'Edit');
+    const dialog = screen.getByRole('dialog', { name: 'Edit db upgrade' });
+    expect(within(dialog).queryByText(/withdraws its public announcement/)).not.toBeInTheDocument();
+    await pickOption(within(dialog), 'Why', { value: 'silence' });
+    expect(within(dialog).getByText(/Saving it as a silence withdraws its public announcement/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put?.visibility).toBe('internal'));
+  });
+
   it('warns about a public window whose pages were deleted', async () => {
     const user = userEvent.setup();
     mockApi({

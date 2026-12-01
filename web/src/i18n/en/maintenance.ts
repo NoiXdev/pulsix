@@ -111,6 +111,7 @@ export const enMaintenance = {
       unpublished: 'not published',
       noPages: 'There are no status pages yet. Create one under Status pages first.',
       orphaned: 'The status pages this window was announced on were deleted. It is shown on no page until you pick one.',
+      silenceWithdraws: 'Saving it as a silence withdraws its public announcement from the status pages.',
     },
   },
 };
