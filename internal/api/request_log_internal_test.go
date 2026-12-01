@@ -147,3 +147,23 @@ func TestRequestLoggerNeverRecordsARolloutToken(t *testing.T) {
 		t.Errorf("log %q leaks a rollout secret", out)
 	}
 }
+
+// TestRequestLoggerNeverRecordsASubscriptionToken: a status page
+// subscription link's token rides in the query of …/confirm and
+// …/unsubscribe, on the path form and on page hosts (plan 5C-3 R6).
+func TestRequestLoggerNeverRecordsASubscriptionToken(t *testing.T) {
+	var buf bytes.Buffer
+	h := requestLogger(&buf)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	for _, target := range []string{
+		"/status/acme/confirm?t=CONFIRM_SECRET_1",
+		"/status/acme/unsubscribe?t=UNSUB_SECRET_2",
+		"/UNSUBSCRIBE?t=UNSUB_SECRET_3",
+		"/confirm/?t=CONFIRM_SECRET_4",
+	} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, target, nil))
+	}
+	out := buf.String()
+	if strings.Contains(out, "SECRET") || !strings.Contains(out, "/status/acme/confirm?[redacted]") {
+		t.Errorf("log %q leaks a subscription token", out)
+	}
+}

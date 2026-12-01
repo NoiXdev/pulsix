@@ -42,7 +42,7 @@ func (s *Service) Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([
 			continue
 		}
 		o := occ[0]
-		out = append(out, Announcement{Title: w.PublicTitle, Text: w.PublicText, Start: o.Start, End: o.End, Active: !o.Start.After(now)})
+		out = append(out, Announcement{WindowID: w.ID, Timetable: timetable(w), Title: w.PublicTitle, Text: w.PublicText, Start: o.Start, End: o.End, Active: !o.Start.After(now)})
 	}
 	slices.SortFunc(out, func(a, b Announcement) int {
 		if c := a.Start.Compare(b.Start); c != 0 {
@@ -54,4 +54,19 @@ func (s *Service) Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([
 		out = out[:MaxAnnouncements]
 	}
 	return out, nil
+}
+
+// timetable is what decides a window's stretches, as one string.
+func timetable(w Window) string {
+	if w.Recurring() {
+		return "every|" + w.Cron + "|" + w.Duration.String() + "|" + w.Timezone
+	}
+	var start, end string
+	if w.StartsAt != nil {
+		start = w.StartsAt.UTC().Format(time.RFC3339)
+	}
+	if w.EndsAt != nil {
+		end = w.EndsAt.UTC().Format(time.RFC3339)
+	}
+	return "once|" + start + "|" + end
 }

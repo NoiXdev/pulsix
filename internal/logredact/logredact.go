@@ -38,10 +38,24 @@ func URI(uri string) string {
 	if IsRolloutLinkPath(p) {
 		return RolloutURI
 	}
-	if pathStr, q, ok := strings.Cut(uri, "?"); ok && q != "" && IsRolloutPath(p) {
+	if pathStr, q, ok := strings.Cut(uri, "?"); ok && q != "" && (IsRolloutPath(p) || IsSubscriptionLinkPath(p)) {
 		return pathStr + "?[redacted]"
 	}
 	return uri
+}
+
+// IsSubscriptionLinkPath reports whether p's last segment is confirm or
+// unsubscribe, case-insensitively: a status page subscription link, whose
+// token rides in the query (status page subscriptions, plan 5C-3 R6). It
+// matches on any host, since a page host serves them at /confirm and
+// /unsubscribe; no other route ends in either word.
+func IsSubscriptionLinkPath(p string) bool {
+	cleaned, _ := cleanSegments(p)
+	if len(cleaned) == 0 {
+		return false
+	}
+	last := cleaned[len(cleaned)-1]
+	return strings.EqualFold(last, "confirm") || strings.EqualFold(last, "unsubscribe")
 }
 
 // RolloutURI is what the request log shows for a rollout link.

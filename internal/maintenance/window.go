@@ -144,6 +144,13 @@ type Input struct {
 // it (plan 5A-3 R8): only the words written for the public and the times,
 // never the window's name, note, target or id.
 type Announcement struct {
+	// WindowID is the announced window and Timetable what decides its
+	// stretches (status page subscriptions, plan 5C-3 R10): a one-off
+	// window's start and end, a recurring window's cron, duration and
+	// zone, so a recurring window moving on to its next stretch is no
+	// change of it.
+	WindowID    uuid.UUID
+	Timetable   string
 	Title, Text string
 	Start, End  time.Time
 	// Active is true when the stretch has started.

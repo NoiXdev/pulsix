@@ -109,7 +109,7 @@ func TestCancelledSendWrapsTheContextError(t *testing.T) {
 	}()
 
 	err = deliver(ctx, SMTPSettings{Host: host, Port: port, From: "a@example.test"},
-		[]string{"b@example.test"}, "Subject", "body")
+		[]string{"b@example.test"}, "Subject", "body", nil)
 	if err == nil {
 		t.Fatal("want an error from the cancelled conversation")
 	}

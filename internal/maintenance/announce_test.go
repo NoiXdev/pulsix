@@ -143,3 +143,32 @@ func TestUpdateWithoutVisibilityKeepsItsAnnouncement(t *testing.T) {
 		t.Fatalf("unknown window = %v", err)
 	}
 }
+
+// TestAnnouncementsNameTheirWindowAndTimetable (plan 5C-3 R10): an
+// announcement carries its window and a timetable that a one-off window's
+// start and end, or a recurring window's cron, duration and zone, decide —
+// so a recurring window's next stretch is not a change of it.
+func TestAnnouncementsNameTheirWindowAndTimetable(t *testing.T) {
+	now := at("2026-12-01T10:00:00Z")
+	page := uuid.Must(uuid.NewV7())
+	once := maintenance.Window{ID: uuid.Must(uuid.NewV7()), PublicTitle: "Once", Visibility: maintenance.VisibilityPublic, StartsAt: ptr(now.Add(time.Hour)), EndsAt: ptr(now.Add(2 * time.Hour))}
+	weekly := maintenance.Window{ID: uuid.Must(uuid.NewV7()), PublicTitle: "Weekly", Visibility: maintenance.VisibilityPublic, Cron: "0 2 * * 6", Duration: 2 * time.Hour, Timezone: "Europe/Berlin"}
+	st := &pageStore{fakeStore: newFakeStore(), byPage: map[uuid.UUID][]maintenance.Window{page: {once, weekly}}}
+	clock := now
+	svc := maintenance.NewService(st, nil, func() time.Time { return clock }, nil, quiet)
+	first, err := svc.Announcements(ctx, uuid.Nil, page)
+	if err != nil || len(first) != 2 {
+		t.Fatalf("Announcements = %+v, %v", first, err)
+	}
+	if first[0].WindowID != once.ID || first[0].Timetable != "once|2026-12-01T11:00:00Z|2026-12-01T12:00:00Z" {
+		t.Errorf("one-off = %+v", first[0])
+	}
+	if first[1].WindowID != weekly.ID || first[1].Timetable != "every|0 2 * * 6|2h0m0s|Europe/Berlin" {
+		t.Errorf("recurring = %+v", first[1])
+	}
+	clock = now.Add(8 * 24 * time.Hour)
+	later, err := svc.Announcements(ctx, uuid.Nil, page)
+	if err != nil || len(later) != 1 || later[0].Timetable != first[1].Timetable || later[0].Start.Equal(first[1].Start) {
+		t.Fatalf("a week later = %+v, %v", later, err)
+	}
+}

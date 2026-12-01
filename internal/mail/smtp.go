@@ -83,7 +83,53 @@ func (m *SMTP) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("load smtp settings: %w", err)
 	}
-	return deliver(ctx, settings, []string{to}, subject, body)
+	return deliver(ctx, settings, []string{to}, subject, body, nil)
+}
+
+// Header is one extra header field of a message, such as a list mail's
+// List-Unsubscribe (status page subscriptions, plan 5C-3 R13).
+type Header struct {
+	Name, Value string
+}
+
+// SendWithHeaders is Send with extra header fields. A name outside the
+// field-name characters, or a value with a line break or another control
+// character, is refused before anything is dialled.
+func (m *SMTP) SendWithHeaders(ctx context.Context, to, subject, body string, headers []Header) error {
+	if err := checkHeaders(headers); err != nil {
+		return err
+	}
+	settings, err := m.load(ctx)
+	if err != nil {
+		return fmt.Errorf("load smtp settings: %w", err)
+	}
+	return deliver(ctx, settings, []string{to}, subject, body, headers)
+}
+
+// checkHeaders refuses what could end a header line or start another.
+func checkHeaders(headers []Header) error {
+	for _, h := range headers {
+		if h.Name == "" {
+			return errHeaderInjection
+		}
+		for _, c := range []byte(h.Name) {
+			if !fieldNameByte(c) {
+				return errHeaderInjection
+			}
+		}
+		for _, c := range []byte(h.Value) {
+			if c < 0x20 || c == 0x7f {
+				return errHeaderInjection
+			}
+		}
+	}
+	return nil
+}
+
+// fieldNameByte reports whether c may appear in a header field name as
+// this package writes them: letters, digits and hyphens.
+func fieldNameByte(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-'
 }
 
 // SendMany delivers one message to several recipients in one SMTP
@@ -98,7 +144,7 @@ func (m *SMTP) SendMany(ctx context.Context, to []string, subject, body string) 
 	if err != nil {
 		return fmt.Errorf("load smtp settings: %w", err)
 	}
-	return deliver(ctx, settings, to, subject, body)
+	return deliver(ctx, settings, to, subject, body, nil)
 }
 
 // Configured reports whether the instance has outbound mail settings. A
@@ -124,7 +170,7 @@ func (m *SMTP) Test(ctx context.Context, to string) error {
 	if err != nil {
 		return fmt.Errorf("load smtp settings: %w", err)
 	}
-	return deliver(ctx, settings, []string{to}, "Pulsix test e-mail", "This is a test message sent from your Pulsix instance's SMTP settings.")
+	return deliver(ctx, settings, []string{to}, "Pulsix test e-mail", "This is a test message sent from your Pulsix instance's SMTP settings.", nil)
 }
 
 // Discard is a Mailer that accepts and drops every message. It exists for
@@ -145,7 +191,7 @@ func (Discard) Send(context.Context, string, string, string) error { return nil 
 // no TLS is attempted at all, matching a test server that offers none.
 // InsecureSkipVerify is never set — the certificate is always verified
 // against settings.Host.
-func deliver(ctx context.Context, settings SMTPSettings, to []string, subject, body string) (err error) {
+func deliver(ctx context.Context, settings SMTPSettings, to []string, subject, body string, headers []Header) (err error) {
 	// The AfterFunc below ends a blocked read by pushing the connection's
 	// deadline to now, which surfaces as a plain "i/o timeout" with
 	// nothing left to say the cause was the caller going away. Carry the
@@ -164,6 +210,9 @@ func deliver(ctx context.Context, settings SMTPSettings, to []string, subject, b
 	}
 	if strings.ContainsAny(settings.From, "\r\n") {
 		return errHeaderInjection
+	}
+	if err := checkHeaders(headers); err != nil {
+		return err
 	}
 	for _, rcpt := range to {
 		if strings.ContainsAny(rcpt, "\r\n") {
@@ -238,7 +287,7 @@ func deliver(ctx context.Context, settings SMTPSettings, to []string, subject, b
 	var failed []string
 	var firstErr error
 	for _, rcpt := range to {
-		if err := deliverOne(c, settings.From, rcpt, subject, body); err != nil {
+		if err := deliverOne(c, settings.From, rcpt, subject, body, headers); err != nil {
 			failed = append(failed, rcpt)
 			if firstErr == nil {
 				firstErr = err
@@ -277,7 +326,7 @@ func deliver(ctx context.Context, settings SMTPSettings, to []string, subject, b
 // deliverOne runs one MAIL/RCPT/DATA transaction on an open session. The
 // message names only this recipient, which is the whole point of the
 // per-recipient loop above.
-func deliverOne(c *smtp.Client, from, rcpt, subject, body string) error {
+func deliverOne(c *smtp.Client, from, rcpt, subject, body string, headers []Header) error {
 	if err := c.Mail(from); err != nil {
 		return fmt.Errorf("mail from: %w", err)
 	}
@@ -290,7 +339,7 @@ func deliverOne(c *smtp.Client, from, rcpt, subject, body string) error {
 	if err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
-	if _, err := w.Write(buildMessage(from, []string{rcpt}, subject, body)); err != nil {
+	if _, err := w.Write(buildMessage(from, []string{rcpt}, subject, body, headers...)); err != nil {
 		_ = w.Close()
 		return fmt.Errorf("write message: %w", err)
 	}
@@ -342,12 +391,17 @@ func (e *PartialError) Unwrap() error { return e.Err }
 // additionally refused control characters at validation
 // (tenancy.ValidateOrgName); this is the second line of defence. The
 // addresses are checked for line breaks by deliver before this runs.
-func buildMessage(from string, to []string, subject, body string) []byte {
+//
+// headers, checked by checkHeaders, follow the Subject line as given.
+func buildMessage(from string, to []string, subject, body string, headers ...Header) []byte {
 	subject = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(subject)
 	var b strings.Builder
 	b.WriteString("From: " + from + "\r\n")
 	b.WriteString(foldAddressHeader("To", to))
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
+	for _, h := range headers {
+		b.WriteString(h.Name + ": " + h.Value + "\r\n")
+	}
 	b.WriteString("MIME-Version: 1.0\r\n")
 	b.WriteString("Content-Type: text/plain; charset=utf-8\r\n")
 	b.WriteString("Content-Transfer-Encoding: 8bit\r\n")
