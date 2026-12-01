@@ -832,6 +832,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerCalendarRoutes(orgScoped, deps)           // GET /orgs/{org}/calendar
 	registerOrgSettingsRoutes(orgScoped, deps)        // /orgs/{org}/settings/jobs
 	registerAssistantSettingsRoutes(orgScoped, deps)  // /orgs/{org}/settings/assistant
+	registerAssistantToolRoutes(orgScoped, deps)      // GET /orgs/{org}/assistant/tools
 	registerOrgNotifyDefaultsRoutes(orgScoped, deps)  // /orgs/{org}/settings/notification-defaults
 	registerRunRequestRoutes(orgScoped, deps)         // /orgs/{org}/run-requests..., .../run-requests, .../retry-requests
 	registerScheduleRequestRoutes(orgScoped, deps)    // /orgs/{org}/schedule-requests, .../schedules/{id}/update-requests, .../resume-requests
