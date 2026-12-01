@@ -216,7 +216,7 @@ func (s *Service) PostUpdate(ctx context.Context, orgID, id uuid.UUID, by *uuid.
 	if err != nil {
 		return Incident{}, Update{}, err
 	}
-	u := Update{ID: s.newID(), IncidentID: id, Status: status, Body: body, CreatedAt: s.stamp(), CreatedBy: by}
+	u := Update{ID: s.newID(), IncidentID: id, Status: status, Body: body, CreatedBy: by}
 	err = s.store.InTx(ctx, orgID, func(ctx context.Context) error {
 		if err := s.store.Lock(ctx, orgID, id); err != nil {
 			return err
@@ -225,8 +225,16 @@ func (s *Service) PostUpdate(ctx context.Context, orgID, id uuid.UUID, by *uuid.
 		if err != nil {
 			return err
 		}
-		if len(all[id]) >= MaxUpdates {
+		list := all[id]
+		if len(list) >= MaxUpdates {
 			return invalid("an incident has at most %d updates", MaxUpdates)
+		}
+		// Stamped under the lock and after the newest update, so a
+		// manager whose clock lags cannot post before the opening update
+		// (fix round 1, finding 4).
+		u.CreatedAt = s.stamp()
+		if n := len(list); n > 0 && !u.CreatedAt.After(list[n-1].CreatedAt) {
+			u.CreatedAt = list[n-1].CreatedAt.Add(time.Microsecond)
 		}
 		if err := s.store.InsertUpdate(ctx, orgID, u); err != nil {
 			return err

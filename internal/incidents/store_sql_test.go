@@ -445,3 +445,22 @@ func same(got []uuid.UUID, want ...uuid.UUID) bool {
 }
 
 func ptr(id uuid.UUID) *uuid.UUID { return &id }
+
+// TestSQLUpdatesStayInOrder (fix round 1, finding 4): an update posted
+// by a manager whose clock lags still comes after the newest update, so
+// the opening update stays the first and the timeline keeps its order.
+func TestSQLUpdatesStayInOrder(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-order")
+	inc := w.create(incidents.Input{Title: "x", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "opened", PageIDs: []uuid.UUID{w.page("P")}})
+	w.clock = w.clock.Add(-time.Hour) // a lagging clock
+	got, u, err := w.svc.PostUpdate(w.ctx, w.org, inc.ID, nil, incidents.StatusResolved, "later")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !u.CreatedAt.After(inc.CreatedAt) || got.Updates[0].Body != "opened" || got.Updates[1].Body != "later" || got.Status != incidents.StatusResolved {
+		t.Fatalf("update at %v after opening at %v: %+v", u.CreatedAt, inc.CreatedAt, got.Updates)
+	}
+	if _, err := w.svc.DeleteUpdate(w.ctx, w.org, inc.ID, got.Updates[0].ID); err == nil {
+		t.Fatal("the opening update became deletable")
+	}
+}
