@@ -22,6 +22,8 @@
 - R8 **Descriptions stay English** (`lang="en"`), with a note that they are what assistants read; titles, field names and types too. Area labels and role names are localized.
 - R9 **Unavailable tools are dimmed and badged** ("needs Operator"), grouped by area in registry order; no filter (about 60 tools on one page reads fine).
 - R10 **Token links:** "Settings → API tokens" links for an admin or owner (organization tokens need tokens.manage); others read that an admin creates it. "Account → API tokens" links for everyone (personal tokens).
+- R11 (fix round 1, review M2) **No cache for the catalogue.** It costs about 10 ms and one in-memory session per page view, from a static registry. — Not warranted now. — If the registry grows or the page starts polling: keep the role-independent `[]CatalogueTool` on a service struct (built once) and compute `Available` per call.
+- R12 (fix round 1, review M4) **Unavailable tools are marked by their pill only**; the name takes the muted text colour and nothing is faded, so no text drops below AA contrast.
 
 ## Review Focus
 - A registry tool missing from the catalogue, or out of order: `TestCatalogueListsEveryRegistryTool`.
@@ -31,6 +33,7 @@
 - Every member can read it, an outsider cannot: `TestAssistantToolCatalogueAccess` (api).
 - Explorer headers unchanged: existing `security_headers_internal_test.go` stays green.
 - SPA marks rather than hides, links follow the role: `DeveloperPage.test.tsx`.
+- Fix round 1: availability equals the endpoint's own decision for a personal and an organization token (`TestCatalogueAgreesWithAllowedFor`); an API token reads the catalogue, an assistant token is refused outside and through the endpoint (`TestAssistantToolCatalogueTokens`); the personal token link goes to `/account/tokens` (`DeveloperPage.test.tsx`).
 
 ## Tasks
 1. **tenancy:** `MinimumRole(a Area) (Role, bool)`. Test `TestMinimumRole` in `areas_test.go`.

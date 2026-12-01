@@ -84,6 +84,9 @@ describe('DeveloperPage', () => {
     expect(screen.getByText(/shown in English/)).toBeInTheDocument();
     expect(screen.getByText(window.location.origin + '/api/mcp')).toBeInTheDocument();
     expect(screen.getByText(window.location.origin + '/api/mcp/o/acme')).toBeInTheDocument();
+    // Fix round 1 (M5): personal assistant tokens are made on the personal
+    // tokens page (My account → API tokens), which offers the assistant kind.
+    expect(screen.getByRole('link', { name: /your own under My account → API tokens/ })).toHaveAttribute('href', '/account/tokens');
 
     const hosts = screen.getByRole('article', { name: 'list_hosts' });
     expect(hosts).toHaveAttribute('data-available', 'true');
