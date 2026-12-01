@@ -302,3 +302,21 @@ func TestSQLDomainCheckNeedsTheCheckItRead(t *testing.T) {
 		t.Fatalf("failures = %d", cur.Failures)
 	}
 }
+
+// TestDeletePageReportsDomainChange (fix round 1, M3): deleting a page
+// takes its claim with it, so the public listener is told at once.
+func TestDeletePageReportsDomainChange(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "org-dom-delete")
+	p := w.page(t, "dom-delete")
+	n := 0
+	w.svc.OnDomainsChanged(func() { n++ })
+	if _, err := w.svc.DeletePage(w.ctx, w.org, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.DeletePage(w.ctx, w.org, p.ID); !errors.Is(err, statuspages.ErrNotFound) {
+		t.Fatalf("second delete = %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("told %d times, want 1", n)
+	}
+}

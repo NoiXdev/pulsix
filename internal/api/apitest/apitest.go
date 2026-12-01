@@ -1080,6 +1080,7 @@ func New(t *testing.T, opts ...Option) *Server {
 		Rules: statuspages.DomainRules{OwnHosts: []string{publicURL}, StatusDomain: StatusDomain},
 	})
 	s.Deps.StatusDomains.OnChange(s.StatusWebHandler.DomainsChanged)
+	s.Deps.StatusPages.OnDomainsChanged(s.StatusWebHandler.DomainsChanged)
 	s.Deps.RunRequests = newRunRequests(d, s.Deps, time.Now)
 	// The pause after an assistant's change, exactly as production wires
 	// it (internal/app.Build).

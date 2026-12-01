@@ -102,7 +102,15 @@ type Service struct {
 	announce Announcements
 	// incidents is optional: without it a public page shows none.
 	incidents Incidents
+	// domainsChanged runs after a page and with it its custom domain is
+	// deleted (plan 5C-2 fix round 1, M3).
+	domainsChanged []func()
 }
+
+// OnDomainsChanged registers fn to run after a page is deleted, which
+// takes its custom domain with it (plan 5C-2 fix round 1, M3). Call it
+// while wiring, before the service serves requests.
+func (s *Service) OnDomainsChanged(fn func()) { s.domainsChanged = append(s.domainsChanged, fn) }
 
 // Option customizes a Service.
 type Option func(*Service)
@@ -207,7 +215,13 @@ func (s *Service) DeletePage(ctx context.Context, orgID, id uuid.UUID) (Page, er
 	if err != nil {
 		return Page{}, err
 	}
-	return p, s.store.DeletePage(ctx, orgID, id)
+	if err := s.store.DeletePage(ctx, orgID, id); err != nil {
+		return Page{}, err
+	}
+	for _, fn := range s.domainsChanged {
+		fn()
+	}
+	return p, nil
 }
 
 // ListSections lists a page's sections in order.

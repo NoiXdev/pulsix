@@ -809,6 +809,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Locker: schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.DomainLockKey), Audit: auditRec, Log: slog.Default(),
 	})
 	statusDomains.OnChange(statusWeb.DomainsChanged)
+	statusSvc.OnDomainsChanged(statusWeb.DomainsChanged)
 
 	accountsSvc := accounts.NewService(accounts.NewSQLStore(appDB), mailer, cfg.PublicURL, time.Now, rand.Reader)
 	// The run request resolver (spec 2026-11-16 assistant access) reads the
