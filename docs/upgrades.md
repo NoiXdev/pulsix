@@ -3242,7 +3242,10 @@ does not know it ignores it.
   signed package (`pulsix-agent-darwin-universal.pkg`): the Agents page lets people
   create rollout links, and the rollout page offers one Mac download. A release built
   without signing credentials (a dry run, a fork) embeds no package and keeps rollout
-  unavailable, as before. Windows still reads "not available yet".
+  unavailable, as before. Windows still reads "not available yet". Until the release
+  certificate carries a Developer ID Installer identity, releases ship without the
+  package (backlog 3.141, from v0.1.0-rc.7): rollout stays unavailable on those images,
+  and the signed macOS agents and the install command work as before.
 - **The launchd plist gains `--pairing`.** `install.sh` writes it together with an env
   file that always names the manager, so agents installed by the script behave exactly
   as before. The flag only matters when the env file names neither a manager nor a
