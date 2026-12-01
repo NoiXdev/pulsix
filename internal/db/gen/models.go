@@ -738,6 +738,15 @@ type MaintenanceWindow struct {
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
 	ClusterID         pgtype.UUID        `json:"cluster_id"`
+	Visibility        string             `json:"visibility"`
+	PublicTitle       string             `json:"public_title"`
+	PublicText        string             `json:"public_text"`
+}
+
+type MaintenanceWindowPage struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	WindowID uuid.UUID `json:"window_id"`
+	PageID   uuid.UUID `json:"page_id"`
 }
 
 type MonitoringGroup struct {

@@ -15,10 +15,10 @@ import (
 
 const createMaintenanceWindow = `-- name: CreateMaintenanceWindow :one
 INSERT INTO maintenance_windows (id, org_id, name, target_kind, host_id, group_id, monitoring_group_id, cluster_id,
-  starts_at, ends_at, cron, duration_seconds, timezone, note, reason, created_by)
+  starts_at, ends_at, cron, duration_seconds, timezone, note, reason, created_by, visibility, public_title, public_text)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
   $8, $9, $10, $11, $12, $13, $14,
-  $15, $16)
+  $15, $16, $17, $18, $19)
 RETURNING id
 `
 
@@ -39,6 +39,9 @@ type CreateMaintenanceWindowParams struct {
 	Note              string             `json:"note"`
 	Reason            string             `json:"reason"`
 	CreatedBy         pgtype.UUID        `json:"created_by"`
+	Visibility        string             `json:"visibility"`
+	PublicTitle       string             `json:"public_title"`
+	PublicText        string             `json:"public_text"`
 }
 
 func (q *Queries) CreateMaintenanceWindow(ctx context.Context, arg CreateMaintenanceWindowParams) (uuid.UUID, error) {
@@ -59,6 +62,9 @@ func (q *Queries) CreateMaintenanceWindow(ctx context.Context, arg CreateMainten
 		arg.Note,
 		arg.Reason,
 		arg.CreatedBy,
+		arg.Visibility,
+		arg.PublicTitle,
+		arg.PublicText,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -82,8 +88,22 @@ func (q *Queries) DeleteMaintenanceWindow(ctx context.Context, arg DeleteMainten
 	return result.RowsAffected(), nil
 }
 
+const deleteMaintenanceWindowPages = `-- name: DeleteMaintenanceWindowPages :exec
+DELETE FROM maintenance_window_pages WHERE org_id = $1 AND window_id = $2
+`
+
+type DeleteMaintenanceWindowPagesParams struct {
+	OrgID    uuid.UUID `json:"org_id"`
+	WindowID uuid.UUID `json:"window_id"`
+}
+
+func (q *Queries) DeleteMaintenanceWindowPages(ctx context.Context, arg DeleteMaintenanceWindowPagesParams) error {
+	_, err := q.db.Exec(ctx, deleteMaintenanceWindowPages, arg.OrgID, arg.WindowID)
+	return err
+}
+
 const getMaintenanceWindow = `-- name: GetMaintenanceWindow :one
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
@@ -117,6 +137,9 @@ type GetMaintenanceWindowRow struct {
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
 	ClusterID         pgtype.UUID        `json:"cluster_id"`
+	Visibility        string             `json:"visibility"`
+	PublicTitle       string             `json:"public_title"`
+	PublicText        string             `json:"public_text"`
 	TargetName        string             `json:"target_name"`
 }
 
@@ -143,13 +166,73 @@ func (q *Queries) GetMaintenanceWindow(ctx context.Context, arg GetMaintenanceWi
 		&i.Reason,
 		&i.MonitoringGroupID,
 		&i.ClusterID,
+		&i.Visibility,
+		&i.PublicTitle,
+		&i.PublicText,
 		&i.TargetName,
 	)
 	return i, err
 }
 
+const insertMaintenanceWindowPages = `-- name: InsertMaintenanceWindowPages :exec
+INSERT INTO maintenance_window_pages (org_id, window_id, page_id)
+SELECT $1, $2, unnest($3::uuid[])
+`
+
+type InsertMaintenanceWindowPagesParams struct {
+	OrgID    uuid.UUID   `json:"org_id"`
+	WindowID uuid.UUID   `json:"window_id"`
+	PageIds  []uuid.UUID `json:"page_ids"`
+}
+
+func (q *Queries) InsertMaintenanceWindowPages(ctx context.Context, arg InsertMaintenanceWindowPagesParams) error {
+	_, err := q.db.Exec(ctx, insertMaintenanceWindowPages, arg.OrgID, arg.WindowID, arg.PageIds)
+	return err
+}
+
+const listMaintenanceWindowPages = `-- name: ListMaintenanceWindowPages :many
+SELECT l.window_id, l.page_id, p.name AS page_name
+FROM maintenance_window_pages AS l
+JOIN status_pages AS p ON p.org_id = l.org_id AND p.id = l.page_id
+WHERE l.org_id = $1 AND ($2::uuid IS NULL OR l.window_id = $2)
+ORDER BY p.name, l.page_id
+`
+
+type ListMaintenanceWindowPagesParams struct {
+	OrgID    uuid.UUID   `json:"org_id"`
+	WindowID pgtype.UUID `json:"window_id"`
+}
+
+type ListMaintenanceWindowPagesRow struct {
+	WindowID uuid.UUID `json:"window_id"`
+	PageID   uuid.UUID `json:"page_id"`
+	PageName string    `json:"page_name"`
+}
+
+// The status pages windows are announced on (plan 5A-3 R2), by window;
+// all of the organization's, or one window's when window_id is given.
+func (q *Queries) ListMaintenanceWindowPages(ctx context.Context, arg ListMaintenanceWindowPagesParams) ([]ListMaintenanceWindowPagesRow, error) {
+	rows, err := q.db.Query(ctx, listMaintenanceWindowPages, arg.OrgID, arg.WindowID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMaintenanceWindowPagesRow
+	for rows.Next() {
+		var i ListMaintenanceWindowPagesRow
+		if err := rows.Scan(&i.WindowID, &i.PageID, &i.PageName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMaintenanceWindows = `-- name: ListMaintenanceWindows :many
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, COALESCE(h.name, g.name, m.name, c.name, '')::text AS target_name
 FROM maintenance_windows AS w
 LEFT JOIN hosts AS h ON h.org_id = w.org_id AND h.id = w.host_id
 LEFT JOIN inventory_groups AS g ON g.org_id = w.org_id AND g.id = w.group_id
@@ -179,6 +262,9 @@ type ListMaintenanceWindowsRow struct {
 	Reason            string             `json:"reason"`
 	MonitoringGroupID pgtype.UUID        `json:"monitoring_group_id"`
 	ClusterID         pgtype.UUID        `json:"cluster_id"`
+	Visibility        string             `json:"visibility"`
+	PublicTitle       string             `json:"public_title"`
+	PublicText        string             `json:"public_text"`
 	TargetName        string             `json:"target_name"`
 }
 
@@ -211,7 +297,64 @@ func (q *Queries) ListMaintenanceWindows(ctx context.Context, orgID uuid.UUID) (
 			&i.Reason,
 			&i.MonitoringGroupID,
 			&i.ClusterID,
+			&i.Visibility,
+			&i.PublicTitle,
+			&i.PublicText,
 			&i.TargetName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublicMaintenanceWindowsForPage = `-- name: ListPublicMaintenanceWindowsForPage :many
+SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone
+FROM maintenance_window_pages AS l
+JOIN maintenance_windows AS w ON w.org_id = l.org_id AND w.id = l.window_id
+WHERE l.org_id = $1 AND l.page_id = $2 AND w.visibility = 'public' AND w.reason = 'maintenance'
+`
+
+type ListPublicMaintenanceWindowsForPageParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	PageID uuid.UUID `json:"page_id"`
+}
+
+type ListPublicMaintenanceWindowsForPageRow struct {
+	ID              uuid.UUID          `json:"id"`
+	PublicTitle     string             `json:"public_title"`
+	PublicText      string             `json:"public_text"`
+	StartsAt        pgtype.Timestamptz `json:"starts_at"`
+	EndsAt          pgtype.Timestamptz `json:"ends_at"`
+	Cron            *string            `json:"cron"`
+	DurationSeconds *int32             `json:"duration_seconds"`
+	Timezone        *string            `json:"timezone"`
+}
+
+// The public windows announced on one page, with only what the public
+// list needs (plan 5A-3 R8): never the name, note or target.
+func (q *Queries) ListPublicMaintenanceWindowsForPage(ctx context.Context, arg ListPublicMaintenanceWindowsForPageParams) ([]ListPublicMaintenanceWindowsForPageRow, error) {
+	rows, err := q.db.Query(ctx, listPublicMaintenanceWindowsForPage, arg.OrgID, arg.PageID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPublicMaintenanceWindowsForPageRow
+	for rows.Next() {
+		var i ListPublicMaintenanceWindowsForPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicTitle,
+			&i.PublicText,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Cron,
+			&i.DurationSeconds,
+			&i.Timezone,
 		); err != nil {
 			return nil, err
 		}
@@ -229,8 +372,9 @@ UPDATE maintenance_windows SET name = $1, target_kind = $2, host_id = $3,
   cluster_id = $6,
   starts_at = $7, ends_at = $8, cron = $9,
   duration_seconds = $10, timezone = $11, note = $12, reason = $13,
+  visibility = $14, public_title = $15, public_text = $16,
   revision = revision + 1, updated_at = now()
-WHERE org_id = $14 AND id = $15 AND revision = $16
+WHERE org_id = $17 AND id = $18 AND revision = $19
 `
 
 type UpdateMaintenanceWindowParams struct {
@@ -247,6 +391,9 @@ type UpdateMaintenanceWindowParams struct {
 	Timezone          *string            `json:"timezone"`
 	Note              string             `json:"note"`
 	Reason            string             `json:"reason"`
+	Visibility        string             `json:"visibility"`
+	PublicTitle       string             `json:"public_title"`
+	PublicText        string             `json:"public_text"`
 	OrgID             uuid.UUID          `json:"org_id"`
 	ID                uuid.UUID          `json:"id"`
 	Revision          int64              `json:"revision"`
@@ -267,6 +414,9 @@ func (q *Queries) UpdateMaintenanceWindow(ctx context.Context, arg UpdateMainten
 		arg.Timezone,
 		arg.Note,
 		arg.Reason,
+		arg.Visibility,
+		arg.PublicTitle,
+		arg.PublicText,
 		arg.OrgID,
 		arg.ID,
 		arg.Revision,

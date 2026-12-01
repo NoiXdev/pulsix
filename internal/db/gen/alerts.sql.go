@@ -1090,25 +1090,25 @@ WITH RECURSIVE targets AS (
   SELECT n.host_id, n.cluster_id FROM virt_nodes n
     WHERE n.org_id = $2 AND n.host_id IN (SELECT host_id FROM targets)
 )
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, t.host_id::uuid AS target_host_id
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, t.host_id::uuid AS target_host_id
 FROM maintenance_windows w
 JOIN targets t ON t.host_id = w.host_id
 WHERE w.org_id = $2 AND w.target_kind = 'host'
   AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
 UNION ALL
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, a.host_id::uuid AS target_host_id
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, a.host_id::uuid AS target_host_id
 FROM maintenance_windows w
 JOIN (SELECT DISTINCT an.host_id, an.id FROM ancestors an) a ON a.id = w.group_id
 WHERE w.org_id = $2 AND w.target_kind = 'inventory_group'
   AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
 UNION ALL
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, c.host_id::uuid AS target_host_id
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, c.host_id::uuid AS target_host_id
 FROM maintenance_windows w
 JOIN clusters c ON c.cluster_id = w.cluster_id
 WHERE w.org_id = $2 AND w.target_kind = 'cluster'
   AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
 UNION ALL
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, '00000000-0000-0000-0000-000000000000'::uuid AS target_host_id
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, '00000000-0000-0000-0000-000000000000'::uuid AS target_host_id
 FROM maintenance_windows w
 WHERE w.org_id = $2 AND w.target_kind IN ('org', 'monitoring_group')
   AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
@@ -1169,6 +1169,9 @@ func (q *Queries) ListMaintenanceWindowsForHosts(ctx context.Context, arg ListMa
 			&i.MaintenanceWindow.Reason,
 			&i.MaintenanceWindow.MonitoringGroupID,
 			&i.MaintenanceWindow.ClusterID,
+			&i.MaintenanceWindow.Visibility,
+			&i.MaintenanceWindow.PublicTitle,
+			&i.MaintenanceWindow.PublicText,
 			&i.TargetHostID,
 		); err != nil {
 			return nil, err
@@ -1200,7 +1203,7 @@ WITH RECURSIVE target AS (
   UNION
   SELECT n.cluster_id FROM virt_nodes n WHERE n.org_id = $1 AND n.host_id = (SELECT host_id FROM target)
 )
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, (SELECT host_id FROM target)::uuid AS target_host_id FROM maintenance_windows w
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, w.visibility, w.public_title, w.public_text, (SELECT host_id FROM target)::uuid AS target_host_id FROM maintenance_windows w
 WHERE w.org_id = $1
   AND (w.target_kind = 'org'
        OR (w.target_kind = 'host' AND w.host_id = (SELECT host_id FROM target))
@@ -1308,6 +1311,9 @@ func (q *Queries) ListMaintenanceWindowsForTarget(ctx context.Context, arg ListM
 			&i.MaintenanceWindow.Reason,
 			&i.MaintenanceWindow.MonitoringGroupID,
 			&i.MaintenanceWindow.ClusterID,
+			&i.MaintenanceWindow.Visibility,
+			&i.MaintenanceWindow.PublicTitle,
+			&i.MaintenanceWindow.PublicText,
 			&i.TargetHostID,
 		); err != nil {
 			return nil, err
