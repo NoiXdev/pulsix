@@ -415,7 +415,7 @@ func TestSQLPreview(t *testing.T) {
 }
 
 // TestSQLComponentWriteErrors: the store tells a write's constraint
-// failures apart by the constraints' own names (00161, fix round 1,
+// failures apart by the constraints' own names (00160, fix round 1,
 // finding 8): another page's section and a vanished target are 422, a
 // vanished page 404.
 func TestSQLComponentWriteErrors(t *testing.T) {

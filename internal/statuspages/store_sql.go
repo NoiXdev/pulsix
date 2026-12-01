@@ -358,8 +358,8 @@ func targetColumns(t Target) (host, group pgtype.UUID, key *string) {
 	return db.NullUUIDUnlessNil(t.HostID), pgtype.UUID{}, &k
 }
 
-// The foreign keys of status_components, by the names migration 00161
-// gave them.
+// The foreign keys of status_components, by the names migration 00160
+// gives them.
 const (
 	fkComponentPage    = "status_components_page_fkey"
 	fkComponentSection = "status_components_section_fkey"

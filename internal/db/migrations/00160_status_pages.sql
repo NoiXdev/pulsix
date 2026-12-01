@@ -67,10 +67,13 @@ CREATE TABLE status_components (
         AND length(check_key) BETWEEN 1 AND 100 AND length(item) <= 500)
   ),
   UNIQUE (org_id, id),
-  FOREIGN KEY (org_id, page_id) REFERENCES status_pages (org_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (page_id, section_id) REFERENCES status_page_sections (page_id, id) ON DELETE SET NULL (section_id),
-  FOREIGN KEY (org_id, host_id) REFERENCES hosts (org_id, id) ON DELETE CASCADE,
-  FOREIGN KEY (org_id, group_id) REFERENCES monitoring_groups (org_id, id) ON DELETE CASCADE
+  -- Named, because internal/statuspages tells a write's failures apart by
+  -- constraint name (another page's section and a vanished target are 422,
+  -- a vanished page 404).
+  CONSTRAINT status_components_page_fkey FOREIGN KEY (org_id, page_id) REFERENCES status_pages (org_id, id) ON DELETE CASCADE,
+  CONSTRAINT status_components_section_fkey FOREIGN KEY (page_id, section_id) REFERENCES status_page_sections (page_id, id) ON DELETE SET NULL (section_id),
+  CONSTRAINT status_components_host_fkey FOREIGN KEY (org_id, host_id) REFERENCES hosts (org_id, id) ON DELETE CASCADE,
+  CONSTRAINT status_components_group_fkey FOREIGN KEY (org_id, group_id) REFERENCES monitoring_groups (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX status_components_page_idx ON status_components (org_id, page_id, position);
 -- The host and group cards, and the host and group delete cascades.
