@@ -196,7 +196,7 @@ func TestDiscoveredMountLinuxRuntimePaths(t *testing.T) {
 // The Linux additions must not leak into the other platforms' rules.
 func TestLinuxPseudoFilesystemsDoNotChangeDarwin(t *testing.T) {
 	for _, fs := range []string{"proc", "nsfs", "zfs", "nfs"} {
-		if discoveredMount("darwin", disk.PartitionStat{Mountpoint: "/Volumes/X", Fstype: fs}, nil) != !(pseudoFilesystems[fs] || darwinPseudoFilesystems[fs]) {
+		if discoveredMount("darwin", disk.PartitionStat{Mountpoint: "/Volumes/X", Fstype: fs}, nil) != (!pseudoFilesystems[fs] && !darwinPseudoFilesystems[fs]) {
 			t.Errorf("darwin result for %s changed by the Linux deny-list", fs)
 		}
 	}
