@@ -19,11 +19,12 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
-// TestExtrasApply pins owner decision 5 of the rollout spec: a member's
-// extra permissions ride on their signed-in session and their personal API
-// tokens, never on an organization token or any assistant token; and a
-// personal token's cap keeps narrowing (ruling R12): capped below the
-// member's own role, it carries no extras.
+// TestExtrasApply pins owner decision 5 of the rollout spec as widened by
+// backlog 2.152: a member's extra permissions ride on their signed-in
+// session and their personal tokens, API or assistant, never on an
+// organization token of either kind; and a personal token's cap keeps
+// narrowing (ruling R12): capped below the member's own role, it carries no
+// extras.
 func TestExtrasApply(t *testing.T) {
 	api, personal := auth.TokenScope{Kind: auth.TokenKindAPI}, auth.TokenScope{Kind: auth.TokenKindAPI, Personal: true}
 	tokenID := uuid.Must(uuid.NewV7())
@@ -44,7 +45,8 @@ func TestExtrasApply(t *testing.T) {
 		{"personal api token capped below the role", &tokenID, personal, true, tenancy.RoleOperator, tenancy.RoleViewer, false},
 		{"personal api token of an owner capped at admin", &tokenID, personal, true, tenancy.RoleOwner, tenancy.RoleAdmin, false},
 		{"personal api token with an unknown cap", &tokenID, personal, true, tenancy.RoleViewer, tenancy.Role("bogus"), false},
-		{"personal assistant token", &tokenID, auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
+		{"personal assistant token", &tokenID, auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, true},
+		{"personal assistant token capped below the role", &tokenID, auth.TokenScope{Kind: auth.TokenKindAssistant, Personal: true}, true, tenancy.RoleOperator, tenancy.RoleViewer, false},
 		{"personal token of unknown kind", &tokenID, auth.TokenScope{Kind: "future", Personal: true}, true, tenancy.RoleViewer, tenancy.RoleViewer, false},
 		// A principal with a token id but no token scope is a wiring bug:
 		// it never counts as a session (review finding 5).
@@ -229,29 +231,41 @@ type assistantOn struct{ AssistantSettings }
 func (assistantOn) Enabled(context.Context, uuid.UUID) (bool, error) { return true, nil }
 
 // TestRequireOrgExtras: requireOrg honours role or extra, for the member's
-// session and personal API tokens only, and an extra opens exactly its own
-// permission (spec 2026-11-28 agent rollout link, goal 1, owner decision 5).
+// session and personal tokens only, and an extra opens exactly its own
+// permission (spec 2026-11-28 agent rollout link, goal 1, owner decision 5;
+// backlog 2.152 for personal assistant tokens, whose areas still decide).
 func TestRequireOrgExtras(t *testing.T) {
 	w := newExtrasWorld(t)
+	const noArea = "the token's areas do not include devices.approve"
 	cases := []struct {
 		name   string
 		user   uuid.UUID
 		bearer func(t *testing.T) string
 		perm   tenancy.Permission
 		want   bool
+		// detail is the refusal's own text; empty means the role-or-extra
+		// step's "insufficient role".
+		detail string
 	}{
-		{"session with the extra", w.holder, nil, tenancy.PermDevicesApprove, true},
-		{"session without the extra", w.plain, nil, tenancy.PermDevicesApprove, false},
-		{"extra does not open hosts.write", w.holder, nil, tenancy.PermHostsWrite, false},
-		{"extra does not open agents.write", w.holder, nil, tenancy.PermAgentsWrite, false},
-		{"role still opens hosts.read", w.holder, nil, tenancy.PermHostsRead, true},
-		{"org token", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder) }, tenancy.PermDevicesApprove, false},
-		{"assistant org token", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false},
-		{"personal token", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder) }, tenancy.PermDevicesApprove, true},
-		{"personal token without the extra", w.plain, func(t *testing.T) string { return w.personalToken(t, w.plain) }, tenancy.PermDevicesApprove, false},
-		{"operator's personal token capped at operator", w.operator, func(t *testing.T) string { return w.personalTokenAt(t, w.operator, tenancy.RoleOperator) }, tenancy.PermDevicesApprove, true},
-		{"operator's personal token capped below the role", w.operator, func(t *testing.T) string { return w.personalToken(t, w.operator) }, tenancy.PermDevicesApprove, false},
-		{"personal assistant token", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false},
+		{"session with the extra", w.holder, nil, tenancy.PermDevicesApprove, true, ""},
+		{"session without the extra", w.plain, nil, tenancy.PermDevicesApprove, false, ""},
+		{"extra does not open hosts.write", w.holder, nil, tenancy.PermHostsWrite, false, ""},
+		{"extra does not open agents.write", w.holder, nil, tenancy.PermAgentsWrite, false, ""},
+		{"role still opens hosts.read", w.holder, nil, tenancy.PermHostsRead, true, ""},
+		{"org token", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder) }, tenancy.PermDevicesApprove, false, ""},
+		{"assistant org token", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false, ""},
+		{"personal token", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder) }, tenancy.PermDevicesApprove, true, ""},
+		{"personal token without the extra", w.plain, func(t *testing.T) string { return w.personalToken(t, w.plain) }, tenancy.PermDevicesApprove, false, ""},
+		{"operator's personal token capped at operator", w.operator, func(t *testing.T) string { return w.personalTokenAt(t, w.operator, tenancy.RoleOperator) }, tenancy.PermDevicesApprove, true, ""},
+		{"operator's personal token capped below the role", w.operator, func(t *testing.T) string { return w.personalToken(t, w.operator) }, tenancy.PermDevicesApprove, false, ""},
+		{"assistant org token with the devices area", w.holder, func(t *testing.T) string { return w.orgToken(t, w.holder, "devices.approve") }, tenancy.PermDevicesApprove, false, ""},
+		{"personal assistant token without the area", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder, "inventory.read") }, tenancy.PermDevicesApprove, false, noArea},
+		{"personal assistant token with the area", w.holder, func(t *testing.T) string { return w.personalToken(t, w.holder, "devices.approve") }, tenancy.PermDevicesApprove, true, ""},
+		{"personal assistant token with the area, member without the extra", w.plain, func(t *testing.T) string { return w.personalToken(t, w.plain, "devices.approve") }, tenancy.PermDevicesApprove, false, ""},
+		{"personal assistant token capped below the role", w.operator, func(t *testing.T) string { return w.personalToken(t, w.operator, "devices.approve") }, tenancy.PermDevicesApprove, false, ""},
+		{"personal assistant token at the operator's role", w.operator, func(t *testing.T) string {
+			return w.personalTokenAt(t, w.operator, tenancy.RoleOperator, "devices.approve")
+		}, tenancy.PermDevicesApprove, true, ""},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -269,9 +283,13 @@ func TestRequireOrgExtras(t *testing.T) {
 			// The refusal must be the role-or-extra step's own: a credential
 			// that wrongly carried the extra would pass it and be refused
 			// later (an assistant token by its areas), with another detail.
+			detail := c.detail
+			if detail == "" {
+				detail = "insufficient role"
+			}
 			var se *huma.ErrorModel
-			if !errors.As(err, &se) || se.Status != http.StatusForbidden || se.Detail != "insufficient role" {
-				t.Fatalf("requireOrg(%s) = %v, want 403 insufficient role", c.perm, err)
+			if !errors.As(err, &se) || se.Status != http.StatusForbidden || se.Detail != detail {
+				t.Fatalf("requireOrg(%s) = %v, want 403 %s", c.perm, err, detail)
 			}
 		})
 	}

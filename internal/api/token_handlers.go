@@ -34,7 +34,7 @@ type orgTokenCreateInput struct {
 		// Kind and Areas (spec 2026-11-16 assistant access): an assistant
 		// token works only at the assistant endpoint and within its areas.
 		Kind  string   `json:"kind,omitempty" enum:"api,assistant" doc:"api (the default) or assistant"`
-		Areas []string `json:"areas,omitempty" doc:"Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request)"`
+		Areas []string `json:"areas,omitempty" doc:"Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request, monitoring.write; devices.approve on a personal token only)"`
 	}
 }
 
@@ -350,6 +350,11 @@ func validateTokenAreas(kind auth.TokenKind, role tenancy.Role, areas []string) 
 			return huma.Error422UnprocessableEntity("area " + a + " is listed twice")
 		}
 		seen[a] = true
+		if tenancy.PersonalOnlyArea(tenancy.Area(a)) {
+			// Backlog 2.152: the area decides as a member; an organization
+			// token has no member to act as.
+			return huma.Error422UnprocessableEntity("area " + a + " acts as a member: only a personal assistant token can hold it")
+		}
 		if !tenancy.RoleAllowsArea(role, tenancy.Area(a)) {
 			return huma.Error422UnprocessableEntity("area " + a + " needs more than the token's role " + string(role) + " allows")
 		}

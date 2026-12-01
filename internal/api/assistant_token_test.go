@@ -77,6 +77,10 @@ func TestCreateAssistantTokenValidation(t *testing.T) {
 		{"api with areas", map[string]any{"name": "a", "role": "operator", "kind": "api", "areas": []string{"jobs.read"}}, http.StatusUnprocessableEntity, "only assistant tokens have areas"},
 		{"unknown area", map[string]any{"name": "a", "role": "operator", "kind": "assistant", "areas": []string{"everything"}}, http.StatusUnprocessableEntity, ""},
 		{"area above role", map[string]any{"name": "a", "role": "viewer", "kind": "assistant", "areas": []string{"inventory.write"}}, http.StatusUnprocessableEntity, "inventory.write"},
+		// Backlog 2.152: approving a device acts as a member, which an
+		// organization token has none of.
+		{"personal-only area", map[string]any{"name": "a", "role": "owner", "kind": "assistant", "areas": []string{"devices.approve"}}, http.StatusUnprocessableEntity, "only a personal assistant token"},
+		{"monitoring.write", map[string]any{"name": "m", "role": "operator", "kind": "assistant", "areas": []string{"monitoring.write"}}, http.StatusCreated, ""},
 		{"valid", map[string]any{"name": "a", "role": "operator", "kind": "assistant", "areas": []string{"inventory.write", "jobs.request"}}, http.StatusCreated, ""},
 	}
 	for _, tc := range cases {

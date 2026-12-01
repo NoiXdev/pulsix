@@ -244,6 +244,7 @@ func TestPatchTokenValidation(t *testing.T) {
 		{"unknown area", asstID, map[string]any{"areas": []string{"everything"}}, "unknown area"},
 		{"duplicate area", asstID, map[string]any{"areas": []string{"inventory.read", "inventory.read"}}, "listed twice"},
 		{"area above the role", viewerID, map[string]any{"areas": []string{"inventory.write"}}, "needs more than"},
+		{"personal-only area", asstID, map[string]any{"areas": []string{"devices.approve"}}, "only a personal assistant token"},
 		{"empty name", apiID, map[string]any{"name": ""}, "name"},
 		{"whitespace-only name", apiID, map[string]any{"name": "  \t "}, "name"},
 		{"expired token with invalid areas", expiredID, map[string]any{"areas": []string{"everything"}}, "unknown area"},
