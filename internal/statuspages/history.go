@@ -58,6 +58,11 @@ type Day struct {
 	// OutageMinutes and DegradedMinutes are the tooltip's numbers,
 	// rounded to the nearest minute.
 	OutageMinutes, DegradedMinutes int
+	// Incidents are the titles of the incidents open on this component
+	// some time that day, at most three; MoreIncidents counts the rest
+	// (plan 5B R11).
+	Incidents     []string
+	MoreIncidents int
 }
 
 // dayKey names a calendar day.

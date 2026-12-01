@@ -1,0 +1,20 @@
+{{define "incident-updates"}}<ol class="updates">
+{{range .Updates}}<li><p class="when"><span class="ustatus">{{.StatusLabel}}</span> · {{.When}}</p>
+<div class="md">{{.Body}}</div></li>
+{{end}}</ol>{{end}}
+{{define "incidents"}}{{with .Incidents}}<h2>{{$.T.IncidentsHeading}}</h2>
+{{range .}}<section class="card incident i-{{.Impact}}">
+<div class="head"><span class="name">{{.Title}}</span><span class="badge i-{{.Impact}}">{{.ImpactLabel}}</span></div>
+<p class="when"><span class="ustatus">{{.StatusLabel}}</span>{{with .Affected}} · {{.}}{{end}}</p>
+{{template "incident-updates" .}}
+</section>
+{{end}}{{end}}{{end}}
+{{define "past-incidents"}}{{with .PastIncidents}}<h2>{{$.T.PastHeading}}</h2>
+<div class="card">
+{{range .}}<details class="comp past">
+<summary><span class="name">{{.Title}}</span> <span class="badge i-{{.Impact}}">{{.ImpactLabel}}</span> <span class="when">{{.Resolved}}</span></summary>
+{{with .Affected}}<p class="when">{{.}}</p>{{end}}
+{{template "incident-updates" .}}
+</details>
+{{end}}</div>
+{{end}}{{end}}

@@ -710,9 +710,12 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// listener when PULSIX_STATUS_LISTEN is set, else on the main one. The
 	// web interface's, the rollout links' and the status base URL's hosts
 	// are never taken for a page's own host.
+	// Incidents (plan 5B) are published on the same pages.
+	incidentsSvc := NewIncidents(appDB, checksSvc)
 	statusSvc := NewStatusPages(appDB, checksSvc, ac.AlertsStore,
 		statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain},
-		statuspages.WithAnnouncements(NewStatusAnnouncements(maintenanceSvc)))
+		statuspages.WithAnnouncements(NewStatusAnnouncements(maintenanceSvc)),
+		statuspages.WithIncidents(NewStatusIncidents(incidentsSvc)))
 	statusWeb := statusweb.New(statusweb.Deps{
 		Pages: statusSvc, Domain: cfg.StatusDomain,
 		NotStatusHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()},
@@ -928,6 +931,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		RolloutWeb:   rolloutOnMain,
 		DeviceNotify: devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
 		StatusPages:  statusSvc,
+		Incidents:    incidentsSvc,
 		StatusWeb:    statusOnMain,
 	})
 	if err != nil {

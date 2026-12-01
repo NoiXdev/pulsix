@@ -31,6 +31,7 @@ import (
 
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/publicweb"
+	"github.com/noixdev/pulsix/internal/safemd"
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
 
@@ -64,7 +65,7 @@ type Deps struct {
 //go:embed assets
 var assets embed.FS
 
-var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html"))
+var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html", "assets/incidents.html"))
 
 func pageSet(body string) *template.Template {
 	return template.Must(template.Must(layout.Clone()).ParseFS(assets, "assets/"+body))
@@ -262,6 +263,27 @@ type view struct {
 	Banner      string
 	Sections    []sectionView
 	Maintenance []maintenanceView
+	// Incidents and PastIncidents (plan 5B R12).
+	Incidents, PastIncidents []incidentView
+}
+
+// incidentView is one incident (plan 5B R12).
+type incidentView struct {
+	Title       string
+	Impact      statuspages.IncidentImpact
+	ImpactLabel string
+	StatusLabel string
+	Affected    string
+	Resolved    string
+	Updates     []updateView
+}
+
+// updateView is one update; Body is safemd's output, the one place the
+// page writes HTML it did not escape itself (plan 5B R14).
+type updateView struct {
+	StatusLabel string
+	When        string
+	Body        template.HTML
 }
 
 // maintenanceView is one announced stretch (plan 5A-3 R10).
@@ -284,6 +306,8 @@ type componentView struct {
 	HistoryLabel      string
 	UptimeText        string
 	Bars              []barView
+	// Incident marks a component an open incident affects (plan 5B R10).
+	Incident bool
 }
 
 type barView struct {
@@ -306,7 +330,7 @@ func pageView(t texts, p statuspages.PublicPage) view {
 			}
 			cv := componentView{
 				Name: c.Name, Description: c.Description, State: c.State, StateLabel: t.State[c.State],
-				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken),
+				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken), Incident: c.Incident,
 			}
 			for _, d := range c.Days {
 				cv.Bars = append(cv.Bars, barView{Colour: d.Colour, Title: t.tooltip(d)})
@@ -322,5 +346,29 @@ func pageView(t texts, p statuspages.PublicPage) view {
 		}
 		v.Maintenance = append(v.Maintenance, maintenanceView{Title: m.Title, Text: m.Text, Active: m.Active, Badge: badge, Span: t.span(m.Start, m.End)})
 	}
+	for _, inc := range p.Incidents {
+		v.Incidents = append(v.Incidents, t.incident(inc))
+	}
+	for _, inc := range p.PastIncidents {
+		v.PastIncidents = append(v.PastIncidents, t.incident(inc))
+	}
 	return v
+}
+
+// incident lays one incident out in language t.
+func (t texts) incident(inc statuspages.PublicIncident) incidentView {
+	iv := incidentView{
+		Title: inc.Title, Impact: inc.Impact, ImpactLabel: t.Impact[inc.Impact], StatusLabel: t.IncidentStatus[inc.Status],
+	}
+	if len(inc.Components) > 0 {
+		iv.Affected = fmt.Sprintf(t.Affected, strings.Join(inc.Components, ", "))
+	}
+	if !inc.ResolvedAt.IsZero() {
+		iv.Resolved = fmt.Sprintf(t.ResolvedAt, t.moment(inc.ResolvedAt))
+	}
+	for _, u := range inc.Updates {
+		//nolint:gosec // safemd.Render escapes everything outside its fuzzed allow-list (plan 5B R14).
+		iv.Updates = append(iv.Updates, updateView{StatusLabel: t.IncidentStatus[u.Status], When: t.moment(u.At), Body: template.HTML(safemd.Render(u.Body))})
+	}
+	return iv
 }

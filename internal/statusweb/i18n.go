@@ -34,8 +34,18 @@ type texts struct {
 	MaintenanceHeading string
 	InProgress         string
 	Scheduled          string
-	months             [12]string
-	decimal            string
+	// Incidents (plan 5B R12).
+	IncidentsHeading string
+	PastHeading      string
+	IncidentMarker   string
+	Affected         string // "Affected: %s"
+	ResolvedAt       string // "Resolved %s"
+	DayIncidents     string // "Incident: %s"
+	DayMore          string // "+%d more"
+	Impact           map[statuspages.IncidentImpact]string
+	IncidentStatus   map[string]string
+	months           [12]string
+	decimal          string
 }
 
 var catalogue = map[string]texts{
@@ -68,8 +78,19 @@ var catalogue = map[string]texts{
 		MaintenanceHeading: "Scheduled maintenance",
 		InProgress:         "In progress",
 		Scheduled:          "Scheduled",
-		months:             [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
-		decimal:            ".",
+		IncidentsHeading:   "Incidents",
+		PastHeading:        "Past incidents",
+		IncidentMarker:     "Incident",
+		Affected:           "Affected: %s",
+		ResolvedAt:         "Resolved %s",
+		DayIncidents:       "Incident: %s",
+		DayMore:            "+%d more",
+		Impact:             map[statuspages.IncidentImpact]string{statuspages.ImpactDegraded: "Degraded performance", statuspages.ImpactOutage: "Outage"},
+		IncidentStatus: map[string]string{
+			"investigating": "Investigating", "identified": "Identified", "monitoring": "Monitoring", "resolved": "Resolved",
+		},
+		months:  [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+		decimal: ".",
 	},
 	"de": {
 		Lang:          "de",
@@ -100,8 +121,19 @@ var catalogue = map[string]texts{
 		MaintenanceHeading: "Geplante Wartungen",
 		InProgress:         "Läuft",
 		Scheduled:          "Geplant",
-		months:             [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."},
-		decimal:            ",",
+		IncidentsHeading:   "Vorfälle",
+		PastHeading:        "Vergangene Vorfälle",
+		IncidentMarker:     "Vorfall",
+		Affected:           "Betroffen: %s",
+		ResolvedAt:         "Behoben %s",
+		DayIncidents:       "Vorfall: %s",
+		DayMore:            "+%d weitere",
+		Impact:             map[statuspages.IncidentImpact]string{statuspages.ImpactDegraded: "Eingeschränkte Leistung", statuspages.ImpactOutage: "Ausfall"},
+		IncidentStatus: map[string]string{
+			"investigating": "Wird untersucht", "identified": "Ursache gefunden", "monitoring": "Wird beobachtet", "resolved": "Behoben",
+		},
+		months:  [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."},
+		decimal: ",",
 	},
 }
 
@@ -119,20 +151,35 @@ func (t texts) percent(v float64) string {
 	return strings.Replace(fmt.Sprintf("%.2f", v), ".", t.decimal, 1) + " %"
 }
 
-// tooltip is a bar's title: the date, then what the day held.
+// tooltip is a bar's title: the date, then what the day held, then the
+// incidents open on the component that day (plan 5B R11).
 func (t texts) tooltip(d statuspages.Day) string {
 	s := t.date(d.Date) + " · "
 	switch d.Colour {
 	case statuspages.DayNoData:
-		return s + t.NoData
+		s += t.NoData
 	case statuspages.DayMaintenance:
 		s += t.Maintenance
 		if d.OutageMinutes > 0 || d.DegradedMinutes > 0 {
 			s += " · " + fmt.Sprintf(t.OutageMinutes, d.OutageMinutes) + " · " + fmt.Sprintf(t.DegradedMinute, d.DegradedMinutes)
 		}
-		return s
+	default:
+		s += fmt.Sprintf(t.OutageMinutes, d.OutageMinutes) + " · " + fmt.Sprintf(t.DegradedMinute, d.DegradedMinutes)
 	}
-	return s + fmt.Sprintf(t.OutageMinutes, d.OutageMinutes) + " · " + fmt.Sprintf(t.DegradedMinute, d.DegradedMinutes)
+	if len(d.Incidents) > 0 {
+		names := strings.Join(d.Incidents, ", ")
+		if d.MoreIncidents > 0 {
+			names += " " + fmt.Sprintf(t.DayMore, d.MoreIncidents)
+		}
+		s += " · " + fmt.Sprintf(t.DayIncidents, names)
+	}
+	return s
+}
+
+// moment writes an instant, already in the page's time zone: "1 Dec
+// 2026, 14:05 CET".
+func (t texts) moment(at time.Time) string {
+	return t.date(at) + ", " + at.Format("15:04 MST")
 }
 
 // span writes a maintenance stretch, already in the page's time zone: the
