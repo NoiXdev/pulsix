@@ -153,7 +153,7 @@ func link(s string) (label, target string, n int, ok bool) {
 	if end <= 1 || strings.IndexByte(s[1:end], '[') >= 0 || end+1 >= len(s) || s[end+1] != '(' {
 		return "", "", 0, false
 	}
-	close := strings.IndexByte(s[end+2:], ')')
+	close := targetEnd(s[end+2:])
 	if close < 0 {
 		return "", "", 0, false
 	}
@@ -162,6 +162,25 @@ func link(s string) (label, target string, n int, ok bool) {
 		return "", "", 0, false
 	}
 	return s[1:end], target, end + 3 + close, true
+}
+
+// targetEnd is the index of the ')' that closes a link target in s, or
+// -1. Parentheses inside the target nest (fix round 1, finding 5), so
+// "https://e.com/a_(b)" stays whole.
+func targetEnd(s string) int {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth == 0 {
+				return i
+			}
+			depth--
+		}
+	}
+	return -1
 }
 
 // allowedTarget is the spec's link rule: an https, http or mailto target

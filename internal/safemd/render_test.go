@@ -48,6 +48,9 @@ func TestRender(t *testing.T) {
 		{"mixed-case ascii", "[x](hTtPs://e.com)", `<p><a href="hTtPs://e.com"` + rel + `>x</a></p>`},
 		{"percent-encoded scheme", "[x](%68ttps://e.com)", "<p>[x](%68ttps://e.com)</p>"},
 		{"entity-encoded https", "[x](&#104;ttps://e.com)", "<p>[x](&amp;#104;ttps://e.com)</p>"},
+		// Fix round 1, finding 5: a target may hold balanced parentheses.
+		{"parentheses in url", "see [x](https://e.com/a_(b)) now", `<p>see <a href="https://e.com/a_(b)"` + rel + `>x</a> now</p>`},
+		{"unbalanced open paren", "[x](https://e.com/a_(b", "<p>[x](https://e.com/a_(b</p>"},
 		{"named entity colon", "[x](https&colon;//e.com)", "<p>[x](https&amp;colon;//e.com)</p>"},
 		{"ampersand", "R&D", "<p>R&amp;D</p>"},
 	}
