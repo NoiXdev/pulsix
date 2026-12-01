@@ -98,7 +98,16 @@ func (a *assistantSuite) toolsList() {
 	s := a.s
 	s.t.Helper()
 	union := map[string]bool{}
+	var orgAreas []tenancy.Area
 	for _, area := range tenancy.Areas() {
+		if tenancy.PersonalOnlyArea(area) {
+			// An organization token cannot hold it (backlog 2.152).
+			if _, ok := expectedTools[area]; !ok {
+				s.t.Errorf("area %s has no row in expectedTools", area)
+			}
+			continue
+		}
+		orgAreas = append(orgAreas, area)
 		want, ok := expectedTools[area]
 		if !ok {
 			s.t.Errorf("area %s has no row in expectedTools", area)
@@ -116,7 +125,7 @@ func (a *assistantSuite) toolsList() {
 	if len(expectedTools) != len(tenancy.Areas()) {
 		s.t.Errorf("expectedTools has %d rows for %d areas", len(expectedTools), len(tenancy.Areas()))
 	}
-	all := s.createAssistantToken("asst-all", tenancy.Areas()...)
+	all := s.createAssistantToken("asst-all", orgAreas...)
 	a.allToken, a.allTokenID = all.Token, all.ID
 	a.allTools = a.listTools(a.mustConnect(all.Token))
 	if want := keys(union); !slices.Equal(sortedCopy(a.allTools), sortedCopy(want)) {
