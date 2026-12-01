@@ -144,3 +144,43 @@ func TestCatalogueAvailability(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalogueAgreesWithAllowedFor (backlog 2.153 fix round 1): a tool is
+// shown available exactly when the endpoint would offer it to a personal
+// token holding every area, and available and not personal-only exactly
+// when it would offer it to an organization token holding every area an
+// organization token may hold. A new gating condition in allowedFor that
+// the catalogue does not know fails here.
+func TestCatalogueAgreesWithAllowedFor(t *testing.T) {
+	all := tenancy.Areas()
+	var orgAreas []tenancy.Area
+	for _, a := range all {
+		if !tenancy.PersonalOnlyArea(a) {
+			orgAreas = append(orgAreas, a)
+		}
+	}
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+	cases := []struct {
+		role   tenancy.Role
+		extras []tenancy.Permission
+	}{
+		{tenancy.RoleViewer, nil},
+		{tenancy.RoleViewer, approve},
+		{tenancy.RoleOperator, nil},
+		{tenancy.RoleAdmin, nil},
+		{tenancy.RoleOwner, approve},
+		{"", nil},
+	}
+	for _, tc := range cases {
+		_, by := catalogueByName(t, tc.role, tc.extras)
+		for _, d := range registry() {
+			entry := by[d.name]
+			if want := d.allowedFor(all, tc.role, tc.extras, true); entry.Available != want {
+				t.Errorf("%s as %q with %v: available %v, a personal token is offered it: %v", d.name, tc.role, tc.extras, entry.Available, want)
+			}
+			if want := d.allowedFor(orgAreas, tc.role, tc.extras, false); (entry.Available && !entry.PersonalOnly) != want {
+				t.Errorf("%s as %q with %v: available %v personal-only %v, an organization token is offered it: %v", d.name, tc.role, tc.extras, entry.Available, entry.PersonalOnly, want)
+			}
+		}
+	}
+}
