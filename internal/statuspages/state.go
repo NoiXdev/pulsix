@@ -147,6 +147,15 @@ func (e *Evaluator) States(ctx context.Context, orgID uuid.UUID, cs []Component,
 }
 
 // componentState is plan R9 for one component.
+//
+// "unknown" aggregates differently on purpose (plan R25): a check takes
+// the rule engine's roll-up order (crit > warn > unknown > ok), so a check
+// with one ok and one unknown tuple shows No data, exactly as the host
+// roll-up built from the same tuples would; a group skips members without
+// data, as the page banner does, so a group of an ok and an unknown server
+// shows Operational while that unknown server, shown on its own, reads No
+// data. A group is a summary of what is known; a host or check is one
+// subject whose state is not known.
 func componentState(t Target, hosts map[uuid.UUID]HostState, covered map[uuid.UUID]bool, members map[uuid.UUID][]uuid.UUID, tuples []CheckTuple) State {
 	switch t.Kind {
 	case TargetHost, TargetCheck:
