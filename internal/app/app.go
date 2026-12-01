@@ -1218,10 +1218,10 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 
 	// The status pages' history roll-up (plan 5A-2 R12): every manager
 	// ticks every minute; one at a time gets the round's advisory key and
-	// counts each component's time since it was last counted. Stopped in
-	// Close.
+	// counts each component's time since it was last counted, on the
+	// database's clock (nil). Stopped in Close.
 	statusRollupStop := startLoop(statuspages.NewRollup(statuspages.NewSQLStore(appDB), statusSvc.Evaluator(),
-		schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.RollupLockKey), time.Now, slog.Default()).Run)
+		schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.RollupLockKey), nil, slog.Default()).Run)
 
 	return &App{
 		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, RolloutHandler: rolloutSeparate, StatusHandler: statusSeparate, db: appDB, locks: lockDB,

@@ -72,6 +72,8 @@ type fakeRollupStore struct {
 	pruned []time.Time
 }
 
+func (f *fakeRollupStore) Now(context.Context) (time.Time, error) { return time.Now(), nil }
+
 func (f *fakeRollupStore) RollupComponents(context.Context) ([]RollupComponent, error) {
 	return f.comps, nil
 }
@@ -197,5 +199,33 @@ func TestRollupGoesOnPastAFailedOrganization(t *testing.T) {
 	// A time zone that does not load counts in UTC.
 	if got := store.days[store.comps[1].ID]["2026-12-01"]; got.OK != 60 {
 		t.Fatalf("good organization's day = %+v", got)
+	}
+}
+
+// clockStore is fakeRollupStore with a database clock.
+type clockStore struct {
+	*fakeRollupStore
+	db time.Time
+}
+
+func (c *clockStore) Now(context.Context) (time.Time, error) { return c.db, nil }
+
+// TestRollupUsesTheDatabaseClock (fix round 1, finding 7): without an
+// injected clock a round reads the time from the database once, so
+// managers whose clocks disagree measure steps on one clock.
+func TestRollupUsesTheDatabaseClock(t *testing.T) {
+	f := newFake()
+	host := uuid.New()
+	f.hosts[host] = HostState{Server: true, State: "ok"}
+	dbNow := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	c := Component{ID: uuid.New(), OrgID: uuid.New(), CreatedAt: dbNow.Add(-90 * time.Second), Target: Target{Kind: TargetHost, HostID: host}}
+	store := &clockStore{fakeRollupStore: &fakeRollupStore{comps: []RollupComponent{{Component: c, Timezone: "UTC"}},
+		days: map[uuid.UUID]map[string]DaySeconds{}, last: map[uuid.UUID]time.Time{}}, db: dbNow}
+	r := NewRollup(store, NewEvaluator(f, f, f), nil, nil, nil)
+	if _, err := r.Round(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.days[c.ID]["2026-12-01"]; got.OK != 90 || !store.last[c.ID].Equal(dbNow) {
+		t.Fatalf("day %+v, last %v; want 90 s up to the database's noon", got, store.last[c.ID])
 	}
 }

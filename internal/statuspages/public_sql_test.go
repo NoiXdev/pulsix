@@ -135,6 +135,13 @@ func TestSQLRollupTwoManagers(t *testing.T) {
 	if got := total(); got != 240 {
 		t.Fatalf("after an hour's gap counted %d s, want 120 + 120", got)
 	}
+	// Production reads the database's clock (fix round 1, finding 7).
+	if dbNow, err := w.store.Now(bg); err != nil || time.Since(dbNow).Abs() > time.Minute {
+		t.Fatalf("database clock = %v, %v", dbNow, err)
+	}
+	if res, err := statuspages.NewRollup(w.store, w.svc.Evaluator(), nil, nil, nil).Round(bg); err != nil || res.Errors != 0 {
+		t.Fatalf("a round on the database clock = %+v, %v", res, err)
+	}
 	// A component deleted while a round wrote is skipped, not an error.
 	if err := w.store.AddSeconds(w.ctx, w.org, []statuspages.DayAdd{{ComponentID: uuid.New(), Day: t0, Seconds: statuspages.DaySeconds{OK: 1}, LastAt: t0}}); err != nil {
 		t.Fatalf("a vanished component: %v", err)

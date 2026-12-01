@@ -65,3 +65,8 @@ SELECT component_id, day, ok_seconds, warn_seconds, crit_seconds, nodata_seconds
 FROM status_component_days
 WHERE org_id = sqlc.arg(org_id) AND component_id = ANY(sqlc.arg(component_ids)::uuid[]) AND day >= sqlc.arg(from_day)::date
 ORDER BY component_id, day;
+
+-- name: StatusRollupNow :one
+-- The database's clock, read once per roll-up round (5A-2 fix round 1,
+-- finding 7), the clock created_at is written with too.
+SELECT now()::timestamptz AS now;

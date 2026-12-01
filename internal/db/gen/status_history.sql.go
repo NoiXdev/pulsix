@@ -259,3 +259,16 @@ func (q *Queries) ListStatusRollupComponents(ctx context.Context) ([]ListStatusR
 	}
 	return items, nil
 }
+
+const statusRollupNow = `-- name: StatusRollupNow :one
+SELECT now()::timestamptz AS now
+`
+
+// The database's clock, read once per roll-up round (5A-2 fix round 1,
+// finding 7), the clock created_at is written with too.
+func (q *Queries) StatusRollupNow(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, statusRollupNow)
+	var now time.Time
+	err := row.Scan(&now)
+	return now, err
+}

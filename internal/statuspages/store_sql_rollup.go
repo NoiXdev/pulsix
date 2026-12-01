@@ -32,6 +32,15 @@ func (s *SQLStore) RollupComponents(ctx context.Context) ([]RollupComponent, err
 	return out, nil
 }
 
+// Now implements RollupStore: the database's transaction time.
+func (s *SQLStore) Now(ctx context.Context) (time.Time, error) {
+	now, err := s.q.StatusRollupNow(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read the database clock: %w", err)
+	}
+	return now, nil
+}
+
 // LastRolledUp implements RollupStore.
 func (s *SQLStore) LastRolledUp(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]time.Time, error) {
 	out := make(map[uuid.UUID]time.Time, len(ids))

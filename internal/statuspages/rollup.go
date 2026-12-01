@@ -10,7 +10,8 @@ package statuspages
 // turns neither count a stretch twice nor lose one, and it reaches back
 // at most RollupMaxStep, so a stopped manager leaves a gap instead of
 // inventing time. Days older than the shown 90 are deleted by the round
-// itself, at most once per RollupPruneInterval.
+// itself, at most once per RollupPruneInterval. A round measures on the
+// database's clock, read once, like the rows' created_at.
 
 import (
 	"context"
@@ -64,6 +65,9 @@ type DayAdd struct {
 
 // RollupStore is the roll-up's database port.
 type RollupStore interface {
+	// Now is the database's clock: a round measures on it, so managers
+	// whose clocks disagree still count on one (fix round 1, finding 7).
+	Now(ctx context.Context) (time.Time, error)
 	// RollupComponents lists every component of every page, across
 	// organizations, ordered by organization.
 	RollupComponents(ctx context.Context) ([]RollupComponent, error)
@@ -96,11 +100,9 @@ type Rollup struct {
 	lastPrune time.Time
 }
 
-// NewRollup wires the roll-up. now nil is time.Now, log nil slog.Default.
+// NewRollup wires the roll-up. now nil reads the database's clock once
+// per round (production); tests inject one. log nil is slog.Default.
 func NewRollup(store RollupStore, eval *Evaluator, locker Locker, now func() time.Time, log *slog.Logger) *Rollup {
-	if now == nil {
-		now = time.Now
-	}
 	if log == nil {
 		log = slog.Default()
 	}
@@ -162,7 +164,16 @@ func (r *Rollup) Round(ctx context.Context) (RoundResult, error) {
 		defer r.locker.Unlock(context.WithoutCancel(ctx))
 	}
 	res.Locked = true
-	now := r.now().Truncate(time.Second)
+	var now time.Time
+	if r.now != nil {
+		now = r.now()
+	} else {
+		var err error
+		if now, err = r.store.Now(ctx); err != nil {
+			return res, fmt.Errorf("read the database clock: %w", err)
+		}
+	}
+	now = now.Truncate(time.Second)
 	all, err := r.store.RollupComponents(ctx)
 	if err != nil {
 		return res, fmt.Errorf("list components: %w", err)
