@@ -1923,8 +1923,8 @@ The links in the mails are derived from the master key: changing `PULSIX_MASTER_
 every confirmation and unsubscribe link already sent; the next mail to a subscriber carries a
 working link again. Mails carry `List-Unsubscribe` and `List-Unsubscribe-Post`; mail providers honour the
 one-click form only for mails the sending domain signs (DKIM), which is the mail server's setup.
-**Public:** a page with the switch on shows a subscription form; the CSP's `form-action 'none'`
-becomes `form-action 'self'` on every status page answer, and every page path also answers
+**Public:** a page with the switch on shows a subscription form; an answer holding a form lets it
+post to its own URL only (fix round 1 below), and every page path also answers
 `…/confirm` and `…/unsubscribe` (a button on GET, the action on POST). Request logs redact the
 query of any path ending in `confirm` or `unsubscribe`. **Skew:** an older manager neither reads
 nor writes the new columns or tables: it shows no form, answers 404 to a subscription POST and to
@@ -1932,6 +1932,21 @@ the links, runs no round and sends no subscription mail, so during a rolling upg
 managers take subscriptions and send them (pages are cached for 30 s, so a visitor may see the form
 appear and disappear). A downgrade in place leaves the columns and tables unused; mails queued
 meanwhile are sent once a newer manager is back.
+
+Status pages, plan 5C-3 fix round 1, adds migration 00167 and no proto change. `status_pages` gains
+`subscriptions_since`, kept by a trigger on every write (set when a page becomes published with
+subscriptions on, cleared when it stops being either; a restored row keeps its value), and
+`incident_pages` and `maintenance_window_pages` gain `created_at` (existing links count as linked at
+the upgrade). Only incident updates after both are mailed, and maintenance a page already showed
+when it could start sending is not announced. Updating an incident or a maintenance window now
+keeps the links it keeps instead of writing them anew. **Public:** the status pages' CSP is
+`form-action 'none'` again except on an answer that holds a form, which names its own URL (scheme,
+Host header, path) as the only target; behind a reverse proxy the Host header must be the one the
+browser sent, as host-name routing already needs. Unsubscribe links now carry the subscriber id
+with its MAC; links in mails sent before this fix round stop working, and the next mail carries a
+working one. **Skew:** an older manager's incident or window update rewrites links at the
+database's time (a link it touches looks newly made, so an incident update made in the same
+moment may not be mailed); the trigger keeps `subscriptions_since` for its writes too.
 
 ## Behaviour changes to check after an upgrade
 
