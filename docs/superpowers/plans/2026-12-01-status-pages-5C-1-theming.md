@@ -43,3 +43,15 @@
 4. **API** — `internal/api/status_page_appearance_handlers.go` + tests, OpenAPI client. Commit `feat(api): status page appearance and logo`.
 5. **SPA** — `AppearanceCard.tsx`, hooks, logic, i18n, vitest. Commit `feat(web): status page appearance`.
 6. **Docs** — backlog 5.9, `docs/upgrades.md`. Commit `docs: backlog 5.9 done, upgrade notes for 00164`.
+
+## Fix round 1 (review of 2026-12-01)
+- **R15 (finding 1, controller ruling, records R1 and R6 in the spec)** The spec's 5C-1 logo bullet now reads "PNG or JPEG" with WebP left out under R1, and its accent bullet notes that the "neither black nor white" refusal cannot occur (R6).
+- **R16 (finding 2) The General form is keyed on the fields it edits**, not on `updated_at`, which a logo upload and an appearance save stamp too; unsaved general edits survive both. Pinned by `Appearance.test.tsx` ("keeps unsaved general edits …").
+- **R17 (finding 3, refines R2) A JPEG's markers are walked before decoding**; more than `MaxLogoScans` (64) scans or 1 024 segments is refused. A 256 KB progressive file of 21 000 empty scans was accepted after about 4 s of CPU. Pinned by `TestProcessLogoRefusesAScanBomb` (the bomb is a valid JPEG: the same construction with 63 scans decodes).
+- **R18 (finding 4, refines R5) A missing logo is cached like a logo** (an empty entry answered as the one 404), so a logo removed or a page unpublished after the read costs one lookup per fill. Pinned by `TestLogoServedFromOneRead`.
+- **R19 (finding 5, refines R2) Every decoded image is drawn into 8-bit NRGBA before encoding**: no 16-bit output, no palette of the upload's. Pinned by `TestProcessLogoWritesEightBitPixelsOnly`.
+- **R20 (finding 6, replaces R8's impact clause) Incident impacts read with the page's label of their state** (degraded, outage), so badge, banner and incident agree; the catalogue's impact words are gone. Pinned by `TestLabelsNameIncidentImpacts`.
+- **R21 (finding 7, refines R11) The logo PUT reads at most 360 KiB** (`MaxBodyBytes`), answering 413 past it. Pinned by `TestStatusPageAppearanceAPI`.
+- **R22 (finding 8) `statusweb/handler.go` is split**: the page's parts into `parts.go`, the template views into `view.go`.
+- **R23 (concern 4) The header logo is decorative** (`alt=""`) on the public page and in the editor's preview; the editor's thumbnail is named "Logo". Pinned by `TestThemedHeader`, `Appearance.test.tsx`.
+- Finding 9 (user docs): no action here; the controller writes them.

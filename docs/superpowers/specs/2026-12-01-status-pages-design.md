@@ -346,15 +346,18 @@ Every choice below is the controller's call. Built as three plans in this order:
 
 ### 5C-1: theming, labels, indexing, summary feed (row 5.9)
 
-- **Logo:** an optional image per page, PNG, JPEG or WebP only (no SVG: it can carry
-  script), at most 256 KB and 1 024 × 1 024 px, checked by decoding it on upload and
+- **Logo:** an optional image per page, PNG or JPEG only (no SVG: it can carry
+  script; WebP left out: controller ruling 5C-1 R1, the standard library has no decoder
+  and a third untrusted parser buys little), at most 256 KB and 1 024 × 1 024 px, checked by decoding it on upload and
   re-encoding to PNG so no foreign bytes are served. Stored with the page (bytea), served
   at `/status/<slug>/logo` (and `/logo` on the host forms) with the page's cache
   headers and a content hash in the URL so a new logo is not hidden by caches. Shown in
-  the header in place of nothing; the page name stays as the `alt` text.
+  the header in place of nothing; the page name stays as the heading beside it, and the
+  logo is marked decorative (`alt=""`; 5C-1 fix round 1, concern 4).
 - **Accent colour:** one optional hex colour per page for the header band and links.
   The page picks black or white text on it by contrast (WCAG ≥ 4.5:1) and refuses a
-  colour that reaches 4.5:1 with neither. State colours (green/amber/red/blue/grey) stay
+  colour that reaches 4.5:1 with neither (cannot occur: every colour reaches 4.5:1 with
+  black or white; plan 5C-1 R6). State colours (green/amber/red/blue/grey) stay
   fixed: visitors must read the same colours on every page.
 - **Labels:** optional per-page overrides for the five public state labels and the
   "All systems operational" banner, per language (EN, DE), up to 40 characters, plain
