@@ -118,3 +118,26 @@ func TestDispatchRetriesAndGivesUp(t *testing.T) {
 		t.Fatal("unreachable")
 	}
 }
+
+// TestDispatchRekeysAfterAKeyChange (plan R2): after the master key
+// changed, the next mail's unsubscribe link works.
+func TestDispatchRekeysAfterAKeyChange(t *testing.T) {
+	w := newWorld(t, "disp-rekey")
+	id := w.confirmed(t, "a@example.com")
+	newKeys := DeriveKeys([32]byte{42})
+	w.disp = NewDispatcher(w.store, w.maint, w.sender, newKeys, w.addr, nil)
+	w.svc = NewService(Deps{Store: w.store, Keys: newKeys, Mail: mailCheck{true}, Addresses: w.addr, Now: w.clock.Now})
+	w.clock.add(time.Second)
+	w.incident(t, "Down", w.clock.Now())
+	w.tick(t)
+	got := w.dispatch(t)
+	if len(got) != 1 || !strings.Contains(got[0].body, newKeys.UnsubscribeToken(id)) {
+		t.Fatalf("sent %+v", got)
+	}
+	if err := w.svc.Unsubscribe(bg, newKeys.UnsubscribeToken(id)); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers`); n != 0 {
+		t.Fatal("the link under the new key did not unsubscribe")
+	}
+}

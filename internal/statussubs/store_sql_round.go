@@ -107,8 +107,16 @@ func (s *SQLStore) MailContext(ctx context.Context, orgID, subscriberID uuid.UUI
 	if err != nil {
 		return MailContext{}, fmt.Errorf("read subscription mail context: %w", notFound(err))
 	}
-	return MailContext{Email: r.Email, Nonce: r.Nonce, ConfirmedAt: db.TimePtr(r.ConfirmedAt), PageID: r.PageID, PageName: r.PageName,
+	return MailContext{Email: r.Email, Nonce: r.Nonce, UnsubscribeHash: r.UnsubscribeHash, ConfirmedAt: db.TimePtr(r.ConfirmedAt), PageID: r.PageID, PageName: r.PageName,
 		Slug: r.Slug, Language: r.Language, Timezone: r.Timezone, Published: r.Published, Enabled: r.SubscriptionsEnabled}, nil
+}
+
+// Rekey implements DispatchStore.
+func (s *SQLStore) Rekey(ctx context.Context, orgID, subscriberID uuid.UUID, hash []byte) error {
+	if err := s.q.RekeyStatusSubscriber(ctx, gen.RekeyStatusSubscriberParams{Hash: hash, OrgID: orgID, ID: subscriberID}); err != nil {
+		return fmt.Errorf("rekey subscriber: %w", err)
+	}
+	return nil
 }
 
 // Incident implements DispatchStore.

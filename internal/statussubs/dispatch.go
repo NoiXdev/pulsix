@@ -2,6 +2,7 @@ package statussubs
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -51,16 +52,18 @@ type ClaimedMail struct {
 
 // MailContext is who a mail goes to and its page, read when it is sent.
 type MailContext struct {
-	Email       string
-	Nonce       []byte
-	ConfirmedAt *time.Time
-	PageID      uuid.UUID
-	PageName    string
-	Slug        string
-	Language    string
-	Timezone    string
-	Published   bool
-	Enabled     bool
+	Email string
+	Nonce []byte
+	// UnsubscribeHash is the stored hash of the unsubscribe link.
+	UnsubscribeHash []byte
+	ConfirmedAt     *time.Time
+	PageID          uuid.UUID
+	PageName        string
+	Slug            string
+	Language        string
+	Timezone        string
+	Published       bool
+	Enabled         bool
 }
 
 // IncidentRow is an incident as a mail reads it.
@@ -77,6 +80,8 @@ type DispatchStore interface {
 	MailContext(ctx context.Context, orgID, subscriberID uuid.UUID) (MailContext, error)
 	// Incident is ErrNotFound when the incident is gone.
 	Incident(ctx context.Context, orgID, incidentID, pageID uuid.UUID) (IncidentRow, error)
+	// Rekey stores the unsubscribe link's hash under the current key.
+	Rekey(ctx context.Context, orgID, subscriberID uuid.UUID, hash []byte) error
 	// IncidentUpdates reads those of ids that still exist, newest first,
 	// at most limit.
 	IncidentUpdates(ctx context.Context, orgID, incidentID uuid.UUID, ids []uuid.UUID, limit int) ([]mailUpdate, error)
@@ -262,7 +267,15 @@ func (d *Dispatcher) compose(ctx context.Context, m ClaimedMail, mc MailContext)
 	if mc.ConfirmedAt == nil {
 		return "", "", nil, errSkip{"the address is not confirmed"}
 	}
-	unsubscribe := pageURL + "/unsubscribe?t=" + d.keys.UnsubscribeToken(m.SubscriberID)
+	token := d.keys.UnsubscribeToken(m.SubscriberID)
+	if hash, _ := HashToken(token); subtle.ConstantTimeCompare(hash, mc.UnsubscribeHash) != 1 {
+		// The key changed since the subscriber confirmed: the stored hash
+		// follows, so this mail's link works (plan R2).
+		if err := d.store.Rekey(ctx, m.OrgID, m.SubscriberID, hash); err != nil {
+			return "", "", nil, err
+		}
+	}
+	unsubscribe := pageURL + "/unsubscribe?t=" + token
 	headers = []mail.Header{
 		{Name: "List-Unsubscribe", Value: "<" + unsubscribe + ">"},
 		{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},

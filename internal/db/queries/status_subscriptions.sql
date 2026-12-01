@@ -172,11 +172,17 @@ RETURNING m.id, m.org_id, m.subscriber_id, m.kind, m.ref_id, m.what, m.update_id
 
 -- name: StatusPageMailContext :one
 -- Who a mail goes to and the page it is about, read when it is sent.
-SELECT s.email, s.nonce, s.confirmed_at, s.page_id, p.name AS page_name, p.slug, p.language, p.timezone,
+SELECT s.email, s.nonce, s.confirmed_at, s.unsubscribe_hash, s.page_id, p.name AS page_name, p.slug, p.language, p.timezone,
        p.published, p.subscriptions_enabled
 FROM status_page_subscribers s
 JOIN status_pages p ON p.org_id = s.org_id AND p.id = s.page_id
 WHERE s.org_id = sqlc.arg(org_id) AND s.id = sqlc.arg(subscriber_id);
+
+-- name: RekeyStatusSubscriber :exec
+-- The unsubscribe link's hash under the current key (plan R2): after a
+-- master key change the next mail's link works again.
+UPDATE status_page_subscribers SET unsubscribe_hash = sqlc.arg(hash)
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
 
 -- name: StatusMailIncident :one
 SELECT i.title, i.status, i.impact,

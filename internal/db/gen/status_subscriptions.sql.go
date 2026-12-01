@@ -671,6 +671,24 @@ func (q *Queries) PruneStatusPageMails(ctx context.Context, before pgtype.Timest
 	return result.RowsAffected(), nil
 }
 
+const rekeyStatusSubscriber = `-- name: RekeyStatusSubscriber :exec
+UPDATE status_page_subscribers SET unsubscribe_hash = $1
+WHERE org_id = $2 AND id = $3
+`
+
+type RekeyStatusSubscriberParams struct {
+	Hash  []byte    `json:"hash"`
+	OrgID uuid.UUID `json:"org_id"`
+	ID    uuid.UUID `json:"id"`
+}
+
+// The unsubscribe link's hash under the current key (plan R2): after a
+// master key change the next mail's link works again.
+func (q *Queries) RekeyStatusSubscriber(ctx context.Context, arg RekeyStatusSubscriberParams) error {
+	_, err := q.db.Exec(ctx, rekeyStatusSubscriber, arg.Hash, arg.OrgID, arg.ID)
+	return err
+}
+
 const renewStatusPageSubscriber = `-- name: RenewStatusPageSubscriber :execrows
 UPDATE status_page_subscribers SET nonce = $1, confirm_hash = $2,
   confirm_sent_at = $3, expires_at = $4
@@ -835,7 +853,7 @@ func (q *Queries) StatusMailIncidentUpdates(ctx context.Context, arg StatusMailI
 }
 
 const statusPageMailContext = `-- name: StatusPageMailContext :one
-SELECT s.email, s.nonce, s.confirmed_at, s.page_id, p.name AS page_name, p.slug, p.language, p.timezone,
+SELECT s.email, s.nonce, s.confirmed_at, s.unsubscribe_hash, s.page_id, p.name AS page_name, p.slug, p.language, p.timezone,
        p.published, p.subscriptions_enabled
 FROM status_page_subscribers s
 JOIN status_pages p ON p.org_id = s.org_id AND p.id = s.page_id
@@ -851,6 +869,7 @@ type StatusPageMailContextRow struct {
 	Email                string             `json:"email"`
 	Nonce                []byte             `json:"nonce"`
 	ConfirmedAt          pgtype.Timestamptz `json:"confirmed_at"`
+	UnsubscribeHash      []byte             `json:"unsubscribe_hash"`
 	PageID               uuid.UUID          `json:"page_id"`
 	PageName             string             `json:"page_name"`
 	Slug                 string             `json:"slug"`
@@ -868,6 +887,7 @@ func (q *Queries) StatusPageMailContext(ctx context.Context, arg StatusPageMailC
 		&i.Email,
 		&i.Nonce,
 		&i.ConfirmedAt,
+		&i.UnsubscribeHash,
 		&i.PageID,
 		&i.PageName,
 		&i.Slug,
