@@ -52,12 +52,19 @@ describe('RulesPage list', () => {
     expect(router.state.location.search).toMatchObject({ sort: 'name', order: 'asc' });
   });
 
-  it('keeps rules on one metric together, and names the metric in a column, until a sort is chosen', async () => {
-    setup({ rules: [rule('a', { metric: 'cpu.used_pct' }), rule('b', { metric: 'mem.used_pct' }), rule('c', { metric: 'cpu.used_pct' })] });
-    await screen.findByText('1–3 of 3 rules');
-    expect(names()).toEqual(['a', 'c', 'b']);
+  it('lists the newest rule first, id descending on a tie, and names the metric in a column (backlog 3.143)', async () => {
+    setup({
+      rules: [
+        rule('old', { created_at: '2026-01-01T00:00:00Z' }),
+        rule('new', { created_at: '2026-03-01T00:00:00Z', metric: 'mem.used_pct' }),
+        rule('mid-a', { created_at: '2026-02-01T00:00:00Z' }),
+        rule('mid-b', { created_at: '2026-02-01T00:00:00Z' }),
+      ],
+    });
+    await screen.findByText('1–4 of 4 rules');
+    expect(names()).toEqual(['new', 'mid-b', 'mid-a', 'old']);
     expect(screen.getByRole('columnheader', { name: 'Metric' })).toBeInTheDocument();
-    expect(screen.getAllByText('cpu.used_pct')).toHaveLength(2);
+    expect(screen.getAllByText('cpu.used_pct')).toHaveLength(3);
   });
 
   it('moves Edit and Delete into the row menu with the same confirmation', async () => {

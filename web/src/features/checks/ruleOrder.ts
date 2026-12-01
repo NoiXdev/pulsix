@@ -1,17 +1,16 @@
 import type { Rule } from '../../api/types.ts';
 
 /**
- * orderByMetric is the rules list's unsorted order: rules on one metric
- * together, each metric where it first appears. Two rules on the same
- * metric (an org-wide warning and a host-scoped override, say) then sit
- * next to each other, so which one wins is visible without opening either.
+ * newestFirst is the rules list's unsorted order (backlog 3.143): the rule
+ * created last comes first, id descending as the tie-break, so a rule the
+ * user just created sits on page one however many seed rules the org has.
+ * A column sort the user picks replaces it. The evaluator's own load order
+ * (internal/rules ListRules, oldest first) is a separate thing.
  */
-export function orderByMetric(rules: readonly Rule[]): Rule[] {
-  const map = new Map<string, Rule[]>();
-  for (const r of rules) {
-    const bucket = map.get(r.metric) ?? [];
-    bucket.push(r);
-    map.set(r.metric, bucket);
-  }
-  return [...map.values()].flat();
+export function newestFirst(rules: readonly Rule[]): Rule[] {
+  return [...rules].sort((a, b) => {
+    if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
+    if (a.id !== b.id) return a.id < b.id ? 1 : -1;
+    return 0;
+  });
 }

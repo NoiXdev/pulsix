@@ -49,9 +49,8 @@ test('an operator creates a form rule, sees it listed, edits its threshold, and 
   // listing's own proof without a brittle row-by-CSS-class lookup.
   //
   // Found through the list's search, the way an operator finds one rule
-  // among many: the list is paged (25 rows by default) in creation order,
-  // and the seed set alone outgrew one page with the Proxmox rules
-  // (backlog 3.133a), so a new rule lands on a later page.
+  // among many. The list is newest first since backlog 3.143, so a new rule
+  // is on page one anyway; the search keeps the spec independent of that.
   await page.getByRole('searchbox', { name: 'Search rules' }).fill(RULE_NAME);
   await expect(page.getByText(RULE_NAME)).toBeVisible();
   const rowActions = page.getByRole('button', { name: `Actions for ${RULE_NAME}` });

@@ -76,7 +76,7 @@ function renderPage() {
 }
 
 describe('RulesPage', () => {
-  it('lists rules grouped by metric, so two rules on the same metric sit together', async () => {
+  it('lists every rule with its metric as a column', async () => {
     mockApi({
       'GET /api/v1/orgs/acme': org('operator'),
       'GET /api/v1/orgs/acme/monitoring-groups': GROUPS,
@@ -97,7 +97,7 @@ describe('RulesPage', () => {
     });
     renderPage();
 
-    // Both cpu.used_pct rules sit together, the metric a column of their own.
+    // The metric is a column of its own.
     await screen.findByText('Web tier memory');
     expect(screen.getAllByText('cpu.used_pct')).toHaveLength(2);
     expect(screen.getByText('mem.used_pct')).toBeInTheDocument();

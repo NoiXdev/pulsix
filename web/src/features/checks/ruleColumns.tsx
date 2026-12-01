@@ -16,8 +16,7 @@ export interface RuleColumnsContext {
  * ruleColumns is every column the rules list offers (list id `rules`),
  * sorted in the browser. A rule opens nothing (there is no rule page), so
  * the name is plain text and the target keeps its link. The metric the rule
- * watches is a column: the unsorted order keeps one metric's rules together
- * (orderByMetric), the sections the page used to draw.
+ * watches is a column; the unsorted order is newest first (newestFirst).
  */
 export function ruleColumns({ org, t, groups }: RuleColumnsContext): DataListColumn<Rule>[] {
   const c = t.checks.rules.columns;

@@ -17,7 +17,7 @@ import { useListFilters } from '../lists/filterSearch.ts';
 import { useListView } from '../lists/useListView.ts';
 import { RuleDialog } from './RuleDialog.tsx';
 import { ChecksTabs } from './ChecksTabs.tsx';
-import { orderByMetric } from './ruleOrder.ts';
+import { newestFirst } from './ruleOrder.ts';
 import { ruleColumns } from './ruleColumns.tsx';
 import { RULES_FILTERS, filterRules } from './rulesSearch.ts';
 import { useRuleListActions } from './useRuleListActions.tsx';
@@ -97,7 +97,7 @@ export function RulesPage() {
   }
   const list = rules.data.rules ?? [];
   const shown = filterRules(list, filters);
-  const { rows, total } = view.view(view.ready ? orderByMetric(shown) : undefined);
+  const { rows, total } = view.view(view.ready ? newestFirst(shown) : undefined);
   const f = t.checks.rules.filters;
   // Nothing reports a metric yet: say why New rule is disabled (a viewer has
   // no button, so nothing to explain).
