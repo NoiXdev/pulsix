@@ -1023,9 +1023,10 @@ func New(t *testing.T, opts ...Option) *Server {
 		PublicURL: publicURL,
 	}
 	s.rolloutWith(rollout.Endpoint{BaseURL: publicURL, AgentAddress: "localhost:8444", Installers: true})
-	// Status pages (plan 5A-1), wired as app.Build wires them; the test
-	// server's loopback address is a valid base for their addresses.
-	s.Deps.StatusPages = app.NewStatusPages(d, s.Checks, ac.AlertsStore, statuspages.Addresses{BaseURL: publicURL})
+	// Status pages (plans 5A-1, 5A-3), wired as app.Build wires them; the
+	// test server's loopback address is a valid base for their addresses.
+	s.Deps.StatusPages = app.NewStatusPages(d, s.Checks, ac.AlertsStore, statuspages.Addresses{BaseURL: publicURL},
+		statuspages.WithAnnouncements(app.NewStatusAnnouncements(s.Deps.Maintenance)))
 	// Their public pages on the main handler (plan 5A-2 R3), with the
 	// host-name form under StatusDomain.
 	s.Deps.StatusWeb = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domain: StatusDomain, NotStatusHosts: []string{publicURL}})

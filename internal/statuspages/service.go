@@ -71,6 +71,8 @@ type Service struct {
 	addr  Addresses
 	now   func() time.Time
 	rand  io.Reader
+	// announce is optional: without it a public page announces nothing.
+	announce Announcements
 }
 
 // Option customizes a Service.
@@ -78,6 +80,10 @@ type Option func(*Service)
 
 // WithClock injects the clock the preview evaluates at.
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// WithAnnouncements wires the announced maintenance of the public pages
+// (plan 5A-3).
+func WithAnnouncements(a Announcements) Option { return func(s *Service) { s.announce = a } }
 
 // WithRand injects the entropy ids are drawn from.
 func WithRand(r io.Reader) Option { return func(s *Service) { s.rand = r } }

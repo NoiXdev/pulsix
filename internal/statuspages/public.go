@@ -23,6 +23,26 @@ type PublicPage struct {
 	// has components outside every section. Sections without components
 	// are left out.
 	Sections []PublicSection
+	// Maintenance is the announced maintenance, active or ahead, in
+	// order (plan 5A-3 R9).
+	Maintenance []PublicMaintenance
+}
+
+// PublicMaintenance is one announced stretch of public maintenance: the
+// title and text written for the public, and its start and end in the
+// page's time zone. Nothing else of the window comes this way.
+type PublicMaintenance struct {
+	Title, Text string
+	Start, End  time.Time
+	// Active is true while the stretch is running.
+	Active bool
+}
+
+// Announcements lists the maintenance a page announces (plan 5A-3 R8);
+// internal/app adapts the maintenance windows to it. Called scoped to the
+// page's organization.
+type Announcements interface {
+	Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([]PublicMaintenance, error)
 }
 
 // PublicSection is a heading with its components.
@@ -97,6 +117,16 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 		bySection[*c.SectionID] = append(bySection[*c.SectionID], pc)
 	}
 	out.Overall = Overall(all)
+	if s.announce != nil {
+		list, err := s.announce.Announcements(ctx, p.OrgID, p.ID)
+		if err != nil {
+			return PublicPage{}, fmt.Errorf("read announced maintenance: %w", err)
+		}
+		for _, m := range list {
+			m.Start, m.End = m.Start.In(loc), m.End.In(loc)
+			out.Maintenance = append(out.Maintenance, m)
+		}
+	}
 	if len(unsectioned) > 0 {
 		out.Sections = append(out.Sections, PublicSection{Components: unsectioned})
 	}

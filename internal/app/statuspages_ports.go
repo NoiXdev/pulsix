@@ -22,10 +22,34 @@ import (
 // groups' membership and the maintenance windows. 5A-2's renderer and
 // roll-up ticker take its state function from the result
 // (Service.Evaluator).
-func NewStatusPages(d *db.DB, checksSvc *checks.Service, windows WindowReader, addr statuspages.Addresses) *statuspages.Service {
+//
+// opts carry the rest, such as the announced maintenance (plan 5A-3,
+// NewStatusAnnouncements).
+func NewStatusPages(d *db.DB, checksSvc *checks.Service, windows WindowReader, addr statuspages.Addresses, opts ...statuspages.Option) *statuspages.Service {
 	store := statuspages.NewSQLStore(d)
 	eval := statuspages.NewEvaluator(store, statusGroupMembers{checks: checksSvc}, NewStatusMaintenance(windows))
-	return statuspages.NewService(store, eval, addr)
+	return statuspages.NewService(store, eval, addr, opts...)
+}
+
+// NewStatusAnnouncements adapts the maintenance windows' announcements to
+// statuspages.Announcements (plan 5A-3 R8, R9): only the public title,
+// text and times cross over.
+func NewStatusAnnouncements(m *maintenance.Service) statuspages.Announcements {
+	return statusAnnouncements{m: m}
+}
+
+type statusAnnouncements struct{ m *maintenance.Service }
+
+func (a statusAnnouncements) Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([]statuspages.PublicMaintenance, error) {
+	list, err := a.m.Announcements(ctx, orgID, pageID)
+	if err != nil {
+		return nil, fmt.Errorf("announced maintenance: %w", err)
+	}
+	out := make([]statuspages.PublicMaintenance, len(list))
+	for i, l := range list {
+		out[i] = statuspages.PublicMaintenance{Title: l.Title, Text: l.Text, Start: l.Start, End: l.End, Active: l.Active}
+	}
+	return out, nil
 }
 
 // WindowReader is the alerts store's window resolution for many hosts at

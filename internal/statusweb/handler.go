@@ -254,13 +254,22 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, tpl
 
 // view is what the templates read.
 type view struct {
-	T        texts
-	Title    string
-	Heading  string
-	Body     string
-	Page     statuspages.PublicPage
-	Banner   string
-	Sections []sectionView
+	T           texts
+	Title       string
+	Heading     string
+	Body        string
+	Page        statuspages.PublicPage
+	Banner      string
+	Sections    []sectionView
+	Maintenance []maintenanceView
+}
+
+// maintenanceView is one announced stretch (plan 5A-3 R10).
+type maintenanceView struct {
+	Title, Text string
+	Active      bool
+	Badge       string
+	Span        string
 }
 
 type sectionView struct {
@@ -305,6 +314,13 @@ func pageView(t texts, p statuspages.PublicPage) view {
 			sv.Components = append(sv.Components, cv)
 		}
 		v.Sections = append(v.Sections, sv)
+	}
+	for _, m := range p.Maintenance {
+		badge := t.Scheduled
+		if m.Active {
+			badge = t.InProgress
+		}
+		v.Maintenance = append(v.Maintenance, maintenanceView{Title: m.Title, Text: m.Text, Active: m.Active, Badge: badge, Span: t.span(m.Start, m.End)})
 	}
 	return v
 }

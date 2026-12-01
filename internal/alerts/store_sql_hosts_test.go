@@ -61,6 +61,7 @@ func hostsRig(t *testing.T) (r *clusterRig, all []uuid.UUID, groups []uuid.UUID)
 	one("host", "host_id", r.hosts["pve1"], "maintenance", r.now.Add(-2*time.Hour), before) // over
 	one("cluster", "cluster_id", r.cluster, "maintenance", before, after)
 	one("org", "", nil, "maintenance", r.now.Add(time.Hour), r.now.Add(2*time.Hour)) // not yet
+	one("org", "", nil, "maintenance", before, after)                                // active: every host, once (5A-2 re-review)
 	// Daily 11:30–12:30 UTC, active at the rig's noon.
 	recurringWindow(t, r.d, r.org, &lone, maintenance.ReasonMaintenance, "30 11 * * *", "UTC", time.Hour)
 	db1, other := r.monitoringGroup(t, "db"), r.monitoringGroup(t, "other")

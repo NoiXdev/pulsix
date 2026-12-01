@@ -1,1 +1,9 @@
-{{define "maintenance"}}{{/* Scheduled maintenance: plan 5A-3 fills this slot with the page's public windows. */}}{{end}}
+{{define "maintenance"}}{{with .Maintenance}}<h2>{{$.T.MaintenanceHeading}}</h2>
+<div class="card">
+{{range .}}<section class="comp maint">
+<div class="head"><span class="name">{{.Title}}</span><span class="badge {{if .Active}}s-maintenance{{else}}s-scheduled{{end}}">{{.Badge}}</span></div>
+<p class="when">{{.Span}}</p>
+{{with .Text}}<p class="text">{{.}}</p>{{end}}
+</section>
+{{end}}</div>
+{{end}}{{end}}

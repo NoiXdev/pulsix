@@ -10,8 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/app"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/statuspages"
 	"github.com/noixdev/pulsix/internal/statusweb"
 )
@@ -53,7 +55,9 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 		VALUES ($1, $2, 'chk-zq7leak-key', '/zq7leak/item', 'metric-zq7leak', 'warn', now(), now(), 42.4242, 'label-zq7leak')`, org, host)
 
 	store := statuspages.NewSQLStore(d)
-	svc := statuspages.NewService(store, statuspages.NewEvaluator(store, groupMembers{group: {host}}, noMaintenance{}), statuspages.Addresses{})
+	windows := maintenance.NewService(maintenance.NewSQLStore(d), nil, nil, nil, nil)
+	svc := statuspages.NewService(store, statuspages.NewEvaluator(store, groupMembers{group: {host}}, noMaintenance{}), statuspages.Addresses{},
+		statuspages.WithAnnouncements(app.NewStatusAnnouncements(windows)))
 	scoped := db.WithOrgScope(ctx, org)
 	page, err := svc.CreatePage(scoped, org, statuspages.PageInput{Name: "Public Name", Slug: "leakcheck"})
 	if err != nil {
@@ -81,11 +85,22 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 	if _, err := statuspages.NewRollup(store, svc.Evaluator(), nil, nil, nil).Round(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// A public window (plan 5A-3) whose internal name, note and target
+	// host are distinctive: only its public words may show.
+	starts, ends := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	win, err := windows.Create(scoped, org, uuid.Must(uuid.NewV7()), maintenance.Input{
+		Name: "win-zq7leak-name", Note: "note-zq7leak", TargetKind: maintenance.TargetHost, TargetID: &host, StartsAt: &starts, EndsAt: &ends,
+		Visibility: maintenance.VisibilityPublic, PublicTitle: "Public Maintenance Title", PublicText: "Public maintenance text", PageIDs: []uuid.UUID{page.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	h := statusweb.New(statusweb.Deps{Pages: svc, Domain: "status.example.com"})
 	secrets := []string{
 		"zq7leak", "10.66.77.88", "42.4242", "chk-", "/zq7leak", "metric-", "label-", "tagkey", "tagval", "grp-", "srv-",
 		org.String(), zone.String(), host.String(), group.String(), page.ID.String(), sec.ID.String(),
+		"win-", "note-", win.ID.String(),
 	}
 	for _, c := range comps {
 		secrets = append(secrets, c.ID.String())
@@ -100,7 +115,7 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 				t.Fatalf("%s = %d", target, rec.Code)
 			}
 			body := rec.Body.String()
-			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check"} {
+			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public maintenance text"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s lacks %q", target, want)
 				}

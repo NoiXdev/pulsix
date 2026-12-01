@@ -1,6 +1,7 @@
 package statuspages_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -210,5 +211,55 @@ func TestSQLRollupSkipsAStepAnotherManagerWrote(t *testing.T) {
 	add(t0.Add(60*time.Second), t0.Add(90*time.Second), 30) // the next step, from where A left off
 	if got := total(); got != 90 {
 		t.Fatalf("counted %d s, want 60 + 30", got)
+	}
+}
+
+// announcer is a fixed Announcements port that records what it was asked.
+type announcer struct {
+	list       []statuspages.PublicMaintenance
+	err        error
+	org, page  uuid.UUID
+	calledWith int
+}
+
+func (a *announcer) Announcements(_ context.Context, org, page uuid.UUID) ([]statuspages.PublicMaintenance, error) {
+	a.org, a.page = org, page
+	a.calledWith++
+	return a.list, a.err
+}
+
+// TestPublicPageMaintenance (plan 5A-3 R9): the page carries the
+// announcements of its own page and organization, in order, with start
+// and end in the page's time zone; a failing port fails the page rather
+// than hiding announced work; without a port there are none.
+func TestPublicPageMaintenance(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "public-maint")
+	p := w.page(t, "maint-status")
+	w.publish(t, p, true) // Europe/Berlin
+	start := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC)
+	a := &announcer{list: []statuspages.PublicMaintenance{
+		{Title: "Running", Text: "a\nb", Start: start.Add(-time.Hour), End: start, Active: true},
+		{Title: "Weekly", Start: start, End: start.Add(2 * time.Hour)},
+	}}
+	svc := statuspages.NewService(w.store, statuspages.NewEvaluator(w.store, w.groups, noMaintenance{}), statuspages.Addresses{}, statuspages.WithAnnouncements(a))
+	pp, err := svc.PublicPage(bg, "maint-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.org != w.org || a.page != p.ID {
+		t.Fatalf("asked for org %s page %s", a.org, a.page)
+	}
+	if len(pp.Maintenance) != 2 || pp.Maintenance[0].Title != "Running" || !pp.Maintenance[0].Active || pp.Maintenance[0].Text != "a\nb" || pp.Maintenance[1].Title != "Weekly" {
+		t.Fatalf("maintenance = %+v", pp.Maintenance)
+	}
+	if got := pp.Maintenance[1].Start; got.Location().String() != "Europe/Berlin" || got.Hour() != 2 || !got.Equal(start) {
+		t.Fatalf("start = %v, want 02:00 in Berlin", got)
+	}
+	a.err = errors.New("db down")
+	if _, err := svc.PublicPage(bg, "maint-status"); err == nil || errors.Is(err, statuspages.ErrNotFound) {
+		t.Fatalf("a failing port = %v, want a fault", err)
+	}
+	if pp, err := w.svc.PublicPage(bg, "maint-status"); err != nil || len(pp.Maintenance) != 0 {
+		t.Fatalf("without a port = %+v, %v", pp.Maintenance, err)
 	}
 }

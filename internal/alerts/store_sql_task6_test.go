@@ -114,7 +114,7 @@ func oneOffWindow(t *testing.T, d *db.DB, org uuid.UUID, host, group *uuid.UUID,
 		ID: uuid.Must(uuid.NewV7()), OrgID: org, Name: "w-" + kind + "-" + uuid.Must(uuid.NewV7()).String(), TargetKind: kind,
 		HostID: db.NullUUID(host), GroupID: db.NullUUID(group),
 		StartsAt: pgtype.Timestamptz{Time: starts, Valid: true}, EndsAt: pgtype.Timestamptz{Time: ends, Valid: true},
-		Note: "", Reason: string(reason),
+		Note: "", Reason: string(reason), Visibility: "internal",
 	})
 	if err != nil {
 		t.Fatalf("create %s window: %v", kind, err)
@@ -857,7 +857,7 @@ func recurringWindow(t *testing.T, d *db.DB, org uuid.UUID, host *uuid.UUID, rea
 	secs := int32(duration / time.Second) //nolint:gosec // test fixture, small durations only
 	id, err := gen.New(d.Pool()).CreateMaintenanceWindow(context.Background(), gen.CreateMaintenanceWindowParams{
 		ID: uuid.Must(uuid.NewV7()), OrgID: org, Name: "rw-" + kind + "-" + uuid.Must(uuid.NewV7()).String(), TargetKind: kind,
-		HostID: db.NullUUID(host), Cron: &cron, DurationSeconds: &secs, Timezone: &timezone, Note: "", Reason: string(reason),
+		HostID: db.NullUUID(host), Cron: &cron, DurationSeconds: &secs, Timezone: &timezone, Note: "", Reason: string(reason), Visibility: "internal",
 	})
 	if err != nil {
 		t.Fatalf("create recurring %s window: %v", kind, err)

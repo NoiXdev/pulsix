@@ -700,12 +700,19 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	})
 	rolloutOnMain, rolloutSeparate := rolloutHandlers(cfg.RolloutListen, rolloutWeb)
 
-	// Status pages (plans 5A-1, 5A-2): the service, and its public pages
-	// on their own listener when PULSIX_STATUS_LISTEN is set, else on the
-	// main one. The web interface's, the rollout links' and the status
-	// base URL's hosts are never taken for a page's own host.
+	// Maintenance windows (spec §6): group windows resolve through the same
+	// scope resolver runs use; the schedules' maintenance guard asks them.
+	maintenanceSvc := maintenance.NewService(maintenance.NewSQLStore(appDB), NewGroupHosts(resolver), time.Now, rand.Reader, slog.Default())
+	schedulesSvc.SetMaintenance(maintenanceSvc)
+
+	// Status pages (plans 5A-1, 5A-2, 5A-3): the service with the
+	// maintenance windows it announces, and its public pages on their own
+	// listener when PULSIX_STATUS_LISTEN is set, else on the main one. The
+	// web interface's, the rollout links' and the status base URL's hosts
+	// are never taken for a page's own host.
 	statusSvc := NewStatusPages(appDB, checksSvc, ac.AlertsStore,
-		statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain})
+		statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain},
+		statuspages.WithAnnouncements(NewStatusAnnouncements(maintenanceSvc)))
 	statusWeb := statusweb.New(statusweb.Deps{
 		Pages: statusSvc, Domain: cfg.StatusDomain,
 		NotStatusHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()},
@@ -728,11 +735,6 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Channels: notifyStore, Deliveries: notifyStore, Rules: notifyStore, Digests: notifyStore, Box: box, Mail: mailer, Sender: notifySender, Presets: notifyPresets,
 		PublicURL: cfg.PublicURL, Now: time.Now, Rand: rand.Reader, Log: slog.Default(),
 	})
-
-	// Maintenance windows (spec §6): group windows resolve through the same
-	// scope resolver runs use; the schedules' maintenance guard asks them.
-	maintenanceSvc := maintenance.NewService(maintenance.NewSQLStore(appDB), NewGroupHosts(resolver), time.Now, rand.Reader, slog.Default())
-	schedulesSvc.SetMaintenance(maintenanceSvc)
 
 	// alertroutes.Service (v0.4b Task 10): built here, ahead of api.New, on
 	// the same *alertroutes.Store the follower below drives directly
