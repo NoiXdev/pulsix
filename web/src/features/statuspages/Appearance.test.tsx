@@ -98,6 +98,36 @@ describe('Status page appearance (plan 5C-1)', () => {
     await waitFor(() => expect(removed).toBe(true));
   });
 
+  it('keeps unsaved general edits across a logo upload and an appearance save (fix round 1, finding 2)', async () => {
+    const user = userEvent.setup();
+    let current = page();
+    const answer = () => ({ page: current, address: { available: true, mode: 'path' }, label_defaults: defaults });
+    mockApi(
+      api('operator', page(), {
+        'GET /api/v1/orgs/acme/status-pages/p1': () => answer(),
+        'GET /api/v1/orgs/acme/status-pages/p1/logo': { data: 'iVBORw0KGgo=', width: 1, height: 1, sha256: 'b'.repeat(64) },
+        'PUT /api/v1/orgs/acme/status-pages/p1/logo': () => ((current = page({ logo_hash: 'b'.repeat(64), updated_at: '2026-12-01T11:00:00Z' })), answer()),
+        'PUT /api/v1/orgs/acme/status-pages/p1/appearance': () => (
+          (current = { ...current, accent_color: '#ffd400', updated_at: '2026-12-01T12:00:00Z' }), answer()
+        ),
+      }),
+    );
+    renderRoutes(routes, '/o/acme/status-pages/p1');
+    const name = await screen.findByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Renamed but unsaved');
+
+    await user.upload(screen.getByLabelText('Upload logo'), new File([new Uint8Array([0x89, 0x50])], 'l.png', { type: 'image/png' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Replace logo' })).toBeInTheDocument());
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed but unsaved');
+
+    await user.type(screen.getByLabelText('Accent colour'), '#ffd400');
+    await user.click(screen.getByRole('button', { name: 'Save appearance' }));
+    await waitFor(() => expect(screen.getByLabelText('Accent colour')).toHaveValue('#ffd400'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save appearance' })).toBeEnabled());
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed but unsaved');
+  });
+
   it('is read-only for a viewer', async () => {
     mockApi(api('viewer'));
     renderRoutes(routes, '/o/acme/status-pages/p1');

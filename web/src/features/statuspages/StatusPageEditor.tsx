@@ -57,9 +57,17 @@ export function StatusPageEditor() {
         </div>
       </div>
       <Section id="general" title={s.editor.general}>
-        {/* Keyed on the saved version, so a save (or another editor's)
-            resets the form to what the server holds. */}
-        <GeneralForm key={p.updated_at} org={org} page={p} address={page.data.address} canWrite={canWrite} />
+        {/* Keyed on the saved values it edits, so a save (or another
+            editor's) resets the form to what the server holds, while a
+            logo upload or an appearance save, which stamp updated_at
+            too, leave unsaved edits alone (5C-1 fix round 1, finding 2). */}
+        <GeneralForm
+          key={JSON.stringify([p.slug, p.name, p.description, p.published, p.language, p.timezone])}
+          org={org}
+          page={p}
+          address={page.data.address}
+          canWrite={canWrite}
+        />
       </Section>
       <Section id="appearance" title={s.appearance.title}>
         {/* Keyed on the saved appearance (not updated_at), so a logo
