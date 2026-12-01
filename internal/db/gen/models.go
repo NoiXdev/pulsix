@@ -1372,6 +1372,18 @@ type StatusComponent struct {
 	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
+type StatusComponentDay struct {
+	OrgID              uuid.UUID   `json:"org_id"`
+	ComponentID        uuid.UUID   `json:"component_id"`
+	Day                pgtype.Date `json:"day"`
+	OkSeconds          int32       `json:"ok_seconds"`
+	WarnSeconds        int32       `json:"warn_seconds"`
+	CritSeconds        int32       `json:"crit_seconds"`
+	NodataSeconds      int32       `json:"nodata_seconds"`
+	MaintenanceSeconds int32       `json:"maintenance_seconds"`
+	LastAt             time.Time   `json:"last_at"`
+}
+
 type StatusPage struct {
 	ID          uuid.UUID `json:"id"`
 	OrgID       uuid.UUID `json:"org_id"`
