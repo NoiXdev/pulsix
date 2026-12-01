@@ -22,6 +22,10 @@ const (
 	// DomainFailSpan, give a verified domain up.
 	DomainFailLimit = 3
 	DomainFailSpan  = 24 * time.Hour
+	// DomainLapseRouting is how long a domain given up keeps the web
+	// interface away from its host (status routes or the one 404 only);
+	// after it the host is any host again (fix round 2, N1).
+	DomainLapseRouting = 30 * 24 * time.Hour
 	// DomainErrorRecheck is how soon a claim whose last lookup failed (the
 	// resolver, not the record) is checked again, so domains come back
 	// soon after a resolver outage (fix round 1, M5).

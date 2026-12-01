@@ -179,7 +179,7 @@ SELECT domain,
        COALESCE((array_agg(page_id) FILTER (WHERE verified_at IS NOT NULL))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS serving_page
 FROM status_page_domains
 GROUP BY domain
-HAVING bool_or(verified_at IS NOT NULL OR unverified_at IS NOT NULL)
+HAVING bool_or(verified_at IS NOT NULL OR unverified_at > $1)
 `
 
 type ListStatusPageDomainClaimsRow struct {
@@ -187,12 +187,13 @@ type ListStatusPageDomainClaimsRow struct {
 	ServingPage uuid.UUID `json:"serving_page"`
 }
 
-// Every domain whose control was proven once (verified now, or verified
-// before and given up), with the page serving it, if any (plan R10; fix
-// round 1, C1 and I1). A claim never verified routes nothing, so it is
+// Every domain whose control was proven (verified now, or verified before
+// and given up after lapsed_after), with the page serving it, if any
+// (plan R10; fix round 1, C1 and I1; fix round 2, N1). A claim never
+// verified, or given up before lapsed_after, routes nothing, so it is
 // left out.
-func (q *Queries) ListStatusPageDomainClaims(ctx context.Context) ([]ListStatusPageDomainClaimsRow, error) {
-	rows, err := q.db.Query(ctx, listStatusPageDomainClaims)
+func (q *Queries) ListStatusPageDomainClaims(ctx context.Context, lapsedAfter pgtype.Timestamptz) ([]ListStatusPageDomainClaimsRow, error) {
+	rows, err := q.db.Query(ctx, listStatusPageDomainClaims, lapsedAfter)
 	if err != nil {
 		return nil, err
 	}

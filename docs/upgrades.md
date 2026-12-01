@@ -1895,7 +1895,8 @@ verified changes no routing anywhere. **Behaviour change:** with `PULSIX_STATUS_
 main listener now answers the status pages' 404, instead of the web interface or the API, for
 every `<label>.<status domain>` whose label could be a slug (every label of 3 to 40 letters,
 digits and hyphens except `www`, `api`, `status`, `admin`, `app` and `mail`), whether or not such
-a page exists, and for every custom domain that is or was verified. An operator who reaches the
+a page exists, and for every custom domain that is verified or was given up within the last 30
+days. An operator who reaches the
 web interface or the agents under the status domain (say `manager.<status domain>`) must move
 that name out of the status domain, or add it as `PULSIX_PUBLIC_URL`, `PULSIX_ROLLOUT_PUBLIC_URL`
 or `PULSIX_STATUS_PUBLIC_URL`, whose hosts are never page hosts. **Skew:** an older manager never

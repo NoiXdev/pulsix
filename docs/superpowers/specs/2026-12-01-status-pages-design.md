@@ -391,8 +391,8 @@ Every choice below is the controller's call. Built as three plans in this order:
   point at the operator's status address (shown from `PULSIX_STATUS_PUBLIC_URL`).
 - The custom domain never reaches the main listener's SPA or API: on the main listener
   (fallback mode) only the status routes answer for it, everything else is 404. (Plan
-  5C-2 R12 and fix round 1, R17: only a domain verified now or before changes routing, a
-  claim never verified changes nothing; with `PULSIX_STATUS_LISTEN` set, the main listener
+  5C-2 R12 and fix round 1, R17: only a domain verified now, or given up within the last 30
+  days (fix round 2, R24), changes routing, a claim never verified changes nothing; with `PULSIX_STATUS_LISTEN` set, the main listener
   answers every page host the one 404.)
 - Changing or removing the domain stops serving it at once (cache included).
 

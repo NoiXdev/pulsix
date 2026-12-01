@@ -85,10 +85,10 @@ type Store interface {
 	// domain or page and for an unpublished page.
 	PublishedPageByDomain(ctx context.Context, domain string, pageID uuid.UUID) (Page, error)
 	PublishedLogoByDomain(ctx context.Context, domain string, pageID uuid.UUID) ([]byte, error)
-	// DomainClaims answers every custom domain whose control was proven
-	// once, with the page serving it or uuid.Nil while none does (plan
-	// 5C-2 R10; fix round 1, C1).
-	DomainClaims(ctx context.Context) (map[string]uuid.UUID, error)
+	// DomainClaims answers every custom domain verified now or given up
+	// after lapsedAfter, with the page serving it or uuid.Nil while none
+	// does (plan 5C-2 R10; fix round 1, C1; fix round 2, N1).
+	DomainClaims(ctx context.Context, lapsedAfter time.Time) (map[string]uuid.UUID, error)
 }
 
 // Service manages status pages.

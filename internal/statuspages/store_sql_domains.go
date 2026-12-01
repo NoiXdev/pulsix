@@ -79,11 +79,11 @@ func (s *SQLStore) DueDomains(ctx context.Context, due, dueError time.Time, limi
 	return out, nil
 }
 
-// DomainClaims answers every domain whose control was proven once, with
-// the page serving it or uuid.Nil while none does (plan R10; fix round 1,
-// C1). It runs unscoped.
-func (s *SQLStore) DomainClaims(ctx context.Context) (map[string]uuid.UUID, error) {
-	rows, err := s.q.ListStatusPageDomainClaims(ctx)
+// DomainClaims answers every domain verified now or given up after
+// lapsedAfter, with the page serving it or uuid.Nil while none does (plan
+// R10; fix round 1, C1; fix round 2, N1). It runs unscoped.
+func (s *SQLStore) DomainClaims(ctx context.Context, lapsedAfter time.Time) (map[string]uuid.UUID, error) {
+	rows, err := s.q.ListStatusPageDomainClaims(ctx, pgtype.Timestamptz{Time: lapsedAfter, Valid: true})
 	if err != nil {
 		return nil, fmt.Errorf("list status page domain claims: %w", err)
 	}
