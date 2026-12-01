@@ -36,10 +36,15 @@ ORDER BY checked_at NULLS FIRST, page_id
 LIMIT sqlc.arg(max_rows);
 
 -- name: ListStatusPageDomainClaims :many
--- Every claimed domain of the installation and whether a page serves it
--- (plan R10).
-SELECT domain, bool_or(verified_at IS NOT NULL)::boolean AS verified
-FROM status_page_domains GROUP BY domain;
+-- Every domain whose control was proven once (verified now, or verified
+-- before and given up), with the page serving it, if any (plan R10; fix
+-- round 1, C1 and I1). A claim never verified routes nothing, so it is
+-- left out.
+SELECT domain,
+       COALESCE((array_agg(page_id) FILTER (WHERE verified_at IS NOT NULL))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS serving_page
+FROM status_page_domains
+GROUP BY domain
+HAVING bool_or(verified_at IS NOT NULL OR unverified_at IS NOT NULL);
 
 -- name: GetPublishedStatusPageByDomain :one
 -- The public page a verified domain serves, across organizations: the

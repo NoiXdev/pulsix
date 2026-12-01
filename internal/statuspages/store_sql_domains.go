@@ -79,16 +79,17 @@ func (s *SQLStore) DueDomains(ctx context.Context, due time.Time, limit int) ([]
 	return out, nil
 }
 
-// DomainClaims answers every claimed domain of the installation and
-// whether a page serves it (plan R10). It runs unscoped.
-func (s *SQLStore) DomainClaims(ctx context.Context) (map[string]bool, error) {
+// DomainClaims answers every domain whose control was proven once, with
+// the page serving it or uuid.Nil while none does (plan R10; fix round 1,
+// C1). It runs unscoped.
+func (s *SQLStore) DomainClaims(ctx context.Context) (map[string]uuid.UUID, error) {
 	rows, err := s.q.ListStatusPageDomainClaims(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list status page domain claims: %w", err)
 	}
-	out := make(map[string]bool, len(rows))
+	out := make(map[string]uuid.UUID, len(rows))
 	for _, r := range rows {
-		out[r.Domain] = r.Verified
+		out[r.Domain] = r.ServingPage
 	}
 	return out, nil
 }

@@ -10,14 +10,27 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
 
-// fakeDomains serves custom domains from a map: claims (domain → served)
+// Claim states of the fake: a served domain, a claim never verified, and
+// a domain verified once and given up.
+const (
+	served  = "served"
+	pending = "pending"
+	lapsed  = "lapsed"
+)
+
+// pageOf is the fake id of the page claiming domain.
+func pageOf(domain string) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceDNS, []byte(domain)) }
+
+// fakeDomains serves custom domains from a map: claims (domain → state)
 // and the page and logo behind each served domain.
 type fakeDomains struct {
 	mu        sync.Mutex
-	claims    map[string]bool
+	claims    map[string]string
 	pages     map[string]statuspages.PublicPage
 	logos     map[string][]byte
 	loads     int
@@ -25,16 +38,21 @@ type fakeDomains struct {
 	fail      error
 }
 
-func (f *fakeDomains) PublicDomains(context.Context) (map[string]bool, error) {
+func (f *fakeDomains) PublicDomains(context.Context) (map[string]uuid.UUID, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.loads++
 	if f.fail != nil {
 		return nil, f.fail
 	}
-	out := make(map[string]bool, len(f.claims))
-	for d, v := range f.claims {
-		out[d] = v
+	out := make(map[string]uuid.UUID, len(f.claims))
+	for d, st := range f.claims {
+		switch st {
+		case served:
+			out[d] = pageOf(d)
+		case lapsed:
+			out[d] = uuid.Nil
+		}
 	}
 	return out, nil
 }
@@ -44,7 +62,7 @@ func (f *fakeDomains) PublicPageByDomain(_ context.Context, domain string) (stat
 	defer f.mu.Unlock()
 	f.pageReads[domain]++
 	p, ok := f.pages[domain]
-	if !ok || !f.claims[domain] {
+	if !ok || f.claims[domain] != served {
 		return statuspages.PublicPage{}, statuspages.ErrNotFound
 	}
 	return p, nil
@@ -54,7 +72,7 @@ func (f *fakeDomains) PublicLogoByDomain(_ context.Context, domain string) ([]by
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l, ok := f.logos[domain]
-	if !ok || !f.claims[domain] {
+	if !ok || f.claims[domain] != served {
 		return nil, statuspages.ErrNotFound
 	}
 	return l, nil
@@ -71,12 +89,13 @@ const (
 	pendingHost  = "status.pending.example"
 	unpubHost    = "status.unpub.example"
 	goneHost     = "status.gone.example"
+	lapsedHost   = "status.lapsed.example"
 )
 
 func domainWorld(t *testing.T) (*world, *fakeDomains) {
 	t.Helper()
 	fd := &fakeDomains{
-		claims:    map[string]bool{verifiedHost: true, pendingHost: false, unpubHost: true},
+		claims:    map[string]string{verifiedHost: served, pendingHost: pending, unpubHost: served, lapsedHost: lapsed},
 		pages:     map[string]statuspages.PublicPage{verifiedHost: {Name: "Verified Co", Language: "en", LogoHash: strings.Repeat("ab", 32)}},
 		logos:     map[string][]byte{verifiedHost: []byte("\x89PNG verified")},
 		pageReads: map[string]int{},
@@ -98,7 +117,7 @@ func TestCustomDomainRoutingMatrix(t *testing.T) {
 		code int
 		has  string
 	}
-	for _, host := range []string{verifiedHost, pendingHost, unpubHost, goneHost} {
+	for _, host := range []string{verifiedHost, pendingHost, unpubHost, goneHost, lapsedHost} {
 		for path, exp := range map[string]want{
 			"/":                    {404, ""},
 			"/logo":                {404, ""},
@@ -139,7 +158,10 @@ func TestCustomDomainRoutingMatrix(t *testing.T) {
 		}
 	}
 	for host, want := range map[string]bool{
-		verifiedHost: true, pendingHost: true, unpubHost: true, goneHost: false,
+		// A claim never verified changes no routing (fix round 1, C1); a
+		// domain verified before and given up keeps the web interface
+		// away.
+		verifiedHost: true, pendingHost: false, unpubHost: true, goneHost: false, lapsedHost: true,
 		"STATUS.Verified.Example.:443": true, "pulsix.example.com": false, "unknown.example": false,
 	} {
 		if got := w.h.StatusHost(context.Background(), host); got != want {
@@ -155,7 +177,7 @@ func TestCustomDomainNeverTheInstallationsOwn(t *testing.T) {
 	w, fd := domainWorld(t)
 	fd.set(func(f *fakeDomains) {
 		for _, d := range []string{"pulsix.example.com", "status.example.com", "www.status.example.com"} {
-			f.claims[d] = true
+			f.claims[d] = served
 			f.pages[d] = statuspages.PublicPage{Name: "Hijack"}
 		}
 	})
@@ -174,7 +196,7 @@ func TestCustomDomainNeverTheInstallationsOwn(t *testing.T) {
 func TestNormalHostRefusesNonASCII(t *testing.T) {
 	w, fd := domainWorld(t)
 	fd.set(func(f *fakeDomains) {
-		f.claims["status.kunde.example"] = true
+		f.claims["status.kunde.example"] = served
 		f.pages["status.kunde.example"] = statuspages.PublicPage{Name: "Kunde"}
 	})
 	if rec := w.get("http://status.kunde.example/"); rec.Code != http.StatusOK {
@@ -238,10 +260,10 @@ func TestDomainChangeStopsServingAtOnce(t *testing.T) {
 				case "removed":
 					delete(f.claims, verifiedHost)
 				case "unverified":
-					f.claims[verifiedHost] = false
+					f.claims[verifiedHost] = lapsed
 				case "changed":
 					delete(f.claims, verifiedHost)
-					f.claims["status.new.example"] = false
+					f.claims["status.new.example"] = pending
 				}
 			})
 			// Another manager's change: served from the index until it is
@@ -270,7 +292,7 @@ func TestDomainChangeStopsServingAtOnce(t *testing.T) {
 func TestDomainIndexRefreshes(t *testing.T) {
 	w, fd := domainWorld(t)
 	_ = w.get("http://" + verifiedHost + "/")
-	fd.set(func(f *fakeDomains) { f.claims[verifiedHost] = false })
+	fd.set(func(f *fakeDomains) { f.claims[verifiedHost] = lapsed })
 	w.now = w.now.Add(DomainRefresh - time.Second)
 	if rec := w.get("http://" + verifiedHost + "/"); rec.Code != 200 {
 		t.Fatalf("before the refresh: %d", rec.Code)
@@ -281,7 +303,7 @@ func TestDomainIndexRefreshes(t *testing.T) {
 	}
 	// Verified again: read afresh, not from the dropped entry.
 	fd.set(func(f *fakeDomains) {
-		f.claims[verifiedHost] = true
+		f.claims[verifiedHost] = served
 		f.pages[verifiedHost] = statuspages.PublicPage{Name: "Verified Again", Language: "en"}
 	})
 	w.h.DomainsChanged()
@@ -327,7 +349,7 @@ func TestRefusingAnswersTheOne404(t *testing.T) {
 			t.Errorf("%s = %d", target, rec.Code)
 		}
 	}
-	for host, want := range map[string]bool{verifiedHost: true, pendingHost: true, "acme.status.example.com": true, "pulsix.example.com": false, goneHost: false} {
+	for host, want := range map[string]bool{verifiedHost: true, pendingHost: false, lapsedHost: true, "acme.status.example.com": true, "pulsix.example.com": false, goneHost: false} {
 		if got := rf.StatusHost(context.Background(), host); got != want {
 			t.Errorf("StatusHost(%q) = %v", host, got)
 		}

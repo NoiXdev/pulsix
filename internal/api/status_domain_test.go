@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -59,8 +60,9 @@ func TestStatusPageDomainAPI(t *testing.T) {
 	if got.Domain.State != "pending" || got.Domain.LastResult != "not_found" || got.Domain.Failures != 1 {
 		t.Fatalf("verify without a record = %+v", got.Domain)
 	}
-	if resp, _ := getHost(t, f.s, "status.dom.example", "/"); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("an unverified domain served: %d", resp.StatusCode)
+	// A claim never verified changes nothing (fix round 1, C1).
+	if _, body := getHost(t, f.s, "status.dom.example", "/"); strings.Contains(body, "Powered by Pulsix") {
+		t.Fatal("an unverified domain served")
 	}
 	f.s.StatusTXT.Set("_pulsix-status.status.dom.example", token)
 	statusCall(t, f.operatorC, http.MethodPost, pageURL+"/domain/verify", nil, http.StatusOK, &got)
@@ -129,12 +131,13 @@ func claim(t *testing.T, s *apitest.Server, ctx context.Context, org, page uuid.
 	}
 }
 
-// TestCustomDomainRoutingMatrix (plan 5C-2 R9, R12, R13) on the main
-// listener, with and without the status pages' own listener: a verified
-// domain serves its own page and nothing of the web interface or the API;
-// an unverified claim or an unpublished page answers the one 404 for
-// everything; another organization's claim on the same domain changes
-// nothing; a domain nobody claims is any other host.
+// TestCustomDomainRoutingMatrix (plan 5C-2 R9, R12, R13; fix round 1, C1)
+// on the main listener, with and without the status pages' own listener:
+// a verified domain serves its own page and nothing of the web interface
+// or the API; a verified domain of an unpublished page answers the one
+// 404 for everything; a claim never verified changes nothing (tested in
+// TestPendingClaimChangesNoRouting); another organization's claim on the
+// same domain changes nothing; a domain nobody claims is any other host.
 func TestCustomDomainRoutingMatrix(t *testing.T) {
 	for _, ownListener := range []bool{false, true} {
 		var opts []apitest.Option
@@ -146,9 +149,8 @@ func TestCustomDomainRoutingMatrix(t *testing.T) {
 		if ownListener {
 			sfx = "-b"
 		}
-		verified, pending, unpub := "verified"+sfx+".example", "pending"+sfx+".example", "unpub"+sfx+".example"
+		verified, unpub := "verified"+sfx+".example", "unpub"+sfx+".example"
 		domainPage(t, s, "dom-verified"+sfx, "Verified Services", verified, true, true)
-		domainPage(t, s, "dom-pending"+sfx, "Pending Services", pending, true, false)
 		domainPage(t, s, "dom-unpub"+sfx, "Unpublished Services", unpub, false, true)
 		// Another organization claims the verified domain too: its claim
 		// stays pending, its page never shows there.
@@ -159,7 +161,7 @@ func TestCustomDomainRoutingMatrix(t *testing.T) {
 			code int
 			has  string
 		}
-		for _, host := range []string{verified, pending, unpub} {
+		for _, host := range []string{verified, unpub} {
 			for _, path := range []string{"/", "/logo", "/summary.json", "/app/hosts", "/api/v1/auth/me", "/healthz", "/install.sh"} {
 				want := cell{http.StatusNotFound, ""}
 				if host == verified && !ownListener {
@@ -211,5 +213,47 @@ func TestCustomDomainOnTheStatusListener(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s = %d, want %d", path, rec.Code, want)
 		}
+	}
+}
+
+// TestPendingClaimChangesNoRouting (fix round 1, C1): a member who claims
+// a name the installation is reached by (an internal alias, say) without
+// proving it in DNS changes nothing: the web interface, the API, the
+// health check and the agents' install script answer that host exactly as
+// they answer a host nobody claimed, with or without the status pages'
+// own listener. The installation's own names are refused outright.
+func TestPendingClaimChangesNoRouting(t *testing.T) {
+	for _, ownListener := range []bool{false, true} {
+		var opts []apitest.Option
+		sfx := "-a"
+		if ownListener {
+			opts, sfx = append(opts, apitest.WithStatusOnItsOwnListener()), "-b"
+		}
+		s := apitest.New(t, opts...)
+		alias := "pulsix" + sfx + ".corp.example"
+		domainPage(t, s, "dom-squat"+sfx, "Squatter Services", alias, true, false)
+		for _, path := range []string{"/", "/api/v1/auth/me", "/healthz", "/install.sh", "/status/dom-squat" + sfx} {
+			got, gotBody := getHost(t, s, alias, path)
+			want, wantBody := getHost(t, s, "unclaimed"+sfx+".corp.example", path)
+			// Some answers echo the host they were asked under.
+			gotBody = strings.ReplaceAll(gotBody, alias, "HOST")
+			wantBody = strings.ReplaceAll(wantBody, "unclaimed"+sfx+".corp.example", "HOST")
+			if got.StatusCode != want.StatusCode || gotBody != wantBody {
+				t.Errorf("own listener %v: %s on a pending claim = %d %q, on an unclaimed host %d %q", ownListener, path, got.StatusCode, gotBody, want.StatusCode, wantBody)
+			}
+		}
+		if resp, _ := getHost(t, s, alias, "/healthz"); resp.StatusCode != http.StatusOK {
+			t.Errorf("own listener %v: healthz on the alias = %d", ownListener, resp.StatusCode)
+		}
+	}
+	f := newChecksFixture(t, "sp-dom-own")
+	var page statusPageOut
+	statusCall(t, f.operatorC, http.MethodPost, f.statusPagesURL(), map[string]any{"name": "Own", "slug": "sp-dom-own"}, http.StatusCreated, &page)
+	pub, err := url.Parse(f.s.HTTP.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, own := range []string{pub.Hostname(), "pulsix.localhost", "127.0.0.1", "[::1]"} {
+		statusCall(t, f.operatorC, http.MethodPut, f.statusPagesURL()+"/"+page.Page.ID+"/domain", map[string]any{"domain": own}, http.StatusUnprocessableEntity, nil)
 	}
 }

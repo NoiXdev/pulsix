@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/publicweb"
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
@@ -21,7 +23,7 @@ import (
 type DomainPages interface {
 	PublicPageByDomain(ctx context.Context, domain string) (statuspages.PublicPage, error)
 	PublicLogoByDomain(ctx context.Context, domain string) ([]byte, error)
-	PublicDomains(ctx context.Context) (map[string]bool, error)
+	PublicDomains(ctx context.Context) (map[string]uuid.UUID, error)
 }
 
 const (
@@ -32,10 +34,11 @@ const (
 	domainLoadTimeout = 2 * time.Second
 )
 
-// domainSnap is one read of the claims: domain → served.
+// domainSnap is one read of the proven domains: domain → the page serving
+// it, uuid.Nil while none does (fix round 1, C1).
 type domainSnap struct {
 	at     time.Time
-	claims map[string]bool
+	claims map[string]uuid.UUID
 	// stale marks a snapshot a local change invalidated: the next request
 	// waits for a fresh read instead of using it.
 	stale bool
@@ -45,10 +48,10 @@ type domainSnap struct {
 // time refreshes an old snapshot while the others use it, and every
 // request waits for the first read and for the read after a local change.
 type domainIndex struct {
-	load      func(ctx context.Context) (map[string]bool, error)
+	load      func(ctx context.Context) (map[string]uuid.UUID, error)
 	now       func() time.Time
 	log       *slog.Logger
-	refreshed func(claims map[string]bool)
+	refreshed func(claims map[string]uuid.UUID)
 	mu        sync.Mutex
 	cur       atomic.Pointer[domainSnap]
 }
@@ -77,10 +80,13 @@ func (x *domainIndex) snapshot(ctx context.Context) *domainSnap {
 		// Keep the last claims and retry after DomainRefresh; after a
 		// local change nothing is served until a read succeeds, though
 		// the claims still keep the web interface away (plan R12).
-		claims = map[string]bool{}
+		claims = map[string]uuid.UUID{}
 		if s != nil {
-			for d, served := range s.claims {
-				claims[d] = served && !s.stale
+			for d, page := range s.claims {
+				if s.stale {
+					page = uuid.Nil
+				}
+				claims[d] = page
 			}
 		}
 	}
@@ -106,11 +112,12 @@ func (x *domainIndex) invalidate() {
 	}
 }
 
-// customDomain answers the custom domain host names, whether it is
-// claimed and whether a page serves it. The installation's own hosts and
-// everything at or under the status domain are never a custom domain
-// (plan R9).
-func (h *Handler) customDomain(ctx context.Context, host string) (name string, claimed, served bool) {
+// customDomain answers the custom domain host names, whether its control
+// was proven (verified now or before: only such a domain changes routing,
+// fix round 1, C1) and whether a page serves it. The installation's own
+// hosts and everything at or under the status domain are never a custom
+// domain (plan R9).
+func (h *Handler) customDomain(ctx context.Context, host string) (name string, proven, served bool) {
 	if h.domains == nil {
 		return "", false, false
 	}
@@ -121,8 +128,8 @@ func (h *Handler) customDomain(ctx context.Context, host string) (name string, c
 	if d := h.deps.Domain; d != "" && (name == d || strings.HasSuffix(name, "."+d)) {
 		return "", false, false
 	}
-	served, claimed = h.domains.snapshot(ctx).claims[name]
-	return name, claimed, served
+	page, proven := h.domains.snapshot(ctx).claims[name]
+	return name, proven, page != uuid.Nil
 }
 
 // DomainsChanged drops the domain index and every page kept by a domain,

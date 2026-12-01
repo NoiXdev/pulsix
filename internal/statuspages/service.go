@@ -84,9 +84,10 @@ type Store interface {
 	// ErrNotFound for any other domain or an unpublished page.
 	PublishedPageByDomain(ctx context.Context, domain string) (Page, error)
 	PublishedLogoByDomain(ctx context.Context, domain string) ([]byte, error)
-	// DomainClaims answers every claimed custom domain of the
-	// installation and whether a page serves it (plan 5C-2 R10).
-	DomainClaims(ctx context.Context) (map[string]bool, error)
+	// DomainClaims answers every custom domain whose control was proven
+	// once, with the page serving it or uuid.Nil while none does (plan
+	// 5C-2 R10; fix round 1, C1).
+	DomainClaims(ctx context.Context) (map[string]uuid.UUID, error)
 }
 
 // Service manages status pages.

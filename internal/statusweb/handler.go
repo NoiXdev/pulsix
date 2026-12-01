@@ -28,6 +28,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/publicweb"
 	"github.com/noixdev/pulsix/internal/statuspages"
@@ -119,10 +121,10 @@ func New(deps Deps) *Handler {
 		h.log = slog.Default()
 	}
 	if deps.Domains != nil {
-		h.domains = &domainIndex{load: deps.Domains.PublicDomains, now: deps.Clock, log: h.log, refreshed: func(claims map[string]bool) {
+		h.domains = &domainIndex{load: deps.Domains.PublicDomains, now: deps.Clock, log: h.log, refreshed: func(claims map[string]uuid.UUID) {
 			// A domain no longer served leaves the cache with the index
 			// (plan 5C-2 R10).
-			h.cache.dropWhere(func(key string) bool { return isDomainKey(key) && !claims[key] })
+			h.cache.dropWhere(func(key string) bool { return isDomainKey(key) && claims[key] == uuid.Nil })
 		}}
 	}
 	for _, host := range deps.NotStatusHosts {
@@ -143,15 +145,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.
 
 // StatusHost reports whether host (a request's Host header) is a page's
 // own: <slug>.<status domain>, port and one trailing dot ignored, with a
-// label that can be a slug, or a claimed custom domain, verified or not
-// (plan 5C-2 R12); never one of NotStatusHosts. The main listener hands
+// label that can be a slug, or a custom domain whose control was proven
+// (verified now or before; a claim never verified changes nothing, plan
+// 5C-2 fix round 1, C1); never one of NotStatusHosts. The main listener hands
 // such a request to this handler whatever its path (plan R4).
 func (h *Handler) StatusHost(ctx context.Context, host string) bool {
 	if _, ok := h.hostSlug(host); ok {
 		return true
 	}
-	_, claimed, _ := h.customDomain(ctx, host)
-	return claimed
+	_, proven, _ := h.customDomain(ctx, host)
+	return proven
 }
 
 func (h *Handler) hostSlug(host string) (string, bool) {

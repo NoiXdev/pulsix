@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
@@ -110,8 +112,9 @@ func TestPublishedPageByDomainNeedsTheVerifiedClaim(t *testing.T) {
 	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("unverified = %v", err)
 	}
+	// Never verified: routes nothing (fix round 1, C1).
 	claims, _ := a.svc.PublicDomains(bg)
-	if v, ok := claims["status.shared.example"]; !ok || v {
+	if _, ok := claims["status.shared.example"]; ok {
 		t.Fatalf("claims = %v", claims)
 	}
 	r.set("status.shared.example", ca.Token)
@@ -126,8 +129,8 @@ func TestPublishedPageByDomainNeedsTheVerifiedClaim(t *testing.T) {
 	if err != nil || pub.Name != pa.Name {
 		t.Fatalf("by domain = %+v %v", pub, err)
 	}
-	if claims, _ := a.svc.PublicDomains(bg); !claims["status.shared.example"] {
-		t.Fatalf("claims = %v", claims)
+	if claims, _ := a.svc.PublicDomains(bg); claims["status.shared.example"] != pa.ID {
+		t.Fatalf("claims = %v, want A's page", claims)
 	}
 	if _, err := a.svc.PublicLogoByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("logo without one = %v", err)
@@ -225,5 +228,43 @@ func TestSQLDomainsRound(t *testing.T) {
 	}
 	if res, _ := round.Round(bg); res.Checked != 0 {
 		t.Fatalf("second round checked %d", res.Checked)
+	}
+}
+
+// TestSQLDomainClaimsAreProvenOnly (fix round 1, C1): only a domain whose
+// control was proven routes; a lapsed one stays in the index without a
+// page, and a claim set anew starts unproven.
+func TestSQLDomainClaimsAreProvenOnly(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "org-dom-proven")
+	p := w.page(t, "dom-proven")
+	r := &txtRecords{m: map[string][]string{}}
+	doms := domainsOf(w, r)
+	_, d, _, _ := doms.Set(w.ctx, w.org, p.ID, "status.proven.example")
+	if claims, _ := w.svc.PublicDomains(bg); len(claims) != 0 {
+		t.Fatalf("a pending claim routes: %v", claims)
+	}
+	r.set("status.proven.example", d.Token)
+	if _, got, _, err := doms.VerifyNow(w.ctx, w.org, p.ID); err != nil || !got.Verified() {
+		t.Fatalf("verify = %+v %v", got, err)
+	}
+	// Given up: kept in the index, served by nobody.
+	_, cur, _ := doms.Get(w.ctx, w.org, p.ID)
+	lapsed := *cur
+	now := time.Now()
+	lapsed.VerifiedAt, lapsed.UnverifiedAt = nil, &now
+	if err := w.store.InTx(w.ctx, w.org, func(ctx context.Context) error {
+		_, err := w.store.SaveDomainCheck(ctx, lapsed)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if claims, _ := w.svc.PublicDomains(bg); len(claims) != 1 || claims["status.proven.example"] != uuid.Nil {
+		t.Fatalf("lapsed = %v", claims)
+	}
+	if _, _, _, err := doms.Set(w.ctx, w.org, p.ID, "www.proven.example"); err != nil {
+		t.Fatal(err)
+	}
+	if claims, _ := w.svc.PublicDomains(bg); len(claims) != 0 {
+		t.Fatalf("after a new domain = %v", claims)
 	}
 }

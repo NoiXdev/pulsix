@@ -161,17 +161,22 @@ func (q *Queries) ListDueStatusPageDomains(ctx context.Context, arg ListDueStatu
 }
 
 const listStatusPageDomainClaims = `-- name: ListStatusPageDomainClaims :many
-SELECT domain, bool_or(verified_at IS NOT NULL)::boolean AS verified
-FROM status_page_domains GROUP BY domain
+SELECT domain,
+       COALESCE((array_agg(page_id) FILTER (WHERE verified_at IS NOT NULL))[1], '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS serving_page
+FROM status_page_domains
+GROUP BY domain
+HAVING bool_or(verified_at IS NOT NULL OR unverified_at IS NOT NULL)
 `
 
 type ListStatusPageDomainClaimsRow struct {
-	Domain   string `json:"domain"`
-	Verified bool   `json:"verified"`
+	Domain      string    `json:"domain"`
+	ServingPage uuid.UUID `json:"serving_page"`
 }
 
-// Every claimed domain of the installation and whether a page serves it
-// (plan R10).
+// Every domain whose control was proven once (verified now, or verified
+// before and given up), with the page serving it, if any (plan R10; fix
+// round 1, C1 and I1). A claim never verified routes nothing, so it is
+// left out.
 func (q *Queries) ListStatusPageDomainClaims(ctx context.Context) ([]ListStatusPageDomainClaimsRow, error) {
 	rows, err := q.db.Query(ctx, listStatusPageDomainClaims)
 	if err != nil {
@@ -181,7 +186,7 @@ func (q *Queries) ListStatusPageDomainClaims(ctx context.Context) ([]ListStatusP
 	var items []ListStatusPageDomainClaimsRow
 	for rows.Next() {
 		var i ListStatusPageDomainClaimsRow
-		if err := rows.Scan(&i.Domain, &i.Verified); err != nil {
+		if err := rows.Scan(&i.Domain, &i.ServingPage); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

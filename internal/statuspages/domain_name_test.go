@@ -32,6 +32,8 @@ func TestNormalizeDomain(t *testing.T) {
 	for _, in := range []string{
 		"",
 		"localhost",                          // one label
+		"pulsix.localhost",                   // the loopback names (RFC 6761)
+		"LocalHost.",                         // the same, spelled differently
 		"example.",                           // one label after the dot
 		"status..customer.example",           // empty label
 		".customer.example",                  // empty first label

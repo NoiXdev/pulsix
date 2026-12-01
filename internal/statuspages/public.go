@@ -111,9 +111,12 @@ func (s *Service) PublicLogoByDomain(ctx context.Context, domain string) ([]byte
 	return s.store.PublishedLogoByDomain(ctx, domain)
 }
 
-// PublicDomains answers every claimed custom domain and whether a page
-// serves it (plan 5C-2 R10), for the public listener's routing.
-func (s *Service) PublicDomains(ctx context.Context) (map[string]bool, error) {
+// PublicDomains answers every custom domain whose control was proven
+// once (verified now, or verified before and given up), with the page
+// serving it or uuid.Nil while none does (plan 5C-2 R10; fix round 1,
+// C1), for the public listener's routing. A claim never verified is not
+// in it: it routes nothing.
+func (s *Service) PublicDomains(ctx context.Context) (map[string]uuid.UUID, error) {
 	return s.store.DomainClaims(ctx)
 }
 

@@ -60,6 +60,11 @@ func NormalizeDomain(raw string, rules DomainRules) (string, error) {
 	if allDigits(labels[len(labels)-1]) {
 		return "", invalid("the domain must be a name, not an IP address")
 	}
+	// The loopback names (RFC 6761) always name the installation itself
+	// (fix round 1, C1).
+	if labels[len(labels)-1] == "localhost" {
+		return "", invalid("the domain must not be a loopback name")
+	}
 	for _, h := range rules.OwnHosts {
 		if d == ownHost(h) {
 			return "", invalid("the domain is this installation's own address")
