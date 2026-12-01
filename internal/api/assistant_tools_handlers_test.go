@@ -131,3 +131,38 @@ func TestAssistantToolCatalogueAccess(t *testing.T) {
 		t.Fatalf("owner: role %q, %d tools", got.Role, len(got.Tools))
 	}
 }
+
+// TestAssistantToolCatalogueTokens (fix round 1): an API token reads the
+// catalogue like its owner; an assistant token is refused, both outside
+// the assistant endpoint and through it (no area grants org.settings.read).
+func TestAssistantToolCatalogueTokens(t *testing.T) {
+	s := apitest.New(t)
+	org, tok := s.OrgWithToken(t)
+	path := "/api/v1/orgs/" + org.String() + "/assistant/tools"
+	resp := s.Get(t, tok, path)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("API token GET = %d %s", resp.Code, resp.Body)
+	}
+	var got catalogueBody
+	if err := json.Unmarshal(resp.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Role != "owner" || len(got.Tools) == 0 {
+		t.Fatalf("API token: role %q, %d tools", got.Role, len(got.Tools))
+	}
+
+	var areas []tenancy.Area
+	for _, a := range tenancy.Areas() {
+		if !tenancy.PersonalOnlyArea(a) {
+			areas = append(areas, a)
+		}
+	}
+	aorg, atok := s.OrgWithAssistantToken(t, tenancy.RoleOwner, areas...)
+	apath := "/api/v1/orgs/" + aorg.String() + "/assistant/tools"
+	if resp := s.Get(t, atok, apath); resp.Code != http.StatusForbidden && resp.Code != http.StatusUnauthorized {
+		t.Fatalf("assistant token outside the endpoint = %d %s, want a refusal", resp.Code, resp.Body)
+	}
+	if resp := s.AssistantDo(t, http.MethodGet, atok, apath, "", nil); resp.Code != http.StatusForbidden {
+		t.Fatalf("assistant token through the endpoint = %d %s, want 403", resp.Code, resp.Body)
+	}
+}
