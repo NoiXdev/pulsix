@@ -544,6 +544,62 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 	return items, nil
 }
 
+const listNewestIncidentUpdates = `-- name: ListNewestIncidentUpdates :many
+SELECT u.id, u.incident_id, u.status, u.body, u.created_at,
+  (SELECT count(*) FROM incident_updates AS a WHERE a.org_id = u.org_id AND a.incident_id = u.incident_id)::integer AS total
+FROM incident_updates AS u
+WHERE u.org_id = $1 AND u.incident_id = ANY($2::uuid[])
+  AND (SELECT count(*) FROM incident_updates AS n
+       WHERE n.org_id = u.org_id AND n.incident_id = u.incident_id AND (n.created_at, n.id) > (u.created_at, u.id)) < $3::integer
+ORDER BY u.incident_id, u.created_at, u.id
+`
+
+type ListNewestIncidentUpdatesParams struct {
+	OrgID          uuid.UUID   `json:"org_id"`
+	IncidentIds    []uuid.UUID `json:"incident_ids"`
+	MaxPerIncident int32       `json:"max_per_incident"`
+}
+
+type ListNewestIncidentUpdatesRow struct {
+	ID         uuid.UUID `json:"id"`
+	IncidentID uuid.UUID `json:"incident_id"`
+	Status     string    `json:"status"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"created_at"`
+	Total      int32     `json:"total"`
+}
+
+// The newest @max_per_incident updates of each given incident, with how
+// many it has in all (controller ruling R29). The rank is counted from
+// the index on (org_id, incident_id, created_at), at most MaxUpdates rows
+// per incident, so only the kept updates' bodies are read.
+func (q *Queries) ListNewestIncidentUpdates(ctx context.Context, arg ListNewestIncidentUpdatesParams) ([]ListNewestIncidentUpdatesRow, error) {
+	rows, err := q.db.Query(ctx, listNewestIncidentUpdates, arg.OrgID, arg.IncidentIds, arg.MaxPerIncident)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNewestIncidentUpdatesRow
+	for rows.Next() {
+		var i ListNewestIncidentUpdatesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Status,
+			&i.Body,
+			&i.CreatedAt,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPageOpenImpacts = `-- name: ListPageOpenImpacts :many
 
 SELECT DISTINCT i.impact, c.id AS component_id

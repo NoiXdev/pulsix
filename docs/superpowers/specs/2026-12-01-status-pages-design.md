@@ -299,6 +299,11 @@ optional link to the originating alert, three entry points).
   "Incident" marker next to its badge).
 - **Past incidents:** resolved incidents of the last 14 days, collapsed to title,
   impact, resolved time and the updates (no JS: a `<details>` element).
+- **Ruling R29 (controller, 5B fix round 2):** the public page shows the newest 10
+  updates of each incident, open or past, followed by a line "n earlier updates"
+  (EN/DE); only those 10 bodies are read. The admin page keeps showing every update.
+  Why: an incident can have 50 updates of 5 000 characters each, and a page lists up
+  to 30 incidents.
 - **Bars:** a day's tooltip also names the incidents that were open that day on that
   component. The bar colour stays measured (call).
 - Markdown: a safe subset rendered server-side — paragraphs, line breaks, `**bold**`,

@@ -40,6 +40,10 @@ const (
 	MaxShownOpen         = 20
 	MaxShownPast         = 10
 	MaxTimelineIncidents = 100
+	// MaxShownUpdates is how many of a listed incident's newest updates a
+	// public page shows (controller ruling R29, fix round 2); the admin
+	// page shows all.
+	MaxShownUpdates = 10
 )
 
 // Status is where an incident stands, as its newest update says.
@@ -75,6 +79,9 @@ type Incident struct {
 	Pages      []PageRef
 	Components []ComponentRef
 	Updates    []Update
+	// EarlierUpdates counts the updates a public page read left out
+	// (PageQuery.MaxUpdates); zero everywhere else.
+	EarlierUpdates int
 }
 
 // PageRef names a page an incident is published on.
@@ -141,6 +148,9 @@ type PageQuery struct {
 	PastSince, TimelineSince time.Time
 	MaxOpen, MaxPast         int
 	MaxTimeline              int
+	// MaxUpdates is how many of each shown incident's newest updates
+	// are read.
+	MaxUpdates int
 }
 
 // PageRead is what a public page knows about incidents. Shown are the

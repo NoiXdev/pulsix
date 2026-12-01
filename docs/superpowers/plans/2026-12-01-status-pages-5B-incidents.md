@@ -61,3 +61,8 @@
 - **R27 (finding 10) The preview takes at most `MaxBodyLen` characters**, like an update. Pinned by `TestIncidentsAPI`, `TestPreviewBoundIsTheUpdateBound`.
 - **R28 (finding 7) The incident page opens the alert's timeline in a dialog** (`AlertTimelinePanel`) instead of linking the whole alerts list. Pinned by `Incidents.test.tsx`.
 - Remaining page-size bound (review concern 2): 20 open + 10 past incidents × 50 updates × 5 000 characters, up to 5× on escaping, held per language in the 30 s cache. Recorded in backlog 5.6.
+
+## Fix round 2 (re-review of 2026-12-01)
+- **R29 (controller ruling, refines R9 and R12) The public page shows each listed incident's newest 10 updates** (`MaxShownUpdates`), followed by "n earlier updates" / "n frühere Meldungen"; only those bodies are read (`ListNewestIncidentUpdates` ranks by a correlated count on the `(org_id, incident_id, created_at)` index and returns the total). The admin page shows every update. Recorded in the spec's 5B section. Pinned by `TestSQLPageShowsNewestUpdates`, `TestApplyIncidents`, `TestPageRendersIncidents`, `TestStatusIncidentsAreBounded`.
+- **R30 (N2, refines R22) The tooltips' timeline joins `incident_pages`**, so a component link the service would refuse never names an incident on a page it is not published on. Pinned by `TestSQLPageIncidents`.
+- **R31 (N3, refines R11) The timeline is read newest incident first**, so a busy day's three titles are its newest. Pinned by `TestSQLPageIncidents`.

@@ -76,7 +76,7 @@ func TestStatusIncidentsAreBounded(t *testing.T) {
 			work += n
 		}
 	}
-	for _, name := range []string{"ListPageOpenImpacts", "ListPageShownIncidents", "ListPageTimeline", "ListIncidentPageComponents", "ListIncidentUpdates"} {
+	for _, name := range []string{"ListPageOpenImpacts", "ListPageShownIncidents", "ListPageTimeline", "ListIncidentPageComponents", "ListNewestIncidentUpdates"} {
 		if counts[name] != 1 {
 			t.Fatalf("%s ran %d times: %v", name, counts[name], counts)
 		}

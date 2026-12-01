@@ -3,6 +3,7 @@ package incidents_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -382,7 +383,7 @@ func TestSQLPageIncidents(t *testing.T) {
 	read := func(maxOpen, maxPast, maxTimeline int) incidents.PageRead {
 		t.Helper()
 		r, err := store.PageIncidents(w.ctx, w.org, a, incidents.PageQuery{
-			PastSince: pastSince, TimelineSince: w.clock.Add(-24 * time.Hour), MaxOpen: maxOpen, MaxPast: maxPast, MaxTimeline: maxTimeline,
+			PastSince: pastSince, TimelineSince: w.clock.Add(-24 * time.Hour), MaxOpen: maxOpen, MaxPast: maxPast, MaxTimeline: maxTimeline, MaxUpdates: 10,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -429,15 +430,6 @@ func TestSQLPageIncidents(t *testing.T) {
 	}
 }
 
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
 func same(got []uuid.UUID, want ...uuid.UUID) bool {
 	if len(got) != len(want) {
 		return false
@@ -468,5 +460,27 @@ func TestSQLUpdatesStayInOrder(t *testing.T) {
 	}
 	if _, err := w.svc.DeleteUpdate(w.ctx, w.org, inc.ID, got.Updates[0].ID); err == nil {
 		t.Fatal("the opening update became deletable")
+	}
+}
+
+// TestSQLPageShowsNewestUpdates (controller ruling R29, fix round 2): a
+// listed incident carries its newest MaxUpdates updates, oldest of them
+// first, and how many earlier ones it has.
+func TestSQLPageShowsNewestUpdates(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-newest")
+	p := w.page("P")
+	inc := w.create(incidents.Input{Title: "x", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "u0", PageIDs: []uuid.UUID{p}})
+	for i := 1; i <= 12; i++ {
+		w.post(inc.ID, incidents.StatusIdentified, "u"+strconv.Itoa(i))
+	}
+	got, err := incidents.NewSQLStore(w.d).PageIncidents(w.ctx, w.org, p, incidents.PageQuery{
+		PastSince: w.clock.Add(-time.Hour), TimelineSince: w.clock.Add(-time.Hour), MaxOpen: 5, MaxPast: 5, MaxTimeline: 5, MaxUpdates: 10,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := got.Shown[0].Updates
+	if len(u) != 10 || u[0].Body != "u3" || u[9].Body != "u12" || got.Shown[0].EarlierUpdates != 3 {
+		t.Fatalf("updates %d (%s … %s), earlier %d", len(u), u[0].Body, u[len(u)-1].Body, got.Shown[0].EarlierUpdates)
 	}
 }

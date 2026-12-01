@@ -53,8 +53,10 @@ type PageIncident struct {
 	Status       string
 	Impact       IncidentImpact
 	ComponentIDs []uuid.UUID
-	// Updates are oldest first.
+	// Updates are oldest first: the newest ten at most (ruling R29).
 	Updates []PublicUpdate
+	// EarlierUpdates counts the older updates left out.
+	EarlierUpdates int
 	// Spans are when it was open; a zero End is still open.
 	Spans      []IncidentSpan
 	ResolvedAt *time.Time
@@ -73,6 +75,9 @@ type PublicIncident struct {
 	Components []string
 	// Updates are newest first, their times in the page's time zone.
 	Updates []PublicUpdate
+	// EarlierUpdates counts the older updates the page leaves out
+	// (ruling R29).
+	EarlierUpdates int
 	// ResolvedAt is zero for an open incident.
 	ResolvedAt time.Time
 }
@@ -120,7 +125,7 @@ func applyIncidents(out *PublicPage, read PageIncidents, comps []Component, pcs 
 	for _, inc := range read.Shown {
 		ids := slices.Clone(inc.ComponentIDs)
 		slices.SortStableFunc(ids, func(a, b uuid.UUID) int { return order[a] - order[b] })
-		pub := PublicIncident{Title: inc.Title, Status: inc.Status, Impact: inc.Impact}
+		pub := PublicIncident{Title: inc.Title, Status: inc.Status, Impact: inc.Impact, EarlierUpdates: inc.EarlierUpdates}
 		for _, id := range ids {
 			if n, ok := names[id]; ok {
 				pub.Components = append(pub.Components, n)

@@ -74,7 +74,10 @@ func (s statusIncidents) PageIncidents(ctx context.Context, orgID, pageID uuid.U
 // pageIncident copies what the page may show; withUpdates carries the
 // updates' words, else only the open spans cross over.
 func pageIncident(inc incidents.Incident, withUpdates bool) statuspages.PageIncident {
-	p := statuspages.PageIncident{Title: inc.Title, Status: string(inc.Status), Impact: statuspages.IncidentImpact(inc.Impact), ResolvedAt: inc.ResolvedAt}
+	p := statuspages.PageIncident{
+		Title: inc.Title, Status: string(inc.Status), Impact: statuspages.IncidentImpact(inc.Impact), ResolvedAt: inc.ResolvedAt,
+		EarlierUpdates: inc.EarlierUpdates,
+	}
 	for _, c := range inc.Components {
 		p.ComponentIDs = append(p.ComponentIDs, c.ID)
 	}

@@ -22,7 +22,7 @@ func TestPageRendersIncidents(t *testing.T) {
 	p.Sections[0].Components[0].Days[statuspages.HistoryDays-1].Incidents = []string{"Mail <down>", "Slow"}
 	p.Sections[0].Components[0].Days[statuspages.HistoryDays-1].MoreIncidents = 2
 	p.Incidents = []statuspages.PublicIncident{{
-		Title: "Mail <down>", Status: "identified", Impact: statuspages.ImpactOutage, Components: []string{"API", "Shop"},
+		Title: "Mail <down>", Status: "identified", Impact: statuspages.ImpactOutage, Components: []string{"API", "Shop"}, EarlierUpdates: 3,
 		Updates: []statuspages.PublicUpdate{
 			{Status: "identified", Body: "Found it: **disk** full.\n- [details](https://example.com/x)\n- <script>alert(1)</script>", At: at},
 			{Status: "investigating", Body: "Looking.", At: at.Add(-time.Hour)},
@@ -37,11 +37,14 @@ func TestPageRendersIncidents(t *testing.T) {
 		"Incidents", "Mail &lt;down&gt;", "Outage", "Identified", "Affected: API, Shop",
 		"<strong>disk</strong>", `<a href="https://example.com/x" rel="nofollow noopener noreferrer">details</a>`,
 		"&lt;script&gt;alert(1)&lt;/script&gt;", "1 Dec 2026, 14:05 CET", `class="marker">Incident<`,
-		"Incident: Mail &lt;down&gt;, Slow &#43;2 more", "Past incidents", "<details", "Old one", "Resolved 29 Nov 2026, 14:05 CET", "Fixed.",
+		"Incident: Mail &lt;down&gt;, Slow &#43;2 more", "3 earlier updates", "Past incidents", "<details", "Old one", "Resolved 29 Nov 2026, 14:05 CET", "Fixed.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page lacks %q:\n%s", want, body)
 		}
+	}
+	if strings.Count(body, "earlier update") != 1 {
+		t.Fatal("an incident without earlier updates names some")
 	}
 	if strings.Contains(body, "<script") {
 		t.Fatal("a script tag reached the page")
@@ -54,7 +57,7 @@ func TestPageRendersIncidents(t *testing.T) {
 		t.Fatal("updates are not newest first")
 	}
 	de := w.get("/status/acme", "Accept-Language", "de").Body.String()
-	for _, want := range []string{"Vorfälle", "Ursache gefunden", "Betroffen: API, Shop", "Vergangene Vorfälle", "Behoben 29. Nov. 2026, 14:05 CET", "Vorfall: Mail"} {
+	for _, want := range []string{"Vorfälle", "Ursache gefunden", "Betroffen: API, Shop", "Vergangene Vorfälle", "Behoben 29. Nov. 2026, 14:05 CET", "Vorfall: Mail", "3 frühere Meldungen"} {
 		if !strings.Contains(de, want) {
 			t.Fatalf("German page lacks %q", want)
 		}

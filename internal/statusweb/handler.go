@@ -276,6 +276,9 @@ type incidentView struct {
 	Affected    string
 	Resolved    string
 	Updates     []updateView
+	// Earlier says how many older updates the page leaves out (ruling
+	// R29), or is empty.
+	Earlier string
 }
 
 // updateView is one update; Body is safemd's output, the one place the
@@ -365,6 +368,12 @@ func (t texts) incident(inc statuspages.PublicIncident) incidentView {
 	}
 	if !inc.ResolvedAt.IsZero() {
 		iv.Resolved = fmt.Sprintf(t.ResolvedAt, t.moment(inc.ResolvedAt))
+	}
+	switch n := inc.EarlierUpdates; {
+	case n == 1:
+		iv.Earlier = t.EarlierOne
+	case n > 1:
+		iv.Earlier = fmt.Sprintf(t.EarlierMany, n)
 	}
 	for _, u := range inc.Updates {
 		//nolint:gosec // safemd.Render escapes everything outside its fuzzed allow-list (plan 5B R14).

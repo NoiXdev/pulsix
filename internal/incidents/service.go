@@ -391,12 +391,13 @@ func (s *Service) Suggest(ctx context.Context, orgID uuid.UUID, hostID, groupID,
 // PageIncidents is the public page's read (plan R9-R12): at most
 // MaxShownOpen open and MaxShownPast incidents resolved in the last
 // PastIncidentDays days, the impacts and affected components of every
-// open one, and the newest MaxTimelineIncidents incidents of the page's
+// open one, the newest MaxShownUpdates updates of each listed incident
+// (ruling R29), and the newest MaxTimelineIncidents incidents of the page's
 // components open some time since since, for the tooltips (fix round 1,
 // finding 2). Call it scoped to the organization.
 func (s *Service) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, since time.Time) (PageRead, error) {
 	return s.store.PageIncidents(ctx, orgID, pageID, PageQuery{
 		PastSince: s.now().Add(-PastIncidentDays * 24 * time.Hour), TimelineSince: since,
-		MaxOpen: MaxShownOpen, MaxPast: MaxShownPast, MaxTimeline: MaxTimelineIncidents,
+		MaxOpen: MaxShownOpen, MaxPast: MaxShownPast, MaxTimeline: MaxTimelineIncidents, MaxUpdates: MaxShownUpdates,
 	})
 }

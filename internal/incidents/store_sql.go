@@ -256,7 +256,8 @@ func (s *SQLStore) AlertHost(ctx context.Context, orgID, alertID uuid.UUID) (*uu
 
 // PageIncidents implements Store in five bounded statements: the open
 // impacts and markers, the shown incidents, the tooltips' timeline, the
-// page components of both, and the shown incidents' updates.
+// page components of both, and the newest q.MaxUpdates updates of each
+// shown incident (ruling R29).
 func (s *SQLStore) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, q PageQuery) (PageRead, error) {
 	var out PageRead
 	impacts, err := s.q.ListPageOpenImpacts(ctx, gen.ListPageOpenImpactsParams{OrgID: orgID, PageID: pageID})
@@ -321,12 +322,20 @@ func (s *SQLStore) PageIncidents(ctx context.Context, orgID, pageID uuid.UUID, q
 	if len(out.Shown) == 0 {
 		return out, nil
 	}
-	ups, err := s.Updates(ctx, orgID, ids[:len(out.Shown)])
+	rows, err := s.q.ListNewestIncidentUpdates(ctx, gen.ListNewestIncidentUpdatesParams{
+		OrgID: orgID, IncidentIds: ids[:len(out.Shown)], MaxPerIncident: int32(q.MaxUpdates), //nolint:gosec // a small constant
+	})
 	if err != nil {
-		return PageRead{}, err
+		return PageRead{}, fmt.Errorf("list newest incident updates: %w", err)
 	}
 	for i := range out.Shown {
-		out.Shown[i].Updates = ups[out.Shown[i].ID]
+		for _, r := range rows {
+			if r.IncidentID != out.Shown[i].ID {
+				continue
+			}
+			out.Shown[i].Updates = append(out.Shown[i].Updates, Update{ID: r.ID, IncidentID: r.IncidentID, Status: Status(r.Status), Body: r.Body, CreatedAt: r.CreatedAt})
+			out.Shown[i].EarlierUpdates = max(0, int(r.Total)-q.MaxUpdates)
+		}
 	}
 	return out, nil
 }

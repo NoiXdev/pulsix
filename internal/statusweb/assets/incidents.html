@@ -1,7 +1,7 @@
 {{define "incident-updates"}}<ol class="updates">
 {{range .Updates}}<li><p class="when"><span class="ustatus">{{.StatusLabel}}</span> · {{.When}}</p>
 <div class="md">{{.Body}}</div></li>
-{{end}}</ol>{{end}}
+{{end}}</ol>{{with .Earlier}}<p class="when">{{.}}</p>{{end}}{{end}}
 {{define "incidents"}}{{with .Incidents}}<h2>{{$.T.IncidentsHeading}}</h2>
 {{range .}}<section class="card incident i-{{.Impact}}">
 <div class="head"><span class="name">{{.Title}}</span><span class="badge i-{{.Impact}}">{{.ImpactLabel}}</span></div>

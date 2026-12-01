@@ -48,7 +48,7 @@ func TestApplyIncidents(t *testing.T) {
 	resolved2 := ago(48)
 	read := PageIncidents{
 		Shown: []PageIncident{
-			{Title: "Mail down", Status: "identified", Impact: ImpactOutage, ComponentIDs: []uuid.UUID{b.ID, a.ID},
+			{Title: "Mail down", Status: "identified", Impact: ImpactOutage, ComponentIDs: []uuid.UUID{b.ID, a.ID}, EarlierUpdates: 4,
 				Updates: []PublicUpdate{{Status: "investigating", Body: "first", At: ago(2)}, {Status: "identified", Body: "second", At: ago(1)}}},
 			{Title: "Slow", Status: "monitoring", Impact: ImpactDegraded},
 			{Title: "Last week", Status: "resolved", Impact: ImpactOutage, ComponentIDs: []uuid.UUID{a.ID}, ResolvedAt: &resolved2},
@@ -72,7 +72,7 @@ func TestApplyIncidents(t *testing.T) {
 	if len(m.Components) != 2 || m.Components[0] != "Website" || m.Components[1] != "Mail" {
 		t.Fatalf("components in page order: %v", m.Components)
 	}
-	if m.Updates[0].Body != "second" || m.Updates[0].At.Location() != berlin {
+	if m.Updates[0].Body != "second" || m.Updates[0].At.Location() != berlin || m.EarlierUpdates != 4 {
 		t.Fatalf("updates newest first in the page's zone: %+v", m.Updates)
 	}
 	if len(out.PastIncidents) != 1 || out.PastIncidents[0].Title != "Last week" || out.PastIncidents[0].ResolvedAt.Location() != berlin {

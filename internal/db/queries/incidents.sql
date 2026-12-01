@@ -160,3 +160,16 @@ FROM incident_components AS l
 JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
 WHERE l.org_id = @org_id AND c.page_id = @page_id AND l.incident_id = ANY(@incident_ids::uuid[])
 ORDER BY c.position, c.id;
+
+-- The newest @max_per_incident updates of each given incident, with how
+-- many it has in all (controller ruling R29). The rank is counted from
+-- the index on (org_id, incident_id, created_at), at most MaxUpdates rows
+-- per incident, so only the kept updates' bodies are read.
+-- name: ListNewestIncidentUpdates :many
+SELECT u.id, u.incident_id, u.status, u.body, u.created_at,
+  (SELECT count(*) FROM incident_updates AS a WHERE a.org_id = u.org_id AND a.incident_id = u.incident_id)::integer AS total
+FROM incident_updates AS u
+WHERE u.org_id = @org_id AND u.incident_id = ANY(@incident_ids::uuid[])
+  AND (SELECT count(*) FROM incident_updates AS n
+       WHERE n.org_id = u.org_id AND n.incident_id = u.incident_id AND (n.created_at, n.id) > (u.created_at, u.id)) < @max_per_incident::integer
+ORDER BY u.incident_id, u.created_at, u.id;
