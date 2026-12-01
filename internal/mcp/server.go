@@ -5,7 +5,7 @@
 // an organization token in its own organization, a personal token in one
 // it holds a live grant for (spec 2026-11-17 personal tokens, rule 7). The
 // tools listed are the ones the token's areas and its effective role there
-// allow. Each tool dispatches to one
+// allow (for a personal token, with its member's extra permissions). Each tool dispatches to one
 // fixed REST route in-process, through the manager's own router, so
 // authorization (requireOrg with the token's areas), validation, secret
 // masking and audit stay the REST layer's.
@@ -17,6 +17,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -118,10 +119,14 @@ func (e *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, a := range scope.Areas {
 		areas[i] = tenancy.Area(a)
 	}
+	extras, ok := e.extras(w, r, p, scope, org.orgID, role, areas)
+	if !ok {
+		return
+	}
 	c := &caller{router: e.d.Router, authorization: header, slug: org.slug, areas: areas, publicURL: strings.TrimRight(e.d.PublicURL, "/")}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "pulsix", Title: "Pulsix", Version: e.d.Version}, &sdk.ServerOptions{Instructions: instructions})
 	for _, t := range registry() {
-		if t.allowedFor(areas, role) {
+		if t.allowedFor(areas, role, extras, scope.Personal) {
 			t.register(srv, c)
 		}
 	}
@@ -170,6 +175,23 @@ func (e *endpoint) authorize(w http.ResponseWriter, r *http.Request, p auth.Prin
 		}
 	}
 	return org, role, true
+}
+
+// extras reads the member's extra permissions the token carries in orgID,
+// which may list a tool the role alone does not (backlog 2.152). Only a
+// personal token carries extras, and they are read only when it holds an
+// area its effective role does not cover. It answers a failure itself
+// when it returns false.
+func (e *endpoint) extras(w http.ResponseWriter, r *http.Request, p auth.Principal, scope auth.TokenScope, orgID uuid.UUID, role tenancy.Role, areas []tenancy.Area) ([]tenancy.Permission, bool) {
+	if !scope.Personal || !slices.ContainsFunc(areas, func(a tenancy.Area) bool { return !tenancy.RoleAllowsArea(role, a) }) {
+		return nil, true
+	}
+	extras, err := e.d.Access.Extras(db.WithOrgScope(r.Context(), orgID), p, scope, orgID, role)
+	if err != nil {
+		e.fail(r.Context(), w, "extra permissions", err)
+		return nil, false
+	}
+	return extras, true
 }
 
 // fail answers a problem as itself and anything else as a logged 500.

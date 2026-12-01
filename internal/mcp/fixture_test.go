@@ -18,14 +18,16 @@ import (
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
-// allAreas is every area an operator-capped assistant token can hold, each
-// once: a write area includes its read area, so the read areas of inventory,
-// repos, templates and jobs are not listed next to their write areas, and
-// alerts.handle includes monitoring.read.
+// allAreas is every area an operator-capped organization assistant token
+// can hold, each once: a write area includes its read area, so the read
+// areas of inventory, repos, templates and jobs are not listed next to
+// their write areas, and alerts.handle and monitoring.write include
+// monitoring.read. devices.approve is personal-only.
 var allAreas = []tenancy.Area{
 	tenancy.AreaInventoryWrite, tenancy.AreaReposWrite, tenancy.AreaTemplatesWrite,
 	tenancy.AreaCredentialsNames, tenancy.AreaJobsRequest,
 	tenancy.AreaAlertsHandle, tenancy.AreaActivityRead, tenancy.AreaAutomationRequest,
+	tenancy.AreaMonitoringWrite,
 }
 
 // orgFixture is one organization with a host, a group, a repository, an

@@ -56,3 +56,31 @@ func (a mcpAccess) EffectiveRole(ctx context.Context, p auth.Principal, ts auth.
 	}
 	return role, err
 }
+
+// Extras lists the grantable permissions beyond effective that the token
+// carries as the caller's extras in orgID, by requireOrg's own rule
+// (extrasApply: a personal token at the member's role; backlog 2.152). ctx
+// is bound to orgID.
+func (a mcpAccess) Extras(ctx context.Context, p auth.Principal, ts auth.TokenScope, orgID uuid.UUID, effective tenancy.Role) ([]tenancy.Permission, error) {
+	member, err := a.deps.Tenancy.MembershipOf(ctx, orgID, p.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("membership: %w", err)
+	}
+	if !extrasApply(p.TokenID, ts, true, member, effective) {
+		return nil, nil
+	}
+	var out []tenancy.Permission
+	for _, perm := range tenancy.GrantableExtras() {
+		if tenancy.Allows(effective, perm) {
+			continue
+		}
+		has, err := a.deps.Tenancy.HasExtraPermission(ctx, orgID, p.UserID, perm)
+		if err != nil {
+			return nil, fmt.Errorf("extra permission: %w", err)
+		}
+		if has {
+			out = append(out, perm)
+		}
+	}
+	return out, nil
+}

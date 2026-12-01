@@ -29,6 +29,11 @@ type OrgAccess interface {
 	// when the token may not act there at all; any other error is a
 	// failure to decide. ctx is bound to orgID.
 	EffectiveRole(ctx context.Context, p auth.Principal, scope auth.TokenScope, orgID uuid.UUID) (tenancy.Role, error)
+	// Extras are the grantable permissions beyond effective that the token
+	// carries as its member's extra permissions in orgID (backlog 2.152:
+	// a personal token at the member's own role), nil when it carries
+	// none. ctx is bound to orgID.
+	Extras(ctx context.Context, p auth.Principal, scope auth.TokenScope, orgID uuid.UUID, effective tenancy.Role) ([]tenancy.Permission, error)
 }
 
 // Refusal is OrgAccess.EffectiveRole's answer when the token may not act in
