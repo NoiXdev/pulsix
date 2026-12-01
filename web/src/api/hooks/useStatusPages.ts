@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../client.ts';
 import type { StatusComponentInput, StatusPageInput } from '../types.ts';
 
@@ -40,6 +40,18 @@ export function useStatusComponents(org: string, id: string, enabled = true) {
     queryKey: ['status-pages', org, 'components', id],
     queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path: { org, id } } })),
     enabled: !!org && !!id && enabled,
+  });
+}
+
+/** useStatusComponentsOfPages reads the components of several pages at
+ * once (the incident dialog lists those of the pages it publishes on). */
+export function useStatusComponentsOfPages(org: string, ids: string[]) {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['status-pages', org, 'components', id],
+      queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path: { org, id } } })),
+      enabled: !!org,
+    })),
   });
 }
 
@@ -95,8 +107,10 @@ export function useDeleteStatusPage(org: string) {
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } } })),
     onSuccess: () => {
       invalidate();
-      // The page's maintenance announcements went with it (plan 5A-3 R7).
+      // The page's maintenance announcements went with it (plan 5A-3 R7),
+      // and its incidents lost it (plan 5B R6).
       void qc.invalidateQueries({ queryKey: ['maintenance-windows', org] });
+      void qc.invalidateQueries({ queryKey: ['incidents', org] });
     },
   });
 }

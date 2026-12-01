@@ -12,10 +12,13 @@ import { isAckCovering, type AlertRowAlert } from './alertRow.ts';
 export interface AlertPermissions {
   canRead: boolean;
   canHandle: boolean;
+  /** statuspages.write: "Create incident…" (plan 5B R18). Optional, so
+   * callers that offer no incidents need not name it. */
+  canCreateIncident?: boolean;
 }
 
 export function alertPermissions(role: string | undefined): AlertPermissions {
-  return { canRead: may(role, 'checks.read'), canHandle: may(role, 'alerts.handle') };
+  return { canRead: may(role, 'checks.read'), canHandle: may(role, 'alerts.handle'), canCreateIncident: may(role, 'statuspages.write') };
 }
 
 /** What each entry of an alert's row menu does, for the alert it was picked on. */
@@ -25,6 +28,8 @@ export interface AlertRowHandlers {
   snooze: (alert: AlertRowAlert) => void;
   unsnooze: (alert: AlertRowAlert) => void;
   showTimeline: (alert: AlertRowAlert) => void;
+  /** Optional: a list that offers no incidents leaves it out. */
+  createIncident?: (alert: AlertRowAlert) => void;
 }
 
 /**
@@ -32,7 +37,8 @@ export interface AlertRowHandlers {
  * right-click menu): Acknowledge or Unacknowledge (once the ack covers the
  * current severity), Snooze or Unsnooze (while a snooze mutes it) — both
  * only for an open alert and a caller with `alerts.handle` — then the
- * timeline, which anyone who can read alerts may open.
+ * timeline, which anyone who can read alerts may open, and, with
+ * `statuspages.write`, Create incident….
  */
 export function alertRowActions(alert: AlertRowAlert, can: AlertPermissions, on: AlertRowHandlers, t: Messages): RowAction[] {
   const r = t.alerts.row;
@@ -50,6 +56,12 @@ export function alertRowActions(alert: AlertRowAlert, can: AlertPermissions, on:
     );
   }
   items.push({ id: 'timeline', label: t.alerts.showTimeline, onSelect: () => on.showTimeline(alert) });
+  // An incident on the status pages, its components prefilled from the
+  // alert's host (plan 5B R8).
+  const createIncident = on.createIncident;
+  if (can.canCreateIncident && createIncident) {
+    items.push({ id: 'incident', label: t.incidents.create.menu, onSelect: () => createIncident(alert) });
+  }
   return items;
 }
 

@@ -55,6 +55,7 @@ import { settingsRouteTree } from './routes/settingsRoutes.tsx';
 import { MaintenancePage } from './features/maintenance/MaintenancePage.tsx';
 import { StatusPagesPage } from './features/statuspages/StatusPagesPage.tsx';
 import { StatusPageEditor } from './features/statuspages/StatusPageEditor.tsx';
+import { IncidentPage } from './features/statuspages/incidents/IncidentPage.tsx';
 import { validateCredentialsSearch } from './features/credentials/credentialsSearch.ts';
 import { validateJumpHostsSearch } from './features/credentials/jumpHostsSearch.ts';
 import { validateAgentsSearch } from './features/agents/agentsSearch.ts';
@@ -368,6 +369,7 @@ const maintenanceRoute = createRoute({
 // Status pages (plan 5A-1): the list and one page's editor.
 const statusPagesRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages', component: StatusPagesPage });
 const statusPageRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/$id', component: StatusPageEditor });
+const incidentRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/incidents/$id', component: IncidentPage });
 
 /**
  * Credentials and Jump hosts are top-level pages (v0.4f), in the
@@ -468,6 +470,7 @@ const routeTree = rootRoute.addChildren([
     maintenanceRoute,
     statusPagesRoute,
     statusPageRoute,
+    incidentRoute,
     clustersRoute,
     clusterDetailRoute,
     credentialsRoute,

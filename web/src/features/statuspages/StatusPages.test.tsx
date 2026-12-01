@@ -100,8 +100,9 @@ describe('Status pages list', () => {
     });
     renderRoutes(routes, '/o/acme/status-pages', undefined, 'de');
     expect(await screen.findByRole('heading', { name: 'Statusseiten' })).toBeInTheDocument();
-    expect(screen.getByText('Nicht veröffentlicht')).toBeInTheDocument();
+    expect(await screen.findByText('Nicht veröffentlicht')).toBeInTheDocument();
     expect(screen.getByText('2 Komponenten')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Vorfälle' })).toBeInTheDocument();
   });
 });
 
