@@ -345,6 +345,9 @@ export type StatusPlacement = components['schemas']['StatusPlacementDTO'];
 export type StatusState = components['schemas']['StatusComponentStateDTO']['state'];
 export type StatusComponentInput = Omit<components['schemas']['StatusComponentBody'], '$schema'>;
 export type StatusPageInput = Omit<components['schemas']['StatusPageBody'], '$schema'>;
+/** A page's appearance and its label overrides (plan 5C-1). */
+export type StatusAppearanceInput = Omit<components['schemas']['StatusAppearanceBody'], '$schema'>;
+export type StatusLabels = components['schemas']['StatusLabelsDTO'];
 
 /** Incidents on status pages (plan 5B): an incident with its pages,
  * components and updates, and the bodies that write them. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moved, statusSlug, STATE_TONE } from './statusPagesLogic.ts';
+import { contrast, moved, normalizeAccent, statusSlug, STATE_TONE, textOn, toBase64, trimLabels } from './statusPagesLogic.ts';
 
 describe('statusSlug', () => {
   it('suggests a valid address from the name', () => {
@@ -41,5 +41,32 @@ describe('STATE_TONE', () => {
     expect(STATE_TONE.maintenance).toBe('maintenance');
     expect(STATE_TONE.no_data).toBe('unknown');
     expect(STATE_TONE.outage).toBe('crit');
+  });
+});
+
+describe('appearance logic (plan 5C-1)', () => {
+  it('normalizes accent colours like the server', () => {
+    expect(normalizeAccent('')).toBe('');
+    expect(normalizeAccent(' #1A7F5A ')).toBe('#1a7f5a');
+    expect(normalizeAccent('ffd400')).toBe('#ffd400');
+    expect(normalizeAccent('#fff')).toBeNull();
+    expect(normalizeAccent('teal')).toBeNull();
+  });
+
+  it('picks the text colour by WCAG contrast', () => {
+    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
+    expect(contrast('#767676', '#ffffff')).toBeCloseTo(4.54, 2);
+    expect(textOn('#ffd400')).toBe('black');
+    expect(textOn('#1a3d8f')).toBe('white');
+    expect(textOn('#17803f')).toBe('white');
+  });
+
+  it('drops empty label overrides', () => {
+    expect(trimLabels({ outage: ' Down ', banner: '  ', degraded: '' })).toEqual({ outage: 'Down' });
+  });
+
+  it('encodes bytes as base64', () => {
+    expect(toBase64(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBe('iVBORw==');
+    expect(toBase64(new Uint8Array(70000)).length).toBe(Math.ceil(70000 / 3) * 4);
   });
 });

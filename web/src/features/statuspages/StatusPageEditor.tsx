@@ -20,6 +20,7 @@ import { may } from '../../lib/roles.ts';
 import { useT } from '../../i18n/useT.ts';
 import { ComponentsCard } from './ComponentsCard.tsx';
 import { SectionsCard } from './SectionsCard.tsx';
+import { AppearanceCard } from './AppearanceCard.tsx';
 
 /**
  * StatusPageEditor is one status page (plan 5A-1): its settings with the
@@ -59,6 +60,17 @@ export function StatusPageEditor() {
         {/* Keyed on the saved version, so a save (or another editor's)
             resets the form to what the server holds. */}
         <GeneralForm key={p.updated_at} org={org} page={p} address={page.data.address} canWrite={canWrite} />
+      </Section>
+      <Section id="appearance" title={s.appearance.title}>
+        {/* Keyed on the saved appearance (not updated_at), so a logo
+            upload does not reset unsaved colour or label edits. */}
+        <AppearanceCard
+          key={JSON.stringify([p.accent_color, p.indexable, p.labels])}
+          org={org}
+          page={p}
+          defaults={page.data.label_defaults}
+          canWrite={canWrite}
+        />
       </Section>
       <Section id="components" title={s.componentsList.title}>
         <ComponentsCard org={org} pageId={p.id} canWrite={canWrite} />

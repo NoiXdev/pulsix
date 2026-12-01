@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../client.ts';
-import type { StatusComponentInput, StatusPageInput } from '../types.ts';
+import type { StatusAppearanceInput, StatusComponentInput, StatusPageInput } from '../types.ts';
 
 /** Status pages (plan 5A-1): pages, sections, components, the state
  * preview and the host and group cards. Every key starts with
@@ -189,4 +189,36 @@ export function useAddStatusComponent(org: string) {
       unwrap(api.POST('/api/v1/orgs/{org}/status-pages/{id}/components', { params: { path: { org, id: pageId } }, body })),
     onSuccess: invalidate,
   });
+}
+
+/** useStatusLogo reads a page's stored logo (plan 5C-1 R11) for the
+ * editor's preview; keyed on its hash, so a new logo is fetched anew. */
+export function useStatusLogo(org: string, id: string, hash: string) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'logo', id, hash],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/logo', { params: { path: { org, id } } })),
+    enabled: !!org && !!id && !!hash,
+    staleTime: Infinity,
+  });
+}
+
+/** useStatusAppearanceWrites sets a page's appearance and uploads or
+ * removes its logo (plan 5C-1 R11). */
+export function useStatusAppearanceWrites(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  const path = { org, id };
+  return {
+    update: useMutation({
+      mutationFn: (body: StatusAppearanceInput) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/appearance', { params: { path }, body })),
+      onSuccess: invalidate,
+    }),
+    setLogo: useMutation({
+      mutationFn: (data: string) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/logo', { params: { path }, body: { data } })),
+      onSuccess: invalidate,
+    }),
+    removeLogo: useMutation({
+      mutationFn: () => unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/logo', { params: { path } })),
+      onSuccess: invalidate,
+    }),
+  };
 }
