@@ -684,13 +684,13 @@ oversight left in a commit message. Source:
 
 | # | Item | Status | Notes |
 |---|------|--------|-------|
-| 5.1 | Status pages per org, public URL `<slug>.status.pulsix.dev` | planned | |
+| 5.1 | Status pages per org, public URL `<slug>.status.pulsix.dev` | in progress | Spec `docs/superpowers/specs/2026-12-01-status-pages-design.md` (owner: "bau einfach mal", 2026-12-01): delivery 5A = 5.1, 5.3, 5.4, 5.5, 5.7 and the public half of 4.11, in plans 5A-1 (model, API, admin GUI), 5A-2 (public listener, rendering, history roll-up), 5A-3 (public maintenance); 5B incidents (5.6); 5C subscriptions, custom domains, theming (5.8, 5.2, 5.9). |
 | 5.2 | Custom domain per page | planned | |
-| 5.3 | Components: hosts, monitoring groups, single checks, with display names | planned | never expose hostnames or metrics |
-| 5.4 | Enable "show on status page X" per host / monitoring group | planned | |
-| 5.5 | 90-day availability bars, current state, uptime percentage | planned | Count only servers (3.57): a client that is off by design is not downtime. |
+| 5.3 | Components: hosts, monitoring groups, single checks, with display names | in progress | never expose hostnames or metrics |
+| 5.4 | Enable "show on status page X" per host / monitoring group | in progress | |
+| 5.5 | 90-day availability bars, current state, uptime percentage | in progress | Count only servers (3.57): a client that is off by design is not downtime. |
 | 5.6 | Incidents: org-level object published to one or more pages; created from page admin, from an alert, or from host/group page | planned | |
-| 5.7 | Scheduled maintenance announcements (linked to maintenance windows) | planned | |
+| 5.7 | Scheduled maintenance announcements (linked to maintenance windows) | in progress | |
 | 5.8 | Visitor email subscriptions | planned | |
 | 5.9 | Status page theming (logo, colours) | idea | |
 

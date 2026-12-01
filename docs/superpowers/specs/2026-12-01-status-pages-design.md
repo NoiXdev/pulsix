@@ -1,0 +1,264 @@
+# Status pages (v0.5) — design
+
+Status: owner said "bau einfach mal" on 2026-12-01 (build it, no further questions).
+The owner made two decisions in the conversation: status pages get **their own
+listener port when one is configured, else the main listener serves them**, and the
+rollout listener (3.137b) is the model for it. Every other choice below is the
+controller's call, marked **(call)**; each records why.
+
+Baseline: architecture spec `2026-09-10-pulsix-architecture-design.md` §12, backlog
+rows 5.1–5.9 and the open part of 4.11.
+
+## Intent
+
+An MSP (the owner's own situation) or an organization runs Pulsix for one or more
+customers. When something breaks, the customer's people should be able to look up
+"is this known, what is affected, when is it back" without a Pulsix account and
+without calling. The same page announces planned maintenance ahead of time. The page
+shows only what the organization chose to publish, under names it chose. It never
+shows hostnames, IPs, metric values or check names.
+
+## Goals
+
+- An organization has any number of status pages. Each one is a public, read-only
+  page that people reach without an account.
+- A page lists **components**: a host, a monitoring group, or one check on one host.
+  Each has a display name the organization picks, an optional one-line description and
+  an order, and components can be grouped under section headings.
+- Each component shows its current state, 90 days of daily history bars and its uptime
+  percentage over those 90 days.
+- Public maintenance windows are announced on the pages they are linked to, while
+  active and ahead of time.
+- Incidents, subscriptions, custom domains and theming follow in later deliveries.
+
+## Non-goals
+
+- A second public UI framework. Public pages are server-rendered HTML with no SPA and
+  no JavaScript needed.
+- Accounts or logins for page visitors.
+- A public API or JSON feed. That is left out for now (see Deliveries).
+
+## Anti-goals (a failure even if it works)
+
+- Any hostname, IP address, tag, metric name, value, check key, item name, rule name or
+  internal ID reaching the public HTML, its headers or its error pages. A page that
+  does not exist and a page that is not published must answer the same 404.
+- A client device that is switched off counting as an outage (backlog 3.57: only
+  servers count).
+- An outage during maintenance counting against uptime.
+- Load on the manager that grows with visitors. Pages are cacheable for 30 s, and the
+  history comes from a small pre-aggregated table, never from scanning state history
+  on a request.
+
+## Deliveries
+
+1. **5A: pages, components, live state, history, public maintenance.** This delivery
+   covers rows 5.1, 5.3, 5.4, 5.5 and 5.7, plus the open part of 4.11. It is built as
+   three plans in this order: 5A-1 model, API and admin GUI; 5A-2 public listener,
+   rendering and the history roll-up; 5A-3 public maintenance.
+2. **5B: incidents** (row 5.6).
+3. **5C: subscriptions (5.8), custom domains (5.2), theming (5.9), a JSON summary
+   feed.**
+
+This document is the binding design for 5A. For 5B and 5C it records the direction:
+the incident model and the public-page slots below are shaped so 5B can add to them
+without reworking anything.
+
+## Serving (owner decision plus calls)
+
+- **Listener.** `PULSIX_STATUS_LISTEN` (e.g. `:8446`) serves only the public status
+  routes, on a port of its own, with its own TLS (`PULSIX_STATUS_TLS_CERT` and
+  `PULSIX_STATUS_TLS_KEY`: both or neither, reloading like the rollout listener's).
+  When it is empty, the main listener serves the same routes. This is the owner's
+  decision, built after `PULSIX_ROLLOUT_LISTEN` (3.137b); reuse that listener code
+  rather than copying it.
+- **Addresses (call).** Two ways to reach a page, both always on:
+  - **By path:** `/status/<slug>` on whichever listener serves status pages. This needs
+    no DNS setup.
+  - **By host name:** when `PULSIX_STATUS_DOMAIN` is set (it already exists in config
+    and is unused), a request whose Host header is `<slug>.<status domain>` serves that
+    page at `/`.
+
+  Why: wildcard DNS and certificates are the operator's job and not always available,
+  so the path form must work everywhere.
+- **Public URL (call).** `PULSIX_STATUS_PUBLIC_URL` is the base URL shown in the admin
+  GUI for path addresses. It falls back to `PULSIX_PUBLIC_URL`, and must be https
+  except on loopback, the same rule as the rollout URL. With a status domain set, the
+  GUI shows `https://<slug>.<domain>` instead.
+- **Slugs (call).** Unique across the whole installation, not per organization,
+  because the host-name form has no organization in it. The rules:
+  - lowercase letters, digits and hyphens, 3 to 40 characters;
+  - starts with a letter;
+  - reserved words refused (`www`, `api`, `status`, `admin`, `app`, `mail`).
+
+  A slug can be changed. The old address then stops working: no redirect, because it
+  could leak to another organization that later takes the slug.
+- **Hardening.** The same as the rollout listener: per-address rate limits, strict
+  security headers, a CSP that allows no script, no cookies, and `Cache-Control:
+  public, max-age=30`. Add `X-Robots-Tag: noindex` **(call)**: customer status pages
+  are often private by obscurity; an indexing toggle comes with theming in 5C.
+- **Language (call).** EN and DE, chosen from `Accept-Language`, with a per-page
+  default language used when neither matches.
+- **Look (call).** A neutral, clean page:
+  - page name, then an overall banner ("All systems operational" or the worst state);
+  - sections with their components, each with a state badge, the 90 bars and the
+    uptime percentage;
+  - then maintenance, and a footer reading "Powered by Pulsix" (no version).
+
+  Logo and colours come with 5C. It must read well at phone width and in dark mode
+  (`prefers-color-scheme`).
+
+## Model (calls)
+
+- `status_pages`:
+  - org, id, slug (unique), name, optional description;
+  - `published` (bool, default false);
+  - default language (`en` or `de`) and a time zone (IANA name, default UTC) that sets
+    the day boundaries of the history;
+  - created and updated at.
+
+  It gets the usual RLS pair and audit events.
+- `status_page_sections`: page, id, title, position. Optional: a page without sections
+  lists its components flat.
+- `status_components`:
+  - page, id, optional section, display name, optional description, position;
+  - target kind `host`, `group` or `check`;
+  - target columns: `host_id` for `host`; `group_id` (a monitoring group) for `group`;
+    `host_id` plus `check_key` plus `item` for `check` (`item` may be empty: then all
+    items of that check on that host).
+
+  The targets use composite foreign keys to hosts and monitoring groups, so a deleted
+  host or group removes its components.
+- A host or group may be a component on several pages, and more than once on one page
+  (pointless but harmless).
+- **Only servers (call).** A host component must be a server (`hosts.kind = 'server'`);
+  a client is refused with a 422 naming the reason. A group component counts only its
+  server members. Why: row 5.5's note.
+- **Permissions (call).** Two new permissions:
+  - `statuspages.read` from viewer up;
+  - `statuspages.write` from operator up, the same bar as `checks.write`.
+
+  Organization tokens and personal tokens follow the existing grant rules. The
+  assistant gets no tool in 5A.
+- Every new table needs its backup round-trip fixture row. Migrations are additive.
+
+## State of a component (calls)
+
+- Only the existing evaluated states are used. Nothing new is measured.
+  - **host:** that host's `check_host_states.state`.
+  - **group:** the worst state over its current server members (expanded through
+    `checks.Service`'s group expansion, so manual members and exclusions from 4.1
+    count). A group with no server members shows "No data".
+  - **check:** the worst state over that host's `check_states` tuples for the check key
+    (and item, when one is given).
+- Public labels:
+
+  | State | Public label | Colour |
+  |---|---|---|
+  | `ok` | Operational | green |
+  | `warn` | Degraded performance | amber |
+  | `crit` | Outage | red |
+  | `unknown` or nothing evaluated | No data | grey |
+
+  The labels are fixed in 5A; editable labels come with theming.
+- **Maintenance.** A component whose target an active maintenance window covers shows
+  "Under maintenance" (blue) instead, whatever its state. "Covers" uses the existing
+  maintenance target resolution: host, inventory group, monitoring group, org. For a
+  group component it applies when every server member is covered; otherwise the
+  members under maintenance are left out of the worst state. This applies to internal
+  windows too (call): the visitor sees maintenance, not why.
+- **Overall banner.** The worst over the page's components, with maintenance ranking
+  below outage and degraded and above operational. "No data" components do not darken
+  the banner.
+
+## History and uptime (calls)
+
+- **New table `status_component_days`:** component id, day (a date in the page's time
+  zone), and seconds spent `ok`, `warn`, `crit`, `nodata` and `maintenance`.
+- **The roll-up.** A ticker on the manager, every 60 s, adds the elapsed interval
+  (capped at 120 s, so a stopped manager leaves a gap rather than inventing time) to
+  each component's bucket for its current state.
+  - It uses the same state function as the live page, so history and badge never
+    disagree.
+  - It runs on one manager instance at a time. Follow how the existing tickers
+    coordinate across instances; the plan names the mechanism.
+  - It deletes rows older than 90 days itself, independent of the organization's
+    retention setting. Why: `check_state_changes` can be kept for less than 90 days
+    (00093), and reconstructing a group's history from it is wrong anyway when its
+    membership changed.
+- **No backfill.** Days before the component existed show as "no data". The bars start
+  on the day it was added.
+- **A day's bar colour.**
+  - red if it had any `crit` time over 60 s;
+  - else amber if it had any `warn` over 60 s;
+  - else blue if it had only maintenance and ok;
+  - else green when it was observed for more than half the day;
+  - else grey.
+
+  The tooltip (`title` attribute, no JS) gives the date and the minutes of outage and
+  degraded time.
+- **Uptime.** `1 − crit / (ok + warn + crit)` over the 90 days, shown with two
+  decimals. Maintenance and no-data time are excluded from both sides. With nothing
+  observed it shows "—".
+
+## Public maintenance (5A-3, the open part of 4.11)
+
+- **Columns on `maintenance_windows` (additive):** `visibility` (`internal` default,
+  `public`), `public_title`, `public_text` (plain text with line breaks; Markdown comes
+  with incidents in 5B).
+- **Linking.** A new table `maintenance_window_pages` (window, page) links a window to
+  the pages it is announced on. A public window needs a public title and at least one
+  page.
+- **On the page.** "Scheduled maintenance" lists the linked public windows that are
+  active or start within the next 14 days, with the start and end in the page's time
+  zone, the public title and the text. Recurring windows show their next occurrence
+  through the existing calendar expansion. Ended windows disappear from the list. They
+  remain visible only as blue time in the bars.
+- **Admin.** The maintenance window dialog gets a Visibility section: internal or
+  public, the title and text, and the pages.
+
+## Admin GUI (5A-1)
+
+- A **Status pages** entry in the sidebar, visible with `statuspages.read`.
+  - **List:** name, address (copyable), published state and component count.
+  - **Create:** name, slug (suggested from the name), language, time zone.
+- **Page editor:**
+  - General: name, description, slug, language, time zone, the Published switch, the
+    address, and "Open page".
+  - Components: sections, plus components with a target picker (host, monitoring group,
+    or a host's check with an optional item), display name, description and order
+    (move up and down; drag-and-drop is optional).
+  - A small live preview of the state each component would show, using the same API
+    data.
+- **Host page and monitoring-group page (row 5.4):** a "Status pages" card lists the
+  components that point at this host or group (page name and display name). With
+  `statuspages.write` it offers "Show on status page…" (pick a page, a display name and
+  an optional section) and "Remove".
+- EN and DE throughout. Every change is audited.
+
+## API (5A-1)
+
+The routes live under `/api/v1/orgs/{org}/status-pages`:
+- CRUD for pages;
+- `…/{id}/sections` and `…/{id}/components` (CRUD, plus a reorder endpoint that takes
+  the full ordered id list);
+- `GET /api/v1/orgs/{org}/status-components?host_id=…|group_id=…` for the cards;
+- `GET …/{id}/preview`, returning each component's state as the public page would show
+  it (states only, for the editor).
+
+All routes are in OpenAPI and the generated client.
+
+## Builder's freedom
+
+The plan may choose file layout, the exact ticker coordination mechanism, the HTML
+structure and the CSS, the rate-limit numbers (start from the rollout listener's), and
+whether the public renderer is a new package `internal/statusweb` (suggested, like
+`internal/rolloutweb`).
+
+## Left out of 5A (recorded)
+
+- Incidents (5B).
+- Subscriptions, custom domains, logo and colours, editable labels, indexing toggle,
+  JSON feed (5C).
+- Assistant tools.
+- A per-component "hide history" switch.
