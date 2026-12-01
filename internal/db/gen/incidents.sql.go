@@ -662,6 +662,7 @@ const listPageTimeline = `-- name: ListPageTimeline :many
 WITH inc AS (
   SELECT DISTINCT i.id, i.title, i.created_at
   FROM incidents AS i
+  JOIN incident_pages AS p ON p.org_id = i.org_id AND p.incident_id = i.id AND p.page_id = $2
   JOIN incident_components AS l ON l.org_id = i.org_id AND l.incident_id = i.id
   JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
   WHERE i.org_id = $1 AND c.page_id = $2 AND (i.resolved_at IS NULL OR i.resolved_at >= $3)
@@ -671,7 +672,7 @@ WITH inc AS (
 SELECT inc.id, inc.title, u.status, u.created_at
 FROM inc
 JOIN incident_updates AS u ON u.org_id = $1 AND u.incident_id = inc.id
-ORDER BY inc.id, u.created_at, u.id
+ORDER BY inc.created_at DESC, inc.id DESC, u.created_at, u.id
 `
 
 type ListPageTimelineParams struct {
@@ -688,9 +689,10 @@ type ListPageTimelineRow struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// The newest @max_incidents incidents affecting the page's components
-// that were open some time since @since, with each update's status and
-// time (no body): the bars' tooltips.
+// The newest @max_incidents incidents published on the page (fix round
+// 2, N2) and affecting its components that were open some time since
+// @since, with each update's status and time (no body): the bars'
+// tooltips. Newest incident first, so a busy day names its newest (N3).
 func (q *Queries) ListPageTimeline(ctx context.Context, arg ListPageTimelineParams) ([]ListPageTimelineRow, error) {
 	rows, err := q.db.Query(ctx, listPageTimeline,
 		arg.OrgID,

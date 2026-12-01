@@ -372,7 +372,11 @@ func TestSQLPageIncidents(t *testing.T) {
 	outage := open("Outage", incidents.ImpactOutage, ca, cb)
 	w.post(outage.ID, incidents.StatusIdentified, "found")
 	open("Newest", incidents.ImpactDegraded, cb)
-	w.create(incidents.Input{Title: "Other page", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{b}})
+	other := w.create(incidents.Input{Title: "Other page", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{b}})
+	// A link the service would refuse (a component of a page the
+	// incident is not on), written directly: the tooltips still leave the
+	// incident out (fix round 2, N2).
+	w.exec(`INSERT INTO incident_components (org_id, incident_id, component_id) VALUES ($1, $2, $3)`, w.org, other.ID, ca)
 
 	store := incidents.NewSQLStore(w.d)
 	read := func(maxOpen, maxPast, maxTimeline int) incidents.PageRead {
@@ -405,8 +409,10 @@ func TestSQLPageIncidents(t *testing.T) {
 	if len(got.OpenImpacts) != 2 || !same(got.Affected, ca) {
 		t.Fatalf("impacts %v, affected %v", got.OpenImpacts, got.Affected)
 	}
-	if g := titles(got.Timeline); len(g) != 3 || !contains(g, "Old") || !contains(g, "Recent") || !contains(g, "Outage") || contains(g, "Quiet") {
-		t.Fatalf("timeline = %v, want the incidents on this page's components", g)
+	// Newest first, so a busy day names its newest incidents (fix round
+	// 2, N3).
+	if g := titles(got.Timeline); len(g) != 3 || g[0] != "Outage" || g[1] != "Recent" || g[2] != "Old" {
+		t.Fatalf("timeline = %v, want the incidents on this page and its components, newest first", g)
 	}
 	for _, i := range got.Timeline {
 		for _, u := range i.Updates {
