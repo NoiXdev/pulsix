@@ -36,5 +36,5 @@
 1. **tenancy:** `MinimumRole(a Area) (Role, bool)`. Test `TestMinimumRole` in `areas_test.go`.
 2. **mcp:** `catalogue.go` (`Catalogue(ctx, role, extras) ([]CatalogueTool, error)`, `CatalogueTool`, `CatalogueInput`). Tests in `catalogue_test.go`: `TestCatalogueListsEveryRegistryTool`, `TestCatalogueFacts`, `TestCatalogueInputs`, `TestCatalogueAvailability`.
 3. **api:** `assistant_tools_handlers.go`, registered beside the assistant settings. Tests `TestAssistantToolCatalogue`, `TestAssistantToolCatalogueAccess` in `assistant_tools_handlers_test.go`. Regenerate the SPA client.
-4. **SPA:** `useAssistantTools.ts`; `features/developer/{developerTabs.ts,DeveloperPage.tsx,ApiTab.tsx,McpTab.tsx}`; route; sidebar entry; i18n `developer` EN/DE. Tests `developerTabs.test.ts`, `DeveloperPage.test.tsx`, shell nav test.
+4. **SPA:** `useAssistantTools.ts`; `features/developer/{developerTabs.ts,catalogue.ts,DeveloperPage.tsx,ApiTab.tsx,McpTab.tsx}`; `tokens.manage` in `lib/roles.ts`; route; sidebar entry; i18n `developer` EN/DE. Tests `developerTabs.test.ts`, `catalogue.test.ts`, `DeveloperPage.test.tsx`, the shell's Developer entry test.
 5. **docs:** backlog row done.
