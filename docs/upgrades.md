@@ -1829,6 +1829,25 @@ within 14 days. **Skew:** an older manager neither writes nor reads the new colu
 updates leave them as they are, its creates are internal, and its status pages show no
 maintenance list. A downgrade in place leaves the columns and the table unused.
 
+Assistant tools for monitoring-group entries and waiting devices (backlog 2.152) add no
+migration and no proto change: areas are stored as names, and neither token table checks
+them. Two new assistant token areas: `monitoring.write` (monitoring.read plus checks.write,
+operator; its tools add a host to a monitoring group, exclude it or remove the entry) and
+`devices.approve` (its tools list the devices waiting after a rollout link and approve or
+reject them). `devices.approve` is personal-only: creating or changing an organization token
+with it answers 422. A personal assistant token now carries its member's extra permissions,
+under the same rule as a personal API token (only while its grant keeps the member's role),
+and may hold `devices.approve` when its highest cap covers it or the member holds the extra in
+a granted organization at their own role. `POST …/rollout-devices/{hostId}/approve` and
+`…/reject` therefore also accept a personal assistant token, at the assistant endpoint, whose
+member holds devices.approve and whose areas include it; organization tokens of either kind
+stay refused, and so does every assistant token for review and run requests. The endpoint's
+tool list counts the member's extras too. **Skew:** an older manager still running during a
+rolling upgrade knows neither area: a token holding one gets nothing from it there (an
+unknown area grants nothing), and it refuses a personal assistant token's decision as before.
+A downgrade in place keeps working the same way; a token created with a new area keeps the
+name, which grants nothing until the newer release is back.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -2008,6 +2027,13 @@ file turned the page on.
 
 ## Behaviour changes to check after an upgrade
 
+- **Assistants can decide waiting devices (backlog 2.152, no migration):** a member's
+  personal assistant token given the new "Waiting devices: approve" area approves or rejects
+  devices waiting after a rollout link in that member's name, when the member may approve
+  devices (by role or as an extra permission) and the token's grant keeps their role. The
+  activity log names the token. Organization tokens still never decide. Check which
+  personal assistant tokens of your members hold the area if this is not wanted, and take
+  the extra permission away from members who should not decide through an assistant.
 - **The bell in the top bar works (backlog 4.44a, 1.12a, migration 00156):** after the upgrade
   every member hears in app, by default, about run requests waiting for their approval (who may
   approve), devices waiting for approval (who holds devices.approve) and critical alerts (who
