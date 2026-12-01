@@ -89,7 +89,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ref pageRef, p p
 	case p == partConfirm || p == partUnsubscribe:
 		// Before the lookup: a link's answer never says whether the page
 		// exists (plan 5C-3 R5).
-		h.serveLink(w, r, p)
+		h.serveLink(w, r, p, base == "/")
 		return
 	case r.Method == http.MethodPost && p != partPage:
 		h.notFound(w, r)
@@ -203,7 +203,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, entry *cache
 	}
 	w.Header().Set("Cache-Control", maxAge)
 	if entry.page.Subscribe {
-		withFormAction(w, r, formAction(base))
+		h.withFormAction(w, r, formAction(base), base == "/")
 	}
 	if entry.page.Indexable {
 		// The page's owner lets search engines in (plan 5C-1 R9); every

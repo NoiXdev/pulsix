@@ -394,3 +394,28 @@ func TestOneClickUnsubscribe(t *testing.T) {
 		t.Fatalf("unsubscribed %v", subs.unsubscribe)
 	}
 }
+
+// TestPathFormActionFromTheConfiguredAddresses (fix round 2, N2): on the
+// path form the form's target comes from the configured base URLs, so a
+// proxy that rewrites Host does not break it; page hosts keep their Host.
+func TestPathFormActionFromTheConfiguredAddresses(t *testing.T) {
+	w, subs := subsWorld("status.example.com")
+	w.h = New(Deps{Pages: w.pages, Subscriptions: subs, Domain: "status.example.com", Clock: func() time.Time { return w.now },
+		PathOrigins: []string{"https://status.example.org/", "https://pulsix.example.org:8443", "https://status.example.org", "javascript:x", "https://bad;host"}})
+	for _, c := range []struct{ target, host, want string }{
+		{"/status/acme", "pulsix:8080", "https://status.example.org/status/acme https://pulsix.example.org:8443/status/acme"},
+		{"/status/acme/unsubscribe?t=x", "pulsix:8080", "https://status.example.org/status/acme/unsubscribe https://pulsix.example.org:8443/status/acme/unsubscribe"},
+		{"http://acme.status.example.com/", "", "http://acme.status.example.com/"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, c.target, nil)
+		if c.host != "" {
+			req.Host = c.host
+		}
+		rec := httptest.NewRecorder()
+		w.h.ServeHTTP(rec, req)
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "form-action "+c.want+";") {
+			t.Errorf("%s via %q: CSP %q, want form-action %s", c.target, c.host, csp, c.want)
+		}
+	}
+}

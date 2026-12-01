@@ -61,6 +61,10 @@ type Deps struct {
 	// Subscriptions takes the visitors' subscriptions (plan 5C-3); nil
 	// answers the one 404 to every POST and subscription link.
 	Subscriptions Subscriptions
+	// PathOrigins are the base URLs path-form pages are reached at (the
+	// status pages' and the web interface's); a path-form form may post
+	// to their origins (fix round 2, N2). Empty uses the Host header.
+	PathOrigins []string
 	// ClientIP resolves the client address through the trusted proxies.
 	ClientIP *clientip.Resolver
 	// Clock drives the rate limit and the cache; nil is time.Now.
@@ -106,6 +110,8 @@ type Handler struct {
 	domains *domainIndex
 	// subs are the subscription limits (plan 5C-3 R7).
 	subs subscriptionLimits
+	// pathOrigins are Deps.PathOrigins' origins.
+	pathOrigins []string
 	// renders counts pages rendered into the cache (a test observes it).
 	renders atomic.Int64
 }
@@ -124,6 +130,8 @@ func New(deps Deps) *Handler {
 		cache:   newPageCache(deps.Clock),
 		exclude: map[string]bool{},
 		subs:    newSubscriptionLimits(deps.Clock),
+		// The origins path-form forms post to (fix round 2, N2).
+		pathOrigins: originsOf(deps.PathOrigins),
 	}
 	if h.log == nil {
 		h.log = slog.Default()

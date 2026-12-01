@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +121,8 @@ func (h *Handler) subscribe(w http.ResponseWriter, r *http.Request, ref pageRef,
 // serveLink answers a mail's confirmation or unsubscribe link (plan R5):
 // GET shows a button and reads nothing, POST acts. The answer depends on
 // neither the slug nor the host, so it reveals no page.
-func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part) {
+// byHost is set on a page's own host.
+func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part, byHost bool) {
 	if h.deps.Subscriptions == nil {
 		h.notFound(w, r)
 		return
@@ -133,7 +136,7 @@ func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part) {
 			v = view{T: t, Title: t.UnsubscribeTitle, Heading: t.UnsubscribeTitle, Body: t.UnsubscribeBody, Button: t.UnsubscribeButton}
 		}
 		// The button posts to the link itself.
-		withFormAction(w, r, r.URL.EscapedPath())
+		h.withFormAction(w, r, r.URL.EscapedPath(), byHost)
 		h.render(w, r, http.StatusOK, noticePage, v)
 		return
 	}
@@ -209,22 +212,53 @@ func (h *Handler) oneClick(r *http.Request) bool {
 }
 
 // withFormAction lets the answer's form post to the URL of the page being
-// answered, scheme, host and path, and nowhere else (fix round 1, M1). The
-// scheme is the listener's: behind a proxy that ends TLS it is http, and an
-// http source also admits the https URL the browser shows (CSP Level 3's
-// scheme upgrade). The host is the Host header as the browser sent it, the
-// same one host-name routing relies on. A host or path a source cannot
-// carry (only letters, digits and URL punctuation without ';', ',' or
-// quotes) leaves the default: no form at all.
-func withFormAction(w http.ResponseWriter, r *http.Request, path string) {
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	if !sourceSafe(r.Host, "-.:[]") || !strings.HasPrefix(path, "/") || !sourceSafe(path, "-._~!$&()*+=:@/%") {
+// answered and nowhere else (fix rounds 1 and 2, M1, N2). On a page's own
+// host (byHost) that is the Host header as the browser sent it, which
+// host-name routing already relies on, with the listener's scheme (behind
+// a proxy that ends TLS it is http, and an http source also admits the
+// https URL the browser shows: CSP Level 3's scheme upgrade). On the path
+// form it is each configured base URL's origin with the path, so a proxy
+// that rewrites Host does not break the form; without one configured, the
+// Host header. A host or path a source cannot carry (only letters, digits
+// and URL punctuation without ';', ',' or quotes) leaves the default: no
+// form at all.
+func (h *Handler) withFormAction(w http.ResponseWriter, r *http.Request, path string, byHost bool) {
+	if !strings.HasPrefix(path, "/") || !sourceSafe(path, "-._~!$&()*+=:@/%") {
 		return
 	}
-	w.Header().Set("Content-Security-Policy", strings.Replace(csp, "form-action 'none'", "form-action "+scheme+"://"+r.Host+path, 1))
+	var sources []string
+	if !byHost && len(h.pathOrigins) > 0 {
+		for _, o := range h.pathOrigins {
+			sources = append(sources, o+path)
+		}
+	} else {
+		if !sourceSafe(r.Host, "-.:[]") {
+			return
+		}
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		sources = []string{scheme + "://" + r.Host + path}
+	}
+	w.Header().Set("Content-Security-Policy", strings.Replace(csp, "form-action 'none'", "form-action "+strings.Join(sources, " "), 1))
+}
+
+// originsOf are the distinct http(s) origins of urls that a CSP source can
+// carry, in order (fix round 2, N2).
+func originsOf(urls []string) []string {
+	var out []string
+	for _, raw := range urls {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !sourceSafe(u.Host, "-.:[]") {
+			continue
+		}
+		o := u.Scheme + "://" + u.Host
+		if !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // sourceSafe reports whether s is non-empty and holds only ASCII letters,

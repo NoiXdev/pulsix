@@ -739,6 +739,9 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	})
 	statusWeb := statusweb.New(statusweb.Deps{
 		Pages: statusSvc, Domains: statusSvc, Domain: cfg.StatusDomain, Subscriptions: statusSubs,
+		// Path-form pages are reached at the status base URL or, without
+		// one, the web interface's (fix round 2, N2).
+		PathOrigins:    []string{cfg.StatusBaseURL(), cfg.PublicURL},
 		NotStatusHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()},
 		ClientIP:       clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})

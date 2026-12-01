@@ -1078,7 +1078,7 @@ func New(t *testing.T, opts ...Option) *Server {
 	// Their public pages on the main handler (plan 5A-2 R3), with the
 	// host-name form under StatusDomain.
 	s.StatusWebHandler = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domains: s.Deps.StatusPages, Domain: StatusDomain,
-		NotStatusHosts: []string{publicURL}, Subscriptions: s.Deps.StatusSubscriptions})
+		NotStatusHosts: []string{publicURL}, Subscriptions: s.Deps.StatusSubscriptions, PathOrigins: []string{publicURL}})
 	s.Deps.StatusWeb = s.StatusWebHandler
 	// Custom domains (plan 5C-2), checked against StatusTXT.
 	s.StatusTXT = &TXTRecords{}
