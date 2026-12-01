@@ -7,10 +7,16 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/cronexpr"
 )
 
 const (
+	maxTitleRunes = 100
+	maxTextRunes  = 2000
+	// maxPages is statuspages.MaxPagesPerOrg: a window can be on every page.
+	maxPages     = 50
 	maxNameRunes = 100
 	maxNoteRunes = 1000
 	minDuration  = time.Minute
@@ -62,6 +68,9 @@ func normalize(in Input, now time.Time) (Window, error) {
 		return w, fmt.Errorf("%w: reason must be maintenance or silence", ErrInvalidInput)
 	}
 	w.Reason = reason
+	if err := normalizeVisibility(&w, in); err != nil {
+		return w, err
+	}
 
 	cron := strings.TrimSpace(in.Cron)
 	if cron == "" {
@@ -104,4 +113,70 @@ func normalize(in Input, now time.Time) (Window, error) {
 	}
 	w.Cron, w.Duration, w.Timezone = expr.String(), d, in.Timezone
 	return w, nil
+}
+
+// normalizeVisibility validates the public announcement (plan 5A-3 R1,
+// R3). An empty visibility is internal here; Service.Update replaces it
+// with the stored one (R4). The title and text reach a public page, so
+// they refuse control and format characters (5A-1 R3); the text keeps
+// its line breaks and tabs.
+func normalizeVisibility(w *Window, in Input) error {
+	switch in.Visibility {
+	case "", VisibilityInternal:
+		if in.PublicTitle != "" || in.PublicText != "" || len(in.PageIDs) > 0 {
+			return fmt.Errorf("%w: public_title, public_text and page_ids belong to a public window", ErrInvalidInput)
+		}
+		w.Visibility = VisibilityInternal
+		return nil
+	case VisibilityPublic:
+	default:
+		return fmt.Errorf("%w: visibility must be internal or public", ErrInvalidInput)
+	}
+	if w.Reason != ReasonMaintenance {
+		return fmt.Errorf("%w: only a maintenance window can be public; a silence is never announced", ErrInvalidInput)
+	}
+	title := strings.TrimSpace(in.PublicTitle)
+	if title == "" || utf8.RuneCountInString(title) > maxTitleRunes {
+		return fmt.Errorf("%w: a public window needs a public title of 1-%d characters", ErrInvalidInput, maxTitleRunes)
+	}
+	if !printable(title, false) {
+		return fmt.Errorf("%w: the public title must not contain control characters", ErrInvalidInput)
+	}
+	text := strings.TrimSpace(strings.ReplaceAll(in.PublicText, "\r\n", "\n"))
+	if utf8.RuneCountInString(text) > maxTextRunes {
+		return fmt.Errorf("%w: the public text must be at most %d characters", ErrInvalidInput, maxTextRunes)
+	}
+	if !printable(text, true) {
+		return fmt.Errorf("%w: the public text must not contain control characters other than line breaks and tabs", ErrInvalidInput)
+	}
+	seen := map[uuid.UUID]bool{}
+	var pages []PageRef
+	for _, id := range in.PageIDs {
+		if id == uuid.Nil {
+			return fmt.Errorf("%w: a page id is empty", ErrInvalidInput)
+		}
+		if !seen[id] {
+			seen[id] = true
+			pages = append(pages, PageRef{ID: id})
+		}
+	}
+	if len(pages) == 0 || len(pages) > maxPages {
+		return fmt.Errorf("%w: a public window is announced on 1-%d status pages", ErrInvalidInput, maxPages)
+	}
+	w.Visibility, w.PublicTitle, w.PublicText, w.Pages = VisibilityPublic, title, text, pages
+	return nil
+}
+
+// printable reports whether s holds no control, format or private-use
+// character; multiline also lets line feeds and tabs through.
+func printable(s string, multiline bool) bool {
+	for _, r := range s {
+		if multiline && (r == '\n' || r == '\t') {
+			continue
+		}
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Co) {
+			return false
+		}
+	}
+	return true
 }

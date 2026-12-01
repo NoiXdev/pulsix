@@ -47,6 +47,27 @@ const (
 	ReasonSilence     Reason = "silence"
 )
 
+// Visibility says whether a window is announced on status pages (backlog
+// 4.11, 5.7; plan 5A-3).
+type Visibility string
+
+const (
+	// VisibilityInternal is every window's default: nobody outside the
+	// organization hears of it (a status page still shows its components
+	// as under maintenance, without saying why).
+	VisibilityInternal Visibility = "internal"
+	// VisibilityPublic announces the window, under its public title and
+	// text, on the status pages it is linked to.
+	VisibilityPublic Visibility = "public"
+)
+
+// PageRef is a status page a public window is announced on. Name is read
+// with the window; a write needs only ID.
+type PageRef struct {
+	ID   uuid.UUID
+	Name string
+}
+
 // Window is one stored maintenance window. A one-off window has StartsAt
 // and EndsAt; a recurring one has Cron, Duration and Timezone.
 type Window struct {
@@ -67,6 +88,13 @@ type Window struct {
 	CreatedBy            *uuid.UUID
 	CreatedAt, UpdatedAt time.Time
 	Revision             int64
+	// Visibility, PublicTitle, PublicText and Pages are the public
+	// announcement (plan 5A-3): an internal window has none of them. A
+	// public window whose last page was deleted keeps its visibility with
+	// no pages, and is then announced nowhere (R7).
+	Visibility              Visibility
+	PublicTitle, PublicText string
+	Pages                   []PageRef
 }
 
 // Recurring reports whether the window repeats on a timetable.
@@ -99,6 +127,22 @@ type Input struct {
 	// Reason is empty for a plain maintenance window; normalize defaults
 	// it to ReasonMaintenance.
 	Reason Reason
+	// Visibility empty: a create is internal, an update keeps the stored
+	// visibility, title, text and pages (plan 5A-3 R4). Given, it replaces
+	// all four.
+	Visibility              Visibility
+	PublicTitle, PublicText string
+	PageIDs                 []uuid.UUID
+}
+
+// Announcement is one stretch of a public window as a status page shows
+// it (plan 5A-3 R8): only the words written for the public and the times,
+// never the window's name, note, target or id.
+type Announcement struct {
+	Title, Text string
+	Start, End  time.Time
+	// Active is true when the stretch has started.
+	Active bool
 }
 
 // Occurrence is one concrete stretch of a window, for the calendar.

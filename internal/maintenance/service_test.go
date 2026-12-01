@@ -366,3 +366,7 @@ func TestHostsInMaintenanceIgnoresClusterWindows(t *testing.T) {
 		t.Fatalf("in maintenance = %v, %v; want none", got, err)
 	}
 }
+
+func (f *fakeStore) PublicWindowsForPage(context.Context, uuid.UUID, uuid.UUID) ([]maintenance.Window, error) {
+	return nil, nil
+}

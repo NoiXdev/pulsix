@@ -22,6 +22,10 @@ type Store interface {
 	List(ctx context.Context, orgID uuid.UUID) ([]Window, error)
 	Update(ctx context.Context, w Window, revision int64) (Window, error)
 	Delete(ctx context.Context, orgID, id uuid.UUID) error
+	// PublicWindowsForPage lists the public maintenance windows linked to
+	// a status page, with only their public words and their timetable
+	// (plan 5A-3 R8).
+	PublicWindowsForPage(ctx context.Context, orgID, pageID uuid.UUID) ([]Window, error)
 }
 
 // GroupHosts resolves an inventory group (and its subgroups) into the
@@ -71,11 +75,23 @@ func (s *Service) Create(ctx context.Context, orgID, actor uuid.UUID, in Input) 
 	return s.store.Create(ctx, w)
 }
 
-// Update replaces a window when revision is still current.
+// Update replaces a window when revision is still current. An input
+// without a visibility keeps the stored announcement (plan 5A-3 R4); the
+// revision check makes the read and the write one consistent step.
 func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, revision int64, in Input) (Window, error) {
 	w, err := normalize(in, s.now())
 	if err != nil {
 		return Window{}, err
+	}
+	if in.Visibility == "" {
+		cur, err := s.store.Get(ctx, orgID, id)
+		if err != nil {
+			return Window{}, err
+		}
+		if cur.Visibility == VisibilityPublic && w.Reason != ReasonMaintenance {
+			return Window{}, fmt.Errorf("%w: a public window must stay a maintenance window; make it internal first", ErrInvalidInput)
+		}
+		w.Visibility, w.PublicTitle, w.PublicText, w.Pages = cur.Visibility, cur.PublicTitle, cur.PublicText, cur.Pages
 	}
 	w.ID, w.OrgID = id, orgID
 	return s.store.Update(ctx, w, revision)
