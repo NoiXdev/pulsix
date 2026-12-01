@@ -21,7 +21,8 @@ type texts struct {
 	DaysAgo        string
 	Today          string
 	Uptime         string // "%s uptime"
-	UptimeUnknown  string
+	UptimeUnknown  string // shown: "—" (spec "History and uptime")
+	UptimeUnread   string // read out by a screen reader instead of the dash
 	HistoryLabel   string // "%s: 90 days of history, %s"
 	NoData         string
 	OutageMinutes  string // "Outage %d min"
@@ -51,7 +52,8 @@ var catalogue = map[string]texts{
 		DaysAgo:        "90 days ago",
 		Today:          "Today",
 		Uptime:         "%s uptime",
-		UptimeUnknown:  "No uptime yet",
+		UptimeUnknown:  "—",
+		UptimeUnread:   "no uptime yet",
 		HistoryLabel:   "%s: the last 90 days, %s",
 		NoData:         "No data",
 		OutageMinutes:  "Outage %d min",
@@ -79,7 +81,8 @@ var catalogue = map[string]texts{
 		DaysAgo:        "vor 90 Tagen",
 		Today:          "Heute",
 		Uptime:         "%s Verfügbarkeit",
-		UptimeUnknown:  "Noch keine Verfügbarkeit",
+		UptimeUnknown:  "—",
+		UptimeUnread:   "noch keine Verfügbarkeit",
 		HistoryLabel:   "%s: die letzten 90 Tage, %s",
 		NoData:         "Keine Daten",
 		OutageMinutes:  "Ausfall %d Min.",

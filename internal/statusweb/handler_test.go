@@ -85,7 +85,7 @@ func TestPageRendersSectionsBarsAndUptime(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		`<html lang="en">`, "Acme &lt;Services&gt;", "What works", `class="banner s-outage"`, ">Outage</div>",
-		"<h2>Web</h2>", ">API<", ">Operational<", "The shop", "99.95 % uptime", "No uptime yet",
+		"<h2>Web</h2>", ">API<", ">Operational<", "The shop", "99.95 % uptime", "<span>—</span>", `aria-label="Shop: the last 90 days, no uptime yet"`,
 		`title="1 Dec 2026 · Outage 7 min · Degraded 2 min"`, `title="3 Sep 2026 · No data"`,
 		"90 days ago", "Today", "Powered by Pulsix", `name="viewport"`, "prefers-color-scheme:dark",
 		`role="img" aria-label="API: the last 90 days, 99.95 % uptime"`,

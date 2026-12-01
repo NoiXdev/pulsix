@@ -288,13 +288,16 @@ func pageView(t texts, p statuspages.PublicPage) view {
 	for _, s := range p.Sections {
 		sv := sectionView{Title: s.Title}
 		for _, c := range s.Components {
-			uptime := t.UptimeUnknown
+			// With nothing observed the page shows "—" (the spec; fix
+			// round 1, finding 6), and the summary label says it in words.
+			uptime, spoken := t.UptimeUnknown, t.UptimeUnread
 			if c.UptimeKnown {
 				uptime = fmt.Sprintf(t.Uptime, t.percent(c.Uptime))
+				spoken = uptime
 			}
 			cv := componentView{
 				Name: c.Name, Description: c.Description, State: c.State, StateLabel: t.State[c.State],
-				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, uptime),
+				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken),
 			}
 			for _, d := range c.Days {
 				cv.Bars = append(cv.Bars, barView{Colour: d.Colour, Title: t.tooltip(d)})
