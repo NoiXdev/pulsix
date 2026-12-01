@@ -1,0 +1,170 @@
+package statuspages_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/statuspages"
+)
+
+func (w *world) publish(t *testing.T, p statuspages.Page, published bool) {
+	t.Helper()
+	if _, _, err := w.svc.UpdatePage(w.ctx, w.org, p.ID, statuspages.PageInput{
+		Name: p.Name, Slug: p.Slug, Description: "All our services", Language: "de", Timezone: "Europe/Berlin", Published: published,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (w *world) day(t *testing.T, component uuid.UUID, day time.Time, ok, crit int) {
+	t.Helper()
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO status_component_days (org_id, component_id, day, ok_seconds, crit_seconds, last_at)
+		VALUES ($1, $2, $3::date, $4, $5, now())`, w.org, component, day.Format(time.DateOnly), ok, crit); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSQLPublicPage: a published page is found by its slug from any
+// context, its unsectioned components come first, a section without
+// components is left out, and the days and uptime come from the history
+// table in the page's time zone. Unknown, malformed and unpublished slugs
+// are all not found.
+func TestSQLPublicPage(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "public")
+	p := w.page(t, "public-status")
+	web := w.host(t, "web-1", "server")
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_host_states (org_id, host_id, state, since, evaluated_at) VALUES ($1, $2, 'warn', now(), now())`, w.org, web); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := w.svc.CreateSection(w.ctx, w.org, p.ID, "Web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.CreateSection(w.ctx, w.org, p.ID, "Empty"); err != nil {
+		t.Fatal(err)
+	}
+	site := w.component(t, p.ID, "Site", statuspages.Target{Kind: statuspages.TargetHost, HostID: web}, &sec.ID)
+	api := w.component(t, p.ID, "API", statuspages.Target{Kind: statuspages.TargetHost, HostID: web}, nil)
+	for _, slug := range []string{"public-status", "nope-status", "NOT A SLUG", ""} {
+		if _, err := w.svc.PublicPage(bg, slug); !errors.Is(err, statuspages.ErrNotFound) {
+			t.Fatalf("%q before publishing = %v, want not found", slug, err)
+		}
+	}
+	w.publish(t, p, true)
+	berlin, _ := time.LoadLocation("Europe/Berlin")
+	yesterday := time.Now().In(berlin).AddDate(0, 0, -1)
+	w.day(t, site.ID, yesterday, 86000, 400)
+	w.day(t, site.ID, time.Now().In(berlin).AddDate(0, 0, -200), 0, 86400) // outside the 90 days
+	pp, err := w.svc.PublicPage(bg, "public-status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pp.Name != p.Name || pp.Description != "All our services" || pp.Language != "de" || pp.Overall != statuspages.StateDegraded {
+		t.Fatalf("page = %+v", pp)
+	}
+	if len(pp.Sections) != 2 || pp.Sections[0].Title != "" || pp.Sections[1].Title != "Web" {
+		t.Fatalf("sections = %+v", pp.Sections)
+	}
+	a, s := pp.Sections[0].Components[0], pp.Sections[1].Components[0]
+	if a.Name != api.DisplayName || s.Name != site.DisplayName || a.State != statuspages.StateDegraded {
+		t.Fatalf("components = %+v / %+v", a, s)
+	}
+	if a.UptimeKnown || len(a.Days) != statuspages.HistoryDays {
+		t.Fatalf("a component without history = %+v", a)
+	}
+	y := s.Days[statuspages.HistoryDays-2]
+	if y.Date.Format(time.DateOnly) != yesterday.Format(time.DateOnly) || y.Colour != statuspages.DayOutage || y.OutageMinutes != 7 {
+		t.Fatalf("yesterday = %+v", y)
+	}
+	if !s.UptimeKnown || s.Uptime != 99.53 {
+		t.Fatalf("uptime = %v %v (the day outside the 90 must not count)", s.Uptime, s.UptimeKnown)
+	}
+	w.publish(t, p, false)
+	if _, err := w.svc.PublicPage(bg, "public-status"); !errors.Is(err, statuspages.ErrNotFound) {
+		t.Fatalf("unpublished = %v", err)
+	}
+}
+
+// TestSQLRollupTwoManagers: two managers taking turns count every second
+// once, from the component's creation on, and a gap is capped.
+func TestSQLRollupTwoManagers(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "rollup")
+	p := w.page(t, "rollup-status")
+	web := w.host(t, "web-1", "server")
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_host_states (org_id, host_id, state, since, evaluated_at) VALUES ($1, $2, 'ok', now(), now())`, w.org, web); err != nil {
+		t.Fatal(err)
+	}
+	c := w.component(t, p.ID, "Site", statuspages.Target{Kind: statuspages.TargetHost, HostID: web}, nil)
+	t0 := c.CreatedAt.Truncate(time.Second).Add(time.Minute)
+	clockA, clockB := t0, t0
+	a := statuspages.NewRollup(w.store, w.svc.Evaluator(), nil, func() time.Time { return clockA }, nil)
+	b := statuspages.NewRollup(w.store, w.svc.Evaluator(), nil, func() time.Time { return clockB }, nil)
+	round := func(r *statuspages.Rollup) {
+		t.Helper()
+		if res, err := r.Round(bg); err != nil || res.Errors != 0 {
+			t.Fatalf("round = %+v, %v", res, err)
+		}
+	}
+	round(a)
+	clockB = t0.Add(20 * time.Second)
+	round(b)
+	clockA = t0.Add(time.Minute)
+	round(a)
+	round(a) // nothing elapsed
+	total := func() int {
+		t.Helper()
+		days, err := w.store.ComponentDays(w.ctx, w.org, []uuid.UUID{c.ID}, t0.AddDate(0, 0, -1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, d := range days[c.ID] {
+			n += d.OK + d.Warn + d.Crit + d.NoData + d.Maintenance
+		}
+		return n
+	}
+	if got := total(); got != 120 {
+		t.Fatalf("counted %d s over the first 120 s", got)
+	}
+	clockB = t0.Add(time.Hour)
+	round(b)
+	if got := total(); got != 240 {
+		t.Fatalf("after an hour's gap counted %d s, want 120 + 120", got)
+	}
+	// A component deleted while a round wrote is skipped, not an error.
+	if err := w.store.AddSeconds(w.ctx, w.org, []statuspages.DayAdd{{ComponentID: uuid.New(), Day: t0, Seconds: statuspages.DaySeconds{OK: 1}, LastAt: t0}}); err != nil {
+		t.Fatalf("a vanished component: %v", err)
+	}
+}
+
+// TestSQLRollupPrunes: a round deletes days past the 90 shown (plus one
+// of slack), across organizations, and keeps the rest.
+func TestSQLRollupPrunes(t *testing.T) {
+	d := testdb.Open(t)
+	w := newWorld(t, d, "prune")
+	other := newWorld(t, d, "prune-other")
+	p, op := w.page(t, "prune-status"), other.page(t, "prune-other")
+	c := w.component(t, p.ID, "Site", statuspages.Target{Kind: statuspages.TargetHost, HostID: w.host(t, "web", "server")}, nil)
+	oc := other.component(t, op.ID, "Site", statuspages.Target{Kind: statuspages.TargetHost, HostID: other.host(t, "web", "server")}, nil)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	w.day(t, c.ID, now.AddDate(0, 0, -92), 1, 0)
+	w.day(t, c.ID, now.AddDate(0, 0, -91), 1, 0)
+	other.day(t, oc.ID, now.AddDate(0, 0, -100), 1, 0)
+	w.day(t, c.ID, now.AddDate(0, 0, -10), 1, 0)
+	r := statuspages.NewRollup(w.store, w.svc.Evaluator(), nil, func() time.Time { return now }, nil)
+	res, err := r.Round(bg)
+	if err != nil || res.Pruned != 2 {
+		t.Fatalf("round = %+v, %v; want 2 pruned", res, err)
+	}
+	var left int
+	if err := d.Pool().QueryRow(bg, `SELECT count(*) FROM status_component_days WHERE day < $1::date`, now.AddDate(0, 0, -11).Format(time.DateOnly)).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 1 {
+		t.Fatalf("%d old days left, want the one 91 days back", left)
+	}
+}

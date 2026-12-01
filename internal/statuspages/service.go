@@ -55,6 +55,13 @@ type Store interface {
 	// TargetGroup reads a monitoring group's name; ErrNotFound when the
 	// organization has no such group.
 	TargetGroup(ctx context.Context, orgID, groupID uuid.UUID) (string, error)
+
+	// PublishedPage finds a published page by its slug across
+	// organizations; ErrNotFound for an unknown or unpublished one.
+	PublishedPage(ctx context.Context, slug string) (Page, error)
+	// ComponentDays reads the components' history from the day of from
+	// on, by component and day key (YYYY-MM-DD).
+	ComponentDays(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID, from time.Time) (map[uuid.UUID]map[string]DaySeconds, error)
 }
 
 // Service manages status pages.

@@ -1,0 +1,120 @@
+package statuspages
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db"
+)
+
+// PublicPage is everything a public status page shows (plan 5A-2 R5). It
+// carries no identifier and nothing about a target: only the names and
+// descriptions the organization typed for the public, the states, and
+// the history. The renderer cannot leak what it never receives.
+type PublicPage struct {
+	Name, Description string
+	// Language is the page's default language, "en" or "de".
+	Language string
+	Overall  State
+	// Sections come in page order; the first has no title when the page
+	// has components outside every section. Sections without components
+	// are left out.
+	Sections []PublicSection
+}
+
+// PublicSection is a heading with its components.
+type PublicSection struct {
+	Title      string
+	Components []PublicComponent
+}
+
+// PublicComponent is one row of a public page.
+type PublicComponent struct {
+	Name, Description string
+	State             State
+	// Days are the HistoryDays bars, oldest first.
+	Days []Day
+	// Uptime is the percentage over the shown days; UptimeKnown is false
+	// when nothing was observed.
+	Uptime      float64
+	UptimeKnown bool
+}
+
+// PublicPage reads the published page with slug as a visitor sees it at
+// the service's now. An unknown slug, a malformed one and an unpublished
+// page are all ErrNotFound (plan 5A-2 R6). The page is found across
+// organizations; everything after runs scoped to its organization.
+func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, error) {
+	if ValidateSlug(slug) != nil {
+		return PublicPage{}, ErrNotFound
+	}
+	p, err := s.store.PublishedPage(ctx, slug)
+	if err != nil {
+		return PublicPage{}, err
+	}
+	ctx = db.WithOrgScope(ctx, p.OrgID)
+	sections, err := s.store.ListSections(ctx, p.OrgID, p.ID)
+	if err != nil {
+		return PublicPage{}, err
+	}
+	cs, err := s.store.ListComponents(ctx, p.OrgID, p.ID)
+	if err != nil {
+		return PublicPage{}, err
+	}
+	now := s.now()
+	states, err := s.eval.States(ctx, p.OrgID, cs, now)
+	if err != nil {
+		return PublicPage{}, err
+	}
+	loc := location(p.Timezone)
+	ids := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		ids[i] = c.ID
+	}
+	days, err := s.store.ComponentDays(ctx, p.OrgID, ids, historyStart(now, loc))
+	if err != nil {
+		return PublicPage{}, fmt.Errorf("read component history: %w", err)
+	}
+	out := PublicPage{Name: p.Name, Description: p.Description, Language: p.Language}
+	bySection := map[uuid.UUID][]PublicComponent{}
+	var all []State
+	var unsectioned []PublicComponent
+	for _, c := range cs {
+		st := states[c.ID]
+		all = append(all, st)
+		pct, known := uptime(days[c.ID])
+		pc := PublicComponent{
+			Name: c.DisplayName, Description: c.Description, State: st,
+			Days: buildDays(days[c.ID], now, loc), Uptime: pct, UptimeKnown: known,
+		}
+		if c.SectionID == nil {
+			unsectioned = append(unsectioned, pc)
+			continue
+		}
+		bySection[*c.SectionID] = append(bySection[*c.SectionID], pc)
+	}
+	out.Overall = Overall(all)
+	if len(unsectioned) > 0 {
+		out.Sections = append(out.Sections, PublicSection{Components: unsectioned})
+	}
+	for _, sec := range sections {
+		if comps := bySection[sec.ID]; len(comps) > 0 {
+			out.Sections = append(out.Sections, PublicSection{Title: sec.Title, Components: comps})
+		}
+	}
+	return out, nil
+}
+
+// location loads a page's time zone; one that no longer loads (the
+// system's zone data changed) falls back to UTC rather than hiding the
+// page.
+func location(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil || name == "" {
+		return time.UTC
+	}
+	return loc
+}
