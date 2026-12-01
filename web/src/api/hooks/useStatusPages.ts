@@ -253,3 +253,43 @@ export function useStatusDomainWrites(org: string, id: string) {
     }),
   };
 }
+
+/** useStatusSubscriptions reads a page's visitor e-mail subscriptions:
+ * the switch, the privacy link, whether the installation can send them,
+ * and the counts (plan 5C-3 R14). */
+export function useStatusSubscriptions(org: string, id: string) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'subscriptions', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/subscriptions', { params: { path: { org, id } } })),
+    enabled: !!org && !!id,
+  });
+}
+
+/** useStatusSubscribers lists a page's subscribers, for operators and
+ * above only (plan 5C-3 R14). */
+export function useStatusSubscribers(org: string, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'subscribers', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/subscribers', { params: { path: { org, id } } })),
+    enabled: enabled && !!org && !!id,
+  });
+}
+
+/** useStatusSubscriptionWrites sets the switch and privacy link and
+ * removes a subscriber (plan 5C-3 R14). */
+export function useStatusSubscriptionWrites(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  const path = { org, id };
+  return {
+    set: useMutation({
+      mutationFn: (body: { enabled: boolean; privacy_url: string }) =>
+        unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/subscriptions', { params: { path }, body })),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: (subscriber: string) =>
+        unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/subscribers/{subscriber}', { params: { path: { ...path, subscriber } } })),
+      onSuccess: invalidate,
+    }),
+  };
+}

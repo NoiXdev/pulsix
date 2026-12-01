@@ -350,6 +350,8 @@ export type StatusAppearanceInput = Omit<components['schemas']['StatusAppearance
 export type StatusLabels = components['schemas']['StatusLabelsDTO'];
 /** A page's custom domain claim (plan 5C-2). */
 export type StatusDomain = components['schemas']['StatusDomainDTO'];
+/** A page's visitor e-mail subscriber, for operators only (plan 5C-3). */
+export type StatusSubscriber = components['schemas']['StatusSubscriberDTO'];
 
 /** Incidents on status pages (plan 5B): an incident with its pages,
  * components and updates, and the bodies that write them. */
