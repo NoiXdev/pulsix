@@ -30,6 +30,7 @@ x-manager-base: &manager-base
     PULSIX_MASTER_KEY: "${PULSIX_MASTER_KEY:?run: openssl rand -hex 32}"
     PULSIX_PUBLIC_URL: "${PULSIX_PUBLIC_URL:?e.g. https://pulsix.example.com}"
     PULSIX_STATUS_DOMAIN: "${PULSIX_STATUS_DOMAIN:-}"
+    PULSIX_STATUS_PUBLIC_URL: "${PULSIX_STATUS_PUBLIC_URL:-}"
     # The agent and worker endpoint (spec §17): bound on every interface
     # inside the container, so the `worker` service below reaches it over
     # the compose network as "manager:8444". Agents on your hosts and

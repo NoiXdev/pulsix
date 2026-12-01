@@ -1,0 +1,75 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/alerts"
+	"github.com/noixdev/pulsix/internal/checks"
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/maintenance"
+	"github.com/noixdev/pulsix/internal/statuspages"
+)
+
+// NewStatusPages wires the status pages service (plan 5A-1): its store,
+// and the state function over the evaluated states, the monitoring
+// groups' membership and the maintenance windows. 5A-2's renderer and
+// roll-up ticker take the service's evaluator from here as well.
+func NewStatusPages(d *db.DB, checksSvc *checks.Service, windows WindowReader, addr statuspages.Addresses) *statuspages.Service {
+	store := statuspages.NewSQLStore(d)
+	eval := statuspages.NewEvaluator(store, statusGroupMembers{checks: checksSvc}, NewStatusMaintenance(windows))
+	return statuspages.NewService(store, eval, addr)
+}
+
+// WindowReader is the alerts store's window resolution for one target:
+// organization, host, inventory group with its ancestors, monitoring group
+// and cluster windows active at now (alerts.SQLStore.WindowsFor).
+type WindowReader interface {
+	WindowsFor(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, now time.Time) ([]maintenance.Occurrence, error)
+}
+
+// NewStatusMaintenance adapts the alerts store's window resolution to
+// statuspages.MaintenanceCover.
+func NewStatusMaintenance(windows WindowReader) statuspages.MaintenanceCover {
+	return statusMaintenance{windows: windows}
+}
+
+type statusMaintenance struct{ windows WindowReader }
+
+// HostsUnderMaintenance implements statuspages.MaintenanceCover (plan
+// R10): a host is under maintenance while an active window with reason
+// maintenance covers it, through the same target resolution that mutes
+// alerts. A silence window only mutes notifications; nobody is working on
+// anything, so it does not count.
+func (m statusMaintenance) HostsUnderMaintenance(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID, at time.Time) (map[uuid.UUID]bool, error) {
+	out := make(map[uuid.UUID]bool)
+	for _, h := range hostIDs {
+		occ, err := m.windows.WindowsFor(ctx, orgID, alerts.HostTarget(h), at)
+		if err != nil {
+			return nil, fmt.Errorf("maintenance windows of host %s: %w", h, err)
+		}
+		for _, o := range occ {
+			if o.Reason == maintenance.ReasonMaintenance || o.Reason == "" {
+				out[h] = true
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// statusGroupMembers adapts checks.Service.GroupMembers (selector matches +
+// added − excluded, backlog 4.1) to statuspages.GroupMembers.
+type statusGroupMembers struct{ checks *checks.Service }
+
+func (g statusGroupMembers) GroupMembers(ctx context.Context, orgID, groupID uuid.UUID) ([]uuid.UUID, error) {
+	m, err := g.checks.GroupMembers(ctx, orgID, groupID)
+	if errors.Is(err, checks.ErrNotFound) {
+		return nil, statuspages.ErrNotFound
+	}
+	return m, err
+}

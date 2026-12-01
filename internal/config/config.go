@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -30,11 +31,18 @@ const defaultCAListenHost = "pulsix-manager"
 
 // Config is the validated manager configuration.
 type Config struct {
-	Listen       string
-	DatabaseURL  string
-	PublicURL    string
+	Listen      string
+	DatabaseURL string
+	PublicURL   string
+	// StatusDomain is PULSIX_STATUS_DOMAIN: with it, a status page is also
+	// reached at https://<slug>.<domain> (spec 2026-12-01 status pages,
+	// "Serving"). A lower-case DNS name of two or more labels.
 	StatusDomain string
-	MasterKey    [32]byte
+	// StatusPublicURL is PULSIX_STATUS_PUBLIC_URL, the base URL status
+	// pages' path addresses (<base>/status/<slug>) are shown with; empty
+	// falls back to PublicURL (StatusBaseURL).
+	StatusPublicURL string
+	MasterKey       [32]byte
 	// GRPCListen is the worker gRPC endpoint's listener address
 	// (PULSIX_GRPC_LISTEN, e.g. ":8444"). Empty — the default — means the
 	// gRPC endpoint is disabled.
@@ -233,7 +241,9 @@ func Load(getenv func(string) string) (Config, error) {
 	if err := loadRollout(&cfg, getenv); err != nil {
 		return cfg, err
 	}
-	cfg.StatusDomain = getenv("PULSIX_STATUS_DOMAIN")
+	if err := loadStatus(&cfg, getenv); err != nil {
+		return cfg, err
+	}
 	cfg.GRPCListen = getenv("PULSIX_GRPC_LISTEN") // empty = the gRPC endpoint stays disabled
 	cfg.GRPCServerName = getenv("PULSIX_GRPC_SERVER_NAME")
 	if cfg.GRPCListen != "" {
@@ -512,6 +522,37 @@ func loadRollout(cfg *Config, getenv func(string) string) error {
 func (c Config) RolloutBaseURL() string {
 	if c.RolloutPublicURL != "" {
 		return strings.TrimRight(c.RolloutPublicURL, "/")
+	}
+	return strings.TrimRight(c.PublicURL, "/")
+}
+
+// loadStatus reads the status pages' addresses (plan 5A-1 R12). The base
+// URL is validated like PULSIX_PUBLIC_URL; whether it is https is judged
+// where the address is shown, since no listener serves pages yet.
+func loadStatus(cfg *Config, getenv func(string) string) error {
+	cfg.StatusPublicURL = getenv("PULSIX_STATUS_PUBLIC_URL")
+	if cfg.StatusPublicURL != "" {
+		if err := validateURL("PULSIX_STATUS_PUBLIC_URL", cfg.StatusPublicURL); err != nil {
+			return err
+		}
+	}
+	cfg.StatusDomain = getenv("PULSIX_STATUS_DOMAIN")
+	if cfg.StatusDomain != "" && !statusDomainPattern.MatchString(cfg.StatusDomain) {
+		return errors.New("PULSIX_STATUS_DOMAIN must be a lower-case DNS name such as status.example.com, without scheme, port or wildcard")
+	}
+	return nil
+}
+
+// statusDomainPattern is a lower-case DNS name of at least two labels,
+// each 1 to 63 letters, digits and inner hyphens.
+var statusDomainPattern = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// StatusBaseURL is the base URL status pages' path addresses are shown
+// with: PULSIX_STATUS_PUBLIC_URL, else PULSIX_PUBLIC_URL, without a
+// trailing slash.
+func (c Config) StatusBaseURL() string {
+	if c.StatusPublicURL != "" {
+		return strings.TrimRight(c.StatusPublicURL, "/")
 	}
 	return strings.TrimRight(c.PublicURL, "/")
 }
