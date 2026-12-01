@@ -30,6 +30,14 @@ type PublicPage struct {
 	// resolved within 14 days, last resolved first (plan 5B
 	// R9, R12).
 	Incidents, PastIncidents []PublicIncident
+	// The theme (plan 5C-1): AccentColor is "" or #rrggbb, LogoHash the
+	// logo's SHA-256 (a hash of public bytes, used as a cache key in the
+	// logo's URL) or "", Labels the overrides, Indexable the robots
+	// switch.
+	AccentColor string
+	LogoHash    string
+	Labels      Labels
+	Indexable   bool
 }
 
 // PublicMaintenance is one announced stretch of public maintenance: the
@@ -105,7 +113,10 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 	if err != nil {
 		return PublicPage{}, fmt.Errorf("read component history: %w", err)
 	}
-	out := PublicPage{Name: p.Name, Description: p.Description, Language: p.Language}
+	out := PublicPage{
+		Name: p.Name, Description: p.Description, Language: p.Language,
+		AccentColor: p.AccentColor, LogoHash: p.LogoHash, Labels: p.Labels, Indexable: p.Indexable,
+	}
 	rows := make([]PublicComponent, len(cs))
 	byID := make(map[uuid.UUID]*PublicComponent, len(cs))
 	var all []State

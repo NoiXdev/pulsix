@@ -62,6 +62,22 @@ type Store interface {
 	// ComponentDays reads the components' history from the day of from
 	// on, by component and day key (YYYY-MM-DD).
 	ComponentDays(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID, from time.Time) (map[uuid.UUID]map[string]DaySeconds, error)
+
+	// UpdateAppearance writes a page's accent colour, labels and indexing
+	// switch and stamps it (plan 5C-1).
+	UpdateAppearance(ctx context.Context, p Page) error
+	// SetLogo stores (or replaces) a page's logo and stamps the page;
+	// ErrNotFound when the page is gone.
+	SetLogo(ctx context.Context, orgID, pageID uuid.UUID, l Logo) error
+	// DeleteLogo removes a page's logo and stamps the page; ErrNotFound
+	// when it has none.
+	DeleteLogo(ctx context.Context, orgID, pageID uuid.UUID) error
+	// GetLogo reads a page's logo; ErrNotFound when it has none.
+	GetLogo(ctx context.Context, orgID, pageID uuid.UUID) (Logo, error)
+	// PublishedLogo reads the logo of a published page by slug across
+	// organizations; ErrNotFound for an unknown or unpublished page or
+	// one without a logo.
+	PublishedLogo(ctx context.Context, slug string) ([]byte, error)
 }
 
 // Service manages status pages.
