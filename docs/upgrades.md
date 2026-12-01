@@ -1845,6 +1845,22 @@ tables: its status pages show no incidents (pages are cached for 30 s, so during
 upgrade a visitor may see a page with and then without them). A downgrade in place leaves the
 tables unused.
 
+Status pages, plan 5C-1 (backlog 5.9: theming, labels, indexing, summary feed) add migration 00164
+and no proto change. `status_pages` gains `accent_color` (empty by default), `labels` (an empty
+object) and `indexable` (false), so every page looks and answers as before; the new table
+`status_page_logos` (RLS pair, composite foreign key cascading with the page, a backup fixture row)
+holds at most one re-encoded PNG per page. **API:** new routes `PUT …/status-pages/{id}/appearance`
+and `GET`/`PUT`/`DELETE …/status-pages/{id}/logo` behind the existing `statuspages.read` and
+`statuspages.write`; the page DTO gains `accent_color`, `accent_text`, `indexable`, `labels` and
+`logo_hash`, and the page answer `label_defaults`. The general `PUT …/status-pages/{id}` body is
+unchanged and leaves the appearance alone. **Public:** every published page also answers
+`<page>/logo` and `<page>/summary.json` (CORS `*`), and its CSP gains `img-src 'self'`. **Skew:**
+an older manager neither reads nor writes the new columns or table: it renders pages without the
+theme, answers 404 for the logo and the feed, and keeps `noindex` on every page (pages are cached
+for 30 s, so during a rolling upgrade a visitor may see a page with and then without its theme).
+Its page updates name their columns and leave the new ones alone. A downgrade in place leaves the
+columns and the table unused.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
