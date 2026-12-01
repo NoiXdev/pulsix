@@ -1888,14 +1888,20 @@ per page; nothing is claimed after the upgrade. **API:** new routes `GET`/`PUT`/
 `statuspages.read` and `statuspages.write`; no existing body changes. **Background:** every
 manager ticks a re-check round every 5 minutes under advisory key 8322; the advisory lock pool
 grows from 10 to 11 sessions. The checks are TXT lookups through the manager's system resolver
-(outbound DNS, at most 8 at once, 5 s each). **Public:** a verified domain serves its page at `/`
-on whichever listener serves status pages. **Behaviour change:** with `PULSIX_STATUS_LISTEN` set,
-the main listener now answers the status pages' 404 for every page host (`<slug>.<status domain>`
-and every claimed custom domain) instead of the web interface or the API; operators whose web
-interface shares a host name with neither are not affected. **Skew:** an older manager never reads
-the table: it serves no custom domain (its main listener hands such hosts to the web interface,
-as before) and its round does not exist, so during a rolling upgrade a verified domain answers
-only from upgraded managers. Newer managers see another manager's change within 5 s. A
+(outbound DNS, at most 8 at once, 5 s each; a claim whose lookup failed is re-checked after 30
+minutes, otherwise every 6 h; "Verify now" waits 15 s after a claim's last check). **Public:** a
+verified domain serves its page at `/` on whichever listener serves status pages. A claim never
+verified changes no routing anywhere. **Behaviour change:** with `PULSIX_STATUS_LISTEN` set, the
+main listener now answers the status pages' 404, instead of the web interface or the API, for
+every `<label>.<status domain>` whose label could be a slug (every label of 3 to 40 letters,
+digits and hyphens except `www`, `api`, `status`, `admin`, `app` and `mail`), whether or not such
+a page exists, and for every custom domain that is or was verified. An operator who reaches the
+web interface or the agents under the status domain (say `manager.<status domain>`) must move
+that name out of the status domain, or add it as `PULSIX_PUBLIC_URL`, `PULSIX_ROLLOUT_PUBLIC_URL`
+or `PULSIX_STATUS_PUBLIC_URL`, whose hosts are never page hosts. **Skew:** an older manager never
+reads the table: it serves no custom domain (its main listener hands such hosts to the web
+interface, as before) and its round does not exist, so during a rolling upgrade a verified domain
+answers only from upgraded managers. Newer managers see another manager's change within 5 s. A
 downgrade in place leaves the table unused.
 
 ## Behaviour changes to check after an upgrade
