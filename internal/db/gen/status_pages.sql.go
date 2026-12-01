@@ -718,6 +718,17 @@ func (q *Queries) LockStatusPage(ctx context.Context, arg LockStatusPageParams) 
 	return id, err
 }
 
+const lockStatusPagesOfOrg = `-- name: LockStatusPagesOfOrg :exec
+SELECT pg_advisory_xact_lock(hashtextextended('statuspages:' || $1::uuid::text, 0))
+`
+
+// Serialises page creates of one organization until the transaction ends,
+// so two creates cannot both pass the page limit (fix round 1, finding 7).
+func (q *Queries) LockStatusPagesOfOrg(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockStatusPagesOfOrg, orgID)
+	return err
+}
+
 const setStatusComponentPosition = `-- name: SetStatusComponentPosition :exec
 UPDATE status_components SET position = $1
 WHERE org_id = $2 AND page_id = $3 AND id = $4

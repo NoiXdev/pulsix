@@ -151,6 +151,44 @@ func TestSQLPageLimit(t *testing.T) {
 	}
 }
 
+// TestSQLPageLimitConcurrent: a create racing another for the last free
+// page slot waits for it and is then refused, so the organization never
+// passes the limit (fix round 1, finding 7). The first create holds its
+// transaction open until the second is seen waiting on the lock.
+func TestSQLPageLimitConcurrent(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "limit-race")
+	for i := range statuspages.MaxPagesPerOrg - 1 {
+		w.page(t, "page-"+string(rune('a'+i/26))+string(rune('a'+i%26)))
+	}
+	second := make(chan error, 1)
+	err := w.d.WithWriteTx(w.ctx, w.org, func(ctx context.Context) error {
+		// The first create's steps, in this transaction (a nested InTx
+		// would open a transaction of its own and commit at once).
+		if err := w.store.LockPages(ctx, w.org); err != nil {
+			return err
+		}
+		if _, err := w.store.CreatePage(ctx, statuspages.Page{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Name: "First", Slug: "racer-first", Language: "en", Timezone: "UTC"}); err != nil {
+			return err
+		}
+		go func() {
+			_, err := w.svc.CreatePage(w.ctx, w.org, statuspages.PageInput{Name: "Second", Slug: "racer-second"})
+			second <- err
+		}()
+		testdb.WaitForLockWaiter(t, "pg_advisory_xact_lock", 10*time.Second)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; !errors.Is(err, statuspages.ErrInvalidInput) {
+		t.Fatalf("the racing create = %v, want the limit's ErrInvalidInput", err)
+	}
+	list, err := w.svc.ListPages(w.ctx, w.org)
+	if err != nil || len(list) != statuspages.MaxPagesPerOrg {
+		t.Fatalf("pages = %d (%v), want %d", len(list), err, statuspages.MaxPagesPerOrg)
+	}
+}
+
 func TestSQLSectionsAndComponents(t *testing.T) {
 	w := newWorld(t, testdb.Open(t), "parts")
 	p := w.page(t, "parts-status")

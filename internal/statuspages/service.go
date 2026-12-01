@@ -18,6 +18,9 @@ type Store interface {
 	// when the organization has no such page.
 	LockPage(ctx context.Context, orgID, pageID uuid.UUID) error
 
+	// LockPages serialises the organization's page creates until the
+	// transaction ends, so the page limit holds under concurrency.
+	LockPages(ctx context.Context, orgID uuid.UUID) error
 	CountPages(ctx context.Context, orgID uuid.UUID) (int, error)
 	// CreatePage and UpdatePage return ErrSlugTaken for a slug any page of
 	// the installation has.
@@ -119,6 +122,9 @@ func (s *Service) CreatePage(ctx context.Context, orgID uuid.UUID, in PageInput)
 	p.ID, p.OrgID = s.newID(), orgID
 	var out Page
 	err = s.store.InTx(ctx, orgID, func(ctx context.Context) error {
+		if err := s.store.LockPages(ctx, orgID); err != nil {
+			return err
+		}
 		n, err := s.store.CountPages(ctx, orgID)
 		if err != nil {
 			return err

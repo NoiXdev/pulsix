@@ -8,6 +8,11 @@ INSERT INTO status_pages (id, org_id, slug, name, description, language, timezon
 VALUES (sqlc.arg(id), sqlc.arg(org_id), sqlc.arg(slug), sqlc.arg(name), sqlc.arg(description), sqlc.arg(language), sqlc.arg(timezone))
 RETURNING *;
 
+-- name: LockStatusPagesOfOrg :exec
+-- Serialises page creates of one organization until the transaction ends,
+-- so two creates cannot both pass the page limit (fix round 1, finding 7).
+SELECT pg_advisory_xact_lock(hashtextextended('statuspages:' || sqlc.arg(org_id)::uuid::text, 0));
+
 -- name: CountStatusPages :one
 SELECT count(*)::integer FROM status_pages WHERE org_id = sqlc.arg(org_id);
 

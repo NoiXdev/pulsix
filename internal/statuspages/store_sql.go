@@ -42,6 +42,14 @@ func (s *SQLStore) LockPage(ctx context.Context, orgID, pageID uuid.UUID) error 
 	return nil
 }
 
+// LockPages implements Store.
+func (s *SQLStore) LockPages(ctx context.Context, orgID uuid.UUID) error {
+	if err := s.q.LockStatusPagesOfOrg(ctx, orgID); err != nil {
+		return fmt.Errorf("lock status pages of organization: %w", err)
+	}
+	return nil
+}
+
 // CountPages implements Store.
 func (s *SQLStore) CountPages(ctx context.Context, orgID uuid.UUID) (int, error) {
 	n, err := s.q.CountStatusPages(ctx, orgID)
