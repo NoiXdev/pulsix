@@ -42,7 +42,6 @@ type texts struct {
 	DayMore          string // "+%d more"
 	EarlierOne       string // "1 earlier update"
 	EarlierMany      string // "%d earlier updates"
-	Impact           map[statuspages.IncidentImpact]string
 	IncidentStatus   map[string]string
 	months           [12]string
 	decimal          string
@@ -79,7 +78,6 @@ var catalogue = map[string]texts{
 		DayMore:            "+%d more",
 		EarlierOne:         "1 earlier update",
 		EarlierMany:        "%d earlier updates",
-		Impact:             map[statuspages.IncidentImpact]string{statuspages.ImpactDegraded: "Degraded performance", statuspages.ImpactOutage: "Outage"},
 		IncidentStatus: map[string]string{
 			"investigating": "Investigating", "identified": "Identified", "monitoring": "Monitoring", "resolved": "Resolved",
 		},
@@ -116,7 +114,6 @@ var catalogue = map[string]texts{
 		DayMore:            "+%d weitere",
 		EarlierOne:         "1 frühere Meldung",
 		EarlierMany:        "%d frühere Meldungen",
-		Impact:             map[statuspages.IncidentImpact]string{statuspages.ImpactDegraded: "Eingeschränkte Leistung", statuspages.ImpactOutage: "Ausfall"},
 		IncidentStatus: map[string]string{
 			"investigating": "Wird untersucht", "identified": "Ursache gefunden", "monitoring": "Wird beobachtet", "resolved": "Behoben",
 		},

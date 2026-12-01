@@ -502,18 +502,25 @@ func pageView(t texts, p statuspages.PublicPage, logoURL string) view {
 		v.Maintenance = append(v.Maintenance, maintenanceView{Title: m.Title, Text: m.Text, Active: m.Active, Badge: badge, Span: t.span(m.Start, m.End)})
 	}
 	for _, inc := range p.Incidents {
-		v.Incidents = append(v.Incidents, t.incident(inc))
+		v.Incidents = append(v.Incidents, t.incident(inc, p.Labels))
 	}
 	for _, inc := range p.PastIncidents {
-		v.PastIncidents = append(v.PastIncidents, t.incident(inc))
+		v.PastIncidents = append(v.PastIncidents, t.incident(inc, p.Labels))
 	}
 	return v
 }
 
+// impactState is the state whose label names an impact.
+var impactState = map[statuspages.IncidentImpact]statuspages.State{
+	statuspages.ImpactDegraded: statuspages.StateDegraded, statuspages.ImpactOutage: statuspages.StateOutage,
+}
+
 // incident lays one incident out in language t.
-func (t texts) incident(inc statuspages.PublicIncident) incidentView {
+// The impact reads with the page's word for that state, so badge, banner
+// and incident agree (5C-1 fix round 1, finding 6).
+func (t texts) incident(inc statuspages.PublicIncident, labels statuspages.Labels) incidentView {
 	iv := incidentView{
-		Title: inc.Title, Impact: inc.Impact, ImpactLabel: t.Impact[inc.Impact], StatusLabel: t.IncidentStatus[inc.Status],
+		Title: inc.Title, Impact: inc.Impact, ImpactLabel: labels.StateLabel(t.Lang, impactState[inc.Impact]), StatusLabel: t.IncidentStatus[inc.Status],
 	}
 	if len(inc.Components) > 0 {
 		iv.Affected = fmt.Sprintf(t.Affected, strings.Join(inc.Components, ", "))

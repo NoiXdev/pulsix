@@ -246,3 +246,24 @@ func TestLogoServedFromOneRead(t *testing.T) {
 		t.Fatalf("%d logo reads for a missing logo, want one more", w.pages.logoReads)
 	}
 }
+
+// TestLabelsNameIncidentImpacts (fix round 1, finding 6, replaces part of
+// plan R8): an incident's impact reads with the page's own word for that
+// state, so badge, banner and incident agree.
+func TestLabelsNameIncidentImpacts(t *testing.T) {
+	w := newWorld("")
+	w.pages.page.Labels = statuspages.Labels{EN: statuspages.LabelSet{Outage: "Major outage"}}
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	w.pages.page.Incidents = []statuspages.PublicIncident{{Title: "Shop down", Status: "identified", Impact: statuspages.ImpactOutage,
+		Updates: []statuspages.PublicUpdate{{Status: "identified", Body: "x", At: at}}}}
+	w.pages.page.PastIncidents = []statuspages.PublicIncident{{Title: "Slow", Status: "resolved", Impact: statuspages.ImpactDegraded, ResolvedAt: at,
+		Updates: []statuspages.PublicUpdate{{Status: "resolved", Body: "y", At: at}}}}
+	en := w.get("/status/acme", "Accept-Language", "en").Body.String()
+	if !strings.Contains(en, `<span class="badge i-outage">Major outage</span>`) || !strings.Contains(en, `<span class="badge i-degraded">Degraded performance</span>`) {
+		t.Fatal("the impacts do not follow the labels")
+	}
+	de := w.get("/status/acme", "Accept-Language", "de").Body.String()
+	if !strings.Contains(de, `<span class="badge i-outage">Ausfall</span>`) {
+		t.Fatal("the German impact lost its default")
+	}
+}
