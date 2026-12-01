@@ -230,4 +230,19 @@ func TestLogoServedFromOneRead(t *testing.T) {
 	if w.pages.reads != 2 || w.pages.logoReads != 2 {
 		t.Fatalf("after the TTL: %d page reads, %d logo reads", w.pages.reads, w.pages.logoReads)
 	}
+
+	// The logo removed (or the page unpublished) after the page was read:
+	// the miss is kept too, so it costs one read per fill, not one per
+	// request (fix round 1, finding 4).
+	w.now = w.now.Add(CacheTTL)
+	w.pages.logo = nil
+	ref := w.get("/status/nope")
+	for range 5 {
+		if rec := w.get("/status/acme/logo"); rec.Code != http.StatusNotFound || rec.Body.String() != ref.Body.String() {
+			t.Fatalf("a missing logo = %d", rec.Code)
+		}
+	}
+	if w.pages.logoReads != 3 {
+		t.Fatalf("%d logo reads for a missing logo, want one more", w.pages.logoReads)
+	}
 }

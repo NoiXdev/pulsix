@@ -301,9 +301,6 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p p
 	}
 }
 
-// errNoLogo is a logo removed after the page was read.
-var errNoLogo = errors.New("the page has no logo")
-
 // serveLogo answers the page's logo, read once per cache fill (plan 5C-1
 // R5); a page without one answers the one 404.
 func (h *Handler) serveLogo(w http.ResponseWriter, r *http.Request, slug string, entry *cachedPage, maxAge string) {
@@ -314,14 +311,19 @@ func (h *Handler) serveLogo(w http.ResponseWriter, r *http.Request, slug string,
 	body, err := h.cache.rendered(entry, "logo", func() (string, error) {
 		b, err := h.deps.Pages.PublicLogo(r.Context(), slug)
 		if errors.Is(err, statuspages.ErrNotFound) {
-			return "", errNoLogo
+			// Removed, or the page unpublished, since the page was read:
+			// kept as an empty logo, so the miss is read once per fill
+			// too (fix round 1, finding 4).
+			return "", nil
 		}
 		return string(b), err
 	})
 	if err != nil {
-		if !errors.Is(err, errNoLogo) {
-			h.log.ErrorContext(r.Context(), "status page logo", "err", err)
-		}
+		h.log.ErrorContext(r.Context(), "status page logo", "err", err)
+		h.notFound(w, r)
+		return
+	}
+	if body == "" {
 		h.notFound(w, r)
 		return
 	}
