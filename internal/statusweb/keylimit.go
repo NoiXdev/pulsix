@@ -49,6 +49,15 @@ func (l *keyLimiter) allow(k string) (time.Duration, bool) {
 	return 0, true
 }
 
+// spent reports whether k's budget for the current window is used up,
+// counting nothing.
+func (l *keyLimiter) spent(k string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w, ok := l.seen[k]
+	return ok && l.now().Sub(w.start) < l.window && w.count >= l.limit
+}
+
 func (l *keyLimiter) makeRoom(now time.Time) {
 	oldest, oldestStart := "", time.Time{}
 	for k, w := range l.seen {

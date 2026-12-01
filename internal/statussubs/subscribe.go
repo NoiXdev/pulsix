@@ -76,26 +76,35 @@ func (s *Service) Confirm(ctx context.Context, token string) (pageName string, o
 	return row.PageName, true, nil
 }
 
-// Unsubscribe deletes the subscriber an unsubscribe link names (plan R5).
-// An unknown link is no error: the answer never says whether there was a
-// subscriber.
-func (s *Service) Unsubscribe(ctx context.Context, token string) error {
-	hash, valid := HashToken(token)
-	if !valid {
-		return nil
+// Unsubscribe deletes the subscriber an unsubscribe link names (plan R5)
+// and reports whether it did. A forged token is refused before any read;
+// an unknown one is no error: the visitor's answer never says whether there
+// was a subscriber, but the caller counts the misses (fix round 1, I2).
+func (s *Service) Unsubscribe(ctx context.Context, token string) (bool, error) {
+	named, ok := s.d.Keys.UnsubscribeID(token)
+	if !ok {
+		return false, nil
 	}
+	hash, _ := HashToken(token)
 	id, stored, err := s.d.Store.FindByUnsubscribeHash(ctx, hash)
 	if errors.Is(err, ErrNotFound) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
-	if subtle.ConstantTimeCompare(stored, hash) != 1 {
-		return nil
+	if subtle.ConstantTimeCompare(stored, hash) != 1 || id != named {
+		return false, nil
 	}
 	if err := s.d.Store.DeleteSubscriber(ctx, id); err != nil {
-		return fmt.Errorf("unsubscribe: %w", err)
+		return false, fmt.Errorf("unsubscribe: %w", err)
 	}
-	return nil
+	return true, nil
+}
+
+// UnsubscribeLink reports whether token is an unsubscribe token this
+// installation issued, without reading anything (fix round 1, I2).
+func (s *Service) UnsubscribeLink(token string) bool {
+	_, ok := s.d.Keys.UnsubscribeID(token)
+	return ok
 }

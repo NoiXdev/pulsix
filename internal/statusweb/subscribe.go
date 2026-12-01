@@ -26,7 +26,11 @@ import (
 type Subscriptions interface {
 	Subscribe(ctx context.Context, t statussubs.Target, address string) error
 	Confirm(ctx context.Context, token string) (pageName string, ok bool, err error)
-	Unsubscribe(ctx context.Context, token string) error
+	// Unsubscribe reports whether the token unsubscribed someone.
+	Unsubscribe(ctx context.Context, token string) (bool, error)
+	// UnsubscribeLink reports whether token is an issued unsubscribe
+	// token, without reading anything.
+	UnsubscribeLink(token string) bool
 }
 
 // Subscription limits (plan R7), per manager.
@@ -121,19 +125,30 @@ func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part) {
 		h.render(w, r, http.StatusOK, noticePage, v)
 		return
 	}
-	if wait, ok := h.subs.link.allow(h.deps.ClientIP.FromRequest(r).String()); !ok {
-		h.tooMany(w, r, wait)
-		return
-	}
+	ip := h.deps.ClientIP.FromRequest(r).String()
 	// The body is RFC 8058's List-Unsubscribe=One-Click or the button's
 	// nothing; either way only the link's token counts.
 	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxFormBody))
 	if p == partUnsubscribe {
-		if err := h.deps.Subscriptions.Unsubscribe(r.Context(), token); err != nil {
+		// An unsubscribe that finds its subscriber is never refused: a
+		// mail provider sends many from few addresses (fix round 1, I2).
+		// One that finds nobody spends the address's link budget.
+		done, err := h.deps.Subscriptions.Unsubscribe(r.Context(), token)
+		if err != nil {
 			h.failed(w, r, fmt.Errorf("unsubscribe: %w", err))
 			return
 		}
+		if !done {
+			if wait, ok := h.subs.link.allow(ip); !ok {
+				h.tooMany(w, r, wait)
+				return
+			}
+		}
 		h.render(w, r, http.StatusOK, noticePage, view{T: t, Title: t.UnsubscribedTitle, Heading: t.UnsubscribedTitle, Body: t.UnsubscribedBody})
+		return
+	}
+	if wait, ok := h.subs.link.allow(ip); !ok {
+		h.tooMany(w, r, wait)
 		return
 	}
 	name, ok, err := h.deps.Subscriptions.Confirm(r.Context(), token)
@@ -162,4 +177,19 @@ func (h *Handler) tooMany(w http.ResponseWriter, r *http.Request, wait time.Dura
 	w.Header().Set("Cache-Control", "no-store")
 	t := h.textsFor(r, "en")
 	h.render(w, r, http.StatusTooManyRequests, messagePage, view{T: t, Title: t.TooManyTitle, Heading: t.TooManyTitle, Body: t.TooManyBody})
+}
+
+// oneClick reports whether r is an unsubscribe POST whose token this
+// installation issued while its client address still has link budget:
+// such a request skips the page's request limit (fix round 1, I2), and a
+// token that then finds nobody spends the link budget, so replaying one
+// falls back to the page's limit.
+func (h *Handler) oneClick(r *http.Request) bool {
+	if h.deps.Subscriptions == nil || r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/unsubscribe") {
+		return false
+	}
+	if h.subs.link.spent(h.deps.ClientIP.FromRequest(r).String()) {
+		return false
+	}
+	return h.deps.Subscriptions.UnsubscribeLink(r.URL.Query().Get("t"))
 }

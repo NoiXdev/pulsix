@@ -97,7 +97,7 @@ func TestUnsubscribe(t *testing.T) {
 	if n := w.count(t, `SELECT count(*) FROM status_page_mails`); n != 2 {
 		t.Fatalf("%d mails, want 2", n)
 	}
-	if err := w.svc.Unsubscribe(bg, w.keys.UnsubscribeToken(id)); err != nil {
+	if done, err := w.svc.Unsubscribe(bg, w.keys.UnsubscribeToken(id)); err != nil || !done {
 		t.Fatal(err)
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers WHERE id = $1`, id); n != 0 {
@@ -107,8 +107,8 @@ func TestUnsubscribe(t *testing.T) {
 		t.Fatalf("%d mails, want the other subscriber's", n)
 	}
 	for _, tok := range []string{w.keys.UnsubscribeToken(id), "junk", DeriveKeys([32]byte{1}).UnsubscribeToken(other)} {
-		if err := w.svc.Unsubscribe(bg, tok); err != nil {
-			t.Fatal(err)
+		if done, err := w.svc.Unsubscribe(bg, tok); err != nil || done {
+			t.Fatalf("Unsubscribe(%q) = %v %v", tok, done, err)
 		}
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers WHERE id = $1`, other); n != 1 {

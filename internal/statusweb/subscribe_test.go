@@ -22,6 +22,9 @@ type fakeSubs struct {
 	confirmed   []string
 	unsubscribe []string
 	confirmOK   bool
+	// valid are the unsubscribe tokens that verify and find a subscriber;
+	// nil takes every token as valid.
+	valid map[string]bool
 }
 
 func (f *fakeSubs) Subscribe(_ context.Context, t statussubs.Target, address string) error {
@@ -42,11 +45,17 @@ func (f *fakeSubs) Confirm(_ context.Context, token string) (string, bool, error
 	return "Acme <Services>", f.confirmOK, nil
 }
 
-func (f *fakeSubs) Unsubscribe(_ context.Context, token string) error {
+func (f *fakeSubs) Unsubscribe(_ context.Context, token string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.unsubscribe = append(f.unsubscribe, token)
-	return nil
+	return f.valid == nil || f.valid[token], nil
+}
+
+func (f *fakeSubs) UnsubscribeLink(token string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.valid == nil || f.valid[token]
 }
 
 func subsWorld(domain string) (*world, *fakeSubs) {
@@ -236,7 +245,8 @@ func TestConfirmAndOneClickUnsubscribe(t *testing.T) {
 // TestLinkPostsAreLimited (plan 5C-3 R7): 20 link POSTs a client address
 // and 10 minutes.
 func TestLinkPostsAreLimited(t *testing.T) {
-	w, _ := subsWorld("")
+	w, subs := subsWorld("")
+	subs.valid = map[string]bool{}
 	for i := range 20 {
 		if rec := w.post("/status/acme/unsubscribe?t=x", "", "192.0.2.7"); rec.Code != http.StatusOK {
 			t.Fatalf("post %d: %d", i, rec.Code)
@@ -244,5 +254,34 @@ func TestLinkPostsAreLimited(t *testing.T) {
 	}
 	if rec := w.post("/status/acme/confirm?t=x", "", "192.0.2.7"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("21st post: %d", rec.Code)
+	}
+}
+
+// TestValidOneClickUnsubscribesAreNeverLimited (fix round 1, I2): a mail
+// provider's one-click POSTs come from few addresses; every one whose
+// token unsubscribes someone is answered, past the link limit and past the
+// page's limit, while tokens that unsubscribe nobody still count.
+func TestValidOneClickUnsubscribesAreNeverLimited(t *testing.T) {
+	w, subs := subsWorld("")
+	subs.valid = map[string]bool{}
+	for i := range RateLimit + 10 {
+		subs.valid[fmt.Sprintf("V%d", i)] = true
+	}
+	for i := range RateLimit + 10 {
+		rec := w.post(fmt.Sprintf("/status/acme/unsubscribe?t=V%d", i), "List-Unsubscribe=One-Click", "203.0.113.5")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("valid one-click %d: %d", i, rec.Code)
+		}
+	}
+	if len(subs.unsubscribe) != RateLimit+10 {
+		t.Fatalf("%d unsubscribes reached the service", len(subs.unsubscribe))
+	}
+	for i := range LinkPostsPerAddress {
+		if rec := w.post("/status/acme/unsubscribe?t=GUESS", "List-Unsubscribe=One-Click", "203.0.113.5"); rec.Code != http.StatusOK {
+			t.Fatalf("guess %d: %d", i, rec.Code)
+		}
+	}
+	if rec := w.post("/status/acme/unsubscribe?t=GUESS", "List-Unsubscribe=One-Click", "203.0.113.5"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("guess past the limit: %d", rec.Code)
 	}
 }

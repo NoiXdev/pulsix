@@ -55,7 +55,7 @@ func TestDispatchHeaders(t *testing.T) {
 	if m.subject != "[Status disp-headers] Website down: Investigating" || !strings.Contains(m.body, "We are looking into it.") || !strings.Contains(m.body, unsub) {
 		t.Fatalf("mail = %q\n%s", m.subject, m.body)
 	}
-	if err := w.svc.Unsubscribe(bg, strings.TrimPrefix(unsub, "https://status.example.test/status/disp-headers/unsubscribe?t=")); err != nil {
+	if done, err := w.svc.Unsubscribe(bg, strings.TrimPrefix(unsub, "https://status.example.test/status/disp-headers/unsubscribe?t=")); err != nil || !done {
 		t.Fatal(err)
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers WHERE id = $1`, id); n != 0 {
@@ -134,7 +134,7 @@ func TestDispatchRekeysAfterAKeyChange(t *testing.T) {
 	if len(got) != 1 || !strings.Contains(got[0].body, newKeys.UnsubscribeToken(id)) {
 		t.Fatalf("sent %+v", got)
 	}
-	if err := w.svc.Unsubscribe(bg, newKeys.UnsubscribeToken(id)); err != nil {
+	if done, err := w.svc.Unsubscribe(bg, newKeys.UnsubscribeToken(id)); err != nil || !done {
 		t.Fatal(err)
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers`); n != 0 {

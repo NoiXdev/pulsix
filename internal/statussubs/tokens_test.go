@@ -39,3 +39,30 @@ func TestTokens(t *testing.T) {
 		}
 	}
 }
+
+// TestUnsubscribeLinkVerifiesWithoutTheDatabase (fix round 1, I2): an
+// unsubscribe token names its subscriber and carries the MAC, so a forged
+// one is refused before any read, and a valid one names its subscriber.
+func TestUnsubscribeLinkVerifiesWithoutTheDatabase(t *testing.T) {
+	k := DeriveKeys([32]byte{1})
+	id := uuid.MustParse("00000000-0000-4000-8000-000000000001")
+	tok := k.UnsubscribeToken(id)
+	if got, ok := k.UnsubscribeID(tok); !ok || got != id {
+		t.Fatalf("UnsubscribeID = %v %v", got, ok)
+	}
+	raw, _ := enc.DecodeString(tok)
+	raw[20] ^= 1
+	for _, bad := range []string{"", "junk", enc.EncodeToString(raw), DeriveKeys([32]byte{2}).UnsubscribeToken(id), k.ConfirmToken(id, make([]byte, 16))} {
+		if _, ok := k.UnsubscribeID(bad); ok {
+			t.Errorf("UnsubscribeID(%q) accepted", bad)
+		}
+	}
+	// No store: a forged token must not reach one.
+	s := NewService(Deps{Keys: k})
+	if found, err := s.Unsubscribe(bg, "junk"); found || err != nil {
+		t.Fatalf("Unsubscribe(junk) = %v %v", found, err)
+	}
+	if !s.UnsubscribeLink(tok) || s.UnsubscribeLink("junk") {
+		t.Fatal("UnsubscribeLink misjudged")
+	}
+}

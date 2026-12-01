@@ -46,17 +46,45 @@ func (k Keys) ConfirmToken(id uuid.UUID, nonce []byte) string {
 	return k.mac([]byte("confirm"), id[:], nonce)
 }
 
-// UnsubscribeToken is the unsubscribe link's token of the subscriber id.
+// UnsubscribeToken is the unsubscribe link's token of the subscriber id:
+// the id and its MAC, so a forged token is refused without a database read
+// (fix round 1, I2).
 func (k Keys) UnsubscribeToken(id uuid.UUID) string {
-	return k.mac([]byte("unsubscribe"), id[:])
+	return enc.EncodeToString(append(id[:len(id):len(id)], k.unsubscribeMAC(id)...))
 }
 
-// HashToken is what the database keeps of a token: SHA-256 of its 32
-// bytes. ok is false for anything that is not a well-formed token, which
-// then never reaches the database.
+func (k Keys) unsubscribeMAC(id uuid.UUID) []byte {
+	m := hmac.New(sha256.New, k.key)
+	m.Write([]byte("unsubscribe"))
+	m.Write(id[:])
+	return m.Sum(nil)
+}
+
+// UnsubscribeID is the subscriber an unsubscribe token names when its MAC
+// verifies (compared in constant time); ok is false for anything else.
+func (k Keys) UnsubscribeID(token string) (uuid.UUID, bool) {
+	raw, err := enc.DecodeString(token)
+	if err != nil || len(raw) != unsubscribeLen || len(k.key) == 0 {
+		return uuid.Nil, false
+	}
+	var id uuid.UUID
+	copy(id[:], raw[:16])
+	if !hmac.Equal(raw[16:], k.unsubscribeMAC(id)) {
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// unsubscribeLen is an unsubscribe token's size: the id and its MAC.
+const unsubscribeLen = 16 + sha256.Size
+
+// HashToken is what the database keeps of a token: SHA-256 of its bytes
+// (32 for a confirmation token, 48 for an unsubscribe token). ok is false
+// for anything that is not a well-formed token, which then never reaches
+// the database.
 func HashToken(token string) (hash []byte, ok bool) {
 	raw, err := enc.DecodeString(token)
-	if err != nil || len(raw) != sha256.Size {
+	if err != nil || (len(raw) != sha256.Size && len(raw) != unsubscribeLen) {
 		return nil, false
 	}
 	sum := sha256.Sum256(raw)

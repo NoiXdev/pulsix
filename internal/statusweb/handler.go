@@ -261,7 +261,7 @@ func (h *Handler) serveHost(w http.ResponseWriter, r *http.Request, ref pageRef)
 func (h *Handler) limited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ip := h.deps.ClientIP.FromRequest(r)
-		if h.limit.Allow(ip) {
+		if h.oneClick(r) || h.limit.Allow(ip) {
 			next.ServeHTTP(w, r)
 			return
 		}
