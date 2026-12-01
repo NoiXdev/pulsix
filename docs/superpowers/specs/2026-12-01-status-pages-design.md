@@ -337,3 +337,84 @@ optional link to the originating alert, three entry points).
 Notifying anyone (subscriptions are 5C), incident templates, scheduled/automatic
 incidents from alerts, assistant tools, a separate public page per incident, an RSS or
 JSON feed.
+
+## 5C: theming, custom domains, subscriptions (rows 5.9, 5.2, 5.8) — design
+
+Owner: "gern weiter im Backlog" on 2026-12-01, under the standing "bau einfach mal".
+Every choice below is the controller's call. Built as three plans in this order:
+5C-1 theming and the summary feed, 5C-2 custom domains, 5C-3 subscriptions.
+
+### 5C-1: theming, labels, indexing, summary feed (row 5.9)
+
+- **Logo:** an optional image per page, PNG, JPEG or WebP only (no SVG: it can carry
+  script), at most 256 KB and 1 024 × 1 024 px, checked by decoding it on upload and
+  re-encoding to PNG so no foreign bytes are served. Stored with the page (bytea), served
+  at `/status/<slug>/logo` (and `/logo` on the host forms) with the page's cache
+  headers and a content hash in the URL so a new logo is not hidden by caches. Shown in
+  the header in place of nothing; the page name stays as the `alt` text.
+- **Accent colour:** one optional hex colour per page for the header band and links.
+  The page picks black or white text on it by contrast (WCAG ≥ 4.5:1) and refuses a
+  colour that reaches 4.5:1 with neither. State colours (green/amber/red/blue/grey) stay
+  fixed: visitors must read the same colours on every page.
+- **Labels:** optional per-page overrides for the five public state labels and the
+  "All systems operational" banner, per language (EN, DE), up to 40 characters, plain
+  text. Empty means the default.
+- **Indexing:** a per-page switch "Let search engines index this page", default off;
+  when on, the page drops `X-Robots-Tag: noindex` (the 404 keeps it).
+- **Summary feed:** `/status/<slug>/summary.json` (and on the host forms): page name,
+  overall state, each component's display name and state, open incidents (title,
+  status, impact, last update time) and announced maintenance (title, start, end), same
+  limits, cache and 404 rules as the HTML, `Access-Control-Allow-Origin: *` so other
+  sites can embed it. The same anti-goals apply: nothing internal, no ids.
+- Admin: an **Appearance** section in the page editor with a live preview of the header.
+
+### 5C-2: custom domains (row 5.2)
+
+- A page may have one custom domain (e.g. `status.customer.example`), unique across the
+  installation, a plain lower-case DNS name that is not the installation's own public
+  host, not under `PULSIX_STATUS_DOMAIN`, and not an IP address.
+- **Verification:** the admin sees a TXT record to create:
+  `_pulsix-status.<domain>` with a per-page random token. The manager checks it on
+  demand ("Verify now") and every 6 h; only a verified domain is served. Three failed
+  checks in a row over at least 24 h mark it unverified again (served no longer), and
+  the page editor says so. The check uses the system resolver with a 5 s timeout; tests
+  inject the resolver.
+- **Serving:** a request whose Host is a verified custom domain serves that page at `/`
+  on whichever listener serves status pages. TLS is the operator's: a reverse proxy with
+  ACME in front (spec §12), or `PULSIX_STATUS_TLS_CERT/_KEY` with a certificate that
+  covers it. The admin page explains both and the CNAME/A record the domain needs to
+  point at the operator's status address (shown from `PULSIX_STATUS_PUBLIC_URL`).
+- The custom domain never reaches the main listener's SPA or API: on the main listener
+  (fallback mode) only the status routes answer for it, everything else is 404.
+- Changing or removing the domain stops serving it at once (cache included).
+
+### 5C-3: visitor e-mail subscriptions (row 5.8)
+
+- Per page switch "Visitors can subscribe by e-mail", default off, available only when
+  the installation can send mail (instance SMTP set); otherwise the editor says why.
+- **Subscribe:** a small form on the public page (the CSP's `form-action` allows only
+  the page itself; no cookies, no JavaScript). The answer is always the same ("check
+  your inbox") whether the address is new, pending or already confirmed, so the form
+  reveals nothing. Per-address and per-IP rate limits; a pending address gets at most
+  one confirmation mail per 10 minutes.
+- **Double opt-in:** a confirmation mail with a single-use link valid 48 h; unconfirmed
+  addresses are deleted after 48 h. Confirming shows a plain confirmation page.
+- **What subscribers get:** a mail when an incident on the page is opened, gets an
+  update, or is resolved; when public maintenance is announced on the page (linked) or
+  changed, and when it starts. Mails carry only public content (title, text, the page's
+  name and URL), in the page's language, sent from the instance's sender address.
+- **Unsubscribe:** every mail has a one-click link and `List-Unsubscribe` /
+  `List-Unsubscribe-Post` headers (RFC 8058); unsubscribing deletes the address.
+- **Delivery:** through an outbox with retries, like notification deliveries, at most
+  one mail per subscriber per event; a burst of updates within 60 s for the same
+  incident is sent as one mail.
+- **Admin:** the page editor shows the number of confirmed and pending subscribers and,
+  for operators and above, the list with "remove". Addresses are personal data: they
+  appear nowhere else, not in the audit meta (the audit records counts and that a
+  subscriber was removed), not in logs.
+- A page's optional **privacy link** (URL) is shown under the form when set.
+
+### Left out of 5C
+
+Webhook or chat subscriptions, SMS, per-component subscriptions, ACME inside the
+manager, a page-level custom CSS, a status widget script.
