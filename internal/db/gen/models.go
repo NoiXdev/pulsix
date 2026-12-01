@@ -576,6 +576,7 @@ type IncidentUpdate struct {
 	CreatedBy  pgtype.UUID        `json:"created_by"`
 	EditedAt   pgtype.Timestamptz `json:"edited_at"`
 	EditedBy   pgtype.UUID        `json:"edited_by"`
+	RecordedAt time.Time          `json:"recorded_at"`
 }
 
 type InstanceCa struct {

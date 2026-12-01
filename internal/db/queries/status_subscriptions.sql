@@ -73,8 +73,10 @@ JOIN status_pages p ON p.org_id = s.org_id AND p.id = s.page_id
 WHERE s.confirm_hash = sqlc.arg(hash);
 
 -- name: ConfirmStatusPageSubscriber :execrows
--- Single use (plan R5): the hash goes with the confirmation.
-UPDATE status_page_subscribers SET confirmed_at = sqlc.arg(now), confirm_hash = NULL, expires_at = NULL
+-- Single use (plan R5): the hash goes with the confirmation. confirmed_at
+-- is the database's clock, like the events it is compared with (fix round
+-- 2).
+UPDATE status_page_subscribers SET confirmed_at = now(), confirm_hash = NULL, expires_at = NULL
 WHERE id = sqlc.arg(id) AND confirm_hash = sqlc.arg(hash) AND confirmed_at IS NULL AND expires_at > sqlc.arg(now);
 
 -- name: FindStatusSubscriberByUnsubscribeHash :one
@@ -91,14 +93,15 @@ WHERE published AND subscriptions_enabled AND subscriptions_since IS NOT NULL OR
 
 -- name: PendingIncidentEvents :many
 -- Incident updates since since on subscribed pages that the round has not
--- fanned out yet (plan R11), oldest first: only those made after the page
--- could send and after the incident was linked to it (fix round 1, M2).
-SELECT ip.org_id, ip.page_id, u.incident_id, u.id AS update_id, u.created_at
+-- fanned out yet (plan R11), oldest first: only those recorded after the
+-- page could send and after the incident was linked to it (fix round 1,
+-- M2), all on the database's clock (fix round 2).
+SELECT ip.org_id, ip.page_id, u.incident_id, u.id AS update_id, u.recorded_at
 FROM incident_updates u
 JOIN incident_pages ip ON ip.org_id = u.org_id AND ip.incident_id = u.incident_id
 JOIN status_pages p ON p.org_id = ip.org_id AND p.id = ip.page_id
 WHERE u.created_at > sqlc.arg(since) AND p.published AND p.subscriptions_enabled
-  AND u.created_at >= p.subscriptions_since AND u.created_at >= ip.created_at
+  AND u.recorded_at >= p.subscriptions_since AND u.recorded_at >= ip.created_at
   AND NOT EXISTS (SELECT 1 FROM status_page_mail_events e
                   WHERE e.page_id = ip.page_id AND e.event_key = 'u:' || u.id::text)
 ORDER BY u.created_at, u.id

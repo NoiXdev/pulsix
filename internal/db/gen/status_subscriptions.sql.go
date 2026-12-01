@@ -93,19 +93,21 @@ func (q *Queries) CompleteStatusPageMail(ctx context.Context, arg CompleteStatus
 }
 
 const confirmStatusPageSubscriber = `-- name: ConfirmStatusPageSubscriber :execrows
-UPDATE status_page_subscribers SET confirmed_at = $1, confirm_hash = NULL, expires_at = NULL
-WHERE id = $2 AND confirm_hash = $3 AND confirmed_at IS NULL AND expires_at > $1
+UPDATE status_page_subscribers SET confirmed_at = now(), confirm_hash = NULL, expires_at = NULL
+WHERE id = $1 AND confirm_hash = $2 AND confirmed_at IS NULL AND expires_at > $3
 `
 
 type ConfirmStatusPageSubscriberParams struct {
-	Now  pgtype.Timestamptz `json:"now"`
 	ID   uuid.UUID          `json:"id"`
 	Hash []byte             `json:"hash"`
+	Now  pgtype.Timestamptz `json:"now"`
 }
 
-// Single use (plan R5): the hash goes with the confirmation.
+// Single use (plan R5): the hash goes with the confirmation. confirmed_at
+// is the database's clock, like the events it is compared with (fix round
+// 2).
 func (q *Queries) ConfirmStatusPageSubscriber(ctx context.Context, arg ConfirmStatusPageSubscriberParams) (int64, error) {
-	result, err := q.db.Exec(ctx, confirmStatusPageSubscriber, arg.Now, arg.ID, arg.Hash)
+	result, err := q.db.Exec(ctx, confirmStatusPageSubscriber, arg.ID, arg.Hash, arg.Now)
 	if err != nil {
 		return 0, err
 	}
@@ -600,12 +602,12 @@ func (q *Queries) LockStatusPageSubscriber(ctx context.Context, arg LockStatusPa
 }
 
 const pendingIncidentEvents = `-- name: PendingIncidentEvents :many
-SELECT ip.org_id, ip.page_id, u.incident_id, u.id AS update_id, u.created_at
+SELECT ip.org_id, ip.page_id, u.incident_id, u.id AS update_id, u.recorded_at
 FROM incident_updates u
 JOIN incident_pages ip ON ip.org_id = u.org_id AND ip.incident_id = u.incident_id
 JOIN status_pages p ON p.org_id = ip.org_id AND p.id = ip.page_id
 WHERE u.created_at > $1 AND p.published AND p.subscriptions_enabled
-  AND u.created_at >= p.subscriptions_since AND u.created_at >= ip.created_at
+  AND u.recorded_at >= p.subscriptions_since AND u.recorded_at >= ip.created_at
   AND NOT EXISTS (SELECT 1 FROM status_page_mail_events e
                   WHERE e.page_id = ip.page_id AND e.event_key = 'u:' || u.id::text)
 ORDER BY u.created_at, u.id
@@ -622,12 +624,13 @@ type PendingIncidentEventsRow struct {
 	PageID     uuid.UUID `json:"page_id"`
 	IncidentID uuid.UUID `json:"incident_id"`
 	UpdateID   uuid.UUID `json:"update_id"`
-	CreatedAt  time.Time `json:"created_at"`
+	RecordedAt time.Time `json:"recorded_at"`
 }
 
 // Incident updates since since on subscribed pages that the round has not
-// fanned out yet (plan R11), oldest first: only those made after the page
-// could send and after the incident was linked to it (fix round 1, M2).
+// fanned out yet (plan R11), oldest first: only those recorded after the
+// page could send and after the incident was linked to it (fix round 1,
+// M2), all on the database's clock (fix round 2).
 func (q *Queries) PendingIncidentEvents(ctx context.Context, arg PendingIncidentEventsParams) ([]PendingIncidentEventsRow, error) {
 	rows, err := q.db.Query(ctx, pendingIncidentEvents, arg.Since, arg.MaxRows)
 	if err != nil {
@@ -642,7 +645,7 @@ func (q *Queries) PendingIncidentEvents(ctx context.Context, arg PendingIncident
 			&i.PageID,
 			&i.IncidentID,
 			&i.UpdateID,
-			&i.CreatedAt,
+			&i.RecordedAt,
 		); err != nil {
 			return nil, err
 		}

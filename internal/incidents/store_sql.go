@@ -143,7 +143,7 @@ func (s *SQLStore) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 }
 
 // SetLinks implements Store.
-func (s *SQLStore) SetLinks(ctx context.Context, orgID, id uuid.UUID, pages, components []uuid.UUID, at time.Time) error {
+func (s *SQLStore) SetLinks(ctx context.Context, orgID, id uuid.UUID, pages, components []uuid.UUID) error {
 	if err := s.q.DeleteIncidentPages(ctx, gen.DeleteIncidentPagesParams{OrgID: orgID, IncidentID: id, KeepIds: pages}); err != nil {
 		return fmt.Errorf("delete incident pages: %w", err)
 	}
@@ -151,7 +151,7 @@ func (s *SQLStore) SetLinks(ctx context.Context, orgID, id uuid.UUID, pages, com
 		return fmt.Errorf("delete incident components: %w", err)
 	}
 	if len(pages) > 0 {
-		if err := mapWriteErr(s.q.InsertIncidentPages(ctx, gen.InsertIncidentPagesParams{OrgID: orgID, IncidentID: id, PageIds: pages, LinkedAt: at})); err != nil {
+		if err := mapWriteErr(s.q.InsertIncidentPages(ctx, gen.InsertIncidentPagesParams{OrgID: orgID, IncidentID: id, PageIds: pages})); err != nil {
 			return fmt.Errorf("link incident pages: %w", err)
 		}
 	}

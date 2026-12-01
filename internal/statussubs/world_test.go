@@ -171,8 +171,9 @@ func (w *world) incident(t *testing.T, title string, at time.Time) (uuid.UUID, u
 	t.Helper()
 	id := uuid.Must(uuid.NewV7())
 	w.exec(t, `INSERT INTO incidents (id, org_id, title, status, impact, created_at, updated_at) VALUES ($1, $2, $3, 'investigating', 'outage', $4, $4)`, id, w.org, title, at)
-	// Linked when it is opened, as the incident service stamps it.
-	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id, created_at) VALUES ($1, $2, $3, $4)`, w.org, id, w.page, at)
+	// Linked when it is opened, like the incident service does, in the
+	// database's time.
+	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id) VALUES ($1, $2, $3)`, w.org, id, w.page)
 	return id, w.update(t, id, "investigating", "We are **looking** into it.", at)
 }
 

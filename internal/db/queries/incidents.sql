@@ -67,8 +67,8 @@ DELETE FROM incident_pages WHERE org_id = @org_id AND incident_id = @incident_id
   AND NOT (page_id = ANY(COALESCE(@keep_ids::uuid[], '{}')));
 
 -- name: InsertIncidentPages :exec
-INSERT INTO incident_pages (org_id, incident_id, page_id, created_at)
-SELECT @org_id, @incident_id, unnest(@page_ids::uuid[]), @linked_at
+INSERT INTO incident_pages (org_id, incident_id, page_id)
+SELECT @org_id, @incident_id, unnest(@page_ids::uuid[])
 ON CONFLICT (incident_id, page_id) DO NOTHING;
 
 -- The affected components, in page and component order.

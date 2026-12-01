@@ -3,7 +3,9 @@
 -- 5C-3-subscriptions R18): only what happens after a page could send is
 -- mailed. A page can send from subscriptions_since on: the moment it was
 -- last both published and switched on (NULL while it is not). A link can
--- carry news from its created_at on.
+-- carry news from its created_at on, and an incident update is news by
+-- its recorded_at. All three are the database's clock (fix round 2), so a
+-- manager's clock never moves the boundary.
 
 ALTER TABLE status_pages ADD COLUMN subscriptions_since timestamptz;
 UPDATE status_pages SET subscriptions_since = now() WHERE published AND subscriptions_enabled;
@@ -36,11 +38,15 @@ CREATE TRIGGER status_pages_subscriptions_since
 -- When an incident or a maintenance window was linked to a page. Rows
 -- older than this migration count as linked now.
 ALTER TABLE incident_pages ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
+-- When the database recorded an update; created_at stays the manager's
+-- stamp the page shows.
+ALTER TABLE incident_updates ADD COLUMN recorded_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE maintenance_window_pages ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
 
 -- +goose Down
 -- Development databases only (docs/upgrades.md: migrations only go up).
 ALTER TABLE maintenance_window_pages DROP COLUMN created_at;
+ALTER TABLE incident_updates DROP COLUMN recorded_at;
 ALTER TABLE incident_pages DROP COLUMN created_at;
 DROP TRIGGER status_pages_subscriptions_since ON status_pages;
 DROP FUNCTION status_pages_subscriptions_since();

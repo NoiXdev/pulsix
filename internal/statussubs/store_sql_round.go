@@ -33,7 +33,7 @@ func (s *SQLStore) PendingIncidentEvents(ctx context.Context, since time.Time, l
 	}
 	out := make([]IncidentEvent, len(rows))
 	for i, r := range rows {
-		out[i] = IncidentEvent{PageKey: PageKey{OrgID: r.OrgID, PageID: r.PageID}, IncidentID: r.IncidentID, UpdateID: r.UpdateID, At: r.CreatedAt}
+		out[i] = IncidentEvent{PageKey: PageKey{OrgID: r.OrgID, PageID: r.PageID}, IncidentID: r.IncidentID, UpdateID: r.UpdateID, At: r.RecordedAt}
 	}
 	return out, nil
 }

@@ -31,11 +31,11 @@ type Store interface {
 	SetStatus(ctx context.Context, orgID, id uuid.UUID, status Status, resolvedAt *time.Time, at time.Time) error
 	Delete(ctx context.Context, orgID, id uuid.UUID) error
 	// SetLinks replaces the incident's pages and components; a page it
-	// keeps keeps its link time, a new one is linked at at (status page
-	// subscriptions, fix round 1, M2);
+	// keeps keeps its link time (status page subscriptions, fix round 1,
+	// M2);
 	// ErrInvalidInput for a page or component that is not the
 	// organization's.
-	SetLinks(ctx context.Context, orgID, id uuid.UUID, pages, components []uuid.UUID, at time.Time) error
+	SetLinks(ctx context.Context, orgID, id uuid.UUID, pages, components []uuid.UUID) error
 	// ComponentPages maps each of the organization's components among ids
 	// to its page; unknown ids are absent.
 	ComponentPages(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]uuid.UUID, error)
@@ -141,7 +141,7 @@ func (s *Service) Create(ctx context.Context, orgID uuid.UUID, by *uuid.UUID, in
 		if err := s.store.InsertUpdate(ctx, orgID, Update{ID: s.newID(), IncidentID: inc.ID, Status: in.Status, Body: in.Body, CreatedAt: at, CreatedBy: by}); err != nil {
 			return err
 		}
-		return s.store.SetLinks(ctx, orgID, inc.ID, in.PageIDs, in.ComponentIDs, at)
+		return s.store.SetLinks(ctx, orgID, inc.ID, in.PageIDs, in.ComponentIDs)
 	})
 	if err != nil {
 		return Incident{}, err
@@ -188,11 +188,10 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, in Settings) 
 		if err := s.checkComponents(ctx, orgID, in.PageIDs, in.ComponentIDs); err != nil {
 			return err
 		}
-		at := s.stamp()
-		if err := s.store.SetSettings(ctx, orgID, id, in.Title, in.Impact, at); err != nil {
+		if err := s.store.SetSettings(ctx, orgID, id, in.Title, in.Impact, s.stamp()); err != nil {
 			return err
 		}
-		return s.store.SetLinks(ctx, orgID, id, in.PageIDs, in.ComponentIDs, at)
+		return s.store.SetLinks(ctx, orgID, id, in.PageIDs, in.ComponentIDs)
 	})
 	if err != nil {
 		return Incident{}, Incident{}, err

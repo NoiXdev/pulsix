@@ -202,8 +202,8 @@ func (q *Queries) InsertIncidentComponents(ctx context.Context, arg InsertIncide
 }
 
 const insertIncidentPages = `-- name: InsertIncidentPages :exec
-INSERT INTO incident_pages (org_id, incident_id, page_id, created_at)
-SELECT $1, $2, unnest($3::uuid[]), $4
+INSERT INTO incident_pages (org_id, incident_id, page_id)
+SELECT $1, $2, unnest($3::uuid[])
 ON CONFLICT (incident_id, page_id) DO NOTHING
 `
 
@@ -211,16 +211,10 @@ type InsertIncidentPagesParams struct {
 	OrgID      uuid.UUID   `json:"org_id"`
 	IncidentID uuid.UUID   `json:"incident_id"`
 	PageIds    []uuid.UUID `json:"page_ids"`
-	LinkedAt   time.Time   `json:"linked_at"`
 }
 
 func (q *Queries) InsertIncidentPages(ctx context.Context, arg InsertIncidentPagesParams) error {
-	_, err := q.db.Exec(ctx, insertIncidentPages,
-		arg.OrgID,
-		arg.IncidentID,
-		arg.PageIds,
-		arg.LinkedAt,
-	)
+	_, err := q.db.Exec(ctx, insertIncidentPages, arg.OrgID, arg.IncidentID, arg.PageIds)
 	return err
 }
 
@@ -457,7 +451,7 @@ func (q *Queries) ListIncidentPages(ctx context.Context, arg ListIncidentPagesPa
 }
 
 const listIncidentUpdates = `-- name: ListIncidentUpdates :many
-SELECT id, org_id, incident_id, status, body, created_at, created_by, edited_at, edited_by FROM incident_updates
+SELECT id, org_id, incident_id, status, body, created_at, created_by, edited_at, edited_by, recorded_at FROM incident_updates
 WHERE org_id = $1 AND incident_id = ANY($2::uuid[])
 ORDER BY incident_id, created_at, id
 `
@@ -487,6 +481,7 @@ func (q *Queries) ListIncidentUpdates(ctx context.Context, arg ListIncidentUpdat
 			&i.CreatedBy,
 			&i.EditedAt,
 			&i.EditedBy,
+			&i.RecordedAt,
 		); err != nil {
 			return nil, err
 		}

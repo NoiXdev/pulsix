@@ -39,7 +39,7 @@ func TestSQLRoundSkipsTheIneligiblePast(t *testing.T) {
 	inc := uuid.Must(uuid.NewV7())
 	w.exec(t, `INSERT INTO incidents (id, org_id, title, status, impact, created_at, updated_at) VALUES ($1, $2, 'Elsewhere', 'investigating', 'outage', $3, $3)`, inc, w.org, opened)
 	w.update(t, inc, "investigating", "Opened.", opened)
-	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id, created_at) VALUES ($1, $2, $3, $4)`, w.org, inc, w.page, opened.Add(time.Second))
+	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id) VALUES ($1, $2, $3)`, w.org, inc, w.page)
 	w.tick(t)
 	if n := mails(); n != 0 {
 		t.Fatalf("%d mails for an update made before the link", n)
@@ -89,5 +89,31 @@ func TestSQLRoundSkipsAnnouncementsOfTheIneligiblePast(t *testing.T) {
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_mails WHERE what = 'changed'`); n != 1 {
 		t.Fatalf("%d changed mails, want 1", n)
+	}
+}
+
+// TestSQLRoundBoundaryIsTheDatabaseClock (fix round 2): whether an update
+// came after the page could send is judged by when the database recorded
+// it, not by the stamp of a manager whose clock is off.
+func TestSQLRoundBoundaryIsTheDatabaseClock(t *testing.T) {
+	w := newWorld(t, "elig-clock")
+	w.confirmed(t, "a@example.com")
+	inc, _ := w.incident(t, "Down", w.clock.Now())
+	w.exec(t, `DELETE FROM status_page_mail_events`)
+	w.exec(t, `UPDATE status_pages SET subscriptions_enabled = false WHERE id = $1`, w.page)
+	// Stamped ten minutes ahead by a fast manager, recorded while the page
+	// is switched off.
+	w.update(t, inc, "identified", "Ahead.", time.Now().UTC().Add(10*time.Minute))
+	w.exec(t, `UPDATE status_pages SET subscriptions_enabled = true WHERE id = $1`, w.page)
+	// Stamped ten minutes behind by a slow manager, recorded after.
+	w.update(t, inc, "monitoring", "Behind.", time.Now().UTC().Add(-10*time.Minute))
+	w.exec(t, `DELETE FROM status_page_mails`)
+	w.tick(t)
+	var ids []string
+	if err := w.d.Pool().QueryRow(bg, `SELECT coalesce(array_agg(u.body), '{}') FROM status_page_mails m JOIN incident_updates u ON u.id = ANY(m.update_ids)`).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != "Behind." {
+		t.Fatalf("mailed %v, want only the update recorded after", ids)
 	}
 }

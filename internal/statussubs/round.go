@@ -72,7 +72,8 @@ type SubscribedPage struct {
 	Since time.Time
 }
 
-// IncidentEvent is an incident update to fan out on a page.
+// IncidentEvent is an incident update to fan out on a page; At is when
+// the database recorded it (fix round 2).
 type IncidentEvent struct {
 	PageKey
 	IncidentID, UpdateID uuid.UUID
