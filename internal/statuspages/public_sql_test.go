@@ -168,3 +168,40 @@ func TestSQLRollupPrunes(t *testing.T) {
 		t.Fatalf("%d old days left, want the one 91 days back", left)
 	}
 }
+
+// TestSQLRollupSkipsAStepAnotherManagerWrote (fix round 1, finding 2):
+// two managers that measured a step from the same stored instant (one
+// lost its lock mid-round) write it once; the later write finds the
+// component counted past its start and adds nothing, in either order.
+func TestSQLRollupSkipsAStepAnotherManagerWrote(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "guard")
+	p := w.page(t, "guard-status")
+	c := w.component(t, p.ID, "Site", statuspages.Target{Kind: statuspages.TargetHost, HostID: w.host(t, "web", "server")}, nil)
+	t0 := c.CreatedAt.Truncate(time.Second).Add(time.Minute)
+	add := func(prev, last time.Time, secs int) {
+		t.Helper()
+		if err := w.store.AddSeconds(w.ctx, w.org, []statuspages.DayAdd{{
+			ComponentID: c.ID, Day: t0, PrevAt: prev, LastAt: last, Seconds: statuspages.DaySeconds{OK: secs},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	total := func() int {
+		t.Helper()
+		days, err := w.store.ComponentDays(w.ctx, w.org, []uuid.UUID{c.ID}, t0.AddDate(0, 0, -1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, d := range days[c.ID] {
+			n += d.OK
+		}
+		return n
+	}
+	add(t0, t0.Add(60*time.Second), 60)                     // manager A
+	add(t0, t0.Add(70*time.Second), 70)                     // manager B, measured from the same instant
+	add(t0.Add(60*time.Second), t0.Add(90*time.Second), 30) // the next step, from where A left off
+	if got := total(); got != 90 {
+		t.Fatalf("counted %d s, want 60 + 30", got)
+	}
+}

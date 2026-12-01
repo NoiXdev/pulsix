@@ -24,9 +24,12 @@ FROM (
   SELECT unnest($2::uuid[]) AS component_id, unnest($3::date[]) AS day,
          unnest($4::integer[]) AS ok, unnest($5::integer[]) AS warn,
          unnest($6::integer[]) AS crit, unnest($7::integer[]) AS nodata,
-         unnest($8::integer[]) AS maint, unnest($9::timestamptz[]) AS last_at
+         unnest($8::integer[]) AS maint, unnest($9::timestamptz[]) AS last_at,
+         unnest($10::timestamptz[]) AS prev_at
 ) u
 WHERE EXISTS (SELECT 1 FROM status_components c WHERE c.org_id = $1::uuid AND c.id = u.component_id)
+  AND NOT EXISTS (SELECT 1 FROM status_component_days d
+                  WHERE d.org_id = $1::uuid AND d.component_id = u.component_id AND d.last_at > u.prev_at)
 ON CONFLICT (component_id, day) DO UPDATE SET
   ok_seconds = status_component_days.ok_seconds + EXCLUDED.ok_seconds,
   warn_seconds = status_component_days.warn_seconds + EXCLUDED.warn_seconds,
@@ -46,11 +49,15 @@ type AddStatusComponentSecondsParams struct {
 	Nodata       []int32       `json:"nodata"`
 	Maint        []int32       `json:"maint"`
 	LastAt       []time.Time   `json:"last_at"`
+	PrevAt       []time.Time   `json:"prev_at"`
 }
 
 // One roll-up step of an organization: seconds added to each component's
 // day, last_at moved forward. A component deleted since the round read it
-// is skipped.
+// is skipped, and so is one already counted past the instant its step was
+// measured from (@prev_at): another manager wrote that step after this
+// one's lock session died (5A-2 fix round 1, finding 2). Only two truly
+// simultaneous writes can still both count.
 func (q *Queries) AddStatusComponentSeconds(ctx context.Context, arg AddStatusComponentSecondsParams) error {
 	_, err := q.db.Exec(ctx, addStatusComponentSeconds,
 		arg.OrgID,
@@ -62,6 +69,7 @@ func (q *Queries) AddStatusComponentSeconds(ctx context.Context, arg AddStatusCo
 		arg.Nodata,
 		arg.Maint,
 		arg.LastAt,
+		arg.PrevAt,
 	)
 	return err
 }

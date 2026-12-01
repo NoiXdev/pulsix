@@ -54,6 +54,10 @@ type DayAdd struct {
 	// Day is the day's midnight in the page's time zone.
 	Day     time.Time
 	Seconds DaySeconds
+	// PrevAt is the instant the step was measured from: the stored last
+	// instant, or the component's creation. The write is skipped when
+	// the component was counted past it meanwhile (fix round 1, finding 2).
+	PrevAt time.Time
 	// LastAt is the instant the component is counted up to.
 	LastAt time.Time
 }
@@ -230,6 +234,7 @@ func (r *Rollup) rollOrg(ctx context.Context, orgID uuid.UUID, rcs []RollupCompo
 // (at most RollupMaxStep back) to now in the bucket of st, split at the
 // local midnights of loc. Nothing when from is not before now.
 func step(id uuid.UUID, st State, from, now time.Time, loc *time.Location) []DayAdd {
+	prev := from
 	from = from.Truncate(time.Second)
 	if !from.Before(now) {
 		return nil
@@ -244,7 +249,7 @@ func step(id uuid.UUID, st State, from, now time.Time, loc *time.Location) []Day
 		if end.After(now) {
 			end = now
 		}
-		out = append(out, DayAdd{ComponentID: id, Day: day, Seconds: bucket(st, int(end.Sub(from)/time.Second)), LastAt: now})
+		out = append(out, DayAdd{ComponentID: id, Day: day, Seconds: bucket(st, int(end.Sub(from)/time.Second)), PrevAt: prev, LastAt: now})
 		from = end
 	}
 	return out

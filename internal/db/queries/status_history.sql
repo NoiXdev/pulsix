@@ -27,7 +27,10 @@ GROUP BY component_id;
 -- name: AddStatusComponentSeconds :exec
 -- One roll-up step of an organization: seconds added to each component's
 -- day, last_at moved forward. A component deleted since the round read it
--- is skipped.
+-- is skipped, and so is one already counted past the instant its step was
+-- measured from (@prev_at): another manager wrote that step after this
+-- one's lock session died (5A-2 fix round 1, finding 2). Only two truly
+-- simultaneous writes can still both count.
 INSERT INTO status_component_days (org_id, component_id, day, ok_seconds, warn_seconds, crit_seconds, nodata_seconds, maintenance_seconds, last_at)
 SELECT sqlc.arg(org_id)::uuid, u.component_id, u.day, u.ok, u.warn, u.crit, u.nodata, u.maint, u.last_at
 FROM (
@@ -38,9 +41,12 @@ FROM (
   SELECT unnest(sqlc.arg(component_ids)::uuid[]) AS component_id, unnest(sqlc.arg(days)::date[]) AS day,
          unnest(sqlc.arg(ok)::integer[]) AS ok, unnest(sqlc.arg(warn)::integer[]) AS warn,
          unnest(sqlc.arg(crit)::integer[]) AS crit, unnest(sqlc.arg(nodata)::integer[]) AS nodata,
-         unnest(sqlc.arg(maint)::integer[]) AS maint, unnest(sqlc.arg(last_at)::timestamptz[]) AS last_at
+         unnest(sqlc.arg(maint)::integer[]) AS maint, unnest(sqlc.arg(last_at)::timestamptz[]) AS last_at,
+         unnest(sqlc.arg(prev_at)::timestamptz[]) AS prev_at
 ) u
 WHERE EXISTS (SELECT 1 FROM status_components c WHERE c.org_id = sqlc.arg(org_id)::uuid AND c.id = u.component_id)
+  AND NOT EXISTS (SELECT 1 FROM status_component_days d
+                  WHERE d.org_id = sqlc.arg(org_id)::uuid AND d.component_id = u.component_id AND d.last_at > u.prev_at)
 ON CONFLICT (component_id, day) DO UPDATE SET
   ok_seconds = status_component_days.ok_seconds + EXCLUDED.ok_seconds,
   warn_seconds = status_component_days.warn_seconds + EXCLUDED.warn_seconds,

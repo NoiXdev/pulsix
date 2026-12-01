@@ -1805,8 +1805,10 @@ minute; one at a time holds its advisory key (8321), so the advisory-lock pool's
 to 10 sessions per manager. It prunes its own rows older than 90 days. Maintenance coverage of
 the status pages is now one window statement per organization (`WindowsForHosts`). **Skew:** an
 older manager neither serves the pages nor rolls up; while managers of both versions run, only
-the newer ones count history, and the count is measured from the stored last instant, so no
-time is counted twice. A downgrade in place leaves the table unused; days before the upgrade show
+the newer ones count history. Each step is measured from the stored last instant and skipped
+when another manager counted past it meanwhile, so managers taking turns count each stretch
+once; only two writes at the same moment (a lock session lost mid-round) could still count one
+step of at most 120 s twice. A downgrade in place leaves the table unused; days before the upgrade show
 as no data.
 
 ## Behaviour changes to check after an upgrade

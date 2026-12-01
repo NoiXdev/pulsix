@@ -61,6 +61,7 @@ func (s *SQLStore) AddSeconds(ctx context.Context, orgID uuid.UUID, adds []DayAd
 		p.Nodata = append(p.Nodata, int32(a.Seconds.NoData))    //nolint:gosec // at most RollupMaxStep
 		p.Maint = append(p.Maint, int32(a.Seconds.Maintenance)) //nolint:gosec // at most RollupMaxStep
 		p.LastAt = append(p.LastAt, a.LastAt)
+		p.PrevAt = append(p.PrevAt, a.PrevAt)
 	}
 	return s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
 		if err := s.q.AddStatusComponentSeconds(ctx, p); err != nil {

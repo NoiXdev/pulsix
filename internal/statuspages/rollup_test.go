@@ -31,6 +31,10 @@ func TestRollupStepCapsAndCounts(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", name, got, c.want)
 		}
 	}
+	// The step remembers where it was measured from, before the cap.
+	if got := step(id, StateOutage, now.Add(-time.Hour), now, time.UTC); !got[0].PrevAt.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("prev = %v", got[0].PrevAt)
+	}
 	if got := step(id, StateOperational, now, now, time.UTC); got != nil {
 		t.Fatalf("nothing elapsed = %+v", got)
 	}
