@@ -67,6 +67,20 @@ describe('RulesPage list', () => {
     expect(screen.getAllByText('cpu.used_pct')).toHaveLength(3);
   });
 
+  it('orders by the parsed instant: fractional vs whole seconds, mixed offsets, unparsable last', async () => {
+    setup({
+      rules: [
+        rule('whole', { created_at: '2026-02-01T00:00:00Z' }),
+        rule('frac', { created_at: '2026-02-01T00:00:00.1Z' }),
+        rule('offset', { created_at: '2026-02-01T01:00:00+01:00' }),
+        rule('later', { created_at: '2026-02-01T00:30:00Z' }),
+        rule('bad', { created_at: '' }),
+      ],
+    });
+    await screen.findByText('1–5 of 5 rules');
+    expect(names()).toEqual(['later', 'frac', 'whole', 'offset', 'bad']);
+  });
+
   it('moves Edit and Delete into the row menu with the same confirmation', async () => {
     const user = userEvent.setup();
     let deleted = 0;

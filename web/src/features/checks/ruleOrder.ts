@@ -9,8 +9,17 @@ import type { Rule } from '../../api/types.ts';
  */
 export function newestFirst(rules: readonly Rule[]): Rule[] {
   return [...rules].sort((a, b) => {
-    if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
+    const ta = instant(a.created_at);
+    const tb = instant(b.created_at);
+    if (ta !== tb) return ta < tb ? 1 : -1;
     if (a.id !== b.id) return a.id < b.id ? 1 : -1;
     return 0;
   });
+}
+
+// The API sends RFC3339Nano: trailing zeros trimmed, any offset. Compare the
+// parsed instant, never the string; an unparsable value counts as oldest.
+function instant(s: string): number {
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
 }
