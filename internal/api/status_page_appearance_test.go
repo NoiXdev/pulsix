@@ -74,6 +74,9 @@ func TestStatusPageAppearanceAPI(t *testing.T) {
 	statusCall(t, f.operatorC, http.MethodGet, pageURL+"/logo", nil, http.StatusNotFound, nil)
 	statusCall(t, f.operatorC, http.MethodPut, pageURL+"/logo", map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("GIF89a....."))}, http.StatusUnprocessableEntity, nil)
 	statusCall(t, f.operatorC, http.MethodPut, pageURL+"/logo", map[string]any{"data": "not base64!"}, http.StatusUnprocessableEntity, nil)
+	// The route reads no more than a 256 KB file needs (fix round 1,
+	// finding 7).
+	statusCall(t, f.operatorC, http.MethodPut, pageURL+"/logo", map[string]any{"data": strings.Repeat("A", 380<<10)}, http.StatusRequestEntityTooLarge, nil)
 	statusCall(t, f.operatorC, http.MethodPut, pageURL+"/logo", logoBody, http.StatusOK, &got)
 	if len(got.Page.LogoHash) != 64 {
 		t.Fatalf("logo hash = %q", got.Page.LogoHash)

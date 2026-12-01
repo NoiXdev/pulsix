@@ -39,6 +39,10 @@ type StatusAppearanceBody struct {
 	Labels      statusLabelsDTO `json:"labels,omitempty" doc:"Per-language overrides of the public state labels and the banner, up to 40 characters each"`
 }
 
+// logoBodyBytes is the most the logo upload reads: the base64 of
+// statuspages.MaxLogoInput (349 528 bytes) and the JSON around it.
+const logoBodyBytes = 360 << 10
+
 // StatusLogoBody uploads a logo.
 type StatusLogoBody struct {
 	Data string `json:"data" maxLength:"349528" doc:"The image file, base64: PNG or JPEG, at most 256 KB and 1024 x 1024 pixels. It is stored and served re-encoded as PNG."`
@@ -132,6 +136,10 @@ func registerStatusAppearanceRoutes(hapi huma.API, deps Deps, svc *statuspages.S
 		setAuditMeta(ctx, "height", logo.Height)
 		setAuditMeta(ctx, "bytes", len(logo.PNG))
 		return statusPageOut(svc, p, addr), nil
+	}, func(o *huma.Operation) {
+		// What a 256 KB file needs in base64 and JSON, rather than the
+		// 1 MiB default (fix round 1, finding 7).
+		o.MaxBodyBytes = logoBodyBytes
 	}, withAudit("setStatusPageLogo", "status_page"))
 
 	huma.Delete(hapi, "/api/v1/orgs/{org}/status-pages/{id}/logo", func(ctx context.Context, in *statusPagePath) (*statusPageOutput, error) {
