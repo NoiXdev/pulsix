@@ -7768,6 +7768,10 @@ export interface components {
             readonly $schema?: string;
             window: components["schemas"]["MaintenanceWindowDTO"];
         };
+        MaintenancePageDTO: {
+            id: string;
+            name: string;
+        };
         MaintenanceWindowBody: {
             /**
              * Format: uri
@@ -7782,6 +7786,12 @@ export interface components {
             ends_at?: string;
             name: string;
             note?: string;
+            /** @description The status pages a public window is announced on (at least one) */
+            page_ids?: string[] | null;
+            /** @description Plain text with line breaks, shown on the status pages */
+            public_text?: string;
+            /** @description Shown on the status pages; required for a public window */
+            public_title?: string;
             /** @enum {string} */
             reason?: "maintenance" | "silence";
             /** Format: date-time */
@@ -7791,6 +7801,11 @@ export interface components {
             /** @enum {string} */
             target_kind: "host" | "inventory_group" | "monitoring_group" | "org" | "cluster";
             timezone?: string;
+            /**
+             * @description internal or public; omitted on update keeps the stored announcement
+             * @enum {string}
+             */
+            visibility?: "internal" | "public";
         };
         MaintenanceWindowDTO: {
             active_now: boolean;
@@ -7806,6 +7821,10 @@ export interface components {
             id: string;
             name: string;
             note?: string;
+            /** @description The status pages a public window is announced on, by name */
+            public_pages: components["schemas"]["MaintenancePageDTO"][] | null;
+            public_text?: string;
+            public_title?: string;
             /** @enum {string} */
             reason: "maintenance" | "silence";
             /** Format: int64 */
@@ -7819,6 +7838,8 @@ export interface components {
             timezone?: string;
             /** Format: date-time */
             updated_at: string;
+            /** @enum {string} */
+            visibility: "internal" | "public";
         };
         Mapping: {
             extra_vars?: {

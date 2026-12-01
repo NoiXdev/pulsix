@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -36,11 +37,18 @@ type maintenanceWindowDTO struct {
 	// (selector matches + added − excluded, backlog 4.1) when an alert is
 	// judged; like a cluster it guards
 	// no scheduled run.
-	Reason    string    `json:"reason" enum:"maintenance,silence"`
-	ActiveNow bool      `json:"active_now"`
-	Revision  int64     `json:"revision"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Reason string `json:"reason" enum:"maintenance,silence"`
+	// The public announcement (backlog 4.11, 5.7; plan 5A-3). A public
+	// window with no pages left (its last page was deleted) is announced
+	// nowhere; the GUI flags it.
+	Visibility  string               `json:"visibility" enum:"internal,public"`
+	PublicTitle string               `json:"public_title,omitempty"`
+	PublicText  string               `json:"public_text,omitempty"`
+	PublicPages []maintenancePageDTO `json:"public_pages" doc:"The status pages a public window is announced on, by name"`
+	ActiveNow   bool                 `json:"active_now"`
+	Revision    int64                `json:"revision"`
+	CreatedAt   time.Time            `json:"created_at"`
+	UpdatedAt   time.Time            `json:"updated_at"`
 }
 
 // MaintenanceWindowBody is the create/update body: starts_at and ends_at
@@ -58,6 +66,54 @@ type MaintenanceWindowBody struct {
 	// Reason is empty for a plain maintenance window; the service
 	// defaults it to "maintenance" (maintenance.normalize). v0.4a Task 8.
 	Reason string `json:"reason,omitempty" enum:"maintenance,silence"`
+	// Visibility (plan 5A-3 R4): omitted on create is internal, omitted
+	// on update keeps the stored visibility, title, text and pages.
+	// public also needs statuspages.write (R5).
+	Visibility  string   `json:"visibility,omitempty" enum:"internal,public" doc:"internal or public; omitted on update keeps the stored announcement"`
+	PublicTitle string   `json:"public_title,omitempty" maxLength:"100" doc:"Shown on the status pages; required for a public window"`
+	PublicText  string   `json:"public_text,omitempty" maxLength:"2000" doc:"Plain text with line breaks, shown on the status pages"`
+	PageIDs     []string `json:"page_ids,omitempty" maxItems:"50" doc:"The status pages a public window is announced on (at least one)"`
+}
+
+// maintenanceWritePerms is what a create or update with body needs: a
+// public window is published, so it needs statuspages.write as well
+// (plan 5A-3 R5).
+func maintenanceWritePerms(b MaintenanceWindowBody) []tenancy.Permission {
+	if b.Visibility == string(maintenance.VisibilityPublic) {
+		return []tenancy.Permission{tenancy.PermMaintenanceWrite, tenancy.PermStatusPagesWrite}
+	}
+	return []tenancy.Permission{tenancy.PermMaintenanceWrite}
+}
+
+// requireMaintenanceWrite authorizes a create or update of body.
+func requireMaintenanceWrite(ctx context.Context, deps Deps, org string, b MaintenanceWindowBody) (Scope, error) {
+	var scope Scope
+	for _, perm := range maintenanceWritePerms(b) {
+		var err error
+		if scope, err = requireOrg(ctx, deps, org, perm); err != nil {
+			return Scope{}, err
+		}
+	}
+	return scope, nil
+}
+
+// maintenanceSummary is a write's audit summary: the visibility after it
+// (plan 5A-3 R11).
+func maintenanceSummary(verb string, w maintenance.Window) string {
+	s := verb + " maintenance window " + w.Name
+	if w.Visibility == maintenance.VisibilityPublic {
+		pages := "status pages"
+		if len(w.Pages) == 1 {
+			pages = "status page"
+		}
+		s += fmt.Sprintf(" (public on %d %s)", len(w.Pages), pages)
+	}
+	return s
+}
+
+type maintenancePageDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type maintenanceListOutput struct {
@@ -113,7 +169,7 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 	})
 
 	huma.Post(hapi, "/api/v1/orgs/{org}/maintenance-windows", func(ctx context.Context, in *maintenanceCreateInput) (*maintenanceOutput, error) {
-		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermMaintenanceWrite)
+		scope, err := requireMaintenanceWrite(ctx, deps, in.Org, in.Body)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +181,8 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapMaintenanceErr(ctx, err)
 		}
-		setAuditObject(ctx, w.ID.String(), "created maintenance window "+w.Name)
+		setAuditObject(ctx, w.ID.String(), maintenanceSummary("created", w))
+		setAuditMeta(ctx, "visibility", string(w.Visibility))
 		return maintenanceOut(w), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusCreated }, withAudit("createMaintenanceWindow", "maintenance"))
 
@@ -142,7 +199,11 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 	})
 
 	huma.Put(hapi, "/api/v1/orgs/{org}/maintenance-windows/{id}", func(ctx context.Context, in *maintenanceUpdateInput) (*maintenanceOutput, error) {
-		scope, id, err := maintenanceScope(ctx, deps, in.Org, in.ID, tenancy.PermMaintenanceWrite)
+		scope, err := requireMaintenanceWrite(ctx, deps, in.Org, in.Body)
+		if err != nil {
+			return nil, err
+		}
+		id, err := parseUUID(in.ID, "window id")
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +219,8 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapMaintenanceErr(ctx, err)
 		}
-		setAuditObject(ctx, w.ID.String(), "updated maintenance window "+w.Name)
+		setAuditObject(ctx, w.ID.String(), maintenanceSummary("updated", w))
+		setAuditMeta(ctx, "visibility", string(w.Visibility))
 		return maintenanceOut(w), nil
 	}, withAudit("updateMaintenanceWindow", "maintenance"))
 
@@ -180,10 +242,17 @@ func (b MaintenanceWindowBody) input() (maintenance.Input, error) {
 	if err != nil {
 		return maintenance.Input{}, err
 	}
+	pages := make([]uuid.UUID, len(b.PageIDs))
+	for i, raw := range b.PageIDs {
+		if pages[i], err = parseUUID(raw, "page id"); err != nil {
+			return maintenance.Input{}, err
+		}
+	}
 	return maintenance.Input{
 		Name: b.Name, TargetKind: maintenance.TargetKind(b.TargetKind), TargetID: target,
 		StartsAt: b.StartsAt, EndsAt: b.EndsAt, Cron: b.Cron, Duration: b.Duration, Timezone: b.Timezone, Note: b.Note,
-		Reason: maintenance.Reason(b.Reason),
+		Reason: maintenance.Reason(b.Reason), Visibility: maintenance.Visibility(b.Visibility),
+		PublicTitle: b.PublicTitle, PublicText: b.PublicText, PageIDs: pages,
 	}, nil
 }
 
@@ -192,6 +261,10 @@ func toMaintenanceWindowDTO(w maintenance.Window, active bool) maintenanceWindow
 		ID: w.ID.String(), Name: w.Name, TargetKind: string(w.TargetKind), TargetName: w.TargetName,
 		StartsAt: w.StartsAt, EndsAt: w.EndsAt, Cron: w.Cron, Duration: w.DurationText(), Timezone: w.Timezone,
 		Note: w.Note, Reason: string(w.Reason), ActiveNow: active, Revision: w.Revision, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+		Visibility: string(w.Visibility), PublicTitle: w.PublicTitle, PublicText: w.PublicText, PublicPages: make([]maintenancePageDTO, len(w.Pages)),
+	}
+	for i, p := range w.Pages {
+		dto.PublicPages[i] = maintenancePageDTO{ID: p.ID.String(), Name: p.Name}
 	}
 	if w.TargetID != nil {
 		dto.TargetID = w.TargetID.String()
