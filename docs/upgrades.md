@@ -1937,16 +1937,22 @@ Status pages, plan 5C-3 fix round 1, adds migration 00167 and no proto change. `
 `subscriptions_since`, kept by a trigger on every write (set when a page becomes published with
 subscriptions on, cleared when it stops being either; a restored row keeps its value), and
 `incident_pages` and `maintenance_window_pages` gain `created_at` (existing links count as linked at
-the upgrade). Only incident updates after both are mailed, and maintenance a page already showed
+the upgrade), and `incident_updates` gains `recorded_at` (the database's time; existing updates count
+as recorded at the upgrade). Only incident updates recorded after both are mailed, all times being
+the database's, and maintenance a page already showed
 when it could start sending is not announced. Updating an incident or a maintenance window now
 keeps the links it keeps instead of writing them anew. **Public:** the status pages' CSP is
-`form-action 'none'` again except on an answer that holds a form, which names its own URL (scheme,
-Host header, path) as the only target; behind a reverse proxy the Host header must be the one the
-browser sent, as host-name routing already needs. Unsubscribe links now carry the subscriber id
+`form-action 'none'` again except on an answer that holds a form, which names its own URL as the
+only target: on the path form the page's path under the origins of `PULSIX_STATUS_PUBLIC_URL` and
+`PULSIX_PUBLIC_URL`, on a page host (status domain or custom domain) the Host header, which their
+routing already needs. A visitor who reaches a path-form page at any other address cannot submit
+its form there. Unsubscribe links now carry the subscriber id
 with its MAC; links in mails sent before this fix round stop working, and the next mail carries a
-working one. **Skew:** an older manager's incident or window update rewrites links at the
-database's time (a link it touches looks newly made, so an incident update made in the same
-moment may not be mailed); the trigger keeps `subscriptions_since` for its writes too.
+working one. An issued unsubscribe link is limited to 3 tries per subscriber and 10 minutes, not
+per client address, so mail providers' one-click unsubscribes are never refused. **Skew:** an older
+manager's incident or window update rewrites links anew (a link it touches looks newly made, so an
+incident update recorded in the same moment may not be mailed); the trigger keeps
+`subscriptions_since` and the column defaults keep the link and record times for its writes too.
 
 ## Behaviour changes to check after an upgrade
 
