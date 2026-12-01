@@ -225,6 +225,7 @@ func registerStatusPageRoutes(hapi huma.API, deps Deps) {
 	}, withAudit("deleteStatusPage", "status_page"))
 
 	registerStatusAppearanceRoutes(hapi, deps, svc, addr)
+	registerStatusDomainRoutes(hapi, deps, svc)
 	registerStatusSectionRoutes(hapi, deps, svc)
 	registerStatusComponentRoutes(hapi, deps, svc)
 }
@@ -392,7 +393,7 @@ func mapStatusPagesErr(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, statuspages.ErrInvalidInput):
 		return huma.Error422UnprocessableEntity(err.Error())
-	case errors.Is(err, statuspages.ErrSlugTaken), errors.Is(err, statuspages.ErrConflict):
+	case errors.Is(err, statuspages.ErrSlugTaken), errors.Is(err, statuspages.ErrConflict), errors.Is(err, statuspages.ErrDomainInUse):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, statuspages.ErrNotFound):
 		return huma.Error404NotFound("not found")

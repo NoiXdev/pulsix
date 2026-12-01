@@ -94,12 +94,12 @@ const appRole = "pulsix_app"
 // lockSessions caps the pool the advisory lockers hold their sessions on
 // (backlog 3.92): one per locker (re-test, item expiry, virtualization
 // sweep, retention purge, auth reaper, invite reaper, personal reaper,
-// probe runner, backup, status history roll-up) — one for the worker
+// probe runner, backup, status history roll-up, status domain round) — one for the worker
 // revocation watcher's LISTEN session (backlog 2.54), plus headroom
 // for the next one. A locker that finds it full waits for a lock session, never for one
 // the work it locks needs, so the cap bounds the connections the lockers
 // use and cannot deadlock them.
-const lockSessions = 10
+const lockSessions = 11
 
 // App is a fully wired manager: an http.Handler, the optional worker gRPC
 // server (nil unless cfg.GRPCListen was set), plus what main.go needs to
@@ -153,6 +153,9 @@ type App struct {
 	// stopStatusRollup stops the status pages' history roll-up (plan
 	// 5A-2).
 	stopStatusRollup func()
+	// stopStatusDomains stops the custom domains' re-check round (plan
+	// 5C-2).
+	stopStatusDomains func()
 	// stopDispatch stops the notification dispatcher (spec 2026-09-18
 	// §5), waiting for a batch in flight.
 	stopDispatch func()
@@ -250,6 +253,9 @@ func (a *App) Close() {
 	}
 	if a.stopStatusRollup != nil {
 		a.stopStatusRollup()
+	}
+	if a.stopStatusDomains != nil {
+		a.stopStatusDomains()
 	}
 	if a.stopAuthReaper != nil {
 		a.stopAuthReaper()
@@ -717,11 +723,11 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		statuspages.WithAnnouncements(NewStatusAnnouncements(maintenanceSvc)),
 		statuspages.WithIncidents(NewStatusIncidents(incidentsSvc)))
 	statusWeb := statusweb.New(statusweb.Deps{
-		Pages: statusSvc, Domain: cfg.StatusDomain,
+		Pages: statusSvc, Domains: statusSvc, Domain: cfg.StatusDomain,
 		NotStatusHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()},
 		ClientIP:       clientip.New(cfg.TrustedProxies), Log: slog.Default(),
 	})
-	statusOnMain, statusSeparate := statusHandlers(cfg.StatusListen, statusWeb)
+	statusOnMain, statusGuard, statusSeparate := statusHandlers(cfg.StatusListen, statusWeb)
 
 	// Notifications (spec §5): every outbound request goes through the
 	// outbound client, which refuses internal destinations unless
@@ -793,6 +799,16 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	}
 
 	backupsSvc := newBackupService(appDB, lockDB, box, cfg.MasterKey, mailer, cfg.Version)
+
+	// Custom domains of status pages (plan 5C-2): checked through the
+	// system resolver, re-checked by one manager at a time, and every
+	// change drops this manager's domain index at once (R11).
+	statusDomains := statuspages.NewDomains(statuspages.DomainsDeps{
+		Store: statuspages.NewSQLStore(appDB), Resolver: net.DefaultResolver,
+		Rules:  statuspages.DomainRules{OwnHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()}, StatusDomain: cfg.StatusDomain},
+		Locker: schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.DomainLockKey), Audit: auditRec, Log: slog.Default(),
+	})
+	statusDomains.OnChange(statusWeb.DomainsChanged)
 
 	accountsSvc := accounts.NewService(accounts.NewSQLStore(appDB), mailer, cfg.PublicURL, time.Now, rand.Reader)
 	// The run request resolver (spec 2026-11-16 assistant access) reads the
@@ -921,18 +937,20 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		// out are the ones embedded at build time — nil in a build made
 		// without `make agent-binaries`, which the route reports.
 		PublicURL: cfg.PublicURL, AgentBinaries: agentdist.Files(),
-		Notify:       notifySvc,
-		Maintenance:  maintenanceSvc,
-		Calendar:     calendar.NewService(schedulesSvc, jobsSvc, maintenanceSvc, time.Now),
-		Alerts:       alertsSvc,
-		AlertRoutes:  alertRoutesSvc,
-		Oncall:       oncallSvc,
-		Rollout:      rolloutSvc,
-		RolloutWeb:   rolloutOnMain,
-		DeviceNotify: devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
-		StatusPages:  statusSvc,
-		Incidents:    incidentsSvc,
-		StatusWeb:    statusOnMain,
+		Notify:          notifySvc,
+		Maintenance:     maintenanceSvc,
+		Calendar:        calendar.NewService(schedulesSvc, jobsSvc, maintenanceSvc, time.Now),
+		Alerts:          alertsSvc,
+		AlertRoutes:     alertRoutesSvc,
+		Oncall:          oncallSvc,
+		Rollout:         rolloutSvc,
+		RolloutWeb:      rolloutOnMain,
+		DeviceNotify:    devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
+		StatusPages:     statusSvc,
+		StatusDomains:   statusDomains,
+		Incidents:       incidentsSvc,
+		StatusWeb:       statusOnMain,
+		StatusHostGuard: statusGuard,
 	})
 	if err != nil {
 		lockDB.Close()
@@ -1228,10 +1246,13 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	// database's clock (nil). Stopped in Close.
 	statusRollupStop := startLoop(statuspages.NewRollup(statuspages.NewSQLStore(appDB), statusSvc.Evaluator(),
 		schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.RollupLockKey), nil, slog.Default()).Run)
+	// The custom domains' re-check round (plan 5C-2 R6): every manager
+	// ticks every 5 minutes, one at a time checks the claims due.
+	statusDomainsStop := startLoop(statusDomains.Run)
 
 	return &App{
 		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, RolloutHandler: rolloutSeparate, StatusHandler: statusSeparate, db: appDB, locks: lockDB,
-		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopStatusRollup: statusRollupStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
+		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopStatusRollup: statusRollupStop, stopStatusDomains: statusDomainsStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
 		items: itemsSvc, backups: backupsSvc, stopBackupTicker: backupTickerStop, background: accountsSvc,
 	}, nil
 }

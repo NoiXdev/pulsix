@@ -205,13 +205,14 @@ func TestStatusMaintenanceIsOneStatement(t *testing.T) {
 }
 
 // TestStatusHandlersOneDoor (plan 5A-2 R3): with its own listener the
-// status pages are served there only; without, on the main listener only.
+// status pages are served there only, and the main listener refuses page
+// hosts (plan 5C-2 R12); without, on the main listener only.
 func TestStatusHandlersOneDoor(t *testing.T) {
 	h := statusweb.New(statusweb.Deps{})
-	if onMain, separate := statusHandlers(":8446", h); onMain != nil || separate == nil {
-		t.Fatalf("own listener: main %v, separate %v", onMain, separate)
+	if onMain, guard, separate := statusHandlers(":8446", h); onMain != nil || guard == nil || separate == nil {
+		t.Fatalf("own listener: main %v, guard %v, separate %v", onMain, guard, separate)
 	}
-	if onMain, separate := statusHandlers("", h); onMain == nil || separate != nil {
-		t.Fatalf("no own listener: main %v, separate %v", onMain, separate)
+	if onMain, guard, separate := statusHandlers("", h); onMain == nil || guard != nil || separate != nil {
+		t.Fatalf("no own listener: main %v, guard %v, separate %v", onMain, guard, separate)
 	}
 }

@@ -106,10 +106,11 @@ func (g statusGroupMembers) GroupMembers(ctx context.Context, orgID, groupID uui
 
 // statusHandlers places the status pages (plan 5A-2 R3, the rollout
 // links' one-public-door rule): without their own listener the main one
-// serves them; with it, only that listener does.
-func statusHandlers(statusListen string, h *statusweb.Handler) (onMain api.StatusWeb, separate http.Handler) {
+// serves them; with it, only that listener does, and the main listener
+// answers page hosts the one 404 through guard (plan 5C-2 R12).
+func statusHandlers(statusListen string, h *statusweb.Handler) (onMain, guard api.StatusWeb, separate http.Handler) {
 	if statusListen != "" {
-		return nil, h
+		return nil, h.Refusing(), h
 	}
-	return h, nil
+	return h, nil, nil
 }

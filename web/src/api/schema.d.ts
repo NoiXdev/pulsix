@@ -4271,6 +4271,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/status-pages/{id}/domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID domain */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-domain"];
+        /** Put API v1 orgs by org status pages by ID domain */
+        put: operations["setStatusPageDomain"];
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID domain */
+        delete: operations["removeStatusPageDomain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/domain/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org status pages by ID domain verify */
+        post: operations["verifyStatusPageDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/status-pages/{id}/logo": {
         parameters: {
             query?: never;
@@ -11196,6 +11232,62 @@ export interface components {
              */
             readonly $schema?: string;
             components: components["schemas"]["StatusComponentDTO"][] | null;
+        };
+        StatusDomainBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusDomainBody.json
+             */
+            readonly $schema?: string;
+            /** @description A DNS name such as status.example.com: not this installation's own address, not under its status domain, not an IP address */
+            domain: string;
+        };
+        StatusDomainDTO: {
+            /** Format: date-time */
+            checked_at?: string;
+            /** @description The custom domain, lower case */
+            domain: string;
+            /** Format: date-time */
+            failing_since?: string;
+            /**
+             * Format: int64
+             * @description Failed checks in a row
+             */
+            failures: number;
+            /**
+             * @description The last check: ok, not_found (no TXT record), mismatch (records, none with the value), error (the lookup failed or timed out), in_use (another page serves the domain); absent before the first check
+             * @enum {string}
+             */
+            last_result?: "ok" | "not_found" | "mismatch" | "error" | "in_use";
+            /**
+             * @description pending: not verified yet; verified: served; failing: served, but its last checks failed; unverified: verified once, given up after failed checks, served no longer
+             * @enum {string}
+             */
+            state: "pending" | "verified" | "failing" | "unverified";
+            /** @description The name of the TXT record that proves the domain, _pulsix-status.<domain> */
+            txt_name: string;
+            /** @description The value that TXT record must hold */
+            txt_value: string;
+            /**
+             * Format: date-time
+             * @description When a verified domain was last given up
+             */
+            unverified_at?: string;
+            /** Format: date-time */
+            verified_at?: string;
+        };
+        StatusDomainOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusDomainOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The page's custom domain; absent without one */
+            domain?: components["schemas"]["StatusDomainDTO"];
+            /** @description The host name the domain's CNAME (or A/AAAA) record points at, from the status pages' public address; empty when none is set */
+            target: string;
         };
         StatusLabelSetDTO: {
             /** @description Replaces "All systems operational" */
@@ -24213,6 +24305,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-domain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusDomainOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setStatusPageDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusDomainBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusDomainOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeStatusPageDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusDomainOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    verifyStatusPageDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusDomainOutputBody"];
                 };
             };
             /** @description Error */

@@ -74,6 +74,7 @@ func stubDeps() Deps {
 		RunRequests:    &runrequests.Service{},
 		Rollout:        &rollout.Service{},
 		StatusPages:    &statuspages.Service{},
+		StatusDomains:  &statuspages.Domains{},
 		Incidents:      &incidents.Service{},
 		DeviceNotify:   &devicenotify.Service{},
 		NotifyPrefs:    &notifyprefs.Service{},

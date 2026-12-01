@@ -308,6 +308,9 @@ type Deps struct {
 	// sections, components and the state preview. Nil leaves the routes
 	// off.
 	StatusPages *statuspages.Service
+	// StatusDomains is the status pages' custom domains (plan 5C-2). Nil
+	// leaves their routes off.
+	StatusDomains *statuspages.Domains
 	// Incidents is the organization's incidents on its status pages
 	// (plan 5B). Nil leaves the routes off.
 	Incidents *incidents.Service
@@ -322,8 +325,14 @@ type Deps struct {
 	// StatusWeb is the status pages' public handler (internal/statusweb),
 	// served by this listener when PULSIX_STATUS_LISTEN is not set (plan
 	// 5A-2 R3): /status/<slug>, and every request whose Host is a page's
-	// own (<slug>.<status domain>). Nil leaves both to the routes below.
+	// own (<slug>.<status domain> or a claimed custom domain, plan 5C-2
+	// R12). Nil leaves both to the routes below.
 	StatusWeb StatusWeb
+	// StatusHostGuard is used when StatusWeb is nil because
+	// PULSIX_STATUS_LISTEN is set: every request whose Host is a page's
+	// own gets its answer (the one 404) instead of the web interface or
+	// the API (plan 5C-2 R12). Nil leaves such hosts to the routes below.
+	StatusHostGuard StatusWeb
 	// WaitSleep replaces the pause between two reads of a long-polled job or
 	// run request (wait=); nil sleeps for real. Tests drive the wait with it.
 	WaitSleep func(ctx context.Context, d time.Duration) error
@@ -561,6 +570,8 @@ func New(deps Deps) (http.Handler, error) {
 	r.Use(middleware.RequestID, requestLogger(os.Stdout), middleware.Recoverer)
 	if deps.StatusWeb != nil {
 		r.Use(statusHosts(deps.StatusWeb))
+	} else if deps.StatusHostGuard != nil {
+		r.Use(statusHosts(deps.StatusHostGuard))
 	}
 	// Before anything can answer: the headers belong on every response,
 	// including the ones the middleware below produces (backlog 1.29).

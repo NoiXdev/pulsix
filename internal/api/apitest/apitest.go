@@ -163,11 +163,17 @@ func SetupToken() string { return setup.Token(testMasterKey) }
 
 // Server is a running API plus helpers.
 type Server struct {
-	T        *testing.T
-	DB       *db.DB
-	Q        *gen.Queries
-	Sessions *auth.Sessions
-	Mail     *Mailer
+	// StatusTXT is the TXT records the status pages' custom domain checks
+	// see (plan 5C-2); a test publishes a record with Set.
+	StatusTXT *TXTRecords
+	// StatusWebHandler is the status pages' public handler, also when
+	// the main handler does not serve it.
+	StatusWebHandler *statusweb.Handler
+	T                *testing.T
+	DB               *db.DB
+	Q                *gen.Queries
+	Sessions         *auth.Sessions
+	Mail             *Mailer
 	// BrowserPush answers for the browsers' push services (backlog 4.44c).
 	BrowserPush *PushFake
 	// Queue is the job queue itself, for the tests that drive Claim /
@@ -276,9 +282,39 @@ type Server struct {
 const StatusDomain = "status.example.test"
 
 // WithStatusOnItsOwnListener leaves the status pages off the main
-// handler, as PULSIX_STATUS_LISTEN does (plan 5A-2 R3).
+// handler, as PULSIX_STATUS_LISTEN does (plan 5A-2 R3): it answers page
+// hosts the one 404 (plan 5C-2 R12).
 func WithStatusOnItsOwnListener() Option {
-	return func(s *Server) { s.Deps.StatusWeb = nil }
+	return func(s *Server) {
+		s.Deps.StatusWeb = nil
+		s.Deps.StatusHostGuard = s.StatusWebHandler.Refusing()
+	}
+}
+
+// TXTRecords is a fake resolver for the status domain checks.
+type TXTRecords struct {
+	mu sync.Mutex
+	m  map[string][]string
+}
+
+// Set makes values the TXT records at name.
+func (r *TXTRecords) Set(name string, values ...string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.m == nil {
+		r.m = map[string][]string{}
+	}
+	r.m[name] = values
+}
+
+// LookupTXT implements statuspages.Resolver.
+func (r *TXTRecords) LookupTXT(_ context.Context, name string) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if v, ok := r.m[name]; ok {
+		return v, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
 
 // WithRolloutOnItsOwnListener leaves the rollout routes off the main
@@ -1031,7 +1067,15 @@ func New(t *testing.T, opts ...Option) *Server {
 		statuspages.WithIncidents(app.NewStatusIncidents(s.Deps.Incidents)))
 	// Their public pages on the main handler (plan 5A-2 R3), with the
 	// host-name form under StatusDomain.
-	s.Deps.StatusWeb = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domain: StatusDomain, NotStatusHosts: []string{publicURL}})
+	s.StatusWebHandler = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domains: s.Deps.StatusPages, Domain: StatusDomain, NotStatusHosts: []string{publicURL}})
+	s.Deps.StatusWeb = s.StatusWebHandler
+	// Custom domains (plan 5C-2), checked against StatusTXT.
+	s.StatusTXT = &TXTRecords{}
+	s.Deps.StatusDomains = statuspages.NewDomains(statuspages.DomainsDeps{
+		Store: statuspages.NewSQLStore(d), Resolver: s.StatusTXT, Audit: auditRec,
+		Rules: statuspages.DomainRules{OwnHosts: []string{publicURL}, StatusDomain: StatusDomain},
+	})
+	s.Deps.StatusDomains.OnChange(s.StatusWebHandler.DomainsChanged)
 	s.Deps.RunRequests = newRunRequests(d, s.Deps, time.Now)
 	// The pause after an assistant's change, exactly as production wires
 	// it (internal/app.Build).
