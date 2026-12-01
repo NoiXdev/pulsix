@@ -6,7 +6,17 @@
 -- The public page by its slug, across organizations (slugs are unique in
 -- the installation). An unpublished page is not found, exactly like an
 -- unknown one.
-SELECT * FROM status_pages WHERE slug = sqlc.arg(slug) AND published;
+SELECT sqlc.embed(p),
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
+FROM status_pages p WHERE p.slug = sqlc.arg(slug) AND p.published;
+
+-- name: GetPublishedStatusPageLogo :one
+-- A published page's logo by its slug, across organizations like the page
+-- itself (plan 5C-1 R5): an unknown, unpublished or logo-less page has no
+-- row.
+SELECT l.png FROM status_page_logos l
+JOIN status_pages p ON p.org_id = l.org_id AND p.id = l.page_id
+WHERE p.slug = sqlc.arg(slug) AND p.published;
 
 -- name: ListStatusRollupComponents :many
 -- Every component of every page, across organizations, with its page's

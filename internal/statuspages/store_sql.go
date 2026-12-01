@@ -69,7 +69,7 @@ func (s *SQLStore) CreatePage(ctx context.Context, p Page) (Page, error) {
 	if err != nil {
 		return Page{}, fmt.Errorf("create status page: %w", err)
 	}
-	return pageFrom(r, 0), nil
+	return pageFrom(r, 0, ""), nil
 }
 
 // ListPages implements Store.
@@ -80,7 +80,7 @@ func (s *SQLStore) ListPages(ctx context.Context, orgID uuid.UUID) ([]Page, erro
 	}
 	out := make([]Page, len(rows))
 	for i, r := range rows {
-		out[i] = pageFrom(r.StatusPage, r.ComponentCount)
+		out[i] = pageFrom(r.StatusPage, r.ComponentCount, r.LogoHash)
 	}
 	return out, nil
 }
@@ -94,7 +94,7 @@ func (s *SQLStore) GetPage(ctx context.Context, orgID, id uuid.UUID) (Page, erro
 	if err != nil {
 		return Page{}, fmt.Errorf("get status page: %w", err)
 	}
-	return pageFrom(r.StatusPage, r.ComponentCount), nil
+	return pageFrom(r.StatusPage, r.ComponentCount, r.LogoHash), nil
 }
 
 // UpdatePage implements Store.
@@ -397,10 +397,16 @@ func affected(op string, n int64, err error) error {
 	return nil
 }
 
-func pageFrom(r gen.StatusPage, components int32) Page {
+func pageFrom(r gen.StatusPage, components int32, logoHash string) Page {
+	// The column's CHECK keeps an object; anything else reads as no
+	// overrides rather than hiding the page.
+	var labels Labels
+	_ = labels.UnmarshalJSON(r.Labels)
 	return Page{
 		ID: r.ID, OrgID: r.OrgID, Slug: r.Slug, Name: r.Name, Description: r.Description, Published: r.Published,
-		Language: r.Language, Timezone: r.Timezone, ComponentCount: int(components), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Language: r.Language, Timezone: r.Timezone, ComponentCount: int(components),
+		AccentColor: r.AccentColor, Labels: labels, Indexable: r.Indexable, LogoHash: logoHash,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
 

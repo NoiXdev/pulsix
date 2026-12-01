@@ -18,14 +18,16 @@ SELECT count(*)::integer FROM status_pages WHERE org_id = sqlc.arg(org_id);
 
 -- name: ListStatusPages :many
 SELECT sqlc.embed(p),
-       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count
+       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
 WHERE p.org_id = sqlc.arg(org_id)
 ORDER BY lower(p.name), p.id;
 
 -- name: GetStatusPage :one
 SELECT sqlc.embed(p),
-       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count
+       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
 WHERE p.org_id = sqlc.arg(org_id) AND p.id = sqlc.arg(id);
 
@@ -37,6 +39,28 @@ UPDATE status_pages SET slug = sqlc.arg(slug), name = sqlc.arg(name), descriptio
   published = sqlc.arg(published), language = sqlc.arg(language), timezone = sqlc.arg(timezone), updated_at = now()
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
 RETURNING *;
+
+-- name: UpdateStatusPageAppearance :execrows
+-- The theme settings of a page (plan 5C-1 R11); the general settings stay.
+UPDATE status_pages SET accent_color = sqlc.arg(accent_color), labels = sqlc.arg(labels),
+  indexable = sqlc.arg(indexable), updated_at = now()
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- name: TouchStatusPage :execrows
+UPDATE status_pages SET updated_at = now() WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);
+
+-- name: UpsertStatusPageLogo :exec
+-- A page's logo, already re-encoded to PNG (plan 5C-1 R2, R3).
+INSERT INTO status_page_logos (org_id, page_id, png, sha256, width, height)
+VALUES (sqlc.arg(org_id), sqlc.arg(page_id), sqlc.arg(png), sqlc.arg(sha256), sqlc.arg(width), sqlc.arg(height))
+ON CONFLICT (page_id) DO UPDATE SET png = EXCLUDED.png, sha256 = EXCLUDED.sha256,
+  width = EXCLUDED.width, height = EXCLUDED.height, updated_at = now();
+
+-- name: DeleteStatusPageLogo :execrows
+DELETE FROM status_page_logos WHERE org_id = sqlc.arg(org_id) AND page_id = sqlc.arg(page_id);
+
+-- name: GetStatusPageLogo :one
+SELECT png, sha256, width, height FROM status_page_logos WHERE org_id = sqlc.arg(org_id) AND page_id = sqlc.arg(page_id);
 
 -- name: DeleteStatusPage :execrows
 DELETE FROM status_pages WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);

@@ -89,8 +89,15 @@ func (q *Queries) DeleteOldStatusComponentDays(ctx context.Context, before pgtyp
 
 const getPublishedStatusPageBySlug = `-- name: GetPublishedStatusPageBySlug :one
 
-SELECT id, org_id, slug, name, description, published, language, timezone, created_at, updated_at FROM status_pages WHERE slug = $1 AND published
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
+FROM status_pages p WHERE p.slug = $1 AND p.published
 `
+
+type GetPublishedStatusPageBySlugRow struct {
+	StatusPage StatusPage `json:"status_page"`
+	LogoHash   string     `json:"logo_hash"`
+}
 
 // The public side of status pages (plan 5A-2): the page a visitor asks
 // for, and the components' day history the roll-up ticker writes
@@ -98,22 +105,42 @@ SELECT id, org_id, slug, name, description, published, language, timezone, creat
 // The public page by its slug, across organizations (slugs are unique in
 // the installation). An unpublished page is not found, exactly like an
 // unknown one.
-func (q *Queries) GetPublishedStatusPageBySlug(ctx context.Context, slug string) (StatusPage, error) {
+func (q *Queries) GetPublishedStatusPageBySlug(ctx context.Context, slug string) (GetPublishedStatusPageBySlugRow, error) {
 	row := q.db.QueryRow(ctx, getPublishedStatusPageBySlug, slug)
-	var i StatusPage
+	var i GetPublishedStatusPageBySlugRow
 	err := row.Scan(
-		&i.ID,
-		&i.OrgID,
-		&i.Slug,
-		&i.Name,
-		&i.Description,
-		&i.Published,
-		&i.Language,
-		&i.Timezone,
-		&i.CreatedAt,
-		&i.UpdatedAt,
+		&i.StatusPage.ID,
+		&i.StatusPage.OrgID,
+		&i.StatusPage.Slug,
+		&i.StatusPage.Name,
+		&i.StatusPage.Description,
+		&i.StatusPage.Published,
+		&i.StatusPage.Language,
+		&i.StatusPage.Timezone,
+		&i.StatusPage.CreatedAt,
+		&i.StatusPage.UpdatedAt,
+		&i.StatusPage.AccentColor,
+		&i.StatusPage.Labels,
+		&i.StatusPage.Indexable,
+		&i.LogoHash,
 	)
 	return i, err
+}
+
+const getPublishedStatusPageLogo = `-- name: GetPublishedStatusPageLogo :one
+SELECT l.png FROM status_page_logos l
+JOIN status_pages p ON p.org_id = l.org_id AND p.id = l.page_id
+WHERE p.slug = $1 AND p.published
+`
+
+// A published page's logo by its slug, across organizations like the page
+// itself (plan 5C-1 R5): an unknown, unpublished or logo-less page has no
+// row.
+func (q *Queries) GetPublishedStatusPageLogo(ctx context.Context, slug string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getPublishedStatusPageLogo, slug)
+	var png []byte
+	err := row.Scan(&png)
+	return png, err
 }
 
 const listStatusComponentDays = `-- name: ListStatusComponentDays :many

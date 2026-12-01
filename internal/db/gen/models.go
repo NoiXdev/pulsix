@@ -1441,6 +1441,19 @@ type StatusPage struct {
 	Timezone    string    `json:"timezone"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	AccentColor string    `json:"accent_color"`
+	Labels      []byte    `json:"labels"`
+	Indexable   bool      `json:"indexable"`
+}
+
+type StatusPageLogo struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	PageID    uuid.UUID `json:"page_id"`
+	Png       []byte    `json:"png"`
+	Sha256    string    `json:"sha256"`
+	Width     int32     `json:"width"`
+	Height    int32     `json:"height"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type StatusPageSection struct {

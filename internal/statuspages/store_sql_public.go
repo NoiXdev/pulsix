@@ -23,7 +23,7 @@ func (s *SQLStore) PublishedPage(ctx context.Context, slug string) (Page, error)
 	if err != nil {
 		return Page{}, fmt.Errorf("find published status page: %w", err)
 	}
-	return pageFrom(r, 0), nil
+	return pageFrom(r.StatusPage, 0, r.LogoHash), nil
 }
 
 // ComponentDays implements Store.

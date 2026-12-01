@@ -102,7 +102,7 @@ const createStatusPage = `-- name: CreateStatusPage :one
 
 INSERT INTO status_pages (id, org_id, slug, name, description, language, timezone)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at
+RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable
 `
 
 type CreateStatusPageParams struct {
@@ -141,6 +141,9 @@ func (q *Queries) CreateStatusPage(ctx context.Context, arg CreateStatusPagePara
 		&i.Timezone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AccentColor,
+		&i.Labels,
+		&i.Indexable,
 	)
 	return i, err
 }
@@ -214,6 +217,23 @@ func (q *Queries) DeleteStatusPage(ctx context.Context, arg DeleteStatusPagePara
 	return result.RowsAffected(), nil
 }
 
+const deleteStatusPageLogo = `-- name: DeleteStatusPageLogo :execrows
+DELETE FROM status_page_logos WHERE org_id = $1 AND page_id = $2
+`
+
+type DeleteStatusPageLogoParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	PageID uuid.UUID `json:"page_id"`
+}
+
+func (q *Queries) DeleteStatusPageLogo(ctx context.Context, arg DeleteStatusPageLogoParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStatusPageLogo, arg.OrgID, arg.PageID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteStatusSection = `-- name: DeleteStatusSection :execrows
 DELETE FROM status_page_sections WHERE org_id = $1 AND page_id = $2 AND id = $3
 `
@@ -277,8 +297,9 @@ func (q *Queries) GetStatusComponent(ctx context.Context, arg GetStatusComponent
 }
 
 const getStatusPage = `-- name: GetStatusPage :one
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at,
-       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
 WHERE p.org_id = $1 AND p.id = $2
 `
@@ -291,6 +312,7 @@ type GetStatusPageParams struct {
 type GetStatusPageRow struct {
 	StatusPage     StatusPage `json:"status_page"`
 	ComponentCount int32      `json:"component_count"`
+	LogoHash       string     `json:"logo_hash"`
 }
 
 func (q *Queries) GetStatusPage(ctx context.Context, arg GetStatusPageParams) (GetStatusPageRow, error) {
@@ -307,7 +329,39 @@ func (q *Queries) GetStatusPage(ctx context.Context, arg GetStatusPageParams) (G
 		&i.StatusPage.Timezone,
 		&i.StatusPage.CreatedAt,
 		&i.StatusPage.UpdatedAt,
+		&i.StatusPage.AccentColor,
+		&i.StatusPage.Labels,
+		&i.StatusPage.Indexable,
 		&i.ComponentCount,
+		&i.LogoHash,
+	)
+	return i, err
+}
+
+const getStatusPageLogo = `-- name: GetStatusPageLogo :one
+SELECT png, sha256, width, height FROM status_page_logos WHERE org_id = $1 AND page_id = $2
+`
+
+type GetStatusPageLogoParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	PageID uuid.UUID `json:"page_id"`
+}
+
+type GetStatusPageLogoRow struct {
+	Png    []byte `json:"png"`
+	Sha256 string `json:"sha256"`
+	Width  int32  `json:"width"`
+	Height int32  `json:"height"`
+}
+
+func (q *Queries) GetStatusPageLogo(ctx context.Context, arg GetStatusPageLogoParams) (GetStatusPageLogoRow, error) {
+	row := q.db.QueryRow(ctx, getStatusPageLogo, arg.OrgID, arg.PageID)
+	var i GetStatusPageLogoRow
+	err := row.Scan(
+		&i.Png,
+		&i.Sha256,
+		&i.Width,
+		&i.Height,
 	)
 	return i, err
 }
@@ -620,8 +674,9 @@ func (q *Queries) ListStatusHostStates(ctx context.Context, arg ListStatusHostSt
 }
 
 const listStatusPages = `-- name: ListStatusPages :many
-SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at,
-       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count
+SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p.timezone, p.created_at, p.updated_at, p.accent_color, p.labels, p.indexable,
+       (SELECT count(*) FROM status_components c WHERE c.org_id = p.org_id AND c.page_id = p.id)::integer AS component_count,
+       COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_pages p
 WHERE p.org_id = $1
 ORDER BY lower(p.name), p.id
@@ -630,6 +685,7 @@ ORDER BY lower(p.name), p.id
 type ListStatusPagesRow struct {
 	StatusPage     StatusPage `json:"status_page"`
 	ComponentCount int32      `json:"component_count"`
+	LogoHash       string     `json:"logo_hash"`
 }
 
 func (q *Queries) ListStatusPages(ctx context.Context, orgID uuid.UUID) ([]ListStatusPagesRow, error) {
@@ -652,7 +708,11 @@ func (q *Queries) ListStatusPages(ctx context.Context, orgID uuid.UUID) ([]ListS
 			&i.StatusPage.Timezone,
 			&i.StatusPage.CreatedAt,
 			&i.StatusPage.UpdatedAt,
+			&i.StatusPage.AccentColor,
+			&i.StatusPage.Labels,
+			&i.StatusPage.Indexable,
 			&i.ComponentCount,
+			&i.LogoHash,
 		); err != nil {
 			return nil, err
 		}
@@ -773,6 +833,23 @@ func (q *Queries) SetStatusSectionPosition(ctx context.Context, arg SetStatusSec
 	return err
 }
 
+const touchStatusPage = `-- name: TouchStatusPage :execrows
+UPDATE status_pages SET updated_at = now() WHERE org_id = $1 AND id = $2
+`
+
+type TouchStatusPageParams struct {
+	OrgID uuid.UUID `json:"org_id"`
+	ID    uuid.UUID `json:"id"`
+}
+
+func (q *Queries) TouchStatusPage(ctx context.Context, arg TouchStatusPageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchStatusPage, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateStatusComponent = `-- name: UpdateStatusComponent :execrows
 UPDATE status_components SET section_id = $1, display_name = $2,
   description = $3, target_kind = $4, host_id = $5,
@@ -818,7 +895,7 @@ const updateStatusPage = `-- name: UpdateStatusPage :one
 UPDATE status_pages SET slug = $1, name = $2, description = $3,
   published = $4, language = $5, timezone = $6, updated_at = now()
 WHERE org_id = $7 AND id = $8
-RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at
+RETURNING id, org_id, slug, name, description, published, language, timezone, created_at, updated_at, accent_color, labels, indexable
 `
 
 type UpdateStatusPageParams struct {
@@ -855,8 +932,40 @@ func (q *Queries) UpdateStatusPage(ctx context.Context, arg UpdateStatusPagePara
 		&i.Timezone,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AccentColor,
+		&i.Labels,
+		&i.Indexable,
 	)
 	return i, err
+}
+
+const updateStatusPageAppearance = `-- name: UpdateStatusPageAppearance :execrows
+UPDATE status_pages SET accent_color = $1, labels = $2,
+  indexable = $3, updated_at = now()
+WHERE org_id = $4 AND id = $5
+`
+
+type UpdateStatusPageAppearanceParams struct {
+	AccentColor string    `json:"accent_color"`
+	Labels      []byte    `json:"labels"`
+	Indexable   bool      `json:"indexable"`
+	OrgID       uuid.UUID `json:"org_id"`
+	ID          uuid.UUID `json:"id"`
+}
+
+// The theme settings of a page (plan 5C-1 R11); the general settings stay.
+func (q *Queries) UpdateStatusPageAppearance(ctx context.Context, arg UpdateStatusPageAppearanceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateStatusPageAppearance,
+		arg.AccentColor,
+		arg.Labels,
+		arg.Indexable,
+		arg.OrgID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateStatusSection = `-- name: UpdateStatusSection :one
@@ -889,4 +998,33 @@ func (q *Queries) UpdateStatusSection(ctx context.Context, arg UpdateStatusSecti
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const upsertStatusPageLogo = `-- name: UpsertStatusPageLogo :exec
+INSERT INTO status_page_logos (org_id, page_id, png, sha256, width, height)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (page_id) DO UPDATE SET png = EXCLUDED.png, sha256 = EXCLUDED.sha256,
+  width = EXCLUDED.width, height = EXCLUDED.height, updated_at = now()
+`
+
+type UpsertStatusPageLogoParams struct {
+	OrgID  uuid.UUID `json:"org_id"`
+	PageID uuid.UUID `json:"page_id"`
+	Png    []byte    `json:"png"`
+	Sha256 string    `json:"sha256"`
+	Width  int32     `json:"width"`
+	Height int32     `json:"height"`
+}
+
+// A page's logo, already re-encoded to PNG (plan 5C-1 R2, R3).
+func (q *Queries) UpsertStatusPageLogo(ctx context.Context, arg UpsertStatusPageLogoParams) error {
+	_, err := q.db.Exec(ctx, upsertStatusPageLogo,
+		arg.OrgID,
+		arg.PageID,
+		arg.Png,
+		arg.Sha256,
+		arg.Width,
+		arg.Height,
+	)
+	return err
 }

@@ -48,8 +48,21 @@ type Page struct {
 	// Timezone is an IANA name; it sets the history's day boundaries.
 	Timezone       string
 	ComponentCount int
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// The theme (plan 5C-1): AccentColor is "" or #rrggbb, LogoHash the
+	// logo's SHA-256 or "" without one.
+	AccentColor string
+	Labels      Labels
+	Indexable   bool
+	LogoHash    string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// Appearance is what a person sets on a page's look (plan 5C-1 R11).
+type Appearance struct {
+	AccentColor string
+	Indexable   bool
+	Labels      Labels
 }
 
 // PageInput is what a person sets on a page.
