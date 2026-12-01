@@ -31,6 +31,46 @@ const linkRel = "nofollow noopener noreferrer"
 // lines starting with "- " form a list, other lines a paragraph whose
 // lines are joined by <br>. The result is "" for blank input.
 func Render(src string) string {
+	return (&renderer{}).render(src)
+}
+
+// renderer is one Render call. steps counts the bytes it inspects, so a
+// test can pin that rendering is linear without a clock (5B fix round 3,
+// R2-1); Render discards it.
+type renderer struct {
+	steps int
+}
+
+// indexByte is strings.IndexByte, counting the bytes it looks at.
+func (r *renderer) indexByte(s string, c byte) int {
+	j := strings.IndexByte(s, c)
+	if j < 0 {
+		r.steps += len(s)
+	} else {
+		r.steps += j + 1
+	}
+	return j
+}
+
+// index is strings.Index, counting the bytes it looks at.
+func (r *renderer) index(s, sub string) int {
+	j := strings.Index(s, sub)
+	if j < 0 {
+		r.steps += len(s)
+	} else {
+		r.steps += j + len(sub)
+	}
+	return j
+}
+
+// escape is html.EscapeString, counting the bytes it reads.
+func (r *renderer) escape(s string) string {
+	r.steps += len(s)
+	return html.EscapeString(s)
+}
+
+func (r *renderer) render(src string) string {
+	r.steps += 2 * len(src) // the line ending fold and the split
 	src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
 	var b strings.Builder
 	var para, list []string
@@ -42,7 +82,7 @@ func Render(src string) string {
 				if i > 0 {
 					b.WriteString("<br>")
 				}
-				b.WriteString(inline(l, 0, false))
+				b.WriteString(r.inline(l, 0, false))
 			}
 			b.WriteString("</p>")
 			para = nil
@@ -51,7 +91,7 @@ func Render(src string) string {
 			block(&b)
 			b.WriteString("<ul>")
 			for _, l := range list {
-				b.WriteString("<li>" + inline(l, 0, false) + "</li>")
+				b.WriteString("<li>" + r.inline(l, 0, false) + "</li>")
 			}
 			b.WriteString("</ul>")
 			list = nil
@@ -87,19 +127,20 @@ func block(b *strings.Builder) {
 
 // inline renders one line's inline markup. noLink is set inside a link's
 // text, where another link would nest.
-func inline(s string, depth int, noLink bool) string {
+func (r *renderer) inline(s string, depth int, noLink bool) string {
 	var b strings.Builder
-	links := linkScan{s: s, closeAt: -1, openAt: -1}
+	links := linkScan{r: r, s: s, closeAt: -1, openAt: -1}
 	text := 0 // start of the plain run not yet written
 	emit := func(upto int, markup string) {
-		b.WriteString(html.EscapeString(s[text:upto]))
+		b.WriteString(r.escape(s[text:upto]))
 		b.WriteString(markup)
 	}
 	for i := 0; i < len(s); {
+		r.steps++
 		switch s[i] {
 		case '`':
-			if j := strings.IndexByte(s[i+1:], '`'); j > 0 {
-				emit(i, "<code>"+html.EscapeString(s[i+1:i+1+j])+"</code>")
+			if j := r.indexByte(s[i+1:], '`'); j > 0 {
+				emit(i, "<code>"+r.escape(s[i+1:i+1+j])+"</code>")
 				i += j + 2
 				text = i
 				continue
@@ -109,16 +150,16 @@ func inline(s string, depth int, noLink bool) string {
 				break
 			}
 			if strings.HasPrefix(s[i:], "**") {
-				if j := strings.Index(s[i+2:], "**"); j > 0 && tight(s[i+2:i+2+j]) {
-					emit(i, "<strong>"+inline(s[i+2:i+2+j], depth+1, noLink)+"</strong>")
+				if j := r.index(s[i+2:], "**"); j > 0 && tight(s[i+2:i+2+j]) {
+					emit(i, "<strong>"+r.inline(s[i+2:i+2+j], depth+1, noLink)+"</strong>")
 					i += j + 4
 					text = i
 					continue
 				}
 				break
 			}
-			if j := strings.IndexByte(s[i+1:], '*'); j > 0 && tight(s[i+1:i+1+j]) {
-				emit(i, "<em>"+inline(s[i+1:i+1+j], depth+1, noLink)+"</em>")
+			if j := r.indexByte(s[i+1:], '*'); j > 0 && tight(s[i+1:i+1+j]) {
+				emit(i, "<em>"+r.inline(s[i+1:i+1+j], depth+1, noLink)+"</em>")
 				i += j + 2
 				text = i
 				continue
@@ -128,7 +169,7 @@ func inline(s string, depth int, noLink bool) string {
 				break
 			}
 			if label, target, n, ok := links.at(i); ok {
-				emit(i, `<a href="`+html.EscapeString(target)+`" rel="`+linkRel+`">`+inline(label, depth+1, true)+"</a>")
+				emit(i, `<a href="`+r.escape(target)+`" rel="`+linkRel+`">`+r.inline(label, depth+1, true)+"</a>")
 				i += n
 				text = i
 				continue
@@ -155,6 +196,7 @@ func isSpace(c byte) bool { return c == ' ' || c == '\t' }
 // not hold is known for every position. Each '(' after a label is tried
 // at most once, and a target that fails stops at its scheme.
 type linkScan struct {
+	r                *renderer
 	s                string
 	closeAt, openAt  int   // the next ']' and '[' at or after the last ask; len(s) when none
 	match, forbidden []int // built on the first label with a '(' after it
@@ -164,7 +206,7 @@ type linkScan struct {
 // for an earlier pos; len(s) when there is none. pos never decreases.
 func (l *linkScan) next(pos int, c byte, cur *int) int {
 	if *cur < pos {
-		if j := strings.IndexByte(l.s[pos:], c); j >= 0 {
+		if j := l.r.indexByte(l.s[pos:], c); j >= 0 {
 			*cur = pos + j
 		} else {
 			*cur = len(l.s)
@@ -191,6 +233,7 @@ func (l *linkScan) at(i int) (label, target string, n int, ok bool) {
 		return "", "", 0, false
 	}
 	target = l.s[open+1 : close]
+	l.r.steps += len(target)
 	if !allowedTarget(target) {
 		return "", "", 0, false
 	}
@@ -205,6 +248,7 @@ func (l *linkScan) build() {
 		return
 	}
 	s := l.s
+	l.r.steps += 2 * len(s)
 	l.match = make([]int, len(s))
 	l.forbidden = make([]int, len(s)+1)
 	var stack []int
