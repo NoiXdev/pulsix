@@ -23,6 +23,13 @@ export const deMaintenance: Messages['maintenance'] = {
     appliesTo: 'Gilt für',
     when: 'Wann',
     status: 'Status',
+    visibility: 'Sichtbarkeit',
+  },
+  visibility: {
+    internal: 'intern',
+    public: (pages: number) => (pages === 1 ? 'öffentlich · 1 Seite' : `öffentlich · ${pages} Seiten`),
+    publicNoPage: 'öffentlich · auf keiner Seite',
+    publicNoPageHint: 'Seine Statusseiten wurden gelöscht, es wird nirgends angekündigt. Bearbeite es, um eine Seite zu wählen oder es intern zu machen.',
   },
   reason: {
     maintenance: 'Wartung',
@@ -86,5 +93,21 @@ export const deMaintenance: Messages['maintenance'] = {
     until: 'Bis',
     note: 'Notiz',
     saveFailed: 'Speichern fehlgeschlagen',
+    visibility: {
+      legend: 'Sichtbarkeit',
+      internal: 'Intern',
+      public: 'Öffentlich',
+      internalHint: 'Nur deine Organisation sieht dieses Fenster. Statusseiten zeigen die betroffenen Komponenten trotzdem als in Wartung, ohne den Grund zu nennen.',
+      publicHint:
+        'Wird auf den gewählten Statusseiten angekündigt, solange es läuft und bis zu 14 Tage vorher, mit dem Titel und Text unten. Name, Notiz und wofür es gilt werden dort nie gezeigt.',
+      notAllowed: 'Um ein Fenster öffentlich zu machen, brauchst du die Berechtigung, Statusseiten zu bearbeiten.',
+      title: 'Öffentlicher Titel',
+      text: 'Öffentlicher Text',
+      textHint: 'Reiner Text; Zeilenumbrüche bleiben erhalten.',
+      pages: 'Statusseiten',
+      unpublished: 'nicht veröffentlicht',
+      noPages: 'Es gibt noch keine Statusseiten. Lege zuerst unter Statusseiten eine an.',
+      orphaned: 'Die Statusseiten, auf denen dieses Fenster angekündigt war, wurden gelöscht. Es erscheint auf keiner Seite, bis du eine wählst.',
+    },
   },
 };

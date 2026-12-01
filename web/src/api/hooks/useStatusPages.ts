@@ -84,9 +84,14 @@ export function useUpdateStatusPage(org: string, id: string) {
 
 export function useDeleteStatusPage(org: string) {
   const invalidate = useInvalidate(org);
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } } })),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // The page's maintenance announcements went with it (plan 5A-3 R7).
+      void qc.invalidateQueries({ queryKey: ['maintenance-windows', org] });
+    },
   });
 }
 

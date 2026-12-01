@@ -18,11 +18,11 @@ import { ConfirmProvider } from '../../ui/confirm.tsx';
 const org = (role: string) => ({ org: { id: 'o', name: 'Acme', slug: 'acme', role, created_at: '' } });
 const nightly: MaintenanceWindow = {
   id: 'w1', name: 'nightly', target_kind: 'org', reason: 'maintenance', cron: '0 2 * * 6', description: 'Sat at 02:00', duration: '2h',
-  timezone: 'Europe/Berlin', active_now: true, revision: 1, created_at: '', updated_at: '',
+  timezone: 'Europe/Berlin', active_now: true, revision: 1, created_at: '', updated_at: '', visibility: 'internal', public_pages: [],
 };
 const dbUpgrade: MaintenanceWindow = {
   id: 'w2', name: 'db upgrade', target_kind: 'host', reason: 'maintenance', target_id: 'h1', target_name: 'db-1', starts_at: '2026-09-22T10:00:00Z',
-  ends_at: '2026-09-22T12:00:00Z', note: 'kernel', active_now: false, revision: 3, created_at: '', updated_at: '',
+  ends_at: '2026-09-22T12:00:00Z', note: 'kernel', active_now: false, revision: 3, created_at: '', updated_at: '', visibility: 'internal', public_pages: [],
 };
 const noHosts = { hosts: [], next_cursor: '' };
 
@@ -84,7 +84,7 @@ describe('MaintenancePage', () => {
     await user.type(within(dialog).getByLabelText('Timezone'), 'UTC');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(posted).toEqual({ name: 'db patching', target_kind: 'inventory_group', target_id: 'g1', note: '', reason: 'maintenance', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
+      expect(posted).toEqual({ name: 'db patching', target_kind: 'inventory_group', target_id: 'g1', note: '', reason: 'maintenance', visibility: 'internal', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
     );
   });
 
@@ -114,7 +114,7 @@ describe('MaintenancePage', () => {
     await user.type(within(dialog).getByLabelText('Timezone'), 'UTC');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(posted).toEqual({ name: 'lab upgrade', target_kind: 'cluster', target_id: 'k1', note: '', reason: 'maintenance', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
+      expect(posted).toEqual({ name: 'lab upgrade', target_kind: 'cluster', target_id: 'k1', note: '', reason: 'maintenance', visibility: 'internal', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
     );
   });
 
@@ -147,7 +147,7 @@ describe('MaintenancePage', () => {
     await user.type(within(dialog).getByLabelText('Timezone'), 'UTC');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(posted).toEqual({ name: 'db silence', target_kind: 'monitoring_group', target_id: 'm1', note: '', reason: 'silence', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
+      expect(posted).toEqual({ name: 'db silence', target_kind: 'monitoring_group', target_id: 'm1', note: '', reason: 'silence', visibility: 'internal', cron: '0 2 * * 6', duration: '2h', timezone: 'UTC' }),
     );
   });
 
@@ -170,7 +170,7 @@ describe('MaintenancePage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(put?.ifMatch).toBe('"3"'));
     expect(put?.body).toEqual({
-      name: 'db upgrade', target_kind: 'host', target_id: 'h1', note: 'kernel', reason: 'maintenance',
+      name: 'db upgrade', target_kind: 'host', target_id: 'h1', note: 'kernel', reason: 'maintenance', visibility: 'internal',
       starts_at: '2026-09-22T10:00:00.000Z', ends_at: '2026-09-22T12:00:00.000Z',
     });
   });

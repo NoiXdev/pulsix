@@ -13,11 +13,11 @@ import { ConfirmProvider } from '../../ui/confirm.tsx';
 const org = { org: { id: 'o', name: 'Acme', slug: 'acme', role: 'viewer', created_at: '' } };
 const nightly: MaintenanceWindow = {
   id: 'w1', name: 'nightly', target_kind: 'org', reason: 'maintenance', cron: '0 2 * * 6', description: 'Sa um 02:00', duration: '2h',
-  timezone: 'Europe/Berlin', active_now: true, revision: 1, created_at: '', updated_at: '',
+  timezone: 'Europe/Berlin', active_now: true, revision: 1, created_at: '', updated_at: '', visibility: 'internal', public_pages: [],
 };
 const dbUpgrade: MaintenanceWindow = {
   id: 'w2', name: 'db upgrade', target_kind: 'host', reason: 'silence', target_id: 'h1', target_name: 'db-1', starts_at: '2026-09-22T10:00:00Z',
-  ends_at: '2026-09-22T12:00:00Z', active_now: false, revision: 3, created_at: '', updated_at: '',
+  ends_at: '2026-09-22T12:00:00Z', active_now: false, revision: 3, created_at: '', updated_at: '', visibility: 'internal', public_pages: [],
 };
 
 function renderPage() {

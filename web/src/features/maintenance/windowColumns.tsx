@@ -5,6 +5,26 @@ import type { Messages } from '../../i18n/types.ts';
 import type { Format } from '../../i18n/format.ts';
 import { targetLabel, whenLabel } from './time.ts';
 
+/** visibilityCell says where a window is announced (plan 5A-3 R7): a
+ * public window whose last status page was deleted is flagged, since it is
+ * announced nowhere. */
+function visibilityCell(r: MaintenanceWindow, t: Messages) {
+  const v = t.maintenance.visibility;
+  if (r.visibility !== 'public') return <span className={`text-muted-foreground ${CELL_MINOR}`}>{v.internal}</span>;
+  if ((r.public_pages ?? []).length === 0) {
+    return (
+      <span title={v.publicNoPageHint}>
+        <Pill tone="warn">{v.publicNoPage}</Pill>
+      </span>
+    );
+  }
+  return (
+    <span title={(r.public_pages ?? []).map((p) => p.name).join(', ')}>
+      <Pill tone="accent">{v.public((r.public_pages ?? []).length)}</Pill>
+    </span>
+  );
+}
+
 /**
  * windowColumns is every column the maintenance windows list offers (list id
  * `maintenance`), sorted in the browser. A window opens nothing (its edit
@@ -59,6 +79,15 @@ export function windowColumns(t: Messages, fmt: Format): DataListColumn<Maintena
       sortValue: (r) => (r.cron ? whenLabel(r, t, fmt) : r.starts_at),
       defaultVisible: true,
       render: (r) => <span className={`block truncate text-muted-foreground ${CELL_MINOR}`}>{whenLabel(r, t, fmt)}</span>,
+    },
+    {
+      id: 'visibility',
+      label: c.visibility,
+      width: '150px',
+      sortKey: 'visibility',
+      sortValue: (r) => (r.visibility === 'public' ? (r.public_pages ?? []).length : -1),
+      defaultVisible: true,
+      render: (r) => visibilityCell(r, t),
     },
     {
       id: 'status',

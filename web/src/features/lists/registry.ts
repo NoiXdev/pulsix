@@ -42,7 +42,7 @@ const LISTS = {
   'monitoring-groups': ['group', 'selector', 'priority'],
   rules: ['rule', 'metric', 'severity', 'applies_to', 'for', 'state'],
   'item-decisions': ['pattern', 'target', 'check', 'verdict', 'note', 'created'],
-  maintenance: ['window', 'why', 'applies_to', 'when', 'status'],
+  maintenance: ['window', 'why', 'applies_to', 'when', 'visibility', 'status'],
   'org-tokens': ['token', 'owner', 'role', 'last_used', 'expires'],
   'personal-tokens': ['token', 'kind', 'orgs', 'last_used', 'expires', 'created'],
   members: ['member', 'email', 'role', 'joined', 'status'],

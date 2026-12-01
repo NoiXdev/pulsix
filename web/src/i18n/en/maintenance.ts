@@ -26,6 +26,13 @@ export const enMaintenance = {
     appliesTo: 'Applies to',
     when: 'When',
     status: 'Status',
+    visibility: 'Visibility',
+  },
+  visibility: {
+    internal: 'internal',
+    public: (pages: number) => (pages === 1 ? 'public · 1 page' : `public · ${pages} pages`),
+    publicNoPage: 'public · on no page',
+    publicNoPageHint: 'Its status pages were deleted, so it is announced nowhere. Edit it to pick a page or make it internal.',
   },
   reason: {
     maintenance: 'maintenance',
@@ -89,5 +96,21 @@ export const enMaintenance = {
     until: 'Until',
     note: 'Note',
     saveFailed: 'Saving failed',
+    visibility: {
+      legend: 'Visibility',
+      internal: 'Internal',
+      public: 'Public',
+      internalHint: 'Only your organization sees this window. Status pages still show the affected components as under maintenance, without saying why.',
+      publicHint:
+        'Announced on the chosen status pages while it runs and up to 14 days ahead, with the title and text below. Its name, note and what it applies to are never shown there.',
+      notAllowed: 'Making a window public needs permission to edit status pages.',
+      title: 'Public title',
+      text: 'Public text',
+      textHint: 'Plain text; line breaks are kept.',
+      pages: 'Status pages',
+      unpublished: 'not published',
+      noPages: 'There are no status pages yet. Create one under Status pages first.',
+      orphaned: 'The status pages this window was announced on were deleted. It is shown on no page until you pick one.',
+    },
   },
 };

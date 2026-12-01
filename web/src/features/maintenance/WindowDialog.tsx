@@ -11,8 +11,11 @@ import { useGroups } from '../../api/hooks/useInventory.ts';
 import { useClusters } from '../../api/hooks/useClusters.ts';
 import { useMonitoringGroups } from '../../api/hooks/useChecks.ts';
 import { useCreateMaintenanceWindow, useUpdateMaintenanceWindow } from '../../api/hooks/useMaintenance.ts';
+import { useOrg } from '../../api/hooks/useOrgs.ts';
 import type { MaintenanceWindow, MaintenanceWindowInput } from '../../api/types.ts';
+import { may } from '../../lib/roles.ts';
 import { fromLocalInput, toLocalInput } from './time.ts';
+import { VisibilitySection, type VisibilityValue } from './VisibilitySection.tsx';
 
 type TargetKind = 'org' | 'host' | 'inventory_group' | 'monitoring_group' | 'cluster';
 type WindowReason = 'maintenance' | 'silence';
@@ -53,6 +56,14 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
   const [timezone, setTimezone] = useState(w?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [note, setNote] = useState(w?.note ?? '');
   const [reason, setReason] = useState<WindowReason>((w?.reason as WindowReason) ?? 'maintenance');
+  const [visibility, setVisibility] = useState<VisibilityValue>({
+    visibility: w?.visibility ?? 'internal',
+    title: w?.public_title ?? '',
+    text: w?.public_text ?? '',
+    pageIds: (w?.public_pages ?? []).map((p) => p.id),
+  });
+  const role = useOrg(org).data?.org.role;
+  const canPublish = may(role, 'statuspages.write');
   const [error, setError] = useState<string | null>(null);
   const hosts = useHosts(org, { managed: true, q: hostQuery || undefined });
   const groups = useGroups(org);
@@ -63,8 +74,19 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
   const monitoringGroups = useMonitoringGroups(org, kind === 'monitoring_group');
   const monitoringGroupList = monitoringGroups.data?.groups ?? [];
 
+  /** The public fields (plan 5A-3 R4, R12): a silence is always internal;
+   * someone who may not publish leaves a stored public window as it is by
+   * sending no visibility. */
+  function visibilityFields(): Partial<MaintenanceWindowInput> {
+    if (!canPublish && w?.visibility === 'public') return {};
+    if (reason === 'maintenance' && visibility.visibility === 'public') {
+      return { visibility: 'public', public_title: visibility.title, public_text: visibility.text, page_ids: visibility.pageIds };
+    }
+    return { visibility: 'internal' };
+  }
+
   function body(): MaintenanceWindowInput {
-    const base = { name, target_kind: kind, ...(kind !== 'org' && targetId ? { target_id: targetId } : {}), note, reason };
+    const base = { name, target_kind: kind, ...(kind !== 'org' && targetId ? { target_id: targetId } : {}), note, reason, ...visibilityFields() };
     return recurring
       ? { ...base, cron, duration, timezone }
       : { ...base, starts_at: startsAt ? fromLocalInput(startsAt) : undefined, ends_at: endsAt ? fromLocalInput(endsAt) : undefined };
@@ -190,6 +212,16 @@ export function WindowDialog({ org, window: w, onClose }: { org: string; window?
               <DateTimePicker id="mw-end" value={endsAt} onChange={setEndsAt} required />
             </div>
           </div>
+        )}
+        {reason === 'maintenance' && (
+          <VisibilitySection
+            org={org}
+            value={visibility}
+            onChange={setVisibility}
+            canPublish={canPublish}
+            canReadPages={may(role, 'statuspages.read')}
+            orphaned={w?.visibility === 'public' && (w.public_pages ?? []).length === 0}
+          />
         )}
         <Label htmlFor="mw-note">{t.maintenance.dialog.note}</Label>
         <textarea id="mw-note" className="min-h-16 rounded-md border border-border bg-background p-2 text-xs" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
