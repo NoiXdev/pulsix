@@ -1,0 +1,392 @@
+package incidents_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/incidents"
+)
+
+var bg = context.Background()
+
+// members is a fake Membership.
+type members struct {
+	ofHost  map[uuid.UUID][]uuid.UUID
+	ofGroup map[uuid.UUID][]uuid.UUID
+}
+
+func (m members) GroupsForHost(_ context.Context, _, h uuid.UUID) ([]uuid.UUID, error) {
+	return m.ofHost[h], nil
+}
+
+func (m members) GroupMembers(_ context.Context, _, g uuid.UUID) ([]uuid.UUID, error) {
+	hs, ok := m.ofGroup[g]
+	if !ok {
+		return nil, incidents.ErrNotFound
+	}
+	return hs, nil
+}
+
+type world struct {
+	t     *testing.T
+	d     *db.DB
+	org   uuid.UUID
+	zone  uuid.UUID
+	ctx   context.Context
+	svc   *incidents.Service
+	clock time.Time
+	m     members
+}
+
+func newWorld(t *testing.T, d *db.DB, slug string) *world {
+	t.Helper()
+	w := &world{t: t, d: d, org: uuid.Must(uuid.NewV7()), zone: uuid.Must(uuid.NewV7()), clock: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC),
+		m: members{ofHost: map[uuid.UUID][]uuid.UUID{}, ofGroup: map[uuid.UUID][]uuid.UUID{}}}
+	w.exec(`INSERT INTO organizations (id, slug, name) VALUES ($1, $2, $2)`, w.org, slug)
+	w.exec(`INSERT INTO zones (id, org_id, slug, name) VALUES ($1, $2, 'default', 'Default')`, w.zone, w.org)
+	w.ctx = db.WithOrgScope(bg, w.org)
+	w.svc = incidents.NewService(incidents.NewSQLStore(d), w.m, incidents.WithClock(func() time.Time { return w.clock }))
+	return w
+}
+
+func (w *world) exec(sql string, args ...any) {
+	w.t.Helper()
+	if _, err := w.d.Pool().Exec(bg, sql, args...); err != nil {
+		w.t.Fatalf("%.60s: %v", sql, err)
+	}
+}
+
+func (w *world) page(name string) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO status_pages (id, org_id, slug, name) VALUES ($1, $2, $3, $4)`, id, w.org, "p-"+id.String()[30:], name)
+	return id
+}
+
+func (w *world) host(name string) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO hosts (id, org_id, zone_id, name, address, kind) VALUES ($1, $2, $3, $4, '10.0.0.1', 'server')`, id, w.org, w.zone, name)
+	return id
+}
+
+func (w *world) group(name string) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO monitoring_groups (id, org_id, name, selector) VALUES ($1, $2, $3, '')`, id, w.org, name)
+	return id
+}
+
+// component adds a component on page; target is a host, a group, or a
+// check on a host (checkKey set).
+func (w *world) component(page uuid.UUID, name string, host, group *uuid.UUID, checkKey string) uuid.UUID {
+	id := uuid.Must(uuid.NewV7())
+	switch {
+	case group != nil:
+		w.exec(`INSERT INTO status_components (id, org_id, page_id, display_name, position, target_kind, group_id) VALUES ($1, $2, $3, $4, 0, 'group', $5)`, id, w.org, page, name, *group)
+	case checkKey != "":
+		w.exec(`INSERT INTO status_components (id, org_id, page_id, display_name, position, target_kind, host_id, check_key) VALUES ($1, $2, $3, $4, 0, 'check', $5, $6)`, id, w.org, page, name, *host, checkKey)
+	default:
+		w.exec(`INSERT INTO status_components (id, org_id, page_id, display_name, position, target_kind, host_id) VALUES ($1, $2, $3, $4, 0, 'host', $5)`, id, w.org, page, name, *host)
+	}
+	return id
+}
+
+func (w *world) create(in incidents.Input) incidents.Incident {
+	w.t.Helper()
+	inc, err := w.svc.Create(w.ctx, w.org, nil, in)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return inc
+}
+
+func (w *world) post(id uuid.UUID, s incidents.Status, body string) incidents.Incident {
+	w.t.Helper()
+	w.clock = w.clock.Add(time.Minute)
+	inc, _, err := w.svc.PostUpdate(w.ctx, w.org, id, nil, s, body)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return inc
+}
+
+// TestSQLIncidentLifecycle: create with links and the first update, edit
+// the settings, list, delete.
+func TestSQLIncidentLifecycle(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-life")
+	h := w.host("web-1")
+	a, b := w.page("Alpha"), w.page("Beta")
+	ca := w.component(a, "Website", &h, nil, "")
+	cb := w.component(b, "Shop", &h, nil, "")
+	user := uuid.Must(uuid.NewV7())
+	inc, err := w.svc.Create(w.ctx, w.org, &user, incidents.Input{
+		Title: "Website down", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "Looking.",
+		PageIDs: []uuid.UUID{b, a}, ComponentIDs: []uuid.UUID{cb, ca},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inc.Status != incidents.StatusInvestigating || inc.ResolvedAt != nil || len(inc.Updates) != 1 || inc.Updates[0].Body != "Looking." ||
+		*inc.CreatedBy != user || !inc.CreatedAt.Equal(w.clock) {
+		t.Fatalf("created %+v", inc)
+	}
+	if len(inc.Pages) != 2 || inc.Pages[0].Name != "Alpha" || len(inc.Components) != 2 || inc.Components[0].Name != "Website" {
+		t.Fatalf("links in page order: %+v %+v", inc.Pages, inc.Components)
+	}
+
+	after, before, err := w.svc.Update(w.ctx, w.org, inc.ID, incidents.Settings{Title: "Shop down", Impact: incidents.ImpactDegraded, PageIDs: []uuid.UUID{b}, ComponentIDs: []uuid.UUID{cb}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Title != "Website down" || after.Title != "Shop down" || after.Impact != incidents.ImpactDegraded || len(after.Pages) != 1 || len(after.Components) != 1 {
+		t.Fatalf("update: %+v", after)
+	}
+	// A component left on a page the incident leaves is refused, not dropped.
+	if _, _, err := w.svc.Update(w.ctx, w.org, inc.ID, incidents.Settings{Title: "x", Impact: incidents.ImpactDegraded, PageIDs: []uuid.UUID{a}, ComponentIDs: []uuid.UUID{cb}}); !errors.Is(err, incidents.ErrInvalidInput) {
+		t.Fatalf("component off the pages: %v", err)
+	}
+
+	list, err := w.svc.List(w.ctx, w.org, incidents.Filter{PageID: &b})
+	if err != nil || len(list) != 1 || list[0].ID != inc.ID || len(list[0].Pages) != 1 {
+		t.Fatalf("list by page: %v %+v", err, list)
+	}
+	if list, _ := w.svc.List(w.ctx, w.org, incidents.Filter{PageID: &a}); len(list) != 0 {
+		t.Fatalf("list by the page it left: %+v", list)
+	}
+	if list, _ := w.svc.List(w.ctx, w.org, incidents.Filter{Status: "resolved"}); len(list) != 0 {
+		t.Fatalf("list resolved: %+v", list)
+	}
+	if list, _ := w.svc.List(w.ctx, w.org, incidents.Filter{Status: "open"}); len(list) != 1 {
+		t.Fatalf("list open: %+v", list)
+	}
+
+	if _, err := w.svc.Delete(w.ctx, w.org, inc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Get(w.ctx, w.org, inc.ID); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("after delete: %v", err)
+	}
+}
+
+// TestSQLStatusFollowsNewestUpdate (plan R3, R4): resolving sets the
+// resolution time, reopening clears it, deleting the resolving update
+// reopens; the first update cannot be deleted; an edit keeps time and
+// status.
+func TestSQLStatusFollowsNewestUpdate(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-status")
+	p := w.page("Main")
+	inc := w.create(incidents.Input{Title: "Mail slow", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "Looking.", PageIDs: []uuid.UUID{p}})
+
+	got := w.post(inc.ID, incidents.StatusResolved, "Fixed.")
+	if got.Status != incidents.StatusResolved || got.ResolvedAt == nil || !got.ResolvedAt.Equal(w.clock) {
+		t.Fatalf("resolved: %+v", got)
+	}
+	resolving := got.Updates[1]
+	got = w.post(inc.ID, incidents.StatusMonitoring, "Back again.")
+	if got.Status != incidents.StatusMonitoring || got.ResolvedAt != nil {
+		t.Fatalf("reopened: %+v", got)
+	}
+	reopening := got.Updates[2]
+	if _, err := w.svc.DeleteUpdate(w.ctx, w.org, inc.ID, reopening.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = w.svc.Get(w.ctx, w.org, inc.ID); got.Status != incidents.StatusResolved || got.ResolvedAt == nil || !got.ResolvedAt.Equal(resolving.CreatedAt) {
+		t.Fatalf("after deleting the reopening update: %+v", got)
+	}
+	if _, err := w.svc.DeleteUpdate(w.ctx, w.org, inc.ID, got.Updates[0].ID); !errors.Is(err, incidents.ErrInvalidInput) {
+		t.Fatalf("delete the first update: %v", err)
+	}
+	if _, err := w.svc.DeleteUpdate(w.ctx, w.org, inc.ID, uuid.Must(uuid.NewV7())); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("delete an unknown update: %v", err)
+	}
+
+	editor := uuid.Must(uuid.NewV7())
+	w.clock = w.clock.Add(time.Hour)
+	after, before, err := w.svc.EditUpdate(w.ctx, w.org, inc.ID, resolving.ID, &editor, "Fixed for good.")
+	if err != nil || before.Body != "Fixed." || after.Body != "Fixed for good." {
+		t.Fatalf("edit: %v %+v", err, after)
+	}
+	got, _ = w.svc.Get(w.ctx, w.org, inc.ID)
+	e := got.Updates[1]
+	if e.Body != "Fixed for good." || e.Status != incidents.StatusResolved || !e.CreatedAt.Equal(resolving.CreatedAt) || e.EditedAt == nil || !e.EditedAt.Equal(w.clock) || *e.EditedBy != editor {
+		t.Fatalf("edited update: %+v", e)
+	}
+}
+
+// TestSQLUpdateLimit (plan R5): at most MaxUpdates updates.
+func TestSQLUpdateLimit(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-limit")
+	p := w.page("Main")
+	inc := w.create(incidents.Input{Title: "x", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "1", PageIDs: []uuid.UUID{p}})
+	for range incidents.MaxUpdates - 1 {
+		w.post(inc.ID, incidents.StatusIdentified, "more")
+	}
+	if _, _, err := w.svc.PostUpdate(w.ctx, w.org, inc.ID, nil, incidents.StatusIdentified, "one too many"); !errors.Is(err, incidents.ErrInvalidInput) {
+		t.Fatalf("over the limit: %v", err)
+	}
+}
+
+// TestComponentsMustBeOnThePages (plan R5, R7): a component on another
+// page, an unknown component, another organization's page or alert are
+// refused.
+func TestComponentsMustBeOnThePages(t *testing.T) {
+	d := testdb.Open(t)
+	w := newWorld(t, d, "inc-rules")
+	other := newWorld(t, d, "inc-rules-other")
+	h := w.host("web")
+	a, b := w.page("A"), w.page("B")
+	cb := w.component(b, "Shop", &h, nil, "")
+	otherPage := other.page("Theirs")
+	otherHost := other.host("theirs")
+	otherAlert := uuid.Must(uuid.NewV7())
+	other.exec(`INSERT INTO alerts (id, org_id, host_id, scope, check_key, metric, opened_at, severity, peak_severity, severity_changed_at) VALUES ($1, $2, $3, 'tuple', 'cpu', 'usage', now(), 'crit', 'crit', now())`, otherAlert, other.org, otherHost)
+	base := incidents.Input{Title: "x", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{a}}
+	for name, edit := range map[string]func(*incidents.Input){
+		"component on another page": func(i *incidents.Input) { i.ComponentIDs = []uuid.UUID{cb} },
+		"unknown component":         func(i *incidents.Input) { i.ComponentIDs = []uuid.UUID{uuid.Must(uuid.NewV7())} },
+		"another org's page":        func(i *incidents.Input) { i.PageIDs = []uuid.UUID{otherPage} },
+		"another org's alert":       func(i *incidents.Input) { i.AlertID = &otherAlert },
+	} {
+		in := base
+		edit(&in)
+		if _, err := w.svc.Create(w.ctx, w.org, nil, in); !errors.Is(err, incidents.ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if list, _ := w.svc.List(w.ctx, w.org, incidents.Filter{}); len(list) != 0 {
+		t.Fatalf("a refused create left %d incidents", len(list))
+	}
+}
+
+// TestSQLDeletesCascade (plan R6, R7): a deleted page or component drops
+// its links and keeps the incident; a deleted alert clears the link.
+func TestSQLDeletesCascade(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-cascade")
+	h := w.host("web")
+	p := w.page("Main")
+	c := w.component(p, "Website", &h, nil, "")
+	alert := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO alerts (id, org_id, host_id, scope, check_key, metric, opened_at, severity, peak_severity, severity_changed_at) VALUES ($1, $2, $3, 'tuple', 'cpu', 'usage', now(), 'crit', 'crit', now())`, alert, w.org, h)
+	inc := w.create(incidents.Input{Title: "x", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{p}, ComponentIDs: []uuid.UUID{c}, AlertID: &alert})
+	if inc.AlertID == nil || *inc.AlertID != alert {
+		t.Fatalf("alert link: %+v", inc.AlertID)
+	}
+	w.exec(`DELETE FROM alerts WHERE id = $1`, alert)
+	w.exec(`DELETE FROM status_components WHERE id = $1`, c)
+	got, err := w.svc.Get(w.ctx, w.org, inc.ID)
+	if err != nil || got.AlertID != nil || len(got.Components) != 0 || len(got.Pages) != 1 {
+		t.Fatalf("after alert and component delete: %v %+v", err, got)
+	}
+	w.exec(`DELETE FROM status_pages WHERE id = $1`, p)
+	if got, err = w.svc.Get(w.ctx, w.org, inc.ID); err != nil || len(got.Pages) != 0 || len(got.Updates) != 1 {
+		t.Fatalf("after page delete: %v %+v", err, got)
+	}
+}
+
+// TestSQLCrossOrg: another organization's incident is not found.
+func TestSQLCrossOrg(t *testing.T) {
+	d := testdb.Open(t)
+	w := newWorld(t, d, "inc-x1")
+	other := newWorld(t, d, "inc-x2")
+	inc := w.create(incidents.Input{Title: "x", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{w.page("P")}})
+	if _, err := other.svc.Get(other.ctx, other.org, inc.ID); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("get: %v", err)
+	}
+	if _, _, err := other.svc.PostUpdate(other.ctx, other.org, inc.ID, nil, incidents.StatusResolved, "x"); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("post: %v", err)
+	}
+	if _, err := other.svc.Delete(other.ctx, other.org, inc.ID); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("delete: %v", err)
+	}
+}
+
+// TestSQLSuggest (plan R8): a host suggests its own, its checks' and its
+// groups' components; a group its own and its members'; an alert its
+// host's; a cluster alert nothing.
+func TestSQLSuggest(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-suggest")
+	h, other := w.host("web"), w.host("db")
+	g, g2 := w.group("web servers"), w.group("databases")
+	w.m.ofHost[h] = []uuid.UUID{g}
+	w.m.ofGroup[g] = []uuid.UUID{h}
+	a, b, c := w.page("A"), w.page("B"), w.page("C")
+	hostComp := w.component(a, "Website", &h, nil, "")
+	checkComp := w.component(b, "Disk", &h, nil, "disk")
+	groupComp := w.component(b, "Web fleet", nil, &g, "")
+	w.component(c, "Database", &other, nil, "")
+	w.component(c, "DB fleet", nil, &g2, "")
+
+	got, err := w.svc.Suggest(w.ctx, w.org, &h, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !same(got.PageIDs, a, b) || !same(got.ComponentIDs, hostComp, checkComp, groupComp) {
+		t.Fatalf("host: %+v", got)
+	}
+	if got, _ = w.svc.Suggest(w.ctx, w.org, nil, &g, nil); !same(got.ComponentIDs, hostComp, checkComp, groupComp) {
+		t.Fatalf("group: %+v", got)
+	}
+	alert, cluster := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO alerts (id, org_id, host_id, scope, check_key, metric, opened_at, severity, peak_severity, severity_changed_at) VALUES ($1, $2, $3, 'tuple', 'cpu', 'usage', now(), 'crit', 'crit', now())`, alert, w.org, h)
+	if got, _ = w.svc.Suggest(w.ctx, w.org, nil, nil, &alert); !same(got.ComponentIDs, hostComp, checkComp, groupComp) {
+		t.Fatalf("alert: %+v", got)
+	}
+	clusterID := uuid.Must(uuid.NewV7())
+	w.exec(`INSERT INTO virt_clusters (id, org_id, kind, identity, name) VALUES ($1, $2, 'proxmox', 'sha256:lab', 'lab')`, clusterID, w.org)
+	w.exec(`INSERT INTO alerts (id, org_id, cluster_id, scope, check_key, item, metric, opened_at, severity, peak_severity, severity_changed_at) VALUES ($1, $2, $3, 'tuple', 'proxmox', 'cluster', 'q', now(), 'crit', 'crit', now())`, cluster, w.org, clusterID)
+	if got, err = w.svc.Suggest(w.ctx, w.org, nil, nil, &cluster); err != nil || len(got.ComponentIDs) != 0 {
+		t.Fatalf("cluster alert: %v %+v", err, got)
+	}
+	if _, err := w.svc.Suggest(w.ctx, w.org, nil, nil, ptr(uuid.Must(uuid.NewV7()))); !errors.Is(err, incidents.ErrNotFound) {
+		t.Fatalf("unknown alert: %v", err)
+	}
+	if _, err := w.svc.Suggest(w.ctx, w.org, &h, &g, nil); !errors.Is(err, incidents.ErrInvalidInput) {
+		t.Fatalf("two subjects: %v", err)
+	}
+}
+
+// TestSQLPageIncidents (plan R9): a page reads its open incidents and
+// those resolved since the given instant, newest first, with only its own
+// components and every update.
+func TestSQLPageIncidents(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-page")
+	h := w.host("web")
+	a, b := w.page("A"), w.page("B")
+	ca, cb := w.component(a, "Website", &h, nil, ""), w.component(b, "Shop", &h, nil, "")
+	old := w.create(incidents.Input{Title: "Old", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{a}})
+	w.post(old.ID, incidents.StatusResolved, "done")
+	since := w.clock.Add(time.Second)
+	w.clock = w.clock.Add(time.Hour)
+	both := w.create(incidents.Input{Title: "Both", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{a, b}, ComponentIDs: []uuid.UUID{ca, cb}})
+	w.post(both.ID, incidents.StatusIdentified, "found")
+	w.create(incidents.Input{Title: "Other page", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "b", PageIDs: []uuid.UUID{b}})
+
+	got, err := w.svc.PageIncidents(w.ctx, w.org, a, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Title != "Both" || len(got[0].Components) != 1 || got[0].Components[0].ID != ca || len(got[0].Updates) != 2 {
+		t.Fatalf("page incidents: %+v", got)
+	}
+	if got, _ = w.svc.PageIncidents(w.ctx, w.org, a, since.Add(-time.Hour)); len(got) != 2 || got[1].Title != "Old" {
+		t.Fatalf("with the resolved one: %+v", got)
+	}
+}
+
+func same(got []uuid.UUID, want ...uuid.UUID) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func ptr(id uuid.UUID) *uuid.UUID { return &id }

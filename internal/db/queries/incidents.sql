@@ -109,14 +109,3 @@ FROM incidents AS i
 JOIN incident_pages AS l ON l.org_id = i.org_id AND l.incident_id = i.id
 WHERE i.org_id = @org_id AND l.page_id = @page_id AND (i.resolved_at IS NULL OR i.resolved_at >= @since)
 ORDER BY i.created_at DESC, i.id DESC;
-
--- Incidents affecting the page's components whose open time may reach
--- into the shown history (resolved since @since or still open), with
--- the component they affect.
--- name: ListPageComponentIncidents :many
-SELECT l.incident_id, l.component_id, i.title, i.resolved_at
-FROM incident_components AS l
-JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
-JOIN incidents AS i ON i.org_id = l.org_id AND i.id = l.incident_id
-WHERE l.org_id = @org_id AND c.page_id = @page_id AND (i.resolved_at IS NULL OR i.resolved_at >= @since)
-ORDER BY i.created_at, i.id;

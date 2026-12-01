@@ -504,56 +504,6 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 	return items, nil
 }
 
-const listPageComponentIncidents = `-- name: ListPageComponentIncidents :many
-SELECT l.incident_id, l.component_id, i.title, i.resolved_at
-FROM incident_components AS l
-JOIN status_components AS c ON c.org_id = l.org_id AND c.id = l.component_id
-JOIN incidents AS i ON i.org_id = l.org_id AND i.id = l.incident_id
-WHERE l.org_id = $1 AND c.page_id = $2 AND (i.resolved_at IS NULL OR i.resolved_at >= $3)
-ORDER BY i.created_at, i.id
-`
-
-type ListPageComponentIncidentsParams struct {
-	OrgID  uuid.UUID          `json:"org_id"`
-	PageID uuid.UUID          `json:"page_id"`
-	Since  pgtype.Timestamptz `json:"since"`
-}
-
-type ListPageComponentIncidentsRow struct {
-	IncidentID  uuid.UUID          `json:"incident_id"`
-	ComponentID uuid.UUID          `json:"component_id"`
-	Title       string             `json:"title"`
-	ResolvedAt  pgtype.Timestamptz `json:"resolved_at"`
-}
-
-// Incidents affecting the page's components whose open time may reach
-// into the shown history (resolved since @since or still open), with
-// the component they affect.
-func (q *Queries) ListPageComponentIncidents(ctx context.Context, arg ListPageComponentIncidentsParams) ([]ListPageComponentIncidentsRow, error) {
-	rows, err := q.db.Query(ctx, listPageComponentIncidents, arg.OrgID, arg.PageID, arg.Since)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListPageComponentIncidentsRow
-	for rows.Next() {
-		var i ListPageComponentIncidentsRow
-		if err := rows.Scan(
-			&i.IncidentID,
-			&i.ComponentID,
-			&i.Title,
-			&i.ResolvedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPageIncidents = `-- name: ListPageIncidents :many
 SELECT i.id, i.title, i.status, i.impact, i.created_at, i.resolved_at
 FROM incidents AS i
