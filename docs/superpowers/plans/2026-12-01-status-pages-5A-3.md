@@ -30,13 +30,17 @@
 ## Review Focus
 - Nothing internal reaches the page: `TestPublicPageLeaksNothing` now has a public window whose name, note and target host are distinctive.
 - Only linked, public, current-or-soon windows show, a recurring one by its current or next stretch: `TestAnnouncements` (table: internal, ended, beyond 14 d, active, recurring next, other page, unparseable).
-- A page's deletion withdraws the announcement and flags the window: `TestSQLPageDeleteDropsLinks`, `windowColumns` test "public on no page".
-- Validation and permission: `TestNormalizeVisibility` (table), `TestMaintenancePublicNeedsStatusPagesWrite`, `TestMaintenanceUpdateWithoutVisibilityKeeps`, `TestSQLLinksRefuseAnotherOrgsPage`.
+- A page's deletion withdraws the announcement and flags the window: `TestSQLPageDeleteDropsLinks`, `MaintenancePage.public.test.tsx` ("flags one on no page").
+- Validation and permission: `TestNormalizeVisibility` (table), `TestMaintenanceWritePerms`, `TestUpdateWithoutVisibilityKeepsItsAnnouncement`, `TestMaintenancePublicWindow` (API end to end, public page included), `TestSQLLinksRefuseAnotherOrgsPage`.
 - Rendering in the page's zone with line breaks and escaping: `TestPageRendersMaintenance`, `TestMaintenanceSpan`.
+
+## Notes from the build
+- The two alerts test helpers that insert windows through the generated query now name `visibility` (the query takes it as a parameter; an empty one would break the shape CHECK).
+- No role today holds `maintenance.write` without `statuspages.write` (both operator, neither grantable nor in an assistant area), so R5 is pinned by a unit test of the permission list rather than an end-to-end 403.
 
 ## Tasks
 1. **Schema** — `00162_public_maintenance.sql`, `queries/maintenance.sql` (columns in create/update, `ListMaintenanceWindowPages`, `DeleteMaintenanceWindowPages`, `InsertMaintenanceWindowPage`, `ListPublicMaintenanceWindowsForPage`), sqlc, backup fixture rows. Commit `feat(db): public maintenance windows and their pages`.
-2. **Domain** — `internal/maintenance/{window.go,validate.go,store_sql.go,announce.go}` + tests (`TestNormalizeVisibility`, `TestAnnouncements`, `TestSQLStoreLinks*`, `TestSQLPageDeleteDropsLinks`, `TestSQLLinksRefuseAnotherOrgsPage`, `TestServiceUpdateKeepsVisibility`). Commit `feat(maintenance): public visibility, page links and announcements`.
+2. **Domain** — `internal/maintenance/{window.go,validate.go,store_sql.go,announce.go}` + tests (`TestNormalizeVisibility`, `TestAnnouncements`, `TestAnnouncementsAreCapped`, `TestSQLStoreLinks`, `TestSQLPageDeleteDropsLinks`, `TestSQLLinksRefuseAnotherOrgsPage`, `TestUpdateWithoutVisibilityKeepsItsAnnouncement`). Commit `feat(maintenance): public visibility, page links and announcements`.
 3. **Public page** — `internal/statuspages/public.go` (port, model), `internal/statusweb/{handler.go,i18n.go,assets/maintenance.html,assets/layout.html}`, `internal/app/statuspages_ports.go`, `app.go`, `apitest`; tests (`TestPublicPageMaintenance`, `TestPageRendersMaintenance`, `TestMaintenanceSpan`, leak test, R13). Commit `feat(statusweb): scheduled maintenance on the public page`.
 4. **API** — `internal/api/maintenance_handlers.go`; tests above; OpenAPI client regenerated. Commit `feat(api): public maintenance windows`.
 5. **SPA** — `VisibilitySection.tsx`, `WindowDialog.tsx`, `windowColumns.tsx`, i18n en/de, `useStatusPages.ts` invalidation; vitest. Commit `feat(web): visibility section for maintenance windows`.
