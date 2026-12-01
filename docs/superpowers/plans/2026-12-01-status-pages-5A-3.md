@@ -45,3 +45,14 @@
 4. **API** — `internal/api/maintenance_handlers.go`; tests above; OpenAPI client regenerated. Commit `feat(api): public maintenance windows`.
 5. **SPA** — `VisibilitySection.tsx`, `WindowDialog.tsx`, `windowColumns.tsx`, i18n en/de, `useStatusPages.ts` invalidation; vitest. Commit `feat(web): visibility section for maintenance windows`.
 6. **Docs** — backlog 4.11, 5.1, 5.3, 5.4, 5.7; `docs/upgrades.md` for 00162. Commit `docs: backlog 5A-3 done, upgrade notes for 00162`.
+
+## Fix round 1 (review of 2026-12-01)
+- Finding 1: `TestUpdateWithoutVisibilityKeepsItsAnnouncement` now turns a public window into a silence without a visibility and expects `ErrInvalidInput` (checked to fail without the guard).
+- **R14 (finding 4) Overlapping recurring stretches are not merged.** A window whose duration exceeds its cron interval (daily, 48 h) shows its earliest overlapping stretch and that stretch's end, although maintenance runs on into the next one. — Why: an edge case `normalize` allows but nobody plans on purpose; merging needs a second expansion per window. — Cost if wrong: a visitor reads an end that is too early; backlog 5.10 records the follow-up.
+- **R15 (finding 2, refines R8) The page's public read leaves out one-off windows that ended** (`ends_at > now`, now from the service's injected clock), so ended announcements, which are never pruned, cost a render nothing. Pinned by `TestSQLPublicWindowsSkipEnded`.
+- **R16 (finding 3, refines R4) An update without a visibility carries the links over inside the store's transaction** (`Window.KeepPages`, write-only): the words are covered by the revision, the links are not, so a page deleted between the service's read and the write is neither re-inserted nor refused. Pinned by `TestSQLUpdateKeepsPagesInItsTransaction`.
+- **R17 (finding 5) The dialog warns** that saving a public window as a silence withdraws its announcement (EN/DE). Pinned by `MaintenancePage.public.test.tsx` ("warns that saving a public window as a silence withdraws it").
+- **R18 (finding 6, refines R11) The audit meta of a public window names its pages** (`pages`: the ids), so the log says where it was announced. Pinned by `TestMaintenancePublicWindow`.
+- **R19 (finding 7a) Updating a status page refreshes the window list** as deleting one does. Pinned by `useStatusPages.test.tsx`.
+- Findings 7b and 8: no action, as instructed (7b is unreachable while both permissions are operator; the user docs are the controller's).
+
