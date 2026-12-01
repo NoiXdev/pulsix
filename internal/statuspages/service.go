@@ -78,6 +78,15 @@ type Store interface {
 	// organizations; ErrNotFound for an unknown or unpublished page or
 	// one without a logo.
 	PublishedLogo(ctx context.Context, slug string) ([]byte, error)
+
+	// PublishedPageByDomain and PublishedLogoByDomain find what a verified
+	// custom domain serves, across organizations (plan 5C-2 R9);
+	// ErrNotFound for any other domain or an unpublished page.
+	PublishedPageByDomain(ctx context.Context, domain string) (Page, error)
+	PublishedLogoByDomain(ctx context.Context, domain string) ([]byte, error)
+	// DomainClaims answers every claimed custom domain of the
+	// installation and whether a page serves it (plan 5C-2 R10).
+	DomainClaims(ctx context.Context) (map[string]bool, error)
 }
 
 // Service manages status pages.

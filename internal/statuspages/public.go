@@ -90,6 +90,36 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 	if err != nil {
 		return PublicPage{}, err
 	}
+	return s.publicFrom(ctx, p)
+}
+
+// PublicPageByDomain reads the published page a verified custom domain
+// serves (plan 5C-2 R9): the claim and the page are joined in the
+// database, so a domain only ever names its own page. Any other domain
+// and an unpublished page are ErrNotFound.
+func (s *Service) PublicPageByDomain(ctx context.Context, domain string) (PublicPage, error) {
+	p, err := s.store.PublishedPageByDomain(ctx, domain)
+	if err != nil {
+		return PublicPage{}, err
+	}
+	return s.publicFrom(ctx, p)
+}
+
+// PublicLogoByDomain reads the logo of the published page a verified
+// custom domain serves; ErrNotFound otherwise.
+func (s *Service) PublicLogoByDomain(ctx context.Context, domain string) ([]byte, error) {
+	return s.store.PublishedLogoByDomain(ctx, domain)
+}
+
+// PublicDomains answers every claimed custom domain and whether a page
+// serves it (plan 5C-2 R10), for the public listener's routing.
+func (s *Service) PublicDomains(ctx context.Context) (map[string]bool, error) {
+	return s.store.DomainClaims(ctx)
+}
+
+// publicFrom builds the public read model of the published page p; every
+// read after the lookup runs scoped to p's organization.
+func (s *Service) publicFrom(ctx context.Context, p Page) (PublicPage, error) {
 	ctx = db.WithOrgScope(ctx, p.OrgID)
 	sections, err := s.store.ListSections(ctx, p.OrgID, p.ID)
 	if err != nil {
