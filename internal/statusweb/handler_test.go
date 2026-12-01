@@ -264,3 +264,18 @@ func TestCacheServesWithinTTL(t *testing.T) {
 		t.Fatalf("the cache holds %d pages", len(w.h.cache.pages))
 	}
 }
+
+// TestCachedPageMaxAgeIsWhatIsLeft (fix round 1, finding 4): a page
+// served from the in-process cache tells browsers and proxies to keep
+// it only for the rest of its 30 s, so nobody sees a page more than 30 s
+// after the manager read it.
+func TestCachedPageMaxAgeIsWhatIsLeft(t *testing.T) {
+	w := newWorld("")
+	if got := w.get("/status/acme").Header().Get("Cache-Control"); got != "public, max-age=30" {
+		t.Fatalf("fresh read = %q", got)
+	}
+	w.now = w.now.Add(20*time.Second + 400*time.Millisecond)
+	if got := w.get("/status/acme").Header().Get("Cache-Control"); got != "public, max-age=9" {
+		t.Fatalf("20.4 s into the cache = %q", got)
+	}
+}

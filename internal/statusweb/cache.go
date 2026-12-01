@@ -34,18 +34,20 @@ func newPageCache(now func() time.Time) *pageCache {
 	return &pageCache{now: now, pages: map[string]cachedPage{}}
 }
 
-func (c *pageCache) get(slug string) (statuspages.PublicPage, bool) {
+// get answers a kept page and how long it has been kept.
+func (c *pageCache) get(slug string) (statuspages.PublicPage, time.Duration, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, ok := c.pages[slug]
 	if !ok {
-		return statuspages.PublicPage{}, false
+		return statuspages.PublicPage{}, 0, false
 	}
-	if age := c.now().Sub(p.at); age < 0 || age >= CacheTTL {
+	age := c.now().Sub(p.at)
+	if age < 0 || age >= CacheTTL {
 		delete(c.pages, slug)
-		return statuspages.PublicPage{}, false
+		return statuspages.PublicPage{}, 0, false
 	}
-	return p.page, true
+	return p.page, age, true
 }
 
 func (c *pageCache) put(slug string, p statuspages.PublicPage) {

@@ -206,8 +206,14 @@ func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string) {
-	p, ok := h.cache.get(slug)
-	if !ok {
+	p, age, ok := h.cache.get(slug)
+	if ok {
+		// Browsers and proxies keep it only for the rest of its time
+		// here, so nobody sees a page more than CacheTTL after it was
+		// read (fix round 1, finding 4).
+		left := int((CacheTTL - age) / time.Second)
+		w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(left))
+	} else {
 		var err error
 		p, err = h.deps.Pages.PublicPage(r.Context(), slug)
 		if err != nil {
