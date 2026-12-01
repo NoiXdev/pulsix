@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -80,6 +81,20 @@ func TestMaintenancePublicWindow(t *testing.T) {
 	}
 	if !f.activityHas(t, `created maintenance window db upgrade (public on 1 status page)`) {
 		t.Fatal("the audit summary does not say the window is public")
+	}
+	// The meta names the pages, so the log says where it was announced
+	// (fix round 1, R18).
+	var meta []byte
+	if err := f.s.DB.Pool().QueryRow(context.Background(),
+		`SELECT meta FROM audit_events WHERE org_id = $1 AND object_id = $2 ORDER BY at DESC, id DESC LIMIT 1`, f.orgID, w.ID).Scan(&meta); err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Visibility string   `json:"visibility"`
+		Pages      []string `json:"pages"`
+	}
+	if err := json.Unmarshal(meta, &m); err != nil || m.Visibility != "public" || len(m.Pages) != 1 || m.Pages[0] != page.String() {
+		t.Fatalf("audit meta = %s (%v)", meta, err)
 	}
 
 	// An update that omits visibility (an older client) keeps it.

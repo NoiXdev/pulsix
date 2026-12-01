@@ -97,6 +97,21 @@ func requireMaintenanceWrite(ctx context.Context, deps Deps, org string, b Maint
 	return scope, nil
 }
 
+// auditMaintenanceMeta records the visibility and, for a public window,
+// the ids of the pages it is announced on, so the log says where (fix
+// round 1, R18).
+func auditMaintenanceMeta(ctx context.Context, w maintenance.Window) {
+	setAuditMeta(ctx, "visibility", string(w.Visibility))
+	if w.Visibility != maintenance.VisibilityPublic {
+		return
+	}
+	pages := make([]string, len(w.Pages))
+	for i, p := range w.Pages {
+		pages[i] = p.ID.String()
+	}
+	setAuditMeta(ctx, "pages", pages)
+}
+
 // maintenanceSummary is a write's audit summary: the visibility after it
 // (plan 5A-3 R11).
 func maintenanceSummary(verb string, w maintenance.Window) string {
@@ -182,7 +197,7 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 			return nil, mapMaintenanceErr(ctx, err)
 		}
 		setAuditObject(ctx, w.ID.String(), maintenanceSummary("created", w))
-		setAuditMeta(ctx, "visibility", string(w.Visibility))
+		auditMaintenanceMeta(ctx, w)
 		return maintenanceOut(w), nil
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusCreated }, withAudit("createMaintenanceWindow", "maintenance"))
 
@@ -220,7 +235,7 @@ func registerMaintenanceRoutes(hapi huma.API, deps Deps) {
 			return nil, mapMaintenanceErr(ctx, err)
 		}
 		setAuditObject(ctx, w.ID.String(), maintenanceSummary("updated", w))
-		setAuditMeta(ctx, "visibility", string(w.Visibility))
+		auditMaintenanceMeta(ctx, w)
 		return maintenanceOut(w), nil
 	}, withAudit("updateMaintenanceWindow", "maintenance"))
 
