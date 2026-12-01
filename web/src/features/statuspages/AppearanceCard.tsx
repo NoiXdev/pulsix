@@ -107,7 +107,7 @@ export function AppearanceCard({
         <span className="text-xs font-medium">{a.logo}</span>
         <span className="text-xs text-muted-foreground">{a.logoHelp}</span>
         <div className="flex flex-wrap items-center gap-2">
-          {logoSrc ? <img src={logoSrc} alt={page.name} className="h-10 max-w-48 rounded border border-border bg-background object-contain p-1" /> : <span className="text-xs text-muted-foreground">{a.noLogo}</span>}
+          {logoSrc ? <img src={logoSrc} alt={a.logo} className="h-10 max-w-48 rounded border border-border bg-background object-contain p-1" /> : <span className="text-xs text-muted-foreground">{a.noLogo}</span>}
           {canWrite && (
             <>
               <input ref={fileInput} type="file" accept="image/png,image/jpeg" className="hidden" aria-label={a.uploadLogo} onChange={(ev) => void onLogo(ev)} />
@@ -240,7 +240,7 @@ function HeaderPreview({ name, accent, logoSrc, banner }: { name: string; accent
   return (
     <div className="flex flex-col gap-3 rounded-md border border-border bg-[#f6f7f9] p-4 text-[#1b1f27]" data-testid="status-header-preview">
       <div className={accent ? 'flex flex-wrap items-center gap-3 rounded-lg px-4 py-3' : 'flex flex-wrap items-center gap-3'} style={band}>
-        {logoSrc && <img src={logoSrc} alt={name} className="block max-h-10 max-w-40 object-contain" />}
+        {logoSrc && <img src={logoSrc} alt="" className="block max-h-10 max-w-40 object-contain" />}
         <span className="text-lg font-semibold">{name}</span>
       </div>
       <div className="rounded-lg bg-[#17803f] px-4 py-2 text-sm font-semibold text-white">{banner}</div>

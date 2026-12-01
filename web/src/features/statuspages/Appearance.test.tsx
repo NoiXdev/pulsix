@@ -84,7 +84,12 @@ describe('Status page appearance (plan 5C-1)', () => {
     );
     renderRoutes(routes, '/o/acme/status-pages/p1');
     const preview = await screen.findByTestId('status-header-preview');
-    await waitFor(() => expect(within(preview).getByRole('img', { name: 'Acme services' })).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo='));
+    // The thumbnail is named; the preview's logo is decorative beside the
+    // name, as on the public page (fix round 1, concern 4).
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Logo' })).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo='));
+    const decorative = preview.querySelector('img');
+    expect(decorative).toHaveAttribute('alt', '');
+    expect(decorative).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=');
 
     const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'logo.png', { type: 'image/png' });
     await user.upload(screen.getByLabelText('Upload logo'), file);

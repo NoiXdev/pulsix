@@ -54,7 +54,7 @@ export const enStatusPages = {
     preview: 'Preview',
     previewHelp: 'The top of the public page with the values above, before you save.',
     logo: 'Logo',
-    logoHelp: 'PNG or JPEG, at most 256 KB and 1024 × 1024 pixels. It is shown in the page header; the page name is its text alternative.',
+    logoHelp: 'PNG or JPEG, at most 256 KB and 1024 × 1024 pixels. It is shown in the page header beside the page name.',
     uploadLogo: 'Upload logo',
     replaceLogo: 'Replace logo',
     removeLogo: 'Remove logo',

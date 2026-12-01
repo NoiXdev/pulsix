@@ -15,14 +15,15 @@ const testHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd
 
 // TestThemedHeader (plan 5C-1 R4, R7): an accent makes the header a band
 // with readable text, and the logo sits in it under the page's own
-// address in either form, its name as the alt text.
+// address in either form, marked decorative beside the name's heading
+// (fix round 1, concern 4).
 func TestThemedHeader(t *testing.T) {
 	w := newWorld("status.example.com")
 	w.pages.page.AccentColor, w.pages.page.LogoHash = "#ffd400", testHash
 	body := w.get("/status/acme").Body.String()
 	for _, want := range []string{
 		`<header class="top band">`, `.band{background:#ffd400;color:#000000}`,
-		`<img class="logo" src="/status/acme/logo?v=0123456789abcdef" alt="Acme &lt;Services&gt;">`,
+		`<img class="logo" src="/status/acme/logo?v=0123456789abcdef" alt=""><h1>Acme &lt;Services&gt;</h1>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)

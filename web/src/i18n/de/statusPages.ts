@@ -54,7 +54,7 @@ export const deStatusPages: Messages['statusPages'] = {
     preview: 'Vorschau',
     previewHelp: 'Der obere Teil der öffentlichen Seite mit den Werten oben, noch vor dem Speichern.',
     logo: 'Logo',
-    logoHelp: 'PNG oder JPEG, höchstens 256 KB und 1024 × 1024 Pixel. Es steht im Seitenkopf; der Seitenname ist sein Alternativtext.',
+    logoHelp: 'PNG oder JPEG, höchstens 256 KB und 1024 × 1024 Pixel. Es steht im Seitenkopf neben dem Seitennamen.',
     uploadLogo: 'Logo hochladen',
     replaceLogo: 'Logo ersetzen',
     removeLogo: 'Logo entfernen',
