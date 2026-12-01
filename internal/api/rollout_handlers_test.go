@@ -441,32 +441,54 @@ func TestDeviceApprovalCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, approverTok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer})
-	_, operatorTok := f.s.PersonalToken(t, f.operator, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleOperator})
-	_, cappedTok := f.s.PersonalToken(t, f.operator, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer})
-	_, assistantTok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer}, tenancy.AreaInventoryWrite)
+	viewer, operator := map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer}, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleOperator}
+	_, approverTok := f.s.PersonalToken(t, f.approver, viewer)
+	_, operatorTok := f.s.PersonalToken(t, f.operator, operator)
+	_, cappedTok := f.s.PersonalToken(t, f.operator, viewer)
+	// Personal assistant tokens (backlog 2.152): they decide as their
+	// member when the member holds devices.approve (role or extra), the
+	// grant does not cap it away and the areas grant it.
+	_, asstViaExtra := f.s.PersonalToken(t, f.approver, viewer, tenancy.AreaDevicesApprove)
+	_, asstViaRole := f.s.PersonalToken(t, f.operator, operator, tenancy.AreaDevicesApprove)
+	_, asstWithout := f.s.PersonalToken(t, f.viewer, viewer, tenancy.AreaDevicesApprove)
+	_, asstNoArea := f.s.PersonalToken(t, f.approver, viewer, tenancy.AreaInventoryWrite)
+	_, asstCapped := f.s.PersonalToken(t, f.operator, viewer, tenancy.AreaDevicesApprove)
+	// An organization assistant token never decides, not even holding the
+	// area (the token form refuses it; this one is minted past that check).
+	orgAsst := f.s.AssistantTokenFor(t, f.org, f.admin, tenancy.RoleOwner, tenancy.AreaDevicesApprove, tenancy.AreaInventoryWrite)
 	for _, tc := range []struct {
-		name string
-		tok  string
-		verb string
-		want int
+		name      string
+		tok       string
+		assistant bool
+		verb      string
+		want      int
 	}{
-		{"org token", orgTok, "approve", http.StatusForbidden},
-		{"org token rejects", orgTok, "reject", http.StatusForbidden},
-		{"personal assistant token", assistantTok, "approve", http.StatusForbidden},
-		{"operator's token capped at viewer", cappedTok, "approve", http.StatusForbidden},
-		{"approver's personal token", approverTok, "approve", http.StatusOK},
-		{"operator's personal token", operatorTok, "reject", http.StatusOK},
+		{"org token", orgTok, false, "approve", http.StatusForbidden},
+		{"org token rejects", orgTok, false, "reject", http.StatusForbidden},
+		{"operator's token capped at viewer", cappedTok, false, "approve", http.StatusForbidden},
+		{"approver's personal token", approverTok, false, "approve", http.StatusOK},
+		{"operator's personal token", operatorTok, false, "reject", http.StatusOK},
+		{"personal assistant token outside the endpoint", asstViaExtra, false, "approve", http.StatusForbidden},
+		{"personal assistant token via extra", asstViaExtra, true, "approve", http.StatusOK},
+		{"personal assistant token via role", asstViaRole, true, "reject", http.StatusOK},
+		{"personal assistant token without devices.approve", asstWithout, true, "approve", http.StatusForbidden},
+		{"personal assistant token without the area", asstNoArea, true, "approve", http.StatusForbidden},
+		{"personal assistant token capped below the role", asstCapped, true, "approve", http.StatusForbidden},
+		{"org assistant token with the area", orgAsst, true, "approve", http.StatusForbidden},
+		{"org assistant token rejects", orgAsst, true, "reject", http.StatusForbidden},
 	} {
 		host := f.enrol(t, link.ID, "dev-"+strings.ReplaceAll(tc.name, " ", "-"))
-		if resp := f.s.Post(t, tc.tok, path(host, tc.verb), nil); resp.Code != tc.want {
-			t.Errorf("%s %s = %d %s, want %d", tc.name, tc.verb, resp.Code, resp.Body, tc.want)
+		var code int
+		var body string
+		if tc.assistant {
+			resp := f.s.AssistantDo(t, http.MethodPost, tc.tok, path(host, tc.verb), "", nil)
+			code, body = resp.Code, resp.Body.String()
+		} else {
+			resp := f.s.Post(t, tc.tok, path(host, tc.verb), nil)
+			code, body = resp.Code, resp.Body.String()
 		}
-	}
-	// An organization's assistant token neither.
-	if org, tok := f.s.OrgWithAssistantToken(t, tenancy.RoleOwner, tenancy.AreaInventoryWrite); org != uuid.Nil {
-		if resp := f.s.AssistantDo(t, http.MethodPost, tok, "/api/v1/orgs/"+org.String()+"/rollout-devices/"+uuid.Must(uuid.NewV7()).String()+"/approve", "", nil); resp.Code != http.StatusForbidden {
-			t.Errorf("org assistant token = %d %s, want 403", resp.Code, resp.Body)
+		if code != tc.want {
+			t.Errorf("%s %s = %d %s, want %d", tc.name, tc.verb, code, body, tc.want)
 		}
 	}
 }
@@ -501,5 +523,44 @@ func TestMainListenerServesNoRolloutWithItsOwnListener(t *testing.T) {
 	}
 	if body := mustReadBody(t, resp); resp.StatusCode == http.StatusOK || strings.Contains(body, "pairing_refused") {
 		t.Fatalf("main listener answered a pairing call: %d %s", resp.StatusCode, body)
+	}
+}
+
+// TestPersonalAssistantTokenHoldsDevicesViaExtra (backlog 2.152): a viewer
+// who holds devices.approve as an extra may give their personal assistant
+// token the devices.approve area; a viewer without it may not.
+func TestPersonalAssistantTokenHoldsDevicesViaExtra(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-pat")
+	body := map[string]any{"name": "bot", "kind": "assistant", "areas": []string{"devices.approve"},
+		"grants": []map[string]any{{"org": f.slug, "role": "viewer"}}}
+	if resp := requestJSON(t, f.approveC, http.MethodPost, f.s.HTTP.URL+"/api/v1/auth/me/tokens", body); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("approver = %d %s, want 201", resp.StatusCode, mustReadBody(t, resp))
+	}
+	resp := requestJSON(t, f.viewerC, http.MethodPost, f.s.HTTP.URL+"/api/v1/auth/me/tokens", body)
+	if b := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "devices.approve") {
+		t.Fatalf("viewer = %d %s, want 422 naming the area", resp.StatusCode, b)
+	}
+}
+
+// TestRevokedExtraStopsAPersonalAssistantToken (review 2.152, finding 4):
+// the extra is read on every decision, so taking it away from the member
+// refuses their personal assistant token's next approval.
+func TestRevokedExtraStopsAPersonalAssistantToken(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-revoke")
+	_, link := f.createLink(t, f.operatorC, nil)
+	first, second := f.enrol(t, link.ID, "first"), f.enrol(t, link.ID, "second")
+	_, tok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer}, tenancy.AreaDevicesApprove)
+	f.s.SetAssistantEnabled(t, f.org, true)
+	approve := func(host uuid.UUID) *apitest.Response {
+		return f.s.AssistantDo(t, http.MethodPost, tok, "/api/v1/orgs/"+f.slug+"/rollout-devices/"+host.String()+"/approve", "", nil)
+	}
+	if resp := approve(first); resp.Code != http.StatusOK {
+		t.Fatalf("with the extra = %d %s, want 200", resp.Code, resp.Body)
+	}
+	if _, err := f.s.DB.Pool().Exec(context.Background(), `DELETE FROM org_member_permissions WHERE org_id = $1 AND user_id = $2`, f.org, f.approver); err != nil {
+		t.Fatal(err)
+	}
+	if resp := approve(second); resp.Code != http.StatusForbidden {
+		t.Fatalf("after the extra was taken away = %d %s, want 403", resp.Code, resp.Body)
 	}
 }

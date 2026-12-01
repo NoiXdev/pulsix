@@ -56,6 +56,8 @@ import { MaintenancePage } from './features/maintenance/MaintenancePage.tsx';
 import { StatusPagesPage } from './features/statuspages/StatusPagesPage.tsx';
 import { StatusPageEditor } from './features/statuspages/StatusPageEditor.tsx';
 import { IncidentPage } from './features/statuspages/incidents/IncidentPage.tsx';
+import { DeveloperPage } from './features/developer/DeveloperPage.tsx';
+import { validateDeveloperSearch } from './features/developer/developerTabs.ts';
 import { validateCredentialsSearch } from './features/credentials/credentialsSearch.ts';
 import { validateJumpHostsSearch } from './features/credentials/jumpHostsSearch.ts';
 import { validateAgentsSearch } from './features/agents/agentsSearch.ts';
@@ -370,6 +372,14 @@ const maintenanceRoute = createRoute({
 const statusPagesRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages', component: StatusPagesPage });
 const statusPageRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/$id', component: StatusPageEditor });
 const incidentRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/incidents/$id', component: IncidentPage });
+// The Developer area (backlog 2.153): the API explorer and the assistant tool
+// catalogue, one page with its tab in ?tab=. Every member opens it.
+const developerRoute = createRoute({
+  getParentRoute: () => orgRoute,
+  path: '/developer',
+  validateSearch: validateDeveloperSearch,
+  component: DeveloperPage,
+});
 
 /**
  * Credentials and Jump hosts are top-level pages (v0.4f), in the
@@ -471,6 +481,7 @@ const routeTree = rootRoute.addChildren([
     statusPagesRoute,
     statusPageRoute,
     incidentRoute,
+    developerRoute,
     clustersRoute,
     clusterDetailRoute,
     credentialsRoute,

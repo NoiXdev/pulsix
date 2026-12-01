@@ -357,3 +357,7 @@ export type IncidentStatus = Incident['status'];
 export type IncidentImpact = Incident['impact'];
 export type IncidentCreateInput = Omit<components['schemas']['IncidentCreateBody'], '$schema'>;
 export type IncidentSettingsInput = Omit<components['schemas']['IncidentSettingsBody'], '$schema'>;
+/** One assistant tool as the Developer area's catalogue shows it (backlog
+ * 2.153), and the catalogue itself (GET /orgs/{org}/assistant/tools). */
+export type AssistantTool = components['schemas']['AssistantToolDTO'];
+export type AssistantToolCatalogue = components['schemas']['AssistantToolsOutputBody'];

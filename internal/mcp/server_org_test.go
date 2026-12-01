@@ -96,6 +96,15 @@ func (f fakeAccess) SingleGrant(ctx context.Context, tokenID uuid.UUID) (uuid.UU
 	return uuid.Nil, 0, nil
 }
 
+// Extras: the fake's tokens carry none; the real rule is tested through
+// the api package's mcpAccess.
+func (f fakeAccess) Extras(ctx context.Context, _ auth.Principal, _ auth.TokenScope, orgID uuid.UUID, _ tenancy.Role) ([]tenancy.Permission, error) {
+	if bound, ok := db.OrgScope(ctx); !ok || bound != orgID {
+		return nil, errors.New("extras failed")
+	}
+	return nil, nil
+}
+
 func (f fakeAccess) EffectiveRole(ctx context.Context, p auth.Principal, s auth.TokenScope, orgID uuid.UUID) (tenancy.Role, error) {
 	if bound, ok := db.OrgScope(ctx); !ok || bound != orgID || f.fail == "EffectiveRole" {
 		return "", errors.New("effective role failed")

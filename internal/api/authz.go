@@ -84,7 +84,7 @@ type Scope struct {
 //     role.
 //  7. tenancy.Allows(effective role, perm) — false → 403, unless the
 //     member holds perm as an extra permission and the credential carries
-//     extras (extraAllows, backlog 3.137a).
+//     extras (extraAllows, backlog 3.137a; extrasApply says which do).
 func requireOrg(ctx context.Context, deps Deps, orgSlug string, perm tenancy.Permission) (Scope, error) {
 	// The organization was already resolved, and the request's database
 	// scope bound to it, by orgScopeMiddleware; requireOrg authorizes
@@ -214,13 +214,15 @@ func extraAllows(ctx context.Context, deps Deps, route *orgRoute, carries bool, 
 }
 
 // extrasApply reports whether the request's credential carries the
-// member's extra permissions (owner decision 5 of the rollout spec): a
-// signed-in session does, and so does a personal API token, but only while
-// its grant does not cap it below the member's own role (member; effective
-// is the role after the cap): a cap keeps narrowing, so a token capped at
-// viewer for an operator member carries no extras (ruling R12). An
-// organization token and any assistant token, organization or personal,
-// never do; neither does a personal token of a kind this release does not
+// member's extra permissions (owner decision 5 of the rollout spec, widened
+// by backlog 2.152): a signed-in session does, and so does a personal
+// token, API or assistant, but only while its grant does not cap it below
+// the member's own role (member; effective is the role after the cap): a
+// cap keeps narrowing, so a token capped at viewer for an operator member
+// carries no extras (ruling R12). A personal assistant token still reaches
+// a permission only through one of its areas (requireOrg's step 8). An
+// organization token of either kind never carries extras: it has no member
+// to act as; neither does a personal token of a kind this release does not
 // know. A session is a principal with neither a token scope nor a token
 // id: a token id without a scope is a wiring bug and carries nothing
 // (review finding 5).
@@ -228,7 +230,8 @@ func extrasApply(tokenID *uuid.UUID, ts auth.TokenScope, hasToken bool, member, 
 	if !hasToken {
 		return tokenID == nil
 	}
-	return ts.Personal && ts.Kind == auth.TokenKindAPI && tenancy.Lower(member, effective) == member
+	personalKind := ts.Kind == auth.TokenKindAPI || ts.Kind == auth.TokenKindAssistant
+	return ts.Personal && personalKind && tenancy.Lower(member, effective) == member
 }
 
 // requireOrgAny is requireOrg for a route that any one of perms opens: the

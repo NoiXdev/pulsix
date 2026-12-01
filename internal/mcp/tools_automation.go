@@ -130,7 +130,7 @@ func automationTools() []toolDef {
 				return send(ctx, c, http.MethodPost, nil, "", "/schedules/%s/pause", in.ScheduleID)
 			}),
 		define("delete_schedule", "Delete a schedule", "Delete a schedule at once, with its run history. Runs already started go on.",
-			area, writeTool, func(ctx context.Context, c *caller, in scheduleInput) (any, error) {
+			area, destructiveTool, func(ctx context.Context, c *caller, in scheduleInput) (any, error) {
 				return send(ctx, c, http.MethodDelete, nil, "", "/schedules/%s", in.ScheduleID)
 			}),
 	}

@@ -137,9 +137,11 @@ type StoredGrant struct {
 	LastUsedAt       *time.Time
 }
 
-// Members reads a user's current membership role (tenancy.Service).
+// Members reads a user's current membership role and extra permissions
+// (tenancy.Service).
 type Members interface {
 	MembershipOf(ctx context.Context, orgID, userID uuid.UUID) (tenancy.Role, error)
+	HasExtraPermission(ctx context.Context, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error)
 }
 
 // Service manages personal tokens and answers what one may do in one

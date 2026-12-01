@@ -32,7 +32,7 @@ func defineExact[In any](name, title, description string, area tenancy.Area, k k
 		panic(fmt.Sprintf("tool %s: resolve input schema: %v", name, err))
 	}
 	return toolDef{name: name, area: area, register: func(s *sdk.Server, c *caller) {
-		destructive := false
+		destructive := k == destructiveTool
 		tool := &sdk.Tool{
 			Name: name, Title: title, Description: description, InputSchema: schema,
 			Annotations: &sdk.ToolAnnotations{Title: title, ReadOnlyHint: k == readTool, DestructiveHint: &destructive},

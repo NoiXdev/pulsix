@@ -11,6 +11,7 @@ import { enChecks } from './checks.ts';
 import { enClusters } from './clusters.ts';
 import { enCommon } from './common.ts';
 import { enCredentials } from './credentials.ts';
+import { enDeveloper } from './developer.ts';
 import { enFleet } from './fleet.ts';
 import { enHosts } from './hosts.ts';
 import { enInbox } from './inbox.ts';
@@ -73,6 +74,7 @@ export const en = {
   clusters: enClusters,
   common: enCommon,
   credentials: enCredentials,
+  developer: enDeveloper,
   fleet: enFleet,
   hosts: enHosts,
   inbox: enInbox,

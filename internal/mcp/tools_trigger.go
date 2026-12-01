@@ -192,7 +192,7 @@ func triggerTools() []toolDef {
 				return c.requestAt(ctx, "/triggers/%s/rotate-requests", []string{in.TriggerID}, requestBody(in.Reason, in.ExpiresIn), triggerNote)
 			}),
 		define("delete_trigger", "Delete a webhook trigger", "Delete a webhook trigger at once, with its delivery log: its URL stops working. Runs already started go on.",
-			area, writeTool, func(ctx context.Context, c *caller, in triggerIDArgs) (any, error) {
+			area, destructiveTool, func(ctx context.Context, c *caller, in triggerIDArgs) (any, error) {
 				return send(ctx, c, http.MethodDelete, nil, "", "/triggers/%s", in.TriggerID)
 			}),
 	}

@@ -239,8 +239,10 @@ func registerRolloutRoutes(hapi huma.API, deps Deps) {
 			HostID string `path:"hostId"`
 		}) (*waitingDeviceOutput, error) {
 			// A person decides who joins (owner decision 5, fix round 1
-			// finding 5): a signed-in session or the member's personal API
-			// token, never an organization or an assistant token.
+			// finding 5, widened by backlog 2.152): a signed-in session or
+			// one of the member's personal tokens (an assistant one only
+			// through an area that grants devices.approve), never an
+			// organization token of either kind.
 			if err := requirePersonCredential(ctx); err != nil {
 				return nil, err
 			}
@@ -277,20 +279,20 @@ func registerRolloutRoutes(hapi huma.API, deps Deps) {
 }
 
 // requirePersonCredential lets a person's own credential through: a
-// signed-in session, or a personal API token (whose cap requireOrg still
-// applies, with the extras only while it does not narrow the member's
-// role). An organization token and every assistant token, organization or
-// personal, are refused whatever their role: they are not the member
-// deciding (owner decision 5 of the rollout spec).
+// signed-in session, or a personal token, API or assistant (backlog 2.152),
+// whose cap requireOrg still applies, with the extras only while it does
+// not narrow the member's role, and an assistant token's areas on top. An
+// organization token of either kind is refused whatever its role: it is
+// not the member deciding (owner decision 5 of the rollout spec).
 func requirePersonCredential(ctx context.Context) error {
 	if _, err := requireMFAComplete(ctx); err != nil {
 		return err
 	}
 	ts, hasToken := auth.TokenScopeFromContext(ctx)
-	if !hasToken || (ts.Personal && ts.Kind == auth.TokenKindAPI) {
+	if !hasToken || (ts.Personal && (ts.Kind == auth.TokenKindAPI || ts.Kind == auth.TokenKindAssistant)) {
 		return nil
 	}
-	return huma.Error403Forbidden("approving devices needs a person: a signed-in session or a personal API token")
+	return huma.Error403Forbidden("approving devices needs a person: a signed-in session or a personal token")
 }
 
 func toRolloutLinkDTO(svc *rollout.Service, l rollout.Link) rolloutLinkDTO {

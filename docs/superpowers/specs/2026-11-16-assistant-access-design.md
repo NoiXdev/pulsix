@@ -287,7 +287,10 @@ the pending count in the navigation, and the detail page with Approve and Reject
 ### Tools
 
 Names are snake_case. Read tools are annotated read-only; write tools are not
-destructive (no deletes); `request_run` and `request_retry` say in their
+destructive, except those whose change cannot be undone: `delete_schedule` and
+`delete_trigger` (they delete the history with the object) and `reject_device`
+(it deletes the device's host and certificates), annotated destructive since
+backlog 2.152; `request_run` and `request_retry` say in their
 description that a person must approve and that the result carries the link.
 
 | Tool | Route(s) | Area |

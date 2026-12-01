@@ -22,6 +22,8 @@ func TestAreaPermissions(t *testing.T) {
 		tenancy.AreaAlertsHandle:      {tenancy.PermAgentsRead, tenancy.PermChecksRead, tenancy.PermMaintenanceRead, tenancy.PermAlertsHandle},
 		tenancy.AreaActivityRead:      {tenancy.PermAuditRead},
 		tenancy.AreaAutomationRequest: {tenancy.PermJobsRead, tenancy.PermAutomationRequest},
+		tenancy.AreaMonitoringWrite:   {tenancy.PermAgentsRead, tenancy.PermChecksRead, tenancy.PermMaintenanceRead, tenancy.PermChecksWrite},
+		tenancy.AreaDevicesApprove:    {tenancy.PermDevicesApprove},
 	}
 	for area, want := range cases {
 		got, ok := tenancy.AreaPermissions(area)
@@ -120,7 +122,7 @@ func TestNewAreas(t *testing.T) {
 	if len(all) < len(want) {
 		t.Fatalf("Areas() = %v", all)
 	}
-	if got := all[len(all)-4 : len(all)-1]; !slices.Equal(got, want) {
+	if got := all[len(all)-6 : len(all)-3]; !slices.Equal(got, want) {
 		t.Errorf("Areas() ends with %v, want %v", got, want)
 	}
 }
@@ -137,7 +139,82 @@ func TestAutomationRequestArea(t *testing.T) {
 			t.Errorf("automation.request grants %s", p)
 		}
 	}
-	if all := tenancy.Areas(); all[len(all)-1] != tenancy.AreaAutomationRequest {
-		t.Errorf("Areas() = %v, want automation.request last", all)
+	if all := tenancy.Areas(); all[len(all)-3] != tenancy.AreaAutomationRequest {
+		t.Errorf("Areas() = %v, want automation.request before the 2.152 areas", all)
+	}
+}
+
+// TestBacklog2152Areas: monitoring.write adds checks.write to the
+// monitoring reads (operator), devices.approve is personal-only, and both
+// come last in canonical order, so stored tokens keep their order.
+func TestBacklog2152Areas(t *testing.T) {
+	all := tenancy.Areas()
+	if got := all[len(all)-2:]; !slices.Equal(got, []tenancy.Area{tenancy.AreaMonitoringWrite, tenancy.AreaDevicesApprove}) {
+		t.Errorf("Areas() ends with %v", got)
+	}
+	if tenancy.RoleAllowsArea(tenancy.RoleViewer, tenancy.AreaMonitoringWrite) || !tenancy.RoleAllowsArea(tenancy.RoleOperator, tenancy.AreaMonitoringWrite) {
+		t.Error("monitoring.write must need operator")
+	}
+	if tenancy.RoleAllowsArea(tenancy.RoleViewer, tenancy.AreaDevicesApprove) || !tenancy.RoleAllowsArea(tenancy.RoleOperator, tenancy.AreaDevicesApprove) {
+		t.Error("devices.approve must need operator by role")
+	}
+	for _, a := range all {
+		if got, want := tenancy.PersonalOnlyArea(a), a == tenancy.AreaDevicesApprove; got != want {
+			t.Errorf("PersonalOnlyArea(%s) = %v, want %v", a, got, want)
+		}
+	}
+	if tenancy.PersonalOnlyArea("bogus") {
+		t.Error("an unknown area is personal-only")
+	}
+}
+
+func TestRoleWithExtrasAllowsArea(t *testing.T) {
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+	cases := []struct {
+		name   string
+		role   tenancy.Role
+		extras []tenancy.Permission
+		area   tenancy.Area
+		want   bool
+	}{
+		{"viewer with the extra", tenancy.RoleViewer, approve, tenancy.AreaDevicesApprove, true},
+		{"viewer without", tenancy.RoleViewer, nil, tenancy.AreaDevicesApprove, false},
+		{"operator by role", tenancy.RoleOperator, nil, tenancy.AreaDevicesApprove, true},
+		{"the extra opens no other area", tenancy.RoleViewer, approve, tenancy.AreaMonitoringWrite, false},
+		{"a non-grantable extra counts for nothing", tenancy.RoleViewer, []tenancy.Permission{tenancy.PermChecksWrite}, tenancy.AreaMonitoringWrite, false},
+		{"unknown area", tenancy.RoleOwner, approve, "bogus", false},
+	}
+	for _, c := range cases {
+		if got := tenancy.RoleWithExtrasAllowsArea(c.role, c.extras, c.area); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestMinimumRole (backlog 2.153): the lowest role that covers every
+// permission of an area, which the tool catalogue shows per tool.
+func TestMinimumRole(t *testing.T) {
+	cases := map[tenancy.Area]tenancy.Role{
+		tenancy.AreaInventoryRead:     tenancy.RoleViewer,
+		tenancy.AreaMonitoringRead:    tenancy.RoleViewer,
+		tenancy.AreaInventoryWrite:    tenancy.RoleOperator,
+		tenancy.AreaActivityRead:      tenancy.RoleOperator,
+		tenancy.AreaAutomationRequest: tenancy.RoleOperator,
+		tenancy.AreaMonitoringWrite:   tenancy.RoleOperator,
+		tenancy.AreaDevicesApprove:    tenancy.RoleOperator,
+	}
+	for a, want := range cases {
+		if got, ok := tenancy.MinimumRole(a); !ok || got != want {
+			t.Errorf("MinimumRole(%s) = %q, %v; want %q", a, got, ok, want)
+		}
+	}
+	for _, a := range tenancy.Areas() {
+		role, ok := tenancy.MinimumRole(a)
+		if !ok || !tenancy.RoleAllowsArea(role, a) {
+			t.Errorf("MinimumRole(%s) = %q, %v: does not cover the area", a, role, ok)
+		}
+	}
+	if _, ok := tenancy.MinimumRole("nope"); ok {
+		t.Error("an unknown area has a minimum role")
 	}
 }

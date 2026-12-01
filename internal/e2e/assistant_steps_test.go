@@ -72,6 +72,11 @@ var expectedTools = map[tenancy.Area][]string{
 	// automation.request reads requests like jobs.request (jobs.read).
 	tenancy.AreaAutomationRequest: append(slices.Clone(jobsReadTools), "create_schedule", "update_schedule", "resume_schedule", "pause_schedule", "delete_schedule",
 		"create_trigger", "update_trigger", "rotate_trigger_secret", "delete_trigger"),
+	tenancy.AreaMonitoringWrite: append(slices.Clone(monitoringReadTools), "add_monitoring_group_host", "exclude_monitoring_group_host", "remove_monitoring_group_entry"),
+	// Personal-only (backlog 2.152): the suite's organization tokens never
+	// hold it, so toolsList skips it; this row is what a personal token
+	// whose member may approve lists.
+	tenancy.AreaDevicesApprove: {"list_waiting_devices", "approve_device", "reject_device"},
 }
 
 // assistantSeed holds the ids the seed created.

@@ -1,6 +1,16 @@
 import { useT } from '../../i18n/useT.ts';
 import { roleLabel } from '../../i18n/roleLabel.ts';
-import { ACTIVITY_AREA, AREA_ROWS, AUTOMATION_AREA, CREDENTIALS_AREA, areaAllowed, toggleArea, type Area } from './areas.ts';
+import {
+  ACTIVITY_AREA,
+  AREA_ROWS,
+  AUTOMATION_AREA,
+  CREDENTIALS_AREA,
+  DEVICES_AREA,
+  MONITORING_WRITE_AREA,
+  areaAllowed,
+  toggleArea,
+  type Area,
+} from './areas.ts';
 
 const CELL = 'px-3 py-1.5';
 
@@ -8,30 +18,45 @@ const CELL = 'px-3 py-1.5';
  * AreaGrid is the assistant token's area choice: one row per subject with a
  * read and a write checkbox (for Jobs the second one requests runs, for
  * Monitoring it handles alerts), and the credential names, the activity
- * log and asking for schedules on their own. Each area has a one-line description under its label.
+ * log, asking for schedules and changing monitoring groups on their own,
+ * and on a personal token approving waiting devices. Each area has a
+ * one-line description under its label.
  * Ticking write ticks read, unticking read unticks write; an area the chosen
  * role cannot cover is disabled, and a line under the grid says why.
+ * `extras` are the member's extra permissions the personal token carries
+ * (backlog 2.152): devices.approve opens its area below operator.
  */
 export function AreaGrid({
   role,
   value,
   onChange,
   error,
+  personal = false,
+  extras = [],
 }: {
   role: string;
   value: Area[];
   onChange: (areas: Area[]) => void;
   error?: string;
+  /** A personal token's grid also offers the areas only it can hold. */
+  personal?: boolean;
+  extras?: readonly string[];
 }) {
   const t = useT();
   const a = t.tokens.areas;
   const held = new Set(value);
-  const anyDisabled = [...AREA_ROWS.flatMap((r) => [r.read, r.write]), CREDENTIALS_AREA, ACTIVITY_AREA, AUTOMATION_AREA].some(
-    (area) => !areaAllowed(role, area),
-  );
+  const shown: Area[] = [
+    ...AREA_ROWS.flatMap((r) => [r.read, r.write]),
+    MONITORING_WRITE_AREA,
+    CREDENTIALS_AREA,
+    ACTIVITY_AREA,
+    AUTOMATION_AREA,
+    ...(personal ? [DEVICES_AREA] : []),
+  ];
+  const anyDisabled = shown.some((area) => !areaAllowed(role, area, extras));
 
   function box(area: Area, label: string, descId: string) {
-    const allowed = areaAllowed(role, area);
+    const allowed = areaAllowed(role, area, extras);
     return (
       <input
         type="checkbox"
@@ -86,6 +111,15 @@ export function AreaGrid({
         </tbody>
       </table>
       <label className="flex items-center gap-2 text-xs">
+        {box(MONITORING_WRITE_AREA, a.monitoringWrite, 'token_area_monitoring_write')}
+        <span>
+          <span aria-hidden="true">{a.monitoringWrite}</span>
+          <span id="token_area_monitoring_write" className="block text-[11px] text-muted-foreground">
+            {a.descriptions.monitoringWrite}
+          </span>
+        </span>
+      </label>
+      <label className="flex items-center gap-2 text-xs">
         {box(CREDENTIALS_AREA, a.credentials, 'token_area_credentials')}
         <span>
           <span aria-hidden="true">{a.credentials}</span>
@@ -108,6 +142,17 @@ export function AreaGrid({
           </span>
         </span>
       </label>
+      {personal && (
+        <label className="flex items-center gap-2 text-xs">
+          {box(DEVICES_AREA, a.devices, 'token_area_devices')}
+          <span>
+            <span aria-hidden="true">{a.devices}</span>
+            <span id="token_area_devices" className="block text-[11px] text-muted-foreground">
+              {a.descriptions.devices}
+            </span>
+          </span>
+        </label>
+      )}
       <span id="token_areas_hint" className="text-[11px] text-muted-foreground">
         {a.writeHint}
       </span>

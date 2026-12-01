@@ -61,7 +61,7 @@ type personalTokenCreateInput struct {
 	Body struct {
 		Name      string               `json:"name" minLength:"1" maxLength:"200"`
 		Kind      string               `json:"kind,omitempty" enum:"api,assistant" doc:"api (the default) or assistant"`
-		Areas     []string             `json:"areas,omitempty" doc:"Assistant tokens only: the areas the token may use, within its highest role"`
+		Areas     []string             `json:"areas,omitempty" doc:"Assistant tokens only: the areas the token may use, within its highest role; devices.approve also within an organization where the member holds it as an extra permission and the grant keeps the member's role"`
 		ExpiresAt *time.Time           `json:"expires_at,omitempty"`
 		Grants    []personalGrantInput `json:"grants" minItems:"1" maxItems:"50" doc:"The organizations the token acts in, each with its role cap"`
 	}

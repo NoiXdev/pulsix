@@ -11,11 +11,20 @@ import (
 )
 
 // toolDef is one tool: the area that unlocks it and how it registers on a
-// per-request server bound to the caller.
+// per-request server bound to the caller. personal marks a tool that acts
+// as the token's member (backlog 2.152): it is listed for a personal token
+// only, since an organization token has no member and is always refused.
 type toolDef struct {
 	name     string
 	area     tenancy.Area
+	personal bool
 	register func(s *sdk.Server, c *caller)
+}
+
+// asMember marks t as a tool only a personal token is offered.
+func asMember(t toolDef) toolDef {
+	t.personal = true
+	return t
 }
 
 // allowed reports whether one of areas unlocks the tool. Write areas
@@ -36,11 +45,14 @@ func (t toolDef) allowed(areas []tenancy.Area) bool {
 }
 
 // allowedFor reports whether the tool is listed for a token holding areas
-// that acts with role in the organization: its areas unlock it and the role
-// holds every permission of its area, so no listed tool always answers 403
-// there (spec 2026-11-17 personal tokens, rule 4).
-func (t toolDef) allowedFor(areas []tenancy.Area, role tenancy.Role) bool {
-	return t.allowed(areas) && tenancy.RoleAllowsArea(role, t.area)
+// that acts with role in the organization, carrying its member's extras
+// there (backlog 2.152; nil for a token that carries none): its areas
+// unlock it, the role plus the extras hold every permission of its area,
+// and a tool that acts as the member is offered to a personal token only,
+// so no listed tool always answers 403 there (spec 2026-11-17 personal
+// tokens, rule 4).
+func (t toolDef) allowedFor(areas []tenancy.Area, role tenancy.Role, extras []tenancy.Permission, personal bool) bool {
+	return t.allowed(areas) && tenancy.RoleWithExtrasAllowsArea(role, extras, t.area) && (!t.personal || personal)
 }
 
 // kind tells read tools from write tools for the annotations.
@@ -49,13 +61,16 @@ type kind int
 const (
 	readTool kind = iota
 	writeTool
+	// destructiveTool is a write that cannot be undone (MCP's
+	// destructiveHint).
+	destructiveTool
 )
 
 // define builds a tool whose handler returns a value rendered as indented
 // JSON text, or an error rendered as a tool error.
 func define[In any](name, title, description string, area tenancy.Area, k kind, h func(ctx context.Context, c *caller, in In) (any, error)) toolDef {
 	return toolDef{name: name, area: area, register: func(s *sdk.Server, c *caller) {
-		destructive := false
+		destructive := k == destructiveTool
 		tool := &sdk.Tool{
 			Name: name, Title: title, Description: description,
 			Annotations: &sdk.ToolAnnotations{Title: title, ReadOnlyHint: k == readTool, DestructiveHint: &destructive},
@@ -119,5 +134,7 @@ func registry() []toolDef {
 	out = append(out, opsTools()...)
 	out = append(out, automationTools()...)
 	out = append(out, triggerTools()...)
+	out = append(out, monitoringGroupTools()...)
+	out = append(out, deviceTools()...)
 	return out
 }

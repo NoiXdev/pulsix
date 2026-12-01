@@ -57,6 +57,7 @@ function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?
     leaf('/o/$org/checks/monitoring-groups'),
     leaf('/o/$org/credentials'),
     leaf('/o/$org/jump-hosts'),
+    leaf('/o/$org/developer'),
     leaf('/o/$org/settings/members'),
     leaf('/o/$org/settings/members/$userId'),
     leaf('/o/$org/settings/general'),
@@ -303,6 +304,15 @@ describe('AppShell nav grouping', () => {
     await screen.findByText('page content');
     expect(screen.queryByRole('group', { name: 'Settings' })).not.toBeInTheDocument();
     expect(within(screen.getByRole('navigation')).getByRole('link', { name: /Settings/ })).toBeInTheDocument();
+  });
+
+  // Backlog 2.153: the Developer area, beside Settings, for every member.
+  it.each(['viewer', 'owner'])('links the Developer area for a %s and marks it active there', async (role) => {
+    renderShellAt('/o/acme/developer', { role });
+    await screen.findByText('page content');
+    const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'Developer' });
+    expect(link).toHaveAttribute('href', '/o/acme/developer');
+    expect(link).toHaveAttribute('data-nav-active', 'true');
   });
 
   it.each([

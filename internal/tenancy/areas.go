@@ -29,6 +29,15 @@ const (
 	// gaps, C), and pauses or deletes them directly: stopping runs needs
 	// no approval (decision D1).
 	AreaAutomationRequest Area = "automation.request"
+	// AreaMonitoringWrite changes monitoring configuration (backlog
+	// 2.152): today the hosts a monitoring group adds or excludes by hand.
+	// It includes monitoring.read.
+	AreaMonitoringWrite Area = "monitoring.write"
+	// AreaDevicesApprove approves or rejects devices waiting after a
+	// rollout link (backlog 2.152). Approving is a member's decision, so
+	// only a personal token holds it (PersonalOnlyArea), and its member
+	// needs devices.approve by role or as an extra.
+	AreaDevicesApprove Area = "devices.approve"
 )
 
 // areaOrder is the canonical order Areas returns.
@@ -40,6 +49,7 @@ var areaOrder = []Area{
 	AreaJobsRead, AreaJobsRequest,
 	AreaMonitoringRead, AreaAlertsHandle, AreaActivityRead,
 	AreaAutomationRequest,
+	AreaMonitoringWrite, AreaDevicesApprove,
 }
 
 // areaPerms maps each area to its permissions. jobs.run is deliberately in
@@ -61,7 +71,16 @@ var areaPerms = map[Area][]Permission{
 	// starts) like jobs.request does; it grants no write on templates or
 	// repositories, and approving stays a person's.
 	AreaAutomationRequest: {PermJobsRead, PermAutomationRequest},
+	AreaMonitoringWrite:   {PermAgentsRead, PermChecksRead, PermMaintenanceRead, PermChecksWrite},
+	AreaDevicesApprove:    {PermDevicesApprove},
 }
+
+// personalOnly lists the areas an organization token never holds: they act
+// as a member, which only a personal token has.
+var personalOnly = []Area{AreaDevicesApprove}
+
+// PersonalOnlyArea reports whether only a personal token may hold a.
+func PersonalOnlyArea(a Area) bool { return slices.Contains(personalOnly, a) }
 
 // Areas returns every known area in canonical order.
 func Areas() []Area { return slices.Clone(areaOrder) }
@@ -99,4 +118,34 @@ func RoleAllowsArea(role Role, a Area) bool {
 		}
 	}
 	return true
+}
+
+// RoleWithExtrasAllowsArea is RoleAllowsArea for a member who also holds
+// extras: each permission of area is held by role or is a grantable extra
+// in extras. A permission off the allow-list counts for nothing.
+func RoleWithExtrasAllowsArea(role Role, extras []Permission, a Area) bool {
+	perms, ok := areaPerms[a]
+	if !ok {
+		return false
+	}
+	for _, p := range perms {
+		if !Allows(role, p) && (!Grantable(p) || !slices.Contains(extras, p)) {
+			return false
+		}
+	}
+	return true
+}
+
+// MinimumRole returns the lowest role that holds every permission of a
+// (backlog 2.153: the tool catalogue shows it per tool). A member below it
+// may still reach the area through an extra permission
+// (RoleWithExtrasAllowsArea). It is false for an unknown area, or one no
+// role covers.
+func MinimumRole(a Area) (Role, bool) {
+	for _, r := range []Role{RoleViewer, RoleOperator, RoleAdmin, RoleOwner} {
+		if RoleAllowsArea(r, a) {
+			return r, true
+		}
+	}
+	return "", false
 }

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Activity, ArrowLeft, Bell, Boxes, CalendarClock, ClipboardList, Cpu, FileCode2, Gauge, GitBranch, Globe, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
+import { Activity, ArrowLeft, Bell, Boxes, CalendarClock, ClipboardList, CodeXml, Cpu, FileCode2, Gauge, GitBranch, Globe, KeyRound, Layers, Palette, Play, Radio, Server, Settings as SettingsIcon, ShieldCheck, UserRound, History, Waypoints, Wrench } from 'lucide-react';
 import { NavGroup } from './NavGroup.tsx';
 import { may } from '../lib/roles.ts';
 import { useT } from '../i18n/useT.ts';
@@ -171,9 +171,15 @@ export function OrgNav({ org, pendingRunRequests }: { org: ShellOrg; pendingRunR
         </Link>
       </NavGroup>
 
-      {/* Settings stays one ungrouped entry: a heading over a single
-          link would name a group of one. */}
+      {/* Developer and Settings stay ungrouped entries: a heading over
+          them would name a group that is not one. */}
       <div className="mt-4 flex flex-col gap-0.5">
+        {/* Developer (backlog 2.153): the API explorer and the assistant
+            tool catalogue, for every member. */}
+        <Link to="/o/$org/developer" params={{ org: org.slug }} search={{ tab: undefined }} {...NAV_LINK_PROPS} activeOptions={{ exact: false, includeSearch: false }}>
+          <CodeXml size={16} />
+          <span className="flex-1">{t.shell.nav.developer}</span>
+        </Link>
         <Link to="/o/$org/settings" params={{ org: org.slug }} {...NAV_LINK_PROPS}>
           <SettingsIcon size={16} />
           <span className="flex-1">{t.shell.nav.settings}</span>

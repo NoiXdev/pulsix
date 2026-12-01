@@ -1544,6 +1544,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/assistant/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org assistant tools */
+        get: operations["get-api-v1-orgs-by-org-assistant-tools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/bastions": {
         parameters: {
             query?: never;
@@ -5453,6 +5470,60 @@ export interface components {
             /** @description Whether assistant tokens of this organization may use the assistant endpoint; omitted keeps it */
             assistant_enabled?: boolean;
         };
+        AssistantToolDTO: {
+            /** @description The assistant token area that unlocks the tool */
+            area: string;
+            /** @description The caller's role, with the extra permissions this credential carries, covers the tool's area */
+            available: boolean;
+            /** @description What the tool does, as the assistant reads it (English) */
+            description: string;
+            /** @description The tool makes a change that cannot be undone */
+            destructive: boolean;
+            /** @description Permissions of the area a member below the minimum role may hold as an extra permission instead */
+            extra_permissions: string[];
+            /** @description The tool's input fields, in order */
+            inputs: components["schemas"]["AssistantToolInputDTO"][];
+            /** @description The lowest role that holds every permission of the area */
+            minimum_role: string;
+            /** @description The tool's name, as an assistant calls it */
+            name: string;
+            /** @description The permissions the area grants; the token's role must hold all of them */
+            permissions: string[];
+            /** @description Only a personal assistant token is offered the tool */
+            personal_only: boolean;
+            /** @description The tool only reads */
+            read_only: boolean;
+            /** @description The tool's title (English) */
+            title: string;
+        };
+        AssistantToolInputDTO: {
+            /** @description What the field means, as the assistant reads it (English) */
+            description: string;
+            /** @description The field's name in the tool's arguments */
+            name: string;
+            /** @description Whether the tool needs the field */
+            required: boolean;
+            /** @description The field's type in a word (string, integer, boolean, object, array of string, …) */
+            type: string;
+        };
+        AssistantToolsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/AssistantToolsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Whether assistant access is on in this organization */
+            assistant_enabled: boolean;
+            /** @description The assistant endpoint's path for an organization assistant token */
+            endpoint_path: string;
+            /** @description The assistant endpoint's path for a personal assistant token in this organization */
+            personal_endpoint_path: string;
+            /** @description The caller's effective role in this organization */
+            role: string;
+            /** @description Every assistant tool, generated from the endpoint's own tool list */
+            tools: components["schemas"]["AssistantToolDTO"][];
+        };
         AssistantValue: {
             group: string;
             host?: string;
@@ -8934,7 +9005,7 @@ export interface components {
              * @example https://example.com/schemas/OrgTokenCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request) */
+            /** @description Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request, monitoring.write; devices.approve on a personal token only) */
             areas?: string[] | null;
             /** Format: date-time */
             expires_at?: string;
@@ -9225,7 +9296,7 @@ export interface components {
              * @example https://example.com/schemas/PersonalTokenCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description Assistant tokens only: the areas the token may use, within its highest role */
+            /** @description Assistant tokens only: the areas the token may use, within its highest role; devices.approve also within an organization where the member holds it as an extra permission and the grant keeps the member's role */
             areas?: string[] | null;
             /** Format: date-time */
             expires_at?: string;
@@ -16068,6 +16139,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-assistant-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantToolsOutputBody"];
                 };
             };
             /** @description Error */

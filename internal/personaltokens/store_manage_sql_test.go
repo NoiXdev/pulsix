@@ -185,6 +185,10 @@ func (memberEverywhere) MembershipOf(context.Context, uuid.UUID, uuid.UUID) (ten
 	return tenancy.RoleOwner, nil
 }
 
+func (memberEverywhere) HasExtraPermission(context.Context, uuid.UUID, uuid.UUID, tenancy.Permission) (bool, error) {
+	return false, nil
+}
+
 // TestSQLCreateRollsBackOnGrantFailure: a grant the database refuses (the
 // membership ended after the check) fails the whole create — no token is
 // left behind without its grants — and reads as ErrNotMember.
@@ -271,6 +275,10 @@ func (b *barrierMembers) MembershipOf(ctx context.Context, orgID, userID uuid.UU
 	case <-time.After(500 * time.Millisecond):
 	}
 	return b.inner.MembershipOf(ctx, orgID, userID)
+}
+
+func (b *barrierMembers) HasExtraPermission(ctx context.Context, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
+	return b.inner.HasExtraPermission(ctx, orgID, userID, perm)
 }
 
 // TestSQLOwnerCannotTouchBlockedGrant: the store's owner writes never reach

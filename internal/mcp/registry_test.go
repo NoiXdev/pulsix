@@ -52,8 +52,48 @@ func TestAllowedFor(t *testing.T) {
 		if !ok {
 			t.Fatalf("no tool %s", tc.tool)
 		}
-		if got := tl.allowedFor(tc.areas, tc.role); got != tc.want {
+		if got := tl.allowedFor(tc.areas, tc.role, nil, true); got != tc.want {
 			t.Errorf("%s with %v as %q = %v, want %v", tc.tool, tc.areas, tc.role, got, tc.want)
 		}
+	}
+}
+
+// TestAllowedForExtrasAndMembers (backlog 2.152): a member's extra opens a
+// tool its area's permissions need, and a tool that acts as the member is
+// offered to a personal token only.
+func TestAllowedForExtrasAndMembers(t *testing.T) {
+	byName := map[string]toolDef{}
+	for _, tl := range registry() {
+		byName[tl.name] = tl
+	}
+	devices := []tenancy.Area{tenancy.AreaDevicesApprove}
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+	cases := []struct {
+		tool     string
+		role     tenancy.Role
+		extras   []tenancy.Permission
+		personal bool
+		want     bool
+	}{
+		{"approve_device", tenancy.RoleViewer, approve, true, true},
+		{"approve_device", tenancy.RoleViewer, nil, true, false},
+		{"approve_device", tenancy.RoleOperator, nil, true, true},
+		{"approve_device", tenancy.RoleOwner, nil, false, false},
+		{"reject_device", tenancy.RoleOwner, nil, false, false},
+		{"list_waiting_devices", tenancy.RoleOperator, nil, false, true},
+		{"list_waiting_devices", tenancy.RoleViewer, approve, true, true},
+		{"add_monitoring_group_host", tenancy.RoleViewer, approve, true, false},
+	}
+	for _, tc := range cases {
+		areas := devices
+		if tc.tool == "add_monitoring_group_host" {
+			areas = []tenancy.Area{tenancy.AreaMonitoringWrite}
+		}
+		if got := byName[tc.tool].allowedFor(areas, tc.role, tc.extras, tc.personal); got != tc.want {
+			t.Errorf("%s as %s with %v, personal %v = %v, want %v", tc.tool, tc.role, tc.extras, tc.personal, got, tc.want)
+		}
+	}
+	if !byName["approve_device"].personal || !byName["reject_device"].personal || byName["list_waiting_devices"].personal {
+		t.Error("only the decisions act as the member")
 	}
 }

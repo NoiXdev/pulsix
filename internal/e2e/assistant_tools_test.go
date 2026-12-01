@@ -26,6 +26,7 @@ func (a *assistantSuite) everyTool() {
 	ids := a.inventoryWrites(cs)
 	a.repoAndTemplateWrites(cs)
 	a.alertWrites(cs)
+	a.monitoringGroupWrites(cs)
 	a.automationWrites(cs)
 
 	// --- Job tools: a pending request and two refusals --------------------
@@ -328,6 +329,44 @@ func (a *assistantSuite) alertWrites(cs *sdk.ClientSession) {
 	a.recordOK(cs, "unsnooze_alert", map[string]any{"alert_id": a.seeded.alertID}, nil)
 	if r := read(); r.Alert.SnoozedUntil != nil {
 		s.t.Fatalf("alert after unsnooze_alert = %+v, want no snooze", r.Alert)
+	}
+}
+
+// monitoringGroupWrites drives the monitoring group entry tools (backlog
+// 2.152) on the seeded group and host, each checked through the owner's
+// REST session, and leaves no entry behind.
+func (a *assistantSuite) monitoringGroupWrites(cs *sdk.ClientSession) {
+	s := a.s
+	s.t.Helper()
+	source := func() string {
+		var out struct {
+			Hosts []struct {
+				ID     string `json:"id"`
+				Source string `json:"source"`
+			} `json:"hosts"`
+		}
+		s.get("/api/v1/"+s.apiPath()+"/monitoring-groups/"+a.seeded.monitoringGroupID+"/members", &out)
+		for _, h := range out.Hosts {
+			if h.ID == s.hostID {
+				return h.Source
+			}
+		}
+		return ""
+	}
+	args := map[string]any{"monitoring_group_id": a.seeded.monitoringGroupID, "host_id": s.hostID}
+	a.recordOK(cs, "add_monitoring_group_host", args, nil)
+	if got := source(); got != "added" {
+		s.t.Fatalf("source after add_monitoring_group_host = %q, want added", got)
+	}
+	a.recordOK(cs, "exclude_monitoring_group_host", args, nil)
+	if got := source(); got != "excluded" {
+		s.t.Fatalf("source after exclude_monitoring_group_host = %q, want excluded", got)
+	}
+	a.recordOK(cs, "remove_monitoring_group_entry", args, nil)
+	// Without an entry the selector alone decides: the host is listed as
+	// selector or not at all.
+	if got := source(); got != "" && got != "selector" {
+		s.t.Fatalf("source after remove_monitoring_group_entry = %q, want the selector's answer", got)
 	}
 }
 

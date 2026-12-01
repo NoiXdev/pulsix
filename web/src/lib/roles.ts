@@ -36,7 +36,8 @@ export type UiPermission =
   | 'org.manage'
   | 'org.settings.read'
   | 'org.settings.write'
-  | 'members.manage';
+  | 'members.manage'
+  | 'tokens.manage';
 
 /** Minimum role per permission, exactly internal/tenancy/roles.go's matrix:
  * operators drive hosts, inventory, repos, playbooks, templates and runs
@@ -92,6 +93,9 @@ const MINIMUM_ROLE: Record<UiPermission, Role> = {
   // owner rules on top (only an owner touches an owner, the last owner
   // stays) are the server's.
   'members.manage': 'admin',
+  // Creating and revoking the organization's API and assistant tokens
+  // (PermTokensManage); the Developer area links there for these roles only.
+  'tokens.manage': 'admin',
 };
 
 const RANK: Record<Role, number> = { viewer: 1, operator: 2, admin: 3, owner: 4 };
