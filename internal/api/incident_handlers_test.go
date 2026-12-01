@@ -161,6 +161,28 @@ func TestIncidentsAPI(t *testing.T) {
 	statusCall(t, f.operatorC, http.MethodDelete, incURL, nil, http.StatusOK, nil)
 	statusCall(t, f.viewerC, http.MethodGet, incURL, nil, http.StatusNotFound, nil)
 
+	// The audit keeps the public words an edit or a delete replaced
+	// (fix round 1, finding 3).
+	metas := map[string]string{}
+	rows, err := f.s.DB.Pool().Query(context.Background(),
+		`SELECT action, meta->>'previous_body' FROM audit_events WHERE org_id = $1 AND object_id = $2`, f.orgID, newest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var action string
+		var prev *string
+		if err := rows.Scan(&action, &prev); err != nil {
+			t.Fatal(err)
+		}
+		if prev != nil {
+			metas[action] = *prev
+		}
+	}
+	rows.Close()
+	if metas["PUT editIncidentUpdate"] != "Fixed." || metas["DELETE deleteIncidentUpdate"] != "Fixed for good." {
+		t.Fatalf("previous bodies in the audit = %v", metas)
+	}
 	actions := f.auditActionsFor(t, "incident", i.ID)
 	if actions["POST createIncident"] != 1 || actions["PUT updateIncident"] != 1 || actions["DELETE deleteIncident"] != 1 {
 		t.Fatalf("incident audit trail = %+v", actions)

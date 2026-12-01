@@ -351,7 +351,8 @@ func registerIncidentUpdateRoutes(hapi huma.API, deps Deps, svc *incidents.Servi
 		if err != nil {
 			return nil, err
 		}
-		if _, _, err := svc.EditUpdate(ctx, scope.OrgID, id, uid, actorID(scope), in.Body.Body); err != nil {
+		_, before, err := svc.EditUpdate(ctx, scope.OrgID, id, uid, actorID(scope), in.Body.Body)
+		if err != nil {
 			return nil, mapIncidentsErr(ctx, err)
 		}
 		inc, err := svc.Get(ctx, scope.OrgID, id)
@@ -360,6 +361,8 @@ func registerIncidentUpdateRoutes(hapi huma.API, deps Deps, svc *incidents.Servi
 		}
 		setAuditObject(ctx, uid.String(), fmt.Sprintf("edited an update of incident %q", inc.Title))
 		setAuditMeta(ctx, "incident_id", id.String())
+		// The text a status page showed until now (fix round 1, finding 3).
+		setAuditMeta(ctx, "previous_body", before.Body)
 		return incidentOut(inc, mayReadAlerts(ctx, deps, in.Org)), nil
 	}, withAudit("editIncidentUpdate", "incident_update"))
 
@@ -382,6 +385,7 @@ func registerIncidentUpdateRoutes(hapi huma.API, deps Deps, svc *incidents.Servi
 		}
 		setAuditObject(ctx, uid.String(), fmt.Sprintf("deleted a %s update of incident %q; it is now %s", gone.Status, inc.Title, inc.Status))
 		setAuditMeta(ctx, "incident_id", id.String())
+		setAuditMeta(ctx, "previous_body", gone.Body)
 		setAuditMeta(ctx, "status", string(inc.Status))
 		return incidentOut(inc, mayReadAlerts(ctx, deps, in.Org)), nil
 	}, withAudit("deleteIncidentUpdate", "incident_update"))
