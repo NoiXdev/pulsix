@@ -202,21 +202,15 @@ func registerStatusComponentRoutes(hapi huma.API, deps Deps, svc *statuspages.Se
 		if err != nil {
 			return nil, err
 		}
-		cs, err := svc.ListComponents(ctx, scope.OrgID, id)
-		if err != nil {
-			return nil, mapStatusPagesErr(ctx, err)
-		}
 		pv, err := svc.Preview(ctx, scope.OrgID, id)
 		if err != nil {
 			return nil, mapStatusPagesErr(ctx, err)
 		}
 		out := &statusPreviewOutput{}
 		out.Body.Overall = string(pv.Overall)
-		out.Body.Components = make([]statusComponentStateDTO, 0, len(cs))
-		for _, c := range cs {
-			if s, ok := pv.Components[c.ID]; ok {
-				out.Body.Components = append(out.Body.Components, statusComponentStateDTO{ID: c.ID.String(), State: string(s)})
-			}
+		out.Body.Components = make([]statusComponentStateDTO, len(pv.Components))
+		for i, c := range pv.Components {
+			out.Body.Components[i] = statusComponentStateDTO{ID: c.ID.String(), State: string(c.State)}
 		}
 		return out, nil
 	})

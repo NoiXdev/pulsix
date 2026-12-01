@@ -353,10 +353,22 @@ func TestSQLPreview(t *testing.T) {
 		allDisks.ID: statuspages.StateOutage, group.ID: statuspages.StateDegraded,
 		gone.ID: statuspages.StateNoData,
 	}
-	for id, s := range want {
-		if pv.Components[id] != s {
-			t.Errorf("component %s = %q, want %q", id, pv.Components[id], s)
+	// One state per component, in page order (fix round 1, finding 5).
+	list, err := w.svc.ListComponents(w.ctx, w.org, p.ID)
+	if err != nil || len(pv.Components) != len(list) {
+		t.Fatalf("preview has %d components, page %d (%v)", len(pv.Components), len(list), err)
+	}
+	for i, c := range pv.Components {
+		if c.ID != list[i].ID {
+			t.Fatalf("preview order: %d is %s, page has %s", i, c.ID, list[i].ID)
 		}
+		if s, ok := want[c.ID]; ok && c.State != s {
+			t.Errorf("component %s = %q, want %q", c.ID, c.State, s)
+		}
+	}
+	// 5A-2's renderer and ticker reach the same state function.
+	if w.svc.Evaluator() == nil {
+		t.Fatal("the service exposes no evaluator")
 	}
 	if pv.Overall != statuspages.StateOutage {
 		t.Fatalf("overall = %q", pv.Overall)

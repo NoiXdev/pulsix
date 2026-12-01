@@ -142,15 +142,21 @@ func (s *Service) ComponentsForGroup(ctx context.Context, orgID, groupID uuid.UU
 	return s.store.ComponentsForGroup(ctx, orgID, groupID)
 }
 
+// ComponentState is one component's public state.
+type ComponentState struct {
+	ID    uuid.UUID
+	State State
+}
+
 // Preview is what a page would show now: its banner and each component's
-// state.
+// state, in page order.
 type Preview struct {
 	Overall    State
-	Components map[uuid.UUID]State
+	Components []ComponentState
 }
 
 // Preview evaluates a page's components now, with the same function the
-// public page uses.
+// public page uses, from one read of the page's components.
 func (s *Service) Preview(ctx context.Context, orgID, pageID uuid.UUID) (Preview, error) {
 	cs, err := s.ListComponents(ctx, orgID, pageID)
 	if err != nil {
@@ -160,9 +166,12 @@ func (s *Service) Preview(ctx context.Context, orgID, pageID uuid.UUID) (Preview
 	if err != nil {
 		return Preview{}, err
 	}
-	all := make([]State, 0, len(states))
-	for _, c := range cs {
-		all = append(all, states[c.ID])
+	out := Preview{Components: make([]ComponentState, len(cs))}
+	all := make([]State, len(cs))
+	for i, c := range cs {
+		out.Components[i] = ComponentState{ID: c.ID, State: states[c.ID]}
+		all[i] = states[c.ID]
 	}
-	return Preview{Overall: Overall(all), Components: states}, nil
+	out.Overall = Overall(all)
+	return out, nil
 }

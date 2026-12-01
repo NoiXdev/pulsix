@@ -90,7 +90,13 @@ func TestStatusPagesWiring(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return pv.Components[c.ID]
+		for _, cs := range pv.Components {
+			if cs.ID == c.ID {
+				return cs.State
+			}
+		}
+		t.Fatal("the preview leaves the component out")
+		return ""
 	}
 	if got := state(); got != statuspages.StateOutage {
 		t.Fatalf("group of a crit server = %q, want outage", got)

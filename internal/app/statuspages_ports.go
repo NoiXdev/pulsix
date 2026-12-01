@@ -18,7 +18,8 @@ import (
 // NewStatusPages wires the status pages service (plan 5A-1): its store,
 // and the state function over the evaluated states, the monitoring
 // groups' membership and the maintenance windows. 5A-2's renderer and
-// roll-up ticker take the service's evaluator from here as well.
+// roll-up ticker take its state function from the result
+// (Service.Evaluator).
 func NewStatusPages(d *db.DB, checksSvc *checks.Service, windows WindowReader, addr statuspages.Addresses) *statuspages.Service {
 	store := statuspages.NewSQLStore(d)
 	eval := statuspages.NewEvaluator(store, statusGroupMembers{checks: checksSvc}, NewStatusMaintenance(windows))

@@ -89,6 +89,13 @@ func (s *Service) newID() uuid.UUID {
 	return id
 }
 
+// Evaluator is the state function the service evaluates with: 5A-2's
+// public renderer and history roll-up take it from here, so badge,
+// preview and history share one function. Call States with a context
+// scoped to the organization (db.WithOrgScope), so its reads run under
+// row-level security.
+func (s *Service) Evaluator() *Evaluator { return s.eval }
+
 // Addresses is where pages are reached.
 func (s *Service) Addresses() Addresses { return s.addr }
 
