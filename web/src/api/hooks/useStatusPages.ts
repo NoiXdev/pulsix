@@ -222,3 +222,34 @@ export function useStatusAppearanceWrites(org: string, id: string) {
     }),
   };
 }
+
+/** useStatusDomain reads a page's custom domain and the host its DNS
+ * record points at (plan 5C-2 R14). */
+export function useStatusDomain(org: string, id: string) {
+  return useQuery({
+    queryKey: ['status-pages', org, 'domain', id],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/status-pages/{id}/domain', { params: { path: { org, id } } })),
+    enabled: !!org && !!id,
+  });
+}
+
+/** useStatusDomainWrites sets, removes and verifies a page's custom
+ * domain (plan 5C-2 R14). */
+export function useStatusDomainWrites(org: string, id: string) {
+  const invalidate = useInvalidate(org);
+  const path = { org, id };
+  return {
+    set: useMutation({
+      mutationFn: (domain: string) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}/domain', { params: { path }, body: { domain } })),
+      onSuccess: invalidate,
+    }),
+    remove: useMutation({
+      mutationFn: () => unwrap(api.DELETE('/api/v1/orgs/{org}/status-pages/{id}/domain', { params: { path } })),
+      onSuccess: invalidate,
+    }),
+    verify: useMutation({
+      mutationFn: () => unwrap(api.POST('/api/v1/orgs/{org}/status-pages/{id}/domain/verify', { params: { path } })),
+      onSuccess: invalidate,
+    }),
+  };
+}

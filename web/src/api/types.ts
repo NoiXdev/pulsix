@@ -348,6 +348,8 @@ export type StatusPageInput = Omit<components['schemas']['StatusPageBody'], '$sc
 /** A page's appearance and its label overrides (plan 5C-1). */
 export type StatusAppearanceInput = Omit<components['schemas']['StatusAppearanceBody'], '$schema'>;
 export type StatusLabels = components['schemas']['StatusLabelsDTO'];
+/** A page's custom domain claim (plan 5C-2). */
+export type StatusDomain = components['schemas']['StatusDomainDTO'];
 
 /** Incidents on status pages (plan 5B): an incident with its pages,
  * components and updates, and the bodies that write them. */

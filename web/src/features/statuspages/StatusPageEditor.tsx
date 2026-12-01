@@ -21,6 +21,7 @@ import { useT } from '../../i18n/useT.ts';
 import { ComponentsCard } from './ComponentsCard.tsx';
 import { SectionsCard } from './SectionsCard.tsx';
 import { AppearanceCard } from './AppearanceCard.tsx';
+import { DomainCard } from './DomainCard.tsx';
 
 /**
  * StatusPageEditor is one status page (plan 5A-1): its settings with the
@@ -79,6 +80,9 @@ export function StatusPageEditor() {
           defaults={page.data.label_defaults}
           canWrite={canWrite}
         />
+      </Section>
+      <Section id="domain" title={s.domain.title}>
+        <DomainCard org={org} pageId={p.id} canWrite={canWrite} />
       </Section>
       <Section id="components" title={s.componentsList.title}>
         <ComponentsCard org={org} pageId={p.id} canWrite={canWrite} />
