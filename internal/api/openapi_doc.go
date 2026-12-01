@@ -15,6 +15,7 @@ import (
 	"github.com/noixdev/pulsix/internal/auth"
 	"github.com/noixdev/pulsix/internal/devicenotify"
 	"github.com/noixdev/pulsix/internal/hosts"
+	"github.com/noixdev/pulsix/internal/incidents"
 	"github.com/noixdev/pulsix/internal/mail"
 	"github.com/noixdev/pulsix/internal/notifyprefs"
 	"github.com/noixdev/pulsix/internal/personalnotify"
@@ -73,6 +74,7 @@ func stubDeps() Deps {
 		RunRequests:    &runrequests.Service{},
 		Rollout:        &rollout.Service{},
 		StatusPages:    &statuspages.Service{},
+		Incidents:      &incidents.Service{},
 		DeviceNotify:   &devicenotify.Service{},
 		NotifyPrefs:    &notifyprefs.Service{},
 		Inbox:          &personalnotify.Inbox{},

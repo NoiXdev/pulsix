@@ -26,6 +26,10 @@ type PublicPage struct {
 	// Maintenance is the announced maintenance, active or ahead, in
 	// order (plan 5A-3 R9).
 	Maintenance []PublicMaintenance
+	// Incidents are the open incidents, newest first; PastIncidents those
+	// resolved within 14 days, last resolved first (plan 5B
+	// R9, R12).
+	Incidents, PastIncidents []PublicIncident
 }
 
 // PublicMaintenance is one announced stretch of public maintenance: the
@@ -61,6 +65,9 @@ type PublicComponent struct {
 	// when nothing was observed.
 	Uptime      float64
 	UptimeKnown bool
+	// Incident is set while an open incident on the page affects the
+	// component (plan 5B R10).
+	Incident bool
 }
 
 // PublicPage reads the published page with slug as a visitor sees it at
@@ -99,24 +106,36 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 		return PublicPage{}, fmt.Errorf("read component history: %w", err)
 	}
 	out := PublicPage{Name: p.Name, Description: p.Description, Language: p.Language}
-	bySection := map[uuid.UUID][]PublicComponent{}
+	rows := make([]PublicComponent, len(cs))
+	byID := make(map[uuid.UUID]*PublicComponent, len(cs))
 	var all []State
-	var unsectioned []PublicComponent
-	for _, c := range cs {
+	for i, c := range cs {
 		st := states[c.ID]
 		all = append(all, st)
 		pct, known := uptime(days[c.ID])
-		pc := PublicComponent{
+		rows[i] = PublicComponent{
 			Name: c.DisplayName, Description: c.Description, State: st,
 			Days: buildDays(days[c.ID], now, loc, c.CreatedAt), Uptime: pct, UptimeKnown: known,
 		}
-		if c.SectionID == nil {
-			unsectioned = append(unsectioned, pc)
-			continue
-		}
-		bySection[*c.SectionID] = append(bySection[*c.SectionID], pc)
+		byID[c.ID] = &rows[i]
 	}
 	out.Overall = Overall(all)
+	if s.incidents != nil {
+		list, err := s.incidents.PageIncidents(ctx, p.OrgID, p.ID, historyStart(now, loc))
+		if err != nil {
+			return PublicPage{}, fmt.Errorf("read incidents: %w", err)
+		}
+		applyIncidents(&out, list, cs, byID, now, loc)
+	}
+	bySection := map[uuid.UUID][]PublicComponent{}
+	var unsectioned []PublicComponent
+	for i, c := range cs {
+		if c.SectionID == nil {
+			unsectioned = append(unsectioned, rows[i])
+			continue
+		}
+		bySection[*c.SectionID] = append(bySection[*c.SectionID], rows[i])
+	}
 	if s.announce != nil {
 		list, err := s.announce.Announcements(ctx, p.OrgID, p.ID)
 		if err != nil {

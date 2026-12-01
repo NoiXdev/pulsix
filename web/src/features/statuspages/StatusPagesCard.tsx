@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Plus } from 'lucide-react';
+import { Megaphone, Plus } from 'lucide-react';
 import { Button } from '../../ui/button.tsx';
 import { Dialog } from '../../ui/dialog.tsx';
 import { Field } from '../../ui/field.tsx';
@@ -12,6 +12,7 @@ import { useAddStatusComponent, useRemoveStatusComponent, useStatusPages, useSta
 import type { StatusComponentInput } from '../../api/types.ts';
 import { useT } from '../../i18n/useT.ts';
 import { useTargetLabel } from './targetLabel.ts';
+import { NewIncidentFrom } from './incidents/NewIncidentFrom.tsx';
 
 export type StatusCardTarget = { kind: 'host'; hostId: string; client?: boolean } | { kind: 'group'; groupId: string };
 
@@ -19,8 +20,9 @@ export type StatusCardTarget = { kind: 'host'; hostId: string; client?: boolean 
  * StatusPagesCard is the "Status pages" card of a host and of a monitoring
  * group (backlog 5.4): the components that point here, with their page,
  * section and display name. With statuspages.write it shows this on a page
- * ("Show on status page…") and removes a component. A client device is
- * listed but cannot be added: only servers count.
+ * ("Show on status page…") and removes a component, and opens an incident
+ * with the components that show this prefilled ("Create incident", plan 5B
+ * R8). A client device is listed but cannot be added: only servers count.
  */
 export function StatusPagesCard({ org, target, canWrite }: { org: string; target: StatusCardTarget; canWrite: boolean }) {
   const t = useT();
@@ -31,6 +33,7 @@ export function StatusPagesCard({ org, target, canWrite }: { org: string; target
   const placements = useStatusPlacements(org, target.kind === 'host' ? { hostId: target.hostId } : { groupId: target.groupId });
   const remove = useRemoveStatusComponent(org);
   const [adding, setAdding] = useState(false);
+  const [incident, setIncident] = useState(false);
   const list = placements.data?.components ?? [];
   const client = target.kind === 'host' && target.client;
 
@@ -54,9 +57,14 @@ export function StatusPagesCard({ org, target, canWrite }: { org: string; target
           <p className="mt-1 text-xs text-muted-foreground">{m.help}</p>
         </div>
         {canWrite && !client && (
-          <Button type="button" onClick={() => setAdding(true)}>
-            <Plus size={13} /> {m.show}
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" onClick={() => setIncident(true)}>
+              <Megaphone size={13} /> {t.incidents.create.button}
+            </Button>
+            <Button type="button" onClick={() => setAdding(true)}>
+              <Plus size={13} /> {m.show}
+            </Button>
+          </div>
         )}
       </div>
       {client && <p className="text-xs text-muted-foreground">{m.clientNote}</p>}
@@ -88,6 +96,13 @@ export function StatusPagesCard({ org, target, canWrite }: { org: string; target
         </ul>
       )}
       {adding && <AddToPageDialog org={org} target={target} onClose={() => setAdding(false)} />}
+      {incident && (
+        <NewIncidentFrom
+          org={org}
+          subject={target.kind === 'host' ? { hostId: target.hostId } : { groupId: target.groupId }}
+          onClose={() => setIncident(false)}
+        />
+      )}
     </section>
   );
 }

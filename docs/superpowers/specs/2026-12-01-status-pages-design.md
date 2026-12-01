@@ -262,3 +262,78 @@ whether the public renderer is a new package `internal/statusweb` (suggested, li
   JSON feed (5C).
 - Assistant tools.
 - A per-component "hide history" switch.
+
+## 5B: incidents (row 5.6) — design
+
+Owner: "dann mal weiter" on 2026-12-01 after 5A shipped, under the standing "bau
+einfach mal". Every choice below is the controller's call; the architecture spec §12
+gives the frame (an org-level object published to one or more pages, statuses
+investigating / identified / monitoring / resolved, timestamped Markdown updates,
+optional link to the originating alert, three entry points).
+
+### Model (calls)
+
+- `incidents`: org, id, public title, current status (`investigating`, `identified`,
+  `monitoring`, `resolved`), impact (`degraded`, `outage`; set by the author, not
+  measured), optional `alert_id` (the alert it was created from; `ON DELETE SET NULL`),
+  created/updated/resolved at, created by. RLS pair, audit, backup fixtures.
+- `incident_updates`: incident, id, status at the time of the update, Markdown body
+  (1–5 000 characters), created at, created by. The first update is written with the
+  incident. An update can be edited (typo fixes) and deleted except the first one;
+  edits are audited and keep the original time.
+- `incident_pages`: incident ↔ page (same org; cascade both ways).
+- `incident_components`: incident ↔ component (cascade both ways; a component must be
+  on one of the incident's pages — enforced in the service).
+- Resolving sets `resolved_at`; reopening (any update with a non-resolved status) clears
+  it. A resolved incident is kept; nothing prunes incidents.
+
+### On the public page (calls)
+
+- **Open incidents** (not resolved, linked to this page) sit between the banner and the
+  components: title, status, impact colour, affected component names, and every update
+  newest first with its status and time in the page's time zone.
+- **Banner:** an open incident with impact `outage` makes the banner at least "Outage",
+  `degraded` at least "Degraded performance", even when the measurements say ok. The
+  measured component states are not changed (call: measured truth and the author's
+  statement are shown side by side; a component affected by an open incident gets an
+  "Incident" marker next to its badge).
+- **Past incidents:** resolved incidents of the last 14 days, collapsed to title,
+  impact, resolved time and the updates (no JS: a `<details>` element).
+- **Ruling R29 (controller, 5B fix round 2):** the public page shows the newest 10
+  updates of each incident, open or past, followed by a line "n earlier updates"
+  (EN/DE); only those 10 bodies are read. The admin page keeps showing every update.
+  Why: an incident can have 50 updates of 5 000 characters each, and a page lists up
+  to 30 incidents.
+- **Bars:** a day's tooltip also names the incidents that were open that day on that
+  component. The bar colour stays measured (call).
+- Markdown: a safe subset rendered server-side — paragraphs, line breaks, `**bold**`,
+  `*italic*`, `` `code` ``, `- ` lists, and links whose target is `https:`, `http:` or
+  `mailto:` (`rel="nofollow noopener noreferrer"`). Everything else, raw HTML included,
+  is shown as escaped text. No new dependency is needed for this subset; a fuzz test pins
+  that the output never contains a tag or attribute outside the allow-list. The page
+  CSP stays script-free.
+- The anti-goals hold: an incident never shows its alert, the alert's host or anything
+  internal — only what the author wrote and the components' display names.
+
+### Admin (calls)
+
+- **Incidents** tab in the Status pages area: list (open first, then resolved, newest
+  first; filters by page and status), **New incident**, and an incident page with its
+  updates, **Post update** (status + Markdown, with a rendered preview from the API so
+  the preview matches the public page exactly), edit/delete of updates, and the pages
+  and affected components.
+- **Entry points:** (1) New incident in the Status pages area; (2) **Create incident**
+  on an alert's page — pages and components prefilled with every component that targets
+  the alert's host, a group containing it, or a check on it (the author can change
+  them), title prefilled empty (call: an alert's text is internal); (3) **Create
+  incident** on the host page and in the monitoring group's status pages card, prefilled
+  the same way.
+- Permissions: `statuspages.read` to see incidents, `statuspages.write` to create,
+  update and delete. The alert link is shown only to members who can read alerts.
+- EN and DE throughout; every change audited.
+
+### Left out of 5B
+
+Notifying anyone (subscriptions are 5C), incident templates, scheduled/automatic
+incidents from alerts, assistant tools, a separate public page per incident, an RSS or
+JSON feed.

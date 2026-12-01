@@ -1,13 +1,13 @@
 {{define "body"}}<h1>{{.Page.Name}}</h1>
 {{with .Page.Description}}<p class="muted">{{.}}</p>{{end}}
 <div class="banner s-{{.Page.Overall}}" role="status">{{.Banner}}</div>
-{{range .Sections}}{{with .Title}}<h2>{{.}}</h2>{{end}}
+{{template "incidents" .}}{{range .Sections}}{{with .Title}}<h2>{{.}}</h2>{{end}}
 <div class="card">
 {{range .Components}}<section class="comp">
-<div class="head"><span class="name">{{.Name}}</span><span class="badge s-{{.State}}">{{.StateLabel}}</span></div>
+<div class="head"><span class="name">{{.Name}}</span><span class="badges">{{if .Incident}}<span class="marker">{{$.T.IncidentMarker}}</span>{{end}}<span class="badge s-{{.State}}">{{.StateLabel}}</span></span></div>
 {{with .Description}}<p class="desc">{{.}}</p>{{end}}
 <div class="bars" role="img" aria-label="{{.HistoryLabel}}">{{range .Bars}}<span class="d-{{.Colour}}" title="{{.Title}}"></span>{{end}}</div>
 <div class="legend"><span>{{$.T.DaysAgo}}</span><span>{{.UptimeText}}</span><span>{{$.T.Today}}</span></div>
 </section>
 {{end}}</div>
-{{end}}{{template "maintenance" .}}{{end}}
+{{end}}{{template "maintenance" .}}{{template "past-incidents" .}}{{end}}

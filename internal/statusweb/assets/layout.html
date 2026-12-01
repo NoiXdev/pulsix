@@ -34,6 +34,21 @@ p{margin:0 0 12px}
 .badge.s-scheduled{color:var(--muted)}
 .when{font-size:14px;color:var(--muted);margin:2px 0 0}
 .maint .text{font-size:14px;margin:8px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.badges{display:inline-flex;align-items:baseline;gap:8px}
+.marker{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--text)}
+.incident{padding:16px 20px;margin-bottom:12px;border-left:4px solid var(--c)}
+.i-outage{--c:var(--red)}.i-degraded{--c:var(--amber)}
+.badge.i-degraded{color:var(--amber-text)}
+.updates{list-style:none;margin:8px 0 0;padding:0}
+.updates li{border-top:1px solid var(--line);padding:10px 0 2px}
+.updates li:first-child{border-top:0}
+.ustatus{font-weight:600;color:var(--text)}
+.md{font-size:15px;overflow-wrap:anywhere}
+.md p,.md ul{margin:6px 0 0}
+.md code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);padding:1px 4px;border-radius:4px}
+.md a{color:var(--blue)}
+details.past summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+details.past .when{font-size:14px;color:var(--muted)}
 .legend{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
 footer{margin-top:40px;text-align:center;font-size:13px;color:var(--muted)}
 @media (max-width:480px){.bars{gap:1px;height:30px}h1{font-size:24px}}

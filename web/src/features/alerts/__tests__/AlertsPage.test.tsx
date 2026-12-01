@@ -155,7 +155,7 @@ describe('AlertsPage', () => {
     expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Show timeline']);
   });
 
-  it('offers an operator Acknowledge, Snooze and the timeline, in that order, on an open alert', async () => {
+  it('offers an operator Acknowledge, Snooze, the timeline and Create incident, in that order, on an open alert', async () => {
     const user = userEvent.setup();
     mockApi({ ...base('operator'), 'GET /api/v1/orgs/acme/alerts': { alerts: [alert()] } });
     renderPage();
@@ -165,7 +165,7 @@ describe('AlertsPage', () => {
     expect(screen.queryByRole('button', { name: /^acknowledge$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^snooze$/i })).not.toBeInTheDocument();
     await openMenu(user);
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Acknowledge', 'Snooze', 'Show timeline']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Acknowledge', 'Snooze', 'Show timeline', 'Create incident…']);
   });
 
   it('offers Unsnooze instead of Snooze while a snooze mutes the alert', async () => {
@@ -187,7 +187,7 @@ describe('AlertsPage', () => {
     await waitFor(() => expect(called).toBe(true));
   });
 
-  it('offers a closed alert no acknowledge or snooze, only the timeline', async () => {
+  it('offers a closed alert no acknowledge or snooze, only the timeline and Create incident', async () => {
     const user = userEvent.setup();
     mockApi({
       ...base('operator'),
@@ -196,7 +196,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await openMenu(user);
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Show timeline']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Show timeline', 'Create incident…']);
   });
 
   it('opens the same entries on a right-click', async () => {
@@ -206,7 +206,7 @@ describe('AlertsPage', () => {
     await screen.findByText('disk · /var · use_pct');
     fireEvent.contextMenu(screen.getByTestId('alert-ack'), { clientX: 200, clientY: 300 });
     const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Acknowledge', 'Snooze', 'Show timeline']);
+    expect(items.map((i) => i.textContent)).toEqual(['Acknowledge', 'Snooze', 'Show timeline', 'Create incident…']);
   });
 
   it('applies the state filter to the alerts request', async () => {

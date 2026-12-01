@@ -27,10 +27,12 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/publicweb"
+	"github.com/noixdev/pulsix/internal/safemd"
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
 
@@ -64,7 +66,7 @@ type Deps struct {
 //go:embed assets
 var assets embed.FS
 
-var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html"))
+var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html", "assets/incidents.html"))
 
 func pageSet(body string) *template.Template {
 	return template.Must(template.Must(layout.Clone()).ParseFS(assets, "assets/"+body))
@@ -90,6 +92,8 @@ type Handler struct {
 	log     *slog.Logger
 	handler http.Handler
 	exclude map[string]bool
+	// renders counts pages rendered into the cache (a test observes it).
+	renders atomic.Int64
 }
 
 // New builds the handler.
@@ -209,7 +213,7 @@ func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string) {
-	p, age, ok := h.cache.get(slug)
+	entry, age, ok := h.cache.get(slug)
 	if ok {
 		// Browsers and proxies keep it only for the rest of its time
 		// here, so nobody sees a page more than CacheTTL after it was
@@ -217,8 +221,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 		left := int((CacheTTL - age) / time.Second)
 		w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(left))
 	} else {
-		var err error
-		p, err = h.deps.Pages.PublicPage(r.Context(), slug)
+		p, err := h.deps.Pages.PublicPage(r.Context(), slug)
 		if err != nil {
 			if !errors.Is(err, statuspages.ErrNotFound) {
 				// Logged without the slug's page or organization; the
@@ -229,27 +232,54 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 			h.notFound(w, r)
 			return
 		}
-		h.cache.put(slug, p)
+		entry = h.cache.put(slug, p)
 	}
-	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), p.Language, "en", "de")]
+	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), entry.page.Language, "en", "de")]
 	if t.Lang == "" {
 		t = catalogue["en"]
 	}
-	h.render(w, r, http.StatusOK, statusPage, pageView(t, p))
+	body, err := h.cache.rendered(entry, t.Lang, func() (string, error) {
+		h.renders.Add(1)
+		return execute(statusPage, pageView(t, entry.page))
+	})
+	if err != nil {
+		h.failed(w, r, err)
+		return
+	}
+	write(w, http.StatusOK, body)
 }
 
 func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, tpl *template.Template, v view) {
-	var b strings.Builder
-	if err := tpl.ExecuteTemplate(&b, "layout", v); err != nil {
-		h.log.ErrorContext(r.Context(), "render status page", "err", err)
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	body, err := execute(tpl, v)
+	if err != nil {
+		h.failed(w, r, err)
 		return
 	}
+	write(w, status, body)
+}
+
+// execute renders a page.
+func execute(tpl *template.Template, v view) (string, error) {
+	var b strings.Builder
+	if err := tpl.ExecuteTemplate(&b, "layout", v); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+// failed answers a page that did not render.
+func (h *Handler) failed(w http.ResponseWriter, r *http.Request, err error) {
+	h.log.ErrorContext(r.Context(), "render status page", "err", err)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// write sends a rendered page.
+func write(w http.ResponseWriter, status int, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Vary", "Accept-Language")
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, b.String())
+	_, _ = io.WriteString(w, body)
 }
 
 // view is what the templates read.
@@ -262,6 +292,30 @@ type view struct {
 	Banner      string
 	Sections    []sectionView
 	Maintenance []maintenanceView
+	// Incidents and PastIncidents (plan 5B R12).
+	Incidents, PastIncidents []incidentView
+}
+
+// incidentView is one incident (plan 5B R12).
+type incidentView struct {
+	Title       string
+	Impact      statuspages.IncidentImpact
+	ImpactLabel string
+	StatusLabel string
+	Affected    string
+	Resolved    string
+	Updates     []updateView
+	// Earlier says how many older updates the page leaves out (ruling
+	// R29), or is empty.
+	Earlier string
+}
+
+// updateView is one update; Body is safemd's output, the one place the
+// page writes HTML it did not escape itself (plan 5B R14).
+type updateView struct {
+	StatusLabel string
+	When        string
+	Body        template.HTML
 }
 
 // maintenanceView is one announced stretch (plan 5A-3 R10).
@@ -284,6 +338,8 @@ type componentView struct {
 	HistoryLabel      string
 	UptimeText        string
 	Bars              []barView
+	// Incident marks a component an open incident affects (plan 5B R10).
+	Incident bool
 }
 
 type barView struct {
@@ -306,7 +362,7 @@ func pageView(t texts, p statuspages.PublicPage) view {
 			}
 			cv := componentView{
 				Name: c.Name, Description: c.Description, State: c.State, StateLabel: t.State[c.State],
-				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken),
+				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken), Incident: c.Incident,
 			}
 			for _, d := range c.Days {
 				cv.Bars = append(cv.Bars, barView{Colour: d.Colour, Title: t.tooltip(d)})
@@ -322,5 +378,35 @@ func pageView(t texts, p statuspages.PublicPage) view {
 		}
 		v.Maintenance = append(v.Maintenance, maintenanceView{Title: m.Title, Text: m.Text, Active: m.Active, Badge: badge, Span: t.span(m.Start, m.End)})
 	}
+	for _, inc := range p.Incidents {
+		v.Incidents = append(v.Incidents, t.incident(inc))
+	}
+	for _, inc := range p.PastIncidents {
+		v.PastIncidents = append(v.PastIncidents, t.incident(inc))
+	}
 	return v
+}
+
+// incident lays one incident out in language t.
+func (t texts) incident(inc statuspages.PublicIncident) incidentView {
+	iv := incidentView{
+		Title: inc.Title, Impact: inc.Impact, ImpactLabel: t.Impact[inc.Impact], StatusLabel: t.IncidentStatus[inc.Status],
+	}
+	if len(inc.Components) > 0 {
+		iv.Affected = fmt.Sprintf(t.Affected, strings.Join(inc.Components, ", "))
+	}
+	if !inc.ResolvedAt.IsZero() {
+		iv.Resolved = fmt.Sprintf(t.ResolvedAt, t.moment(inc.ResolvedAt))
+	}
+	switch n := inc.EarlierUpdates; {
+	case n == 1:
+		iv.Earlier = t.EarlierOne
+	case n > 1:
+		iv.Earlier = fmt.Sprintf(t.EarlierMany, n)
+	}
+	for _, u := range inc.Updates {
+		//nolint:gosec // safemd.Render escapes everything outside its fuzzed allow-list (plan 5B R14).
+		iv.Updates = append(iv.Updates, updateView{StatusLabel: t.IncidentStatus[u.Status], When: t.moment(u.At), Body: template.HTML(safemd.Render(u.Body))})
+	}
+	return iv
 }

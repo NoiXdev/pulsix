@@ -6,10 +6,11 @@ import type { RowAction } from '../../ui/data-list/index.ts';
 import { AcknowledgeDialog } from './AcknowledgeDialog.tsx';
 import { AlertTimelinePanel } from './AlertTimelinePanel.tsx';
 import { SnoozeDialog } from './SnoozeDialog.tsx';
+import { NewIncidentFrom } from '../statuspages/incidents/NewIncidentFrom.tsx';
 import { alertRowActions, useAlertCommands, type AlertPermissions, type AlertRowHandlers } from './alertActions.ts';
 import { subjectName, type AlertRowAlert } from './alertRow.ts';
 
-type OpenDialog = { kind: 'acknowledge' | 'snooze' | 'timeline'; alert: AlertRowAlert };
+type OpenDialog = { kind: 'acknowledge' | 'snooze' | 'timeline' | 'incident'; alert: AlertRowAlert };
 
 /**
  * useAlertListActions is the alerts list's row menu for every row at once:
@@ -33,6 +34,7 @@ export function useAlertListActions(
     snooze: (alert) => setDialog({ kind: 'snooze', alert }),
     unsnooze: (alert) => void commands.unsnooze(alert),
     showTimeline: (alert) => setDialog({ kind: 'timeline', alert }),
+    createIncident: (alert) => setDialog({ kind: 'incident', alert }),
   };
 
   return {
@@ -42,6 +44,7 @@ export function useAlertListActions(
       <>
         {dialog.kind === 'acknowledge' && <AcknowledgeDialog org={org} alertId={dialog.alert.id} onClose={close} />}
         {dialog.kind === 'snooze' && <SnoozeDialog org={org} alertId={dialog.alert.id} onClose={close} />}
+        {dialog.kind === 'incident' && <NewIncidentFrom org={org} subject={{ alertId: dialog.alert.id }} onClose={close} />}
         {dialog.kind === 'timeline' && (
           <Dialog open onClose={close} title={t.alerts.timelineFor(subjectName(dialog.alert, t))}>
             <div className="flex flex-col gap-3">

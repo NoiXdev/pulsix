@@ -55,6 +55,7 @@ import { settingsRouteTree } from './routes/settingsRoutes.tsx';
 import { MaintenancePage } from './features/maintenance/MaintenancePage.tsx';
 import { StatusPagesPage } from './features/statuspages/StatusPagesPage.tsx';
 import { StatusPageEditor } from './features/statuspages/StatusPageEditor.tsx';
+import { IncidentPage } from './features/statuspages/incidents/IncidentPage.tsx';
 import { DeveloperPage } from './features/developer/DeveloperPage.tsx';
 import { validateDeveloperSearch } from './features/developer/developerTabs.ts';
 import { validateCredentialsSearch } from './features/credentials/credentialsSearch.ts';
@@ -370,6 +371,7 @@ const maintenanceRoute = createRoute({
 // Status pages (plan 5A-1): the list and one page's editor.
 const statusPagesRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages', component: StatusPagesPage });
 const statusPageRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/$id', component: StatusPageEditor });
+const incidentRoute = createRoute({ getParentRoute: () => orgRoute, path: '/status-pages/incidents/$id', component: IncidentPage });
 // The Developer area (backlog 2.153): the API explorer and the assistant tool
 // catalogue, one page with its tab in ?tab=. Every member opens it.
 const developerRoute = createRoute({
@@ -478,6 +480,7 @@ const routeTree = rootRoute.addChildren([
     maintenanceRoute,
     statusPagesRoute,
     statusPageRoute,
+    incidentRoute,
     developerRoute,
     clustersRoute,
     clusterDetailRoute,

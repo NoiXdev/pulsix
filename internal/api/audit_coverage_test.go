@@ -7,6 +7,9 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
+
+	"github.com/noixdev/pulsix/internal/incidents"
+	"github.com/noixdev/pulsix/internal/statuspages"
 )
 
 // auditAllowlist is every mutating (POST/PUT/PATCH/DELETE) operation,
@@ -137,6 +140,7 @@ var auditAllowlist = map[string]string{
 	// because the shape is a request body — and persists nothing.
 	"POST /api/v1/orgs/{org}/playbooks/outline": "a read (parses a playbook text into its structure) that uses POST only because the text is a request body; persists nothing, and the editor calls it on a debounce while typing",
 	"POST /api/v1/orgs/{org}/schedules/preview": "read-only computation of the next occurrences; mutates nothing",
+	"POST /api/v1/orgs/{org}/incidents/preview": "a read (renders an incident update's Markdown as the status page would, plan 5B R15) that uses POST only because the text is a request body; persists nothing",
 
 	// v0.3b-2 Task 10: the rule editor's validate-only route — the same
 	// shape as /monitoring-groups/preview and /schedules/preview above: a
@@ -180,7 +184,9 @@ var auditAllowlist = map[string]string{
 func registeredMutatingOps(t *testing.T) map[string]*huma.Operation {
 	t.Helper()
 	hapi := humachi.New(chi.NewRouter(), huma.DefaultConfig("Pulsix API (coverage test)", "0.0.0"))
-	registerRoutes(hapi, Deps{})
+	// The services whose routes register only when they are wired get a
+	// zero value, so their routes are covered too.
+	registerRoutes(hapi, Deps{StatusPages: &statuspages.Service{}, Incidents: &incidents.Service{}})
 
 	mutatingMethods := map[string]func(*huma.PathItem) *huma.Operation{
 		http.MethodPost:   func(p *huma.PathItem) *huma.Operation { return p.Post },

@@ -38,6 +38,7 @@ import { deSession } from './session.ts';
 import { deSetup } from './setup.ts';
 import { deShell } from './shell.ts';
 import { deStatusPages } from './statusPages.ts';
+import { deIncidents } from './incidents.ts';
 import { deTemplates } from './templates.ts';
 import { deTokens } from './tokens.ts';
 import { dePersonalTokens } from './personalTokens.ts';
@@ -113,6 +114,7 @@ export const de: Messages = {
   setup: deSetup,
   shell: deShell,
   statusPages: deStatusPages,
+  incidents: deIncidents,
   templates: deTemplates,
   personalTokens: dePersonalTokens,
   tokens: deTokens,

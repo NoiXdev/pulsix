@@ -13,6 +13,7 @@ import (
 	"github.com/noixdev/pulsix/internal/app"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/incidents"
 	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/statuspages"
 	"github.com/noixdev/pulsix/internal/statusweb"
@@ -22,6 +23,17 @@ type groupMembers map[uuid.UUID][]uuid.UUID
 
 func (g groupMembers) GroupMembers(_ context.Context, _, id uuid.UUID) ([]uuid.UUID, error) {
 	return g[id], nil
+}
+
+// leakMembership puts host in group.
+type leakMembership struct{ host, group uuid.UUID }
+
+func (m leakMembership) GroupsForHost(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{m.group}, nil
+}
+
+func (m leakMembership) GroupMembers(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+	return []uuid.UUID{m.host}, nil
 }
 
 type noMaintenance struct{}
@@ -34,7 +46,9 @@ func (noMaintenance) HostsUnderMaintenance(context.Context, uuid.UUID, []uuid.UU
 // a page over a server, a monitoring group and a check whose names, tags,
 // address, item, metric, values and ids are all distinctive renders none
 // of them, in either form, in either language, in body or headers; only
-// the names the organization typed for the public appear.
+// the names the organization typed for the public appear. Plan 5B adds an
+// incident started from an alert on that host and check: its alert, rule
+// and ids stay off the page too.
 func TestPublicPageLeaksNothing(t *testing.T) {
 	ctx := context.Background()
 	d := testdb.Open(t)
@@ -51,13 +65,21 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 	exec(`INSERT INTO host_tags (host_id, org_id, key, value, source) VALUES ($1, $2, 'tagkey-zq7leak', 'tagval-zq7leak', 'manual')`, host, org)
 	exec(`INSERT INTO monitoring_groups (id, org_id, name, selector) VALUES ($1, $2, 'grp-zq7leak-name', 'tagkey-zq7leak=tagval-zq7leak')`, group, org)
 	exec(`INSERT INTO check_host_states (org_id, host_id, state, since, evaluated_at) VALUES ($1, $2, 'crit', now(), now())`, org, host)
-	exec(`INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, evaluated_at, last_value, last_label)
-		VALUES ($1, $2, 'chk-zq7leak-key', '/zq7leak/item', 'metric-zq7leak', 'warn', now(), now(), 42.4242, 'label-zq7leak')`, org, host)
+	rule, alert := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	exec(`INSERT INTO check_rules (id, org_id, name, scope, check_key, metric, severity, mode, ast, source)
+		VALUES ($1, $2, 'rule-zq7leak-name', 'org', 'chk-zq7leak-key', 'metric-zq7leak', 'warn', 'form', '{}', 'metric-zq7leak > 1')`, rule, org)
+	exec(`INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, evaluated_at, last_value, last_label, rule_id)
+		VALUES ($1, $2, 'chk-zq7leak-key', '/zq7leak/item', 'metric-zq7leak', 'warn', now(), now(), 42.4242, 'label-zq7leak', $3)`, org, host, rule)
+	// An alert on the same host and check (plan 5B): the incident started
+	// from it must show none of its subject.
+	exec(`INSERT INTO alerts (id, org_id, host_id, scope, check_key, item, metric, opened_at, severity, peak_severity, severity_changed_at, ack_note)
+		VALUES ($1, $2, $3, 'tuple', 'chk-zq7leak-key', '/zq7leak/item', 'metric-zq7leak', now(), 'warn', 'warn', now(), 'acknote-zq7leak')`, alert, org, host)
 
 	store := statuspages.NewSQLStore(d)
 	windows := maintenance.NewService(maintenance.NewSQLStore(d), nil, nil, nil, nil)
+	incs := incidents.NewService(incidents.NewSQLStore(d), leakMembership{host: host, group: group})
 	svc := statuspages.NewService(store, statuspages.NewEvaluator(store, groupMembers{group: {host}}, noMaintenance{}), statuspages.Addresses{},
-		statuspages.WithAnnouncements(app.NewStatusAnnouncements(windows)))
+		statuspages.WithAnnouncements(app.NewStatusAnnouncements(windows)), statuspages.WithIncidents(app.NewStatusIncidents(incs)))
 	scoped := db.WithOrgScope(ctx, org)
 	page, err := svc.CreatePage(scoped, org, statuspages.PageInput{Name: "Public Name", Slug: "leakcheck"})
 	if err != nil {
@@ -96,11 +118,39 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An incident started from the alert, with the components the alert
+	// suggests (its host, check and group), one update and a resolved
+	// earlier one: only the author's words and the display names may show.
+	sug, err := incs.Suggest(scoped, org, nil, nil, &alert)
+	if err != nil || len(sug.ComponentIDs) != 3 {
+		t.Fatalf("suggestion %v %+v", err, sug)
+	}
+	inc, err := incs.Create(scoped, org, nil, incidents.Input{
+		Title: "Public Incident Title", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "Public incident **text**",
+		PageIDs: sug.PageIDs, ComponentIDs: sug.ComponentIDs, AlertID: &alert,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, err := incs.Create(scoped, org, nil, incidents.Input{
+		Title: "Public Past Title", Impact: incidents.ImpactDegraded, Status: incidents.StatusInvestigating, Body: "Earlier", PageIDs: sug.PageIDs, ComponentIDs: sug.ComponentIDs, AlertID: &alert,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if past, _, err = incs.PostUpdate(scoped, org, past.ID, nil, incidents.StatusResolved, "Public past fix"); err != nil {
+		t.Fatal(err)
+	}
+
 	h := statusweb.New(statusweb.Deps{Pages: svc, Domain: "status.example.com"})
 	secrets := []string{
 		"zq7leak", "10.66.77.88", "42.4242", "chk-", "/zq7leak", "metric-", "label-", "tagkey", "tagval", "grp-", "srv-",
 		org.String(), zone.String(), host.String(), group.String(), page.ID.String(), sec.ID.String(),
 		"win-", "note-", win.ID.String(),
+		"rule-", rule.String(), alert.String(), "acknote", inc.ID.String(), past.ID.String(),
+	}
+	for _, u := range append(inc.Updates, past.Updates...) {
+		secrets = append(secrets, u.ID.String())
 	}
 	for _, c := range comps {
 		secrets = append(secrets, c.ID.String())
@@ -115,7 +165,8 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 				t.Fatalf("%s = %d", target, rec.Code)
 			}
 			body := rec.Body.String()
-			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public maintenance text"} {
+			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public maintenance text",
+				"Public Incident Title", "Public incident <strong>text</strong>", "Public Past Title", "Public past fix"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s lacks %q", target, want)
 				}

@@ -345,6 +345,15 @@ export type StatusPlacement = components['schemas']['StatusPlacementDTO'];
 export type StatusState = components['schemas']['StatusComponentStateDTO']['state'];
 export type StatusComponentInput = Omit<components['schemas']['StatusComponentBody'], '$schema'>;
 export type StatusPageInput = Omit<components['schemas']['StatusPageBody'], '$schema'>;
+
+/** Incidents on status pages (plan 5B): an incident with its pages,
+ * components and updates, and the bodies that write them. */
+export type Incident = components['schemas']['IncidentDTO'];
+export type IncidentUpdate = components['schemas']['IncidentUpdateDTO'];
+export type IncidentStatus = Incident['status'];
+export type IncidentImpact = Incident['impact'];
+export type IncidentCreateInput = Omit<components['schemas']['IncidentCreateBody'], '$schema'>;
+export type IncidentSettingsInput = Omit<components['schemas']['IncidentSettingsBody'], '$schema'>;
 /** One assistant tool as the Developer area's catalogue shows it (backlog
  * 2.153), and the catalogue itself (GET /orgs/{org}/assistant/tools). */
 export type AssistantTool = components['schemas']['AssistantToolDTO'];

@@ -73,6 +73,8 @@ type Service struct {
 	rand  io.Reader
 	// announce is optional: without it a public page announces nothing.
 	announce Announcements
+	// incidents is optional: without it a public page shows none.
+	incidents Incidents
 }
 
 // Option customizes a Service.

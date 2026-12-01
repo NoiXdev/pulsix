@@ -2125,6 +2125,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org incidents */
+        get: operations["get-api-v1-orgs-by-org-incidents"];
+        put?: never;
+        /** Post API v1 orgs by org incidents */
+        post: operations["createIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/incidents/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org incidents preview */
+        post: operations["post-api-v1-orgs-by-org-incidents-preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/incidents/suggest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org incidents suggest */
+        get: operations["get-api-v1-orgs-by-org-incidents-suggest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/incidents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org incidents by ID */
+        get: operations["get-api-v1-orgs-by-org-incidents-by-id"];
+        /** Put API v1 orgs by org incidents by ID */
+        put: operations["updateIncident"];
+        post?: never;
+        /** Delete API v1 orgs by org incidents by ID */
+        delete: operations["deleteIncident"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/incidents/{id}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API v1 orgs by org incidents by ID updates */
+        post: operations["postIncidentUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/incidents/{id}/updates/{updateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org incidents by ID updates by update ID */
+        put: operations["editIncidentUpdate"];
+        post?: never;
+        /** Delete API v1 orgs by org incidents by ID updates by update ID */
+        delete: operations["deleteIncidentUpdate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/inventory/groups": {
         parameters: {
             query?: never;
@@ -6505,6 +6611,16 @@ export interface components {
              */
             readonly $schema?: string;
         };
+        "Get-api-v1-orgs-by-org-incidents-suggestResponse": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Get-api-v1-orgs-by-org-incidents-suggestResponse.json
+             */
+            readonly $schema?: string;
+            component_ids: string[] | null;
+            page_ids: string[] | null;
+        };
         Gone: {
             current_origin: string;
             field: components["schemas"]["Field"];
@@ -7322,6 +7438,148 @@ export interface components {
             request_kind?: string;
             severity?: string;
             template?: string;
+        };
+        IncidentComponentDTO: {
+            id: string;
+            /** @description The component's display name */
+            name: string;
+            page_id: string;
+        };
+        IncidentCreateBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentCreateBody.json
+             */
+            readonly $schema?: string;
+            /** @description The alert it is started from; needs the permission to read alerts */
+            alert_id?: string;
+            /** @description The first update, Markdown, 1 to 5000 characters */
+            body: string;
+            /** @description The affected components; each must be on one of the pages */
+            component_ids?: string[] | null;
+            /**
+             * @description What the incident does, as you state it; an open incident raises the page's banner to at least this
+             * @enum {string}
+             */
+            impact: "degraded" | "outage";
+            /** @description The status pages it is published on (at least one) */
+            page_ids: string[] | null;
+            /** @enum {string} */
+            status: "investigating" | "identified" | "monitoring" | "resolved";
+            /** @description 1 to 100 characters, shown on the status pages */
+            title: string;
+        };
+        IncidentDTO: {
+            /** @description The alert it was started from; only for members who can read alerts */
+            alert_id?: string;
+            components: components["schemas"]["IncidentComponentDTO"][] | null;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @enum {string} */
+            impact: "degraded" | "outage";
+            /** @description The status pages it is published on; empty when its pages were deleted */
+            pages: components["schemas"]["IncidentPageDTO"][] | null;
+            /** Format: date-time */
+            resolved_at?: string;
+            /** @enum {string} */
+            status: "investigating" | "identified" | "monitoring" | "resolved";
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Newest first; on the incident's own read only */
+            updates?: components["schemas"]["IncidentUpdateDTO"][] | null;
+        };
+        IncidentEditBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentEditBody.json
+             */
+            readonly $schema?: string;
+            /** @description Markdown, 1 to 5000 characters; the update keeps its time and status */
+            body: string;
+        };
+        IncidentListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentListOutputBody.json
+             */
+            readonly $schema?: string;
+            incidents: components["schemas"]["IncidentDTO"][] | null;
+        };
+        IncidentOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentOutputBody.json
+             */
+            readonly $schema?: string;
+            incident: components["schemas"]["IncidentDTO"];
+        };
+        IncidentPageDTO: {
+            id: string;
+            name: string;
+        };
+        IncidentPreviewBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentPreviewBody.json
+             */
+            readonly $schema?: string;
+            body: string;
+        };
+        IncidentSettingsBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentSettingsBody.json
+             */
+            readonly $schema?: string;
+            /** @description The affected components; each must be on one of the pages */
+            component_ids?: string[] | null;
+            /**
+             * @description What the incident does, as you state it; an open incident raises the page's banner to at least this
+             * @enum {string}
+             */
+            impact: "degraded" | "outage";
+            /** @description The status pages it is published on (at least one) */
+            page_ids: string[] | null;
+            /** @description 1 to 100 characters, shown on the status pages */
+            title: string;
+        };
+        IncidentUpdateBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/IncidentUpdateBody.json
+             */
+            readonly $schema?: string;
+            /** @description Markdown, 1 to 5000 characters */
+            body: string;
+            /**
+             * @description The incident takes this status
+             * @enum {string}
+             */
+            status: "investigating" | "identified" | "monitoring" | "resolved";
+        };
+        IncidentUpdateDTO: {
+            /** @description Markdown, as written */
+            body: string;
+            /** @description The body as the status page renders it */
+            body_html: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            edited_at?: string;
+            /** @description The update the incident was opened with; it cannot be deleted */
+            first: boolean;
+            id: string;
+            /** @enum {string} */
+            status: "investigating" | "identified" | "monitoring" | "resolved";
         };
         InventoryMemberDTO: {
             /** @description Keys of vars an assistant wrote: a run receives them as plain text (never templated) until a person changes the value or accepts it (POST …/accept) */
@@ -9494,6 +9752,16 @@ export interface components {
             /** @description Editor playbooks: the replacement YAML document */
             inline: string;
             name?: string;
+        };
+        "Post-api-v1-orgs-by-org-incidents-previewResponse": {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/Post-api-v1-orgs-by-org-incidents-previewResponse.json
+             */
+            readonly $schema?: string;
+            /** @description The Markdown as the status page renders it */
+            html: string;
         };
         PreferencesBody: {
             /**
@@ -17578,6 +17846,354 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostVirtOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-incidents": {
+        parameters: {
+            query?: {
+                /** @description Only incidents published on this status page */
+                page_id?: string;
+                /** @description open is every status but resolved */
+                status?: "open" | "investigating" | "identified" | "monitoring" | "resolved";
+            };
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentCreateBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-v1-orgs-by-org-incidents-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentPreviewBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Post-api-v1-orgs-by-org-incidents-previewResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-incidents-suggest": {
+        parameters: {
+            query?: {
+                host_id?: string;
+                /** @description A monitoring group */
+                group_id?: string;
+                alert_id?: string;
+            };
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Get-api-v1-orgs-by-org-incidents-suggestResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-incidents-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    postIncidentUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    editIncidentUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                updateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentEditBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteIncidentUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                updateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncidentOutputBody"];
                 };
             };
             /** @description Error */

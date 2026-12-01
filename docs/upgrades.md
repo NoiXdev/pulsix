@@ -1829,6 +1829,22 @@ within 14 days. **Skew:** an older manager neither writes nor reads the new colu
 updates leave them as they are, its creates are internal, and its status pages show no
 maintenance list. A downgrade in place leaves the columns and the table unused.
 
+Status pages, plan 5B (backlog 5.6: incidents) add migration 00163 and no proto change. It adds
+four tables, each with the RLS pair and a backup fixture row: `incidents` (public title, status,
+impact, an optional `alert_id` whose alert's deletion clears it, created/updated/resolved times),
+`incident_updates` (timestamped Markdown bodies), and the link tables `incident_pages` and
+`incident_components` (composite foreign keys to the incident and to the status page or
+component, cascading both ways). Nothing existing changes and nothing is backfilled. **API:** new
+routes under `/api/v1/orgs/{org}/incidents` (list, create, read, change, delete; updates; a
+Markdown preview; component suggestions for a host, monitoring group or alert), all behind the
+existing `statuspages.read`/`statuspages.write`; linking or suggesting from an alert also needs
+`checks.read`. Published status pages show open incidents, raise their banner to at least an open
+incident's impact, mark affected components, list incidents resolved within 14 days and name a
+day's incidents in its bar tooltip. **Skew:** an older manager neither reads nor writes the new
+tables: its status pages show no incidents (pages are cached for 30 s, so during a rolling
+upgrade a visitor may see a page with and then without them). A downgrade in place leaves the
+tables unused.
+
 Assistant tools for monitoring-group entries and waiting devices (backlog 2.152) add no
 migration and no proto change: areas are stored as names, and neither token table checks
 them. Two new assistant token areas: `monitoring.write` (monitoring.read plus checks.write,
