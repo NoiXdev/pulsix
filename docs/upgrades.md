@@ -1813,6 +1813,22 @@ once; only two writes at the same moment (a lock session lost mid-round) could s
 step of at most 120 s twice. A downgrade in place leaves the table unused; days before the upgrade show
 as no data.
 
+Status pages, plan 5A-3 (backlog 4.11, 5.7: public maintenance) add migration 00162 and no proto
+change. It adds `visibility` (`internal` by default, so every stored window stays internal),
+`public_title` and `public_text` to `maintenance_windows`, with a CHECK that an internal window
+holds no public words and a public one has a title, and the link table
+`maintenance_window_pages` (RLS pair, composite foreign keys to the window and to the status
+page, both cascading; a backup fixture row). **API:** the window DTO gains `visibility`,
+`public_title`, `public_text` and `public_pages`; the body takes `visibility`, `public_title`,
+`public_text` and `page_ids`. A create without `visibility` is internal; an update without it
+keeps the stored visibility, title, text and pages, so a client written before this change
+cannot withdraw an announcement by accident. A public window needs `statuspages.write` as well
+as `maintenance.write`, the maintenance reason, a title and at least one page of the same
+organization. Published status pages list a page's public windows that are running or start
+within 14 days. **Skew:** an older manager neither writes nor reads the new columns: its
+updates leave them as they are, its creates are internal, and its status pages show no
+maintenance list. A downgrade in place leaves the columns and the table unused.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
