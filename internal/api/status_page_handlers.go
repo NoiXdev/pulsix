@@ -30,17 +30,23 @@ type statusAddressDTO struct {
 }
 
 type statusPageDTO struct {
-	ID             string    `json:"id"`
-	Slug           string    `json:"slug"`
-	Name           string    `json:"name"`
-	Description    string    `json:"description"`
-	Published      bool      `json:"published" doc:"Whether people without an account can open the page"`
-	Language       string    `json:"language" enum:"en,de" doc:"The language visitors whose browser asks for neither get"`
-	Timezone       string    `json:"timezone" doc:"IANA time zone; sets the day boundaries of the history"`
-	URL            string    `json:"url" doc:"The page's address; empty when pages have no address (see address.reason)"`
-	ComponentCount int       `json:"component_count"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID             string `json:"id"`
+	Slug           string `json:"slug"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	Published      bool   `json:"published" doc:"Whether people without an account can open the page"`
+	Language       string `json:"language" enum:"en,de" doc:"The language visitors whose browser asks for neither get"`
+	Timezone       string `json:"timezone" doc:"IANA time zone; sets the day boundaries of the history"`
+	URL            string `json:"url" doc:"The page's address; empty when pages have no address (see address.reason)"`
+	ComponentCount int    `json:"component_count"`
+	// The appearance (plan 5C-1 R11).
+	AccentColor string          `json:"accent_color" doc:"Empty, or the accent colour as #rrggbb"`
+	AccentText  string          `json:"accent_text" doc:"black or white: the text colour the public page writes on the accent; empty without one"`
+	Indexable   bool            `json:"indexable" doc:"Whether search engines may index the page"`
+	Labels      statusLabelsDTO `json:"labels" doc:"The page's overrides of the public labels; an absent text is the default"`
+	LogoHash    string          `json:"logo_hash" doc:"The logo's SHA-256, or empty without one"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // StatusPageCreateBody creates an unpublished page.
@@ -86,6 +92,9 @@ type statusPageOutput struct {
 	Body struct {
 		Page    statusPageDTO    `json:"page"`
 		Address statusAddressDTO `json:"address"`
+		// LabelDefaults are the public page's own words, which the
+		// editor shows where no override is set (plan 5C-1 R8).
+		LabelDefaults statusLabelsDTO `json:"label_defaults"`
 	}
 }
 
@@ -215,6 +224,7 @@ func registerStatusPageRoutes(hapi huma.API, deps Deps) {
 		return &okOutput{}, nil
 	}, withAudit("deleteStatusPage", "status_page"))
 
+	registerStatusAppearanceRoutes(hapi, deps, svc, addr)
 	registerStatusSectionRoutes(hapi, deps, svc)
 	registerStatusComponentRoutes(hapi, deps, svc)
 }
@@ -351,6 +361,8 @@ func toStatusPageDTO(svc *statuspages.Service, p statuspages.Page) statusPageDTO
 	return statusPageDTO{
 		ID: p.ID.String(), Slug: p.Slug, Name: p.Name, Description: p.Description, Published: p.Published,
 		Language: p.Language, Timezone: p.Timezone, URL: svc.Addresses().URL(p.Slug), ComponentCount: p.ComponentCount,
+		AccentColor: p.AccentColor, AccentText: accentText(p.AccentColor), Indexable: p.Indexable,
+		Labels: toStatusLabelsDTO(p.Labels), LogoHash: p.LogoHash,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -359,6 +371,7 @@ func statusPageOut(svc *statuspages.Service, p statuspages.Page, addr statusAddr
 	out := &statusPageOutput{}
 	out.Body.Page = toStatusPageDTO(svc, p)
 	out.Body.Address = addr
+	out.Body.LabelDefaults = toStatusLabelsDTO(statuspages.DefaultLabels)
 	return out
 }
 

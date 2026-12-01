@@ -4184,6 +4184,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/status-pages/{id}/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org status pages by ID appearance */
+        put: operations["updateStatusPageAppearance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/status-pages/{id}/components": {
         parameters: {
             query?: never;
@@ -4232,6 +4249,25 @@ export interface paths {
         post?: never;
         /** Delete API v1 orgs by org status pages by ID components by component ID */
         delete: operations["deleteStatusComponent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID logo */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-logo"];
+        /** Put API v1 orgs by org status pages by ID logo */
+        put: operations["setStatusPageLogo"];
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID logo */
+        delete: operations["removeStatusPageLogo"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11026,6 +11062,20 @@ export interface components {
              */
             reason?: "no_public_url" | "not_https";
         };
+        StatusAppearanceBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusAppearanceBody.json
+             */
+            readonly $schema?: string;
+            /** @description Empty for none, or six hex digits such as #1a7f5a; text on it is black or white, whichever reads better */
+            accent_color?: string;
+            /** @description Let search engines index the page; off by default */
+            indexable?: boolean;
+            /** @description Per-language overrides of the public state labels and the banner, up to 40 characters each */
+            labels?: components["schemas"]["StatusLabelsDTO"];
+        };
         StatusComponentBody: {
             /**
              * Format: uri
@@ -11076,6 +11126,44 @@ export interface components {
             readonly $schema?: string;
             components: components["schemas"]["StatusComponentDTO"][] | null;
         };
+        StatusLabelSetDTO: {
+            /** @description Replaces "All systems operational" */
+            banner?: string;
+            degraded?: string;
+            maintenance?: string;
+            no_data?: string;
+            operational?: string;
+            outage?: string;
+        };
+        StatusLabelsDTO: {
+            de: components["schemas"]["StatusLabelSetDTO"];
+            en: components["schemas"]["StatusLabelSetDTO"];
+        };
+        StatusLogoBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusLogoBody.json
+             */
+            readonly $schema?: string;
+            /** @description The image file, base64: PNG or JPEG, at most 256 KB and 1024 x 1024 pixels. It is stored and served re-encoded as PNG. */
+            data: string;
+        };
+        StatusLogoOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusLogoOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The stored PNG, base64 */
+            data: string;
+            /** Format: int64 */
+            height: number;
+            sha256: string;
+            /** Format: int64 */
+            width: number;
+        };
         StatusOrderBody: {
             /**
              * Format: uri
@@ -11123,17 +11211,27 @@ export interface components {
             timezone?: string;
         };
         StatusPageDTO: {
+            /** @description Empty, or the accent colour as #rrggbb */
+            accent_color: string;
+            /** @description black or white: the text colour the public page writes on the accent; empty without one */
+            accent_text: string;
             /** Format: int64 */
             component_count: number;
             /** Format: date-time */
             created_at: string;
             description: string;
             id: string;
+            /** @description Whether search engines may index the page */
+            indexable: boolean;
+            /** @description The page's overrides of the public labels; an absent text is the default */
+            labels: components["schemas"]["StatusLabelsDTO"];
             /**
              * @description The language visitors whose browser asks for neither get
              * @enum {string}
              */
             language: "en" | "de";
+            /** @description The logo's SHA-256, or empty without one */
+            logo_hash: string;
             name: string;
             /** @description Whether people without an account can open the page */
             published: boolean;
@@ -11163,6 +11261,7 @@ export interface components {
              */
             readonly $schema?: string;
             address: components["schemas"]["StatusAddressDTO"];
+            label_defaults: components["schemas"]["StatusLabelsDTO"];
             page: components["schemas"]["StatusPageDTO"];
         };
         StatusPlacementDTO: {
@@ -23815,6 +23914,42 @@ export interface operations {
             };
         };
     };
+    updateStatusPageAppearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusAppearanceBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-status-pages-by-id-components": {
         parameters: {
             query?: never;
@@ -23976,6 +24111,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusLogoOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setStatusPageLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusLogoBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeStatusPageLogo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
                 };
             };
             /** @description Error */
