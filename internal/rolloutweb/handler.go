@@ -33,6 +33,7 @@ import (
 
 	"github.com/noixdev/pulsix/internal/clientip"
 	"github.com/noixdev/pulsix/internal/logredact"
+	"github.com/noixdev/pulsix/internal/publicweb"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
 
@@ -152,40 +153,15 @@ func New(deps Deps) http.Handler {
 const csp = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-// headers sets the strict response headers. The link's URL carries its
-// secret, so no page may leak it as a referrer, and no answer is cached.
-func headers(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("Content-Security-Policy", csp)
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("X-Frame-Options", "DENY")
-		h.Set("Cache-Control", "no-store")
-		h.Set("X-Robots-Tag", "noindex, nofollow")
-		// The listener that terminates TLS itself pins it (fix round 1,
-		// finding 8); behind a proxy the proxy speaks for the scheme.
-		if r.TLS != nil {
-			h.Set("Strict-Transport-Security", "max-age=31536000")
-		}
-		next.ServeHTTP(w, r)
-	})
-}
+// headers sets the strict response headers (publicweb.Headers). The
+// link's URL carries its secret, so no page may leak it as a referrer, and
+// no answer is cached.
+var headers = publicweb.Headers(publicweb.Policy{CSP: csp, CacheControl: "no-store", Robots: "noindex, nofollow"})
 
+// recoverer logs a panic with the path redacted, as the request log does
+// (fix round 2, finding A): the path may carry a link token.
 func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
-				if v := recover(); v != nil {
-					// The path may carry a link token: log it redacted, as
-					// the request log does (fix round 2, finding A).
-					log.ErrorContext(r.Context(), "rollout route panicked", "panic", v, "path", logredact.Path(r.URL.Path))
-					http.Error(w, "internal error", http.StatusInternalServerError)
-				}
-			}()
-			next.ServeHTTP(w, r)
-		})
-	}
+	return publicweb.Recoverer(log, "rollout", logredact.Path)
 }
 
 func plainNotFound(w http.ResponseWriter, _ *http.Request) {

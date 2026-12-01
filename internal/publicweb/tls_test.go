@@ -1,4 +1,4 @@
-package rolloutweb
+package publicweb
 
 import (
 	"crypto/ecdsa"

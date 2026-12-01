@@ -1,4 +1,4 @@
-package rolloutweb
+package publicweb
 
 import (
 	"crypto/tls"
@@ -13,10 +13,11 @@ import (
 // off almost every handshake of a public port.
 const CertCheckInterval = 5 * time.Second
 
-// CertReloader serves the rollout listener's certificate from its files
-// (PULSIX_ROLLOUT_TLS_CERT and _KEY) and reads them again when either
-// file's modification time changed, at most every CertCheckInterval, so a
-// renewed certificate is picked up without a restart. A renewal that
+// CertReloader serves a public listener's certificate from its files
+// (PULSIX_ROLLOUT_TLS_CERT and _KEY, PULSIX_STATUS_TLS_CERT and _KEY) and
+// reads them again when either file's modification time changed, at most
+// every CertCheckInterval, so a renewed certificate is picked up without a
+// restart. A renewal that
 // cannot be read keeps the certificate served before it, and is not parsed
 // again until one of the files changes once more (a half-written renewal
 // costs one parse, not one per handshake).
@@ -79,7 +80,7 @@ func (r *CertReloader) load(certMod, keyMod time.Time) error {
 	r.loads++
 	cert, err := tls.LoadX509KeyPair(r.certFile, r.keyFile)
 	if err != nil {
-		return fmt.Errorf("load the rollout listener's certificate: %w", err)
+		return fmt.Errorf("load the listener's certificate: %w", err)
 	}
 	r.cert = &cert
 	return nil
@@ -88,11 +89,11 @@ func (r *CertReloader) load(certMod, keyMod time.Time) error {
 func (r *CertReloader) mods() (cert, key time.Time, err error) {
 	ci, err := os.Stat(r.certFile)
 	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("read PULSIX_ROLLOUT_TLS_CERT: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("read the certificate file: %w", err)
 	}
 	ki, err := os.Stat(r.keyFile)
 	if err != nil {
-		return time.Time{}, time.Time{}, fmt.Errorf("read PULSIX_ROLLOUT_TLS_KEY: %w", err)
+		return time.Time{}, time.Time{}, fmt.Errorf("read the key file: %w", err)
 	}
 	return ci.ModTime(), ki.ModTime(), nil
 }

@@ -1,9 +1,7 @@
 package rolloutweb
 
 import (
-	"sort"
-	"strconv"
-	"strings"
+	"github.com/noixdev/pulsix/internal/publicweb"
 )
 
 // lang is a page language: en or de (plan R9).
@@ -18,38 +16,7 @@ const (
 // supported language with the highest quality, English when none is
 // named or the header cannot be read.
 func pickLang(header string) lang {
-	type cand struct {
-		l lang
-		q float64
-		i int
-	}
-	var cands []cand
-	for i, part := range strings.Split(header, ",") {
-		tag, params, _ := strings.Cut(strings.TrimSpace(part), ";")
-		q := 1.0
-		if v, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
-			f, err := strconv.ParseFloat(v, 64)
-			if err != nil {
-				continue
-			}
-			q = f
-		}
-		if q <= 0 {
-			continue
-		}
-		primary, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		switch primary {
-		case "de":
-			cands = append(cands, cand{langDE, q, i})
-		case "en":
-			cands = append(cands, cand{langEN, q, i})
-		}
-	}
-	if len(cands) == 0 {
-		return langEN
-	}
-	sort.SliceStable(cands, func(a, b int) bool { return cands[a].q > cands[b].q })
-	return cands[0].l
+	return lang(publicweb.PickLang(header, string(langEN), string(langEN), string(langDE)))
 }
 
 // texts are a page's strings in one language. The public page never
