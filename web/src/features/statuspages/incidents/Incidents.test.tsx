@@ -97,17 +97,24 @@ describe('Incident page', () => {
     const user = userEvent.setup();
     let posted: unknown;
     let deleted = '';
+    let alertRead = false;
     mockApi({
       'GET /api/v1/orgs/acme': org('operator'),
       'GET /api/v1/orgs/acme/incidents/i1': { incident: incident({ alert_id: 'a1' }) },
       'POST /api/v1/orgs/acme/incidents/i1/updates': (req: MockRequest) => ((posted = req.body), { incident: incident() }),
       'DELETE /api/v1/orgs/acme/incidents/i1/updates/u2': (req: MockRequest) => ((deleted = req.path), { incident: incident() }),
+      'GET /api/v1/orgs/acme/alerts/a1': () => ((alertRead = true), { alert: { id: 'a1', timeline: [] } }),
     });
     renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
     expect(await screen.findByRole('heading', { name: 'Website down' })).toBeInTheDocument();
     const updates = screen.getByRole('region', { name: 'Updates' });
     expect(within(updates).getByText('it').tagName).toBe('STRONG');
     expect(screen.getByText('Started from an alert')).toBeInTheDocument();
+    // The alert itself opens, not just the alerts list (fix round 1, finding 7).
+    await user.click(screen.getByRole('button', { name: 'Show the alert' }));
+    expect(await screen.findByRole('dialog', { name: 'Started from an alert' })).toBeInTheDocument();
+    await waitFor(() => expect(alertRead).toBe(true));
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('link', { name: 'Acme services' })).toBeInTheDocument();
     // The first update has no Delete.
     expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);

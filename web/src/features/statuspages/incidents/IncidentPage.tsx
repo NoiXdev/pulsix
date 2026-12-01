@@ -20,6 +20,7 @@ import { impactTone, STATUSES, statusTone } from './incidentsLogic.ts';
 import { IncidentDialog } from './IncidentDialog.tsx';
 import { MarkdownField } from './MarkdownField.tsx';
 import { RenderedMarkdown } from './RenderedMarkdown.tsx';
+import { AlertTimelinePanel } from '../../alerts/AlertTimelinePanel.tsx';
 
 /**
  * IncidentPage is one incident (plan 5B R18): its impact and status, the
@@ -52,6 +53,7 @@ function IncidentView({ org, incident, canWrite }: { org: string; incident: Inci
   const navigate = useNavigate();
   const remove = useDeleteIncident(org);
   const [editing, setEditing] = useState(false);
+  const [showAlert, setShowAlert] = useState(false);
   const pages = incident.pages ?? [];
   const components = incident.components ?? [];
 
@@ -112,9 +114,11 @@ function IncidentView({ org, incident, canWrite }: { org: string; incident: Inci
           <>
             <dt className="text-xs text-muted-foreground">{s.page.alert}</dt>
             <dd>
-              <Link to="/o/$org/alerts" params={{ org }} className="hover:underline">
-                {t.shell.nav.alerts}
-              </Link>
+              {/* The alert itself, its timeline in a dialog (fix round 1,
+                  finding 7): the list has no link to one alert. */}
+              <Button type="button" variant="ghost" onClick={() => setShowAlert(true)}>
+                {s.page.showAlert}
+              </Button>
             </dd>
           </>
         )}
@@ -131,6 +135,11 @@ function IncidentView({ org, incident, canWrite }: { org: string; incident: Inci
         </ol>
       </section>
       {editing && <IncidentDialog org={org} incident={incident} onClose={() => setEditing(false)} onSaved={() => toast.show(s.page.saved)} />}
+      {showAlert && incident.alert_id && (
+        <Dialog open onClose={() => setShowAlert(false)} title={s.page.alert}>
+          <AlertTimelinePanel org={org} alertId={incident.alert_id} />
+        </Dialog>
+      )}
     </div>
   );
 }

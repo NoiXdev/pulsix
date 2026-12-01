@@ -61,6 +61,7 @@ export const deIncidents: Messages['incidents'] = {
     components: 'Betroffene Komponenten',
     none: 'Keine',
     alert: 'Aus einem Alarm entstanden',
+    showAlert: 'Alarm zeigen',
     updates: 'Meldungen',
     first: 'Erste Meldung',
     edited: 'bearbeitet',

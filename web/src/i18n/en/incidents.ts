@@ -61,6 +61,7 @@ export const enIncidents = {
     components: 'Affected components',
     none: 'None',
     alert: 'Started from an alert',
+    showAlert: 'Show the alert',
     updates: 'Updates',
     first: 'First update',
     edited: 'edited',
