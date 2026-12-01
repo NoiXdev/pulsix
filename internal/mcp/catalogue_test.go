@@ -1,0 +1,146 @@
+package mcp
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/noixdev/pulsix/internal/tenancy"
+)
+
+func catalogueByName(t *testing.T, role tenancy.Role, extras []tenancy.Permission) ([]CatalogueTool, map[string]CatalogueTool) {
+	t.Helper()
+	tools, err := Catalogue(context.Background(), role, extras)
+	if err != nil {
+		t.Fatalf("Catalogue: %v", err)
+	}
+	by := map[string]CatalogueTool{}
+	for _, tl := range tools {
+		by[tl.Name] = tl
+	}
+	return tools, by
+}
+
+// TestCatalogueListsEveryRegistryTool (backlog 2.153): the catalogue is
+// generated from the registry, so every tool an assistant can be offered
+// is in it, once, in the registry's order.
+func TestCatalogueListsEveryRegistryTool(t *testing.T) {
+	tools, _ := catalogueByName(t, tenancy.RoleOwner, nil)
+	var want, got []string
+	for _, tl := range registry() {
+		want = append(want, tl.name)
+	}
+	for _, tl := range tools {
+		got = append(got, tl.Name)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("catalogue tools =\n%v\nregistry =\n%v", got, want)
+	}
+	for _, tl := range tools {
+		if tl.Title == "" || tl.Description == "" {
+			t.Errorf("%s: title %q, description %q", tl.Name, tl.Title, tl.Description)
+		}
+	}
+}
+
+// TestCatalogueFacts: the hints are the tool's annotations and the area
+// facts are tenancy's, as allowedFor decides them.
+func TestCatalogueFacts(t *testing.T) {
+	_, by := catalogueByName(t, tenancy.RoleOwner, nil)
+	cases := []struct {
+		name                  string
+		readOnly, destructive bool
+		area                  tenancy.Area
+		minRole               tenancy.Role
+		personalOnly          bool
+		extras                []tenancy.Permission
+	}{
+		{"list_hosts", true, false, tenancy.AreaInventoryRead, tenancy.RoleViewer, false, nil},
+		{"add_monitoring_group_host", false, false, tenancy.AreaMonitoringWrite, tenancy.RoleOperator, false, nil},
+		{"reject_device", false, true, tenancy.AreaDevicesApprove, tenancy.RoleOperator, true, []tenancy.Permission{tenancy.PermDevicesApprove}},
+		{"list_waiting_devices", true, false, tenancy.AreaDevicesApprove, tenancy.RoleOperator, true, []tenancy.Permission{tenancy.PermDevicesApprove}},
+		{"delete_schedule", false, true, tenancy.AreaAutomationRequest, tenancy.RoleOperator, false, nil},
+	}
+	for _, tc := range cases {
+		tl, ok := by[tc.name]
+		if !ok {
+			t.Fatalf("no tool %s", tc.name)
+		}
+		if tl.ReadOnly != tc.readOnly || tl.Destructive != tc.destructive {
+			t.Errorf("%s: read-only %v destructive %v, want %v %v", tc.name, tl.ReadOnly, tl.Destructive, tc.readOnly, tc.destructive)
+		}
+		if tl.Area != tc.area || tl.MinimumRole != tc.minRole || tl.PersonalOnly != tc.personalOnly {
+			t.Errorf("%s: area %s min %s personal %v, want %s %s %v", tc.name, tl.Area, tl.MinimumRole, tl.PersonalOnly, tc.area, tc.minRole, tc.personalOnly)
+		}
+		if !slices.Equal(tl.ExtraPermissions, tc.extras) {
+			t.Errorf("%s: extra permissions %v, want %v", tc.name, tl.ExtraPermissions, tc.extras)
+		}
+		perms, _ := tenancy.AreaPermissions(tc.area)
+		if !slices.Equal(tl.Permissions, perms) {
+			t.Errorf("%s: permissions %v, want %v", tc.name, tl.Permissions, perms)
+		}
+	}
+}
+
+// TestCatalogueInputs: the inputs are the tool's input schema in field
+// order, for define and defineExact tools alike.
+func TestCatalogueInputs(t *testing.T) {
+	_, by := catalogueByName(t, tenancy.RoleOwner, nil)
+	add := by["add_monitoring_group_host"].Inputs
+	want := []CatalogueInput{
+		{Name: "monitoring_group_id", Type: "string", Required: true, Description: "the monitoring group's id (list_monitoring_groups)"},
+		{Name: "host_id", Type: "string", Required: true, Description: "the host's id (list_hosts or list_agents)"},
+	}
+	if !slices.Equal(add, want) {
+		t.Fatalf("add_monitoring_group_host inputs = %+v", add)
+	}
+
+	run := by["request_run"].Inputs
+	var names []string
+	types := map[string]string{}
+	required := map[string]bool{}
+	for _, in := range run {
+		names = append(names, in.Name)
+		types[in.Name] = in.Type
+		required[in.Name] = in.Required
+	}
+	wantNames := []string{"template_id", "host_id", "reason", "check_mode", "diff", "extra_vars", "host_ids", "limit", "expires_in", "sync_first"}
+	if !slices.Equal(names, wantNames) {
+		t.Fatalf("request_run inputs = %v", names)
+	}
+	for name, typ := range map[string]string{"template_id": "string", "check_mode": "boolean", "diff": "boolean", "extra_vars": "object", "host_ids": "array of string", "expires_in": "integer"} {
+		if types[name] != typ {
+			t.Errorf("request_run %s type = %q, want %q", name, types[name], typ)
+		}
+	}
+	if !required["template_id"] || !required["reason"] || required["host_id"] || required["sync_first"] {
+		t.Errorf("request_run required = %v", required)
+	}
+}
+
+// TestCatalogueAvailability: a tool is available when the member's role,
+// with the extras they hold, covers its area; it is listed either way.
+func TestCatalogueAvailability(t *testing.T) {
+	cases := []struct {
+		role   tenancy.Role
+		extras []tenancy.Permission
+		tool   string
+		want   bool
+	}{
+		{tenancy.RoleViewer, nil, "list_hosts", true},
+		{tenancy.RoleViewer, nil, "add_monitoring_group_host", false},
+		{tenancy.RoleViewer, nil, "approve_device", false},
+		{tenancy.RoleViewer, []tenancy.Permission{tenancy.PermDevicesApprove}, "approve_device", true},
+		{tenancy.RoleOperator, nil, "approve_device", true},
+		{"", nil, "list_hosts", false},
+	}
+	for _, tc := range cases {
+		tools, by := catalogueByName(t, tc.role, tc.extras)
+		if len(tools) != len(registry()) {
+			t.Fatalf("as %q: %d tools listed, want all %d", tc.role, len(tools), len(registry()))
+		}
+		if got := by[tc.tool].Available; got != tc.want {
+			t.Errorf("%s as %q with %v: available %v, want %v", tc.tool, tc.role, tc.extras, got, tc.want)
+		}
+	}
+}
