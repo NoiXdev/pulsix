@@ -55,9 +55,12 @@ INSERT INTO maintenance_window_pages (org_id, window_id, page_id)
 SELECT @org_id, @window_id, unnest(@page_ids::uuid[]);
 
 -- The public windows announced on one page, with only what the public
--- list needs (plan 5A-3 R8): never the name, note or target.
+-- list needs (plan 5A-3 R8): never the name, note or target. A one-off
+-- window that ended by @now is left out here, so ended announcements that
+-- are never pruned cost a page nothing (fix round 1, R15).
 -- name: ListPublicMaintenanceWindowsForPage :many
 SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone
 FROM maintenance_window_pages AS l
 JOIN maintenance_windows AS w ON w.org_id = l.org_id AND w.id = l.window_id
-WHERE l.org_id = @org_id AND l.page_id = @page_id AND w.visibility = 'public' AND w.reason = 'maintenance';
+WHERE l.org_id = @org_id AND l.page_id = @page_id AND w.visibility = 'public' AND w.reason = 'maintenance'
+  AND (w.cron IS NOT NULL OR w.ends_at > @now::timestamptz);

@@ -317,11 +317,13 @@ SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.du
 FROM maintenance_window_pages AS l
 JOIN maintenance_windows AS w ON w.org_id = l.org_id AND w.id = l.window_id
 WHERE l.org_id = $1 AND l.page_id = $2 AND w.visibility = 'public' AND w.reason = 'maintenance'
+  AND (w.cron IS NOT NULL OR w.ends_at > $3::timestamptz)
 `
 
 type ListPublicMaintenanceWindowsForPageParams struct {
 	OrgID  uuid.UUID `json:"org_id"`
 	PageID uuid.UUID `json:"page_id"`
+	Now    time.Time `json:"now"`
 }
 
 type ListPublicMaintenanceWindowsForPageRow struct {
@@ -336,9 +338,11 @@ type ListPublicMaintenanceWindowsForPageRow struct {
 }
 
 // The public windows announced on one page, with only what the public
-// list needs (plan 5A-3 R8): never the name, note or target.
+// list needs (plan 5A-3 R8): never the name, note or target. A one-off
+// window that ended by @now is left out here, so ended announcements that
+// are never pruned cost a page nothing (fix round 1, R15).
 func (q *Queries) ListPublicMaintenanceWindowsForPage(ctx context.Context, arg ListPublicMaintenanceWindowsForPageParams) ([]ListPublicMaintenanceWindowsForPageRow, error) {
-	rows, err := q.db.Query(ctx, listPublicMaintenanceWindowsForPage, arg.OrgID, arg.PageID)
+	rows, err := q.db.Query(ctx, listPublicMaintenanceWindowsForPage, arg.OrgID, arg.PageID, arg.Now)
 	if err != nil {
 		return nil, err
 	}

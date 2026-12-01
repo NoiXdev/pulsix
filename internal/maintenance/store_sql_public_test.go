@@ -3,6 +3,7 @@ package maintenance_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -66,7 +67,7 @@ func TestSQLStoreLinks(t *testing.T) {
 			t.Fatalf("listed %s with pages %+v", l.Name, l.Pages)
 		}
 	}
-	onA, err := st.PublicWindowsForPage(scoped, org, pa)
+	onA, err := st.PublicWindowsForPage(scoped, org, pa, at("2026-12-01T10:00:00Z"))
 	if err != nil || len(onA) != 1 || onA[0].ID != w.ID || onA[0].PublicTitle != "Database upgrade" || onA[0].Name != "" || onA[0].TargetID != nil || onA[0].Note != "" {
 		t.Fatalf("on page = %+v, %v; want the public words only", onA, err)
 	}
@@ -76,7 +77,7 @@ func TestSQLStoreLinks(t *testing.T) {
 	if err != nil || len(w.Pages) != 1 || w.Pages[0].ID != pa {
 		t.Fatalf("updated = %+v, %v", w.Pages, err)
 	}
-	if onB, _ := st.PublicWindowsForPage(scoped, org, pb); len(onB) != 0 {
+	if onB, _ := st.PublicWindowsForPage(scoped, org, pb, at("2026-12-01T10:00:00Z")); len(onB) != 0 {
 		t.Fatalf("page B still lists %+v", onB)
 	}
 	w.Visibility, w.PublicTitle, w.PublicText, w.Pages = maintenance.VisibilityInternal, "", "", nil
@@ -84,7 +85,7 @@ func TestSQLStoreLinks(t *testing.T) {
 	if err != nil || w.Visibility != maintenance.VisibilityInternal || len(w.Pages) != 0 {
 		t.Fatalf("made internal = %+v, %v", w, err)
 	}
-	if onA, _ := st.PublicWindowsForPage(scoped, org, pa); len(onA) != 0 {
+	if onA, _ := st.PublicWindowsForPage(scoped, org, pa, at("2026-12-01T10:00:00Z")); len(onA) != 0 {
 		t.Fatalf("an internal window is still announced: %+v", onA)
 	}
 }
@@ -141,5 +142,46 @@ func TestSQLLinksRefuseAnotherOrgsPage(t *testing.T) {
 	}
 	if got, _ := st.Get(scoped, org, ok.ID); got.Revision != ok.Revision || len(got.Pages) != 1 || got.Pages[0].ID != mine {
 		t.Fatalf("the refused update changed the window: %+v", got)
+	}
+}
+
+// TestSQLPublicWindowsSkipEnded (fix round 1, R15): the page's read leaves
+// out a one-off window that ended by now, so years of ended announcements
+// cost a render nothing; running, coming and recurring windows come back.
+func TestSQLPublicWindowsSkipEnded(t *testing.T) {
+	d := testdb.Open(t)
+	org, _ := seedHost(t, d, "maint-ended")
+	st := maintenance.NewSQLStore(d)
+	scoped := db.WithOrgScope(ctx, org)
+	page := seedPage(t, d, org, "ended-page", "Ended")
+	now := at("2026-12-01T10:00:00Z")
+	mk := func(name string, start, end time.Time) uuid.UUID {
+		t.Helper()
+		w := publicWindow(org, page)
+		w.Name, w.StartsAt, w.EndsAt = name, &start, &end
+		if _, err := st.Create(scoped, w); err != nil {
+			t.Fatal(err)
+		}
+		return w.ID
+	}
+	mk("ended", now.Add(-3*time.Hour), now.Add(-time.Hour))
+	mk("ends now", now.Add(-time.Hour), now)
+	running := mk("running", now.Add(-time.Hour), now.Add(time.Hour))
+	coming := mk("coming", now.Add(time.Hour), now.Add(2*time.Hour))
+	rec := publicWindow(org, page)
+	rec.Name, rec.StartsAt, rec.EndsAt, rec.Cron, rec.Duration, rec.Timezone = "weekly", nil, nil, "0 2 * * 6", time.Hour, "UTC"
+	if _, err := st.Create(scoped, rec); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.PublicWindowsForPage(scoped, org, page, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[uuid.UUID]bool{}
+	for _, w := range got {
+		ids[w.ID] = true
+	}
+	if len(got) != 3 || !ids[running] || !ids[coming] || !ids[rec.ID] {
+		t.Fatalf("read %d windows %v, want running, coming and the recurring one", len(got), ids)
 	}
 }

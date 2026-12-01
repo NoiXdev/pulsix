@@ -19,7 +19,7 @@ type pageStore struct {
 	err    error
 }
 
-func (p *pageStore) PublicWindowsForPage(_ context.Context, _, page uuid.UUID) ([]maintenance.Window, error) {
+func (p *pageStore) PublicWindowsForPage(_ context.Context, _, page uuid.UUID, _ time.Time) ([]maintenance.Window, error) {
 	return p.byPage[page], p.err
 }
 

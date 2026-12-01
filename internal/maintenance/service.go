@@ -24,8 +24,8 @@ type Store interface {
 	Delete(ctx context.Context, orgID, id uuid.UUID) error
 	// PublicWindowsForPage lists the public maintenance windows linked to
 	// a status page, with only their public words and their timetable
-	// (plan 5A-3 R8).
-	PublicWindowsForPage(ctx context.Context, orgID, pageID uuid.UUID) ([]Window, error)
+	// (plan 5A-3 R8); a one-off window that ended by now is left out (R15).
+	PublicWindowsForPage(ctx context.Context, orgID, pageID uuid.UUID, now time.Time) ([]Window, error)
 }
 
 // GroupHosts resolves an inventory group (and its subgroups) into the

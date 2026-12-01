@@ -104,9 +104,10 @@ func (st *SQLStore) pagesOf(ctx context.Context, orgID uuid.UUID, id *uuid.UUID)
 }
 
 // PublicWindowsForPage implements Store: the public maintenance windows
-// linked to the page, with only their public words and timetable.
-func (st *SQLStore) PublicWindowsForPage(ctx context.Context, orgID, pageID uuid.UUID) ([]Window, error) {
-	rows, err := st.q.ListPublicMaintenanceWindowsForPage(ctx, gen.ListPublicMaintenanceWindowsForPageParams{OrgID: orgID, PageID: pageID})
+// linked to the page, with only their public words and timetable, without
+// one-off windows that ended by now.
+func (st *SQLStore) PublicWindowsForPage(ctx context.Context, orgID, pageID uuid.UUID, now time.Time) ([]Window, error) {
+	rows, err := st.q.ListPublicMaintenanceWindowsForPage(ctx, gen.ListPublicMaintenanceWindowsForPageParams{OrgID: orgID, PageID: pageID, Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("list public maintenance windows of a page: %w", err)
 	}

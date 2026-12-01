@@ -26,11 +26,11 @@ const (
 // evaluates is left out and logged, like the calendar does: the page is
 // not a safety guard. Call it scoped to the organization.
 func (s *Service) Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([]Announcement, error) {
-	windows, err := s.store.PublicWindowsForPage(ctx, orgID, pageID)
+	now := s.now()
+	windows, err := s.store.PublicWindowsForPage(ctx, orgID, pageID, now)
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
 	var out []Announcement
 	for _, w := range windows {
 		occ, _, err := Occurrences(w, now, now.Add(AnnounceAhead), 1)
