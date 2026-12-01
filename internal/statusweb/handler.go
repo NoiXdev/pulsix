@@ -1,0 +1,298 @@
+// Package statusweb is the public face of status pages (backlog 5.1, 5.5;
+// spec docs/superpowers/specs/2026-12-01-status-pages-design.md, "Serving";
+// plan docs/superpowers/plans/2026-12-01-status-pages-5A-2.md): a
+// published page, server-rendered without script, at /status/<slug> and,
+// with a status domain, at the root of <slug>.<status domain>. Nothing else
+// is reachable through this handler: it is what PULSIX_STATUS_LISTEN
+// serves, and what the main listener hands status requests to when that
+// listener is not set.
+//
+// Everything here is anonymous: every answer that is not a page is the
+// same 404 (plan R6), every response carries strict headers (R7), every
+// address is rate limited (R8), and a page is read at most once per 30 s
+// whatever the number of visitors (R9).
+package statusweb
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log/slog"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/noixdev/pulsix/internal/clientip"
+	"github.com/noixdev/pulsix/internal/publicweb"
+	"github.com/noixdev/pulsix/internal/statuspages"
+)
+
+// Pages is the slice of statuspages.Service the handler reads.
+type Pages interface {
+	PublicPage(ctx context.Context, slug string) (statuspages.PublicPage, error)
+}
+
+// Rate limit per client address (plan R8).
+const (
+	RateLimit   = 120
+	LimitWindow = time.Minute
+)
+
+// Deps wires the handler.
+type Deps struct {
+	Pages Pages
+	// Domain is PULSIX_STATUS_DOMAIN; empty turns the host-name form off.
+	Domain string
+	// NotStatusHosts are hosts (a host name, host:port or a URL) that are
+	// never a page's even when they sit under Domain: the web
+	// interface's and the rollout links' (plan R4).
+	NotStatusHosts []string
+	// ClientIP resolves the client address through the trusted proxies.
+	ClientIP *clientip.Resolver
+	// Clock drives the rate limit and the cache; nil is time.Now.
+	Clock func() time.Time
+	Log   *slog.Logger
+}
+
+//go:embed assets
+var assets embed.FS
+
+var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html"))
+
+func pageSet(body string) *template.Template {
+	return template.Must(template.Must(layout.Clone()).ParseFS(assets, "assets/"+body))
+}
+
+var (
+	messagePage = pageSet("message.html")
+	statusPage  = pageSet("page.html")
+)
+
+// csp allows no script at all, inline styles for the page's own
+// stylesheet, nothing framed and no form (plan R7).
+const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// cacheable is the Cache-Control of a page and of the 404.
+const cacheable = "public, max-age=30"
+
+// Handler serves status pages.
+type Handler struct {
+	deps    Deps
+	limit   *clientip.Limiter
+	cache   *pageCache
+	log     *slog.Logger
+	handler http.Handler
+	exclude map[string]bool
+}
+
+// New builds the handler.
+func New(deps Deps) *Handler {
+	if deps.Clock == nil {
+		deps.Clock = time.Now
+	}
+	if deps.ClientIP == nil {
+		deps.ClientIP = clientip.New(nil)
+	}
+	h := &Handler{
+		deps: deps, log: deps.Log,
+		limit:   clientip.NewLimiter(RateLimit, LimitWindow, deps.Clock),
+		cache:   newPageCache(deps.Clock),
+		exclude: map[string]bool{},
+	}
+	if h.log == nil {
+		h.log = slog.Default()
+	}
+	for _, host := range deps.NotStatusHosts {
+		if u, err := url.Parse(host); err == nil && u.Host != "" {
+			host = u.Host
+		}
+		h.exclude[normalHost(host)] = true
+	}
+	var inner http.Handler = http.HandlerFunc(h.route)
+	inner = h.limited(inner)
+	inner = publicweb.Headers(publicweb.Policy{CSP: csp, CacheControl: cacheable, Robots: "noindex, nofollow"})(inner)
+	h.handler = publicweb.Recoverer(h.log, "status page", func(p string) string { return p })(inner)
+	return h
+}
+
+// ServeHTTP implements http.Handler.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.ServeHTTP(w, r) }
+
+// StatusHost reports whether host (a request's Host header) names a page
+// in the host-name form: <slug>.<status domain>, port and one trailing dot
+// ignored, never one of NotStatusHosts. The main listener hands such a
+// request to this handler whatever its path (plan R4).
+func (h *Handler) StatusHost(host string) bool {
+	_, ok := h.hostSlug(host)
+	return ok
+}
+
+func (h *Handler) hostSlug(host string) (string, bool) {
+	if h.deps.Domain == "" {
+		return "", false
+	}
+	host = normalHost(host)
+	if h.exclude[host] {
+		return "", false
+	}
+	label, ok := strings.CutSuffix(host, "."+h.deps.Domain)
+	if !ok || label == "" || strings.Contains(label, ".") {
+		return "", false
+	}
+	return label, true
+}
+
+// normalHost is a Host header or URL host without port, lower-cased,
+// without one trailing dot.
+func normalHost(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// route finds the slug a request asks for: the host-name form at "/",
+// or /status/<slug> on any host that is not a page's own.
+func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.notFound(w, r)
+		return
+	}
+	if slug, ok := h.hostSlug(r.Host); ok {
+		if r.URL.Path != "/" {
+			h.notFound(w, r)
+			return
+		}
+		h.servePage(w, r, slug)
+		return
+	}
+	slug, ok := strings.CutPrefix(r.URL.Path, "/status/")
+	if !ok || slug == "" || strings.Contains(slug, "/") {
+		h.notFound(w, r)
+		return
+	}
+	h.servePage(w, r, slug)
+}
+
+// limited spends one request of the address's budget, answering 429
+// when it is gone.
+func (h *Handler) limited(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := h.deps.ClientIP.FromRequest(r)
+		if h.limit.Allow(ip) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		remaining, _ := h.limit.Refused(ip)
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(remaining.Seconds())))))
+		w.Header().Set("Cache-Control", "no-store")
+		t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), "en", "en", "de")]
+		h.render(w, r, http.StatusTooManyRequests, messagePage, view{T: t, Title: t.TooManyTitle, Heading: t.TooManyTitle, Body: t.TooManyBody})
+	})
+}
+
+// notFound is the one answer for everything that is not a published page
+// (plan R6): its bytes depend on the Accept-Language header only.
+func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
+	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), "en", "en", "de")]
+	h.render(w, r, http.StatusNotFound, messagePage, view{T: t, Title: t.NotFoundTitle, Heading: t.NotFoundTitle, Body: t.NotFoundBody})
+}
+
+func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string) {
+	p, ok := h.cache.get(slug)
+	if !ok {
+		var err error
+		p, err = h.deps.Pages.PublicPage(r.Context(), slug)
+		if err != nil {
+			if !errors.Is(err, statuspages.ErrNotFound) {
+				// Logged without the slug's page or organization; the
+				// visitor sees the same 404 as for an unknown page, so a
+				// fault reveals nothing either.
+				h.log.ErrorContext(r.Context(), "status page", "err", err)
+			}
+			h.notFound(w, r)
+			return
+		}
+		h.cache.put(slug, p)
+	}
+	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), p.Language, "en", "de")]
+	if t.Lang == "" {
+		t = catalogue["en"]
+	}
+	h.render(w, r, http.StatusOK, statusPage, pageView(t, p))
+}
+
+func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, tpl *template.Template, v view) {
+	var b strings.Builder
+	if err := tpl.ExecuteTemplate(&b, "layout", v); err != nil {
+		h.log.ErrorContext(r.Context(), "render status page", "err", err)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Vary", "Accept-Language")
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, b.String())
+}
+
+// view is what the templates read.
+type view struct {
+	T        texts
+	Title    string
+	Heading  string
+	Body     string
+	Page     statuspages.PublicPage
+	Banner   string
+	Sections []sectionView
+}
+
+type sectionView struct {
+	Title      string
+	Components []componentView
+}
+
+type componentView struct {
+	Name, Description string
+	State             statuspages.State
+	StateLabel        string
+	HistoryLabel      string
+	UptimeText        string
+	Bars              []barView
+}
+
+type barView struct {
+	Colour statuspages.DayColour
+	Title  string
+}
+
+// pageView lays the page out for the template in language t.
+func pageView(t texts, p statuspages.PublicPage) view {
+	v := view{T: t, Title: p.Name, Page: p, Banner: t.Banner[p.Overall]}
+	for _, s := range p.Sections {
+		sv := sectionView{Title: s.Title}
+		for _, c := range s.Components {
+			uptime := t.UptimeUnknown
+			if c.UptimeKnown {
+				uptime = fmt.Sprintf(t.Uptime, t.percent(c.Uptime))
+			}
+			cv := componentView{
+				Name: c.Name, Description: c.Description, State: c.State, StateLabel: t.State[c.State],
+				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, uptime),
+			}
+			for _, d := range c.Days {
+				cv.Bars = append(cv.Bars, barView{Colour: d.Colour, Title: t.tooltip(d)})
+			}
+			sv.Components = append(sv.Components, cv)
+		}
+		v.Sections = append(v.Sections, sv)
+	}
+	return v
+}
