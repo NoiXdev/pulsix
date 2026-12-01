@@ -2,7 +2,13 @@
 
 package service
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/coreos/go-systemd/v22/dbus"
+)
 
 // TestNewSystemdListerIsTheDBusAdapterOnLinux confirms the registry-facing
 // constructor wires the real adapter on Linux. It stops at construction —
@@ -16,3 +22,60 @@ func TestNewSystemdListerIsTheDBusAdapterOnLinux(t *testing.T) {
 }
 
 var _ unitLister = dbusLister{}
+
+// fakeBus answers ListUnitsByNames with a fixed reply and records what it
+// was asked.
+type fakeBus struct {
+	reply []dbus.UnitStatus
+	err   error
+	asked [][]string
+}
+
+func (f *fakeBus) ListUnitsByNamesContext(_ context.Context, units []string) ([]dbus.UnitStatus, error) {
+	f.asked = append(f.asked, units)
+	return f.reply, f.err
+}
+
+func TestQueryOneUnit(t *testing.T) {
+	cases := []struct {
+		name      string
+		reply     []dbus.UnitStatus
+		err       error
+		want      systemdUnit
+		wantFound bool
+		wantErr   bool
+	}{
+		{name: "skipped", reply: nil},
+		{
+			// An alias comes back under the unit's real id; the
+			// answer still belongs to the one name asked.
+			name:      "alias",
+			reply:     []dbus.UnitStatus{{Name: "ssh.service", LoadState: "loaded", ActiveState: "active"}},
+			want:      systemdUnit{LoadState: "loaded", ActiveState: "active"},
+			wantFound: true,
+		},
+		{
+			name:      "not found",
+			reply:     []dbus.UnitStatus{{Name: "ghost.service", LoadState: "not-found", ActiveState: "inactive"}},
+			want:      systemdUnit{LoadState: "not-found", ActiveState: "inactive"},
+			wantFound: true,
+		},
+		{name: "two answers", reply: []dbus.UnitStatus{{Name: "a.service"}, {Name: "b.service"}}, wantErr: true},
+		{name: "bus error", err: errors.New("bus gone"), wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bus := &fakeBus{reply: tc.reply, err: tc.err}
+			got, found, err := queryOneUnit(context.Background(), bus, "sshd.service")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want || found != tc.wantFound {
+				t.Errorf("got %+v found %v, want %+v found %v", got, found, tc.want, tc.wantFound)
+			}
+			if len(bus.asked) != 1 || len(bus.asked[0]) != 1 || bus.asked[0][0] != "sshd.service" {
+				t.Errorf("asked = %v, want one call for sshd.service", bus.asked)
+			}
+		})
+	}
+}
