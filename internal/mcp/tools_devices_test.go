@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/rollout"
@@ -129,6 +130,43 @@ func TestAssistantApprovesAndRejectsDevices(t *testing.T) {
 		}
 		if !strings.Contains(meta, "via_extra_permission") {
 			t.Errorf("%s meta = %s, want via_extra_permission", action, meta)
+		}
+	}
+}
+
+// toolHints lists the tools a session sees with their read-only and
+// destructive annotations.
+func toolHints(t *testing.T, cs *sdk.ClientSession) map[string][2]bool {
+	t.Helper()
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("tools/list: %v", err)
+	}
+	out := map[string][2]bool{}
+	for _, tl := range res.Tools {
+		if tl.Annotations == nil || tl.Annotations.DestructiveHint == nil {
+			t.Fatalf("%s carries no destructive hint", tl.Name)
+		}
+		out[tl.Name] = [2]bool{tl.Annotations.ReadOnlyHint, *tl.Annotations.DestructiveHint}
+	}
+	return out
+}
+
+// TestDeviceToolHints (review 2.152, finding 1): rejecting a device cannot
+// be undone, so only reject_device is annotated destructive; the list is
+// read-only.
+func TestDeviceToolHints(t *testing.T) {
+	f := newOrgFixture(t, tenancy.AreaInventoryRead)
+	_, tok := f.member(t, tenancy.RoleOperator, tenancy.RoleOperator, false, tenancy.AreaDevicesApprove)
+	hints := toolHints(t, mustConnect(t, f.s, tok))
+	want := map[string][2]bool{
+		"list_waiting_devices": {true, false},
+		"approve_device":       {false, false},
+		"reject_device":        {false, true},
+	}
+	for name, w := range want {
+		if got, ok := hints[name]; !ok || got != w {
+			t.Errorf("%s (read-only, destructive) = %v (listed %v), want %v", name, got, ok, w)
 		}
 	}
 }
