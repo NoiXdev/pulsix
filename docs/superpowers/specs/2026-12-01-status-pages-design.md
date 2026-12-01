@@ -375,7 +375,9 @@ Every choice below is the controller's call. Built as three plans in this order:
 
 - A page may have one custom domain (e.g. `status.customer.example`), unique across the
   installation, a plain lower-case DNS name that is not the installation's own public
-  host, not under `PULSIX_STATUS_DOMAIN`, and not an IP address.
+  host, not under `PULSIX_STATUS_DOMAIN`, and not an IP address. (Plan 5C-2 R2: "unique"
+  holds for served domains; pending claims never collide, so no organization can block a
+  domain it does not own. R1: A-labels and non-ASCII names are refused, as for slugs.)
 - **Verification:** the admin sees a TXT record to create:
   `_pulsix-status.<domain>` with a per-page random token. The manager checks it on
   demand ("Verify now") and every 6 h; only a verified domain is served. Three failed
@@ -388,7 +390,9 @@ Every choice below is the controller's call. Built as three plans in this order:
   covers it. The admin page explains both and the CNAME/A record the domain needs to
   point at the operator's status address (shown from `PULSIX_STATUS_PUBLIC_URL`).
 - The custom domain never reaches the main listener's SPA or API: on the main listener
-  (fallback mode) only the status routes answer for it, everything else is 404.
+  (fallback mode) only the status routes answer for it, everything else is 404. (Plan
+  5C-2 R12: with `PULSIX_STATUS_LISTEN` set, the main listener answers every page host the
+  one 404.)
 - Changing or removing the domain stops serving it at once (cache included).
 
 ### 5C-3: visitor e-mail subscriptions (row 5.8)

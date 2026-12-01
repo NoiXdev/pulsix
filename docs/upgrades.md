@@ -1880,6 +1880,24 @@ for 30 s, so during a rolling upgrade a visitor may see a page with and then wit
 Its page updates name their columns and leave the new ones alone. A downgrade in place leaves the
 columns and the table unused.
 
+Status pages, plan 5C-2 (backlog 5.2: custom domains) add migration 00165 and no proto change. The
+new table `status_page_domains` (RLS pair, composite foreign key cascading with the page, a partial
+unique index so at most one page serves a domain, a backup fixture row) holds at most one claim
+per page; nothing is claimed after the upgrade. **API:** new routes `GET`/`PUT`/`DELETE
+…/status-pages/{id}/domain` and `POST …/status-pages/{id}/domain/verify` behind the existing
+`statuspages.read` and `statuspages.write`; no existing body changes. **Background:** every
+manager ticks a re-check round every 5 minutes under advisory key 8322; the advisory lock pool
+grows from 10 to 11 sessions. The checks are TXT lookups through the manager's system resolver
+(outbound DNS, at most 8 at once, 5 s each). **Public:** a verified domain serves its page at `/`
+on whichever listener serves status pages. **Behaviour change:** with `PULSIX_STATUS_LISTEN` set,
+the main listener now answers the status pages' 404 for every page host (`<slug>.<status domain>`
+and every claimed custom domain) instead of the web interface or the API; operators whose web
+interface shares a host name with neither are not affected. **Skew:** an older manager never reads
+the table: it serves no custom domain (its main listener hands such hosts to the web interface,
+as before) and its round does not exist, so during a rolling upgrade a verified domain answers
+only from upgraded managers. Newer managers see another manager's change within 5 s. A
+downgrade in place leaves the table unused.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
