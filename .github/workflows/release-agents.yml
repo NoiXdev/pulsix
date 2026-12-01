@@ -36,7 +36,11 @@
 # signature of the NoiXdev team; a live run requires it), the same proof
 # shows it is the file the image embeds, and it is attached next to the
 # agents. Tags cut before the package know nothing of it and are handled
-# as before.
+# as before. While the org's certificate lacks the Developer ID Installer
+# identity the release's signing job skips the package (backlog 3.141) and
+# says so through macos_pkg_skipped; only then does a live run accept its
+# absence (agent-prebuilt.sh --pkg-optional). A backfill of such a release
+# sets the same input.
 #
 # Recovery from "already on release ... with different bytes": when the
 # published asset is the broken one (a bad build, or an upload cut off
@@ -71,6 +75,10 @@ on:
         description: "Artifact of this run holding the signed macOS agents the image embeds"
         type: string
         default: ""
+      macos_pkg_skipped:
+        description: "The signing job built no macOS package (backlog 3.141); a live run then does not require one"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -81,6 +89,10 @@ on:
         description: "Id of the release run that signed this tag's macOS agents; empty for releases before signing"
         type: string
         default: ""
+      macos_pkg_skipped:
+        description: "That release run built no macOS package (backlog 3.141)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -215,6 +227,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
           PREBUILT_RUN_ID: ${{ inputs.prebuilt_run_id }}
+          MACOS_PKG_SKIPPED: ${{ inputs.macos_pkg_skipped }}
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/machosigcheck" ./internal/agentdist/cmd/machosigcheck
           require=""
@@ -230,6 +243,12 @@ jobs:
             pkg="--pkg-checker $RUNNER_TEMP/pkgcheck --installers internal/agentdist/installers"
             if [ -z "$PREBUILT_RUN_ID" ] && grep -q -- '--pkg-valid-now' scripts/agent-prebuilt.sh; then
               pkg="$pkg --pkg-valid-now"
+            fi
+            # The signing job skipped the package (backlog 3.141): its
+            # absence is accepted, a package that is there is still checked.
+            if [ "$MACOS_PKG_SKIPPED" = "true" ] && grep -q -- '--pkg-optional' scripts/agent-prebuilt.sh; then
+              echo "::warning::this release ships without the macOS package (no Developer ID Installer identity at signing)"
+              pkg="$pkg --pkg-optional"
             fi
           fi
           # shellcheck disable=SC2086 # empty or whole flags; no spaces in the paths

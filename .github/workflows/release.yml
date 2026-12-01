@@ -172,6 +172,12 @@ jobs:
   # package with the Installer identity, notarized and stapled
   # (scripts/macos-build-pkg.sh). The package rides in the same artifact,
   # so the image and the release carry that one file too.
+  # For now the package is optional (backlog 3.141, owner decision
+  # 2026-12-01): the org's p12 lacks the Developer ID Installer identity,
+  # so --skip-without-installer-identity lets the release ship without the
+  # package, with a warning; the job's macos_pkg output tells the agents
+  # job. Once MACOS_CERTIFICATE carries both identities, remove that flag
+  # from both calls below and a live release requires the package again.
   # A live release without those secrets fails here, before anything is
   # pushed. A dry run without them (a fork) passes the binaries on unsigned,
   # which the image build then embeds unchanged, as before 3.48.
@@ -192,6 +198,9 @@ jobs:
   sign-darwin-agents:
     needs: [guard, darwin-agents]
     runs-on: macos-latest
+    outputs:
+      # built, or skipped when the package step built none (backlog 3.141).
+      macos_pkg: ${{ steps.pkg.outputs.macos_pkg }}
     # Two notarizations (the agents, then the package), each given up
     # after 45 minutes.
     timeout-minutes: 100
@@ -280,8 +289,12 @@ jobs:
 
       # The package from the signed agents just made: a live release
       # requires the credentials, a dry run without them builds it
-      # unsigned, which the image never embeds.
+      # unsigned, which the image never embeds. Without a Developer ID
+      # Installer identity in the keychain both skip the package with a
+      # warning (backlog 3.141; remove the flag once the p12 carries it).
+      # The signed agents above still ship, so the artifact is never empty.
       - name: Build, sign and notarize the macOS package
+        id: pkg
         env:
           DRY_RUN: ${{ inputs.dry_run }}
           TAG: ${{ needs.darwin-agents.outputs.tag }}
@@ -289,9 +302,14 @@ jobs:
           dist="$RUNNER_TEMP/dist"
           out="$RUNNER_TEMP/prebuilt"
           if [ "$DRY_RUN" = "true" ]; then
-            scripts/macos-build-pkg.sh --skip-without-credentials --tag "$TAG" "$dist" "$out"
+            scripts/macos-build-pkg.sh --skip-without-credentials --skip-without-installer-identity --tag "$TAG" "$dist" "$out"
           else
-            scripts/macos-build-pkg.sh --tag "$TAG" "$dist" "$out"
+            scripts/macos-build-pkg.sh --skip-without-installer-identity --tag "$TAG" "$dist" "$out"
+          fi
+          if [ -f "$out/pulsix-agent-darwin-universal.pkg" ]; then
+            echo "macos_pkg=built" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos_pkg=skipped" >> "$GITHUB_OUTPUT"
           fi
           ls -l "$out"
 
@@ -344,8 +362,10 @@ jobs:
 
   # The agent binaries go on the release the job above just created. A dry
   # run builds and verifies them from the checked commit, since no tag exists.
+  # The macOS package is required there unless the signing job skipped it
+  # (backlog 3.141); an empty output counts as built, so it fails closed.
   agents:
-    needs: [guard, release]
+    needs: [guard, sign-darwin-agents, release]
     permissions:
       contents: write
       actions: read
@@ -355,3 +375,4 @@ jobs:
       dry_run: ${{ inputs.dry_run }}
       ref: ${{ needs.guard.outputs.sha }}
       prebuilt_artifact: darwin-agents-signed
+      macos_pkg_skipped: ${{ needs.sign-darwin-agents.outputs.macos_pkg == 'skipped' }}
