@@ -40,7 +40,7 @@ export const deDeveloper: Messages['developer'] = {
     englishNote:
       'Namen, Titel, Beschreibungen und Felder der Werkzeuge stehen auf Englisch: Das ist der Text, den der Assistent liest.',
     offerNote:
-      'Ein Assistent bekommt ein Werkzeug nur angeboten, wenn sein Token den Bereich des Werkzeugs hat und die Rolle des Tokens ihn abdeckt. Werkzeuge, die deine Rolle nicht nutzen kann, sind ausgegraut.',
+      'Ein Assistent bekommt ein Werkzeug nur angeboten, wenn sein Token den Bereich des Werkzeugs hat und die Rolle des Tokens ihn abdeckt. Werkzeuge, die deine Rolle nicht nutzen kann, sagen, was sie brauchen.',
     readOnly: 'Liest',
     write: 'Ändert',
     destructive: 'Nicht rückgängig zu machen',

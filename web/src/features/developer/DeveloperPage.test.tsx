@@ -94,6 +94,11 @@ describe('DeveloperPage', () => {
 
     const update = screen.getByRole('article', { name: 'update_host' });
     expect(update).toHaveAttribute('data-available', 'false');
+    // Fix round 1 (M4): the pill carries the state; nothing is faded below
+    // readable contrast, only the name takes the muted text colour.
+    expect(update.className).not.toMatch(/opacity/);
+    expect(within(update).getByText('update_host')).toHaveClass('text-muted-foreground');
+    expect(within(hosts).getByText('list_hosts')).not.toHaveClass('text-muted-foreground');
     expect(within(update).getByText('Needs Operator')).toBeInTheDocument();
     expect(within(update).getByText('Changes')).toBeInTheDocument();
 

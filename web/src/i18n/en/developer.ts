@@ -41,7 +41,7 @@ export const enDeveloper = {
     englishNote:
       'Tool names, titles, descriptions and fields are shown in English: that is the text the assistant reads.',
     offerNote:
-      "An assistant is offered a tool only when its token holds the tool's area and the token's role covers it. Tools your role cannot use are greyed out.",
+      "An assistant is offered a tool only when its token holds the tool's area and the token's role covers it. Tools your role cannot use say what they need.",
     readOnly: 'Reads',
     write: 'Changes',
     destructive: 'Cannot be undone',

@@ -20,8 +20,8 @@ const LINK = 'text-foreground underline underline-offset-2';
  * never drifts. It names whether assistant access is on, the addresses to
  * connect to and where assistant tokens are made, then every tool grouped
  * by the token area that unlocks it. Tools the member's role cannot use
- * are greyed out and say what they need, never hidden. The tool texts stay
- * English, as the assistant reads them.
+ * say what they need in a pill (their name muted), never hidden. The
+ * tool texts stay English, as the assistant reads them.
  */
 export function McpTab({ org, role }: { org: string; role: string | undefined }) {
   const t = useT();
@@ -127,10 +127,12 @@ function ToolEntry({ tool }: { tool: AssistantTool }) {
     <article
       aria-labelledby={`tool-${tool.name}`}
       data-available={tool.available}
-      className={`flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0 ${tool.available ? '' : 'opacity-60'}`}
+      className="flex flex-col gap-2 border-b border-border px-4 py-3 last:border-b-0"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <code id={`tool-${tool.name}`} className="font-mono text-[13px] font-semibold">
+        {/* An unavailable tool says so in its pill; only the name takes the
+            muted colour, so no text drops below readable contrast. */}
+        <code id={`tool-${tool.name}`} className={`font-mono text-[13px] font-semibold ${tool.available ? '' : 'text-muted-foreground'}`}>
           {tool.name}
         </code>
         <span lang="en" className="text-[13px] text-muted-foreground">
