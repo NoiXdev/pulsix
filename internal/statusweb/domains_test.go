@@ -408,3 +408,21 @@ func TestStaleIndexNeverReadsAnotherPage(t *testing.T) {
 		t.Fatalf("stale index read = %d %.100q", rec.Code, rec.Body.String())
 	}
 }
+
+// TestHostsNoClaimCanNameSkipTheIndex (fix round 1, M2): an IP literal or
+// a name no claim can have never reads the domain index, so health probes
+// by address stay free of the database.
+func TestHostsNoClaimCanNameSkipTheIndex(t *testing.T) {
+	w, fd := domainWorld(t)
+	for _, host := range []string{"10.1.2.3:8443", "10.1.2.3", "[::1]:8443", "[fe80::1]", "localhost:8443", "pulsix.localhost", "under_score.example", "xn--abc.example"} {
+		if w.h.StatusHost(context.Background(), host) {
+			t.Errorf("StatusHost(%q)", host)
+		}
+		if rec := w.get("http://" + host + "/status/acme"); rec.Code != http.StatusOK {
+			t.Errorf("path form on %s = %d", host, rec.Code)
+		}
+	}
+	if fd.loads != 0 {
+		t.Fatalf("the index was read %d times", fd.loads)
+	}
+}

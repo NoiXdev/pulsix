@@ -128,6 +128,12 @@ func (h *Handler) customDomain(ctx context.Context, host string) (name string, p
 	if d := h.deps.Domain; d != "" && (name == d || strings.HasSuffix(name, "."+d)) {
 		return "", false, uuid.Nil
 	}
+	// A name no claim can have (an IP literal, a loopback name, a label
+	// the domain rules refuse) never reads the index, so probes by
+	// address stay free of the database (fix round 1, M2).
+	if n, err := statuspages.NormalizeDomain(name, statuspages.DomainRules{}); err != nil || n != name {
+		return "", false, uuid.Nil
+	}
 	page, proven = h.domains.snapshot(ctx).claims[name]
 	return name, proven, page
 }
