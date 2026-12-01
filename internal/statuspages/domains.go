@@ -69,8 +69,9 @@ type DomainStore interface {
 	// page serves the domain.
 	SaveDomainCheck(ctx context.Context, d Domain, prev *time.Time) (bool, error)
 	// DueDomains lists, across organizations, up to limit claims never
-	// checked or last checked at or before due, oldest first.
-	DueDomains(ctx context.Context, due time.Time, limit int) ([]Domain, error)
+	// checked, last checked at or before due, or at or before dueError
+	// when that lookup failed, oldest first.
+	DueDomains(ctx context.Context, due, dueError time.Time, limit int) ([]Domain, error)
 }
 
 // Auditor records the round's system events; *audit.Recorder satisfies
@@ -333,7 +334,8 @@ func (s *Domains) Round(ctx context.Context) (DomainRoundResult, error) {
 		defer s.d.Locker.Unlock(context.WithoutCancel(ctx))
 	}
 	res.Locked = true
-	due, err := s.d.Store.DueDomains(ctx, s.d.Now().Add(-DomainRecheck), DomainRoundBatch)
+	now := s.d.Now()
+	due, err := s.d.Store.DueDomains(ctx, now.Add(-DomainRecheck), now.Add(-DomainErrorRecheck), DomainRoundBatch)
 	if err != nil {
 		return res, fmt.Errorf("list due status domains: %w", err)
 	}

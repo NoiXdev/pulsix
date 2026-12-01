@@ -105,12 +105,12 @@ func (f *fakeDomainStore) SaveDomainCheck(_ context.Context, d Domain, prev *tim
 	return true, nil
 }
 
-func (f *fakeDomainStore) DueDomains(_ context.Context, due time.Time, limit int) ([]Domain, error) {
+func (f *fakeDomainStore) DueDomains(_ context.Context, due, dueError time.Time, limit int) ([]Domain, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []Domain
 	for _, d := range f.domains {
-		if d.CheckedAt == nil || !d.CheckedAt.After(due) {
+		if d.CheckedAt == nil || !d.CheckedAt.After(due) || (d.LastResult == DomainError && !d.CheckedAt.After(dueError)) {
 			out = append(out, d)
 		}
 	}

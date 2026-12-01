@@ -128,19 +128,22 @@ func (q *Queries) GetStatusPageDomain(ctx context.Context, arg GetStatusPageDoma
 const listDueStatusPageDomains = `-- name: ListDueStatusPageDomains :many
 SELECT org_id, page_id, domain, token, verified_at, unverified_at, checked_at, failures, failing_since, last_result, created_at FROM status_page_domains
 WHERE checked_at IS NULL OR checked_at <= $1
+   OR (last_result = 'error' AND checked_at <= $2)
 ORDER BY checked_at NULLS FIRST, page_id
-LIMIT $2
+LIMIT $3
 `
 
 type ListDueStatusPageDomainsParams struct {
-	Due     pgtype.Timestamptz `json:"due"`
-	MaxRows int32              `json:"max_rows"`
+	Due      pgtype.Timestamptz `json:"due"`
+	DueError pgtype.Timestamptz `json:"due_error"`
+	MaxRows  int32              `json:"max_rows"`
 }
 
 // The re-check round (plan R6): claims never checked or last checked
-// before due, across organizations, oldest first.
+// before due, or before due_error when the last lookup failed (fix round
+// 1, M5), across organizations, oldest first.
 func (q *Queries) ListDueStatusPageDomains(ctx context.Context, arg ListDueStatusPageDomainsParams) ([]StatusPageDomain, error) {
-	rows, err := q.db.Query(ctx, listDueStatusPageDomains, arg.Due, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listDueStatusPageDomains, arg.Due, arg.DueError, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}

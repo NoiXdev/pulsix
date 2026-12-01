@@ -320,3 +320,32 @@ func TestDeletePageReportsDomainChange(t *testing.T) {
 		t.Fatalf("told %d times, want 1", n)
 	}
 }
+
+// TestSQLFailedLookupsAreRecheckedSooner (fix round 1, M5): a claim whose
+// last lookup failed (the resolver, not the record) is due again after
+// DomainErrorRecheck, not DomainRecheck, so domains come back soon after
+// a resolver outage.
+func TestSQLFailedLookupsAreRecheckedSooner(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "org-dom-recheck")
+	doms := domainsOf(w, &txtRecords{m: map[string][]string{}})
+	now := time.Now()
+	checked := now.Add(-statuspages.DomainErrorRecheck - time.Minute)
+	for slug, result := range map[string]statuspages.DomainResult{"dom-err": statuspages.DomainError, "dom-miss": statuspages.DomainNotFound} {
+		p := w.page(t, slug)
+		_, d, _, err := doms.Set(w.ctx, w.org, p.ID, slug+".recheck.example")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.CheckedAt, d.LastResult, d.Failures = &checked, result, 1
+		if err := w.store.InTx(w.ctx, w.org, func(ctx context.Context) error {
+			_, err := w.store.SaveDomainCheck(ctx, d, nil)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	due, err := w.store.DueDomains(bg, now.Add(-statuspages.DomainRecheck), now.Add(-statuspages.DomainErrorRecheck), 10)
+	if err != nil || len(due) != 1 || due[0].Domain != "dom-err.recheck.example" {
+		t.Fatalf("due = %+v %v", due, err)
+	}
+}

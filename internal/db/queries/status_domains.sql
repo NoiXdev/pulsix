@@ -31,9 +31,11 @@ WHERE org_id = sqlc.arg(org_id) AND page_id = sqlc.arg(page_id) AND domain = sql
 
 -- name: ListDueStatusPageDomains :many
 -- The re-check round (plan R6): claims never checked or last checked
--- before due, across organizations, oldest first.
+-- before due, or before due_error when the last lookup failed (fix round
+-- 1, M5), across organizations, oldest first.
 SELECT * FROM status_page_domains
 WHERE checked_at IS NULL OR checked_at <= sqlc.arg(due)
+   OR (last_result = 'error' AND checked_at <= sqlc.arg(due_error))
 ORDER BY checked_at NULLS FIRST, page_id
 LIMIT sqlc.arg(max_rows);
 

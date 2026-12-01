@@ -65,9 +65,9 @@ func (s *SQLStore) SaveDomainCheck(ctx context.Context, d Domain, prev *time.Tim
 
 // DueDomains implements DomainStore. It runs unscoped: the round checks
 // every organization's claims.
-func (s *SQLStore) DueDomains(ctx context.Context, due time.Time, limit int) ([]Domain, error) {
+func (s *SQLStore) DueDomains(ctx context.Context, due, dueError time.Time, limit int) ([]Domain, error) {
 	rows, err := s.q.ListDueStatusPageDomains(ctx, gen.ListDueStatusPageDomainsParams{
-		Due: pgtype.Timestamptz{Time: due, Valid: true}, MaxRows: int32(min(limit, 1<<20)), //nolint:gosec // bounded
+		Due: pgtype.Timestamptz{Time: due, Valid: true}, DueError: pgtype.Timestamptz{Time: dueError, Valid: true}, MaxRows: int32(min(limit, 1<<20)), //nolint:gosec // bounded
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list due status page domains: %w", err)

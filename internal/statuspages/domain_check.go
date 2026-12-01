@@ -22,6 +22,10 @@ const (
 	// DomainFailSpan, give a verified domain up.
 	DomainFailLimit = 3
 	DomainFailSpan  = 24 * time.Hour
+	// DomainErrorRecheck is how soon a claim whose last lookup failed (the
+	// resolver, not the record) is checked again, so domains come back
+	// soon after a resolver outage (fix round 1, M5).
+	DomainErrorRecheck = 30 * time.Minute
 	// DomainLookupTimeout bounds one TXT lookup.
 	DomainLookupTimeout = 5 * time.Second
 )
