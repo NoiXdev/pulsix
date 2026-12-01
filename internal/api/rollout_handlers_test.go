@@ -541,3 +541,26 @@ func TestPersonalAssistantTokenHoldsDevicesViaExtra(t *testing.T) {
 		t.Fatalf("viewer = %d %s, want 422 naming the area", resp.StatusCode, b)
 	}
 }
+
+// TestRevokedExtraStopsAPersonalAssistantToken (review 2.152, finding 4):
+// the extra is read on every decision, so taking it away from the member
+// refuses their personal assistant token's next approval.
+func TestRevokedExtraStopsAPersonalAssistantToken(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-revoke")
+	_, link := f.createLink(t, f.operatorC, nil)
+	first, second := f.enrol(t, link.ID, "first"), f.enrol(t, link.ID, "second")
+	_, tok := f.s.PersonalToken(t, f.approver, map[uuid.UUID]tenancy.Role{f.org: tenancy.RoleViewer}, tenancy.AreaDevicesApprove)
+	f.s.SetAssistantEnabled(t, f.org, true)
+	approve := func(host uuid.UUID) *apitest.Response {
+		return f.s.AssistantDo(t, http.MethodPost, tok, "/api/v1/orgs/"+f.slug+"/rollout-devices/"+host.String()+"/approve", "", nil)
+	}
+	if resp := approve(first); resp.Code != http.StatusOK {
+		t.Fatalf("with the extra = %d %s, want 200", resp.Code, resp.Body)
+	}
+	if _, err := f.s.DB.Pool().Exec(context.Background(), `DELETE FROM org_member_permissions WHERE org_id = $1 AND user_id = $2`, f.org, f.approver); err != nil {
+		t.Fatal(err)
+	}
+	if resp := approve(second); resp.Code != http.StatusForbidden {
+		t.Fatalf("after the extra was taken away = %d %s, want 403", resp.Code, resp.Body)
+	}
+}

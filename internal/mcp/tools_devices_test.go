@@ -193,3 +193,31 @@ func TestOnlyIrreversibleToolsAreDestructive(t *testing.T) {
 		}
 	}
 }
+
+// TestRevokedExtraHidesTheDeviceTools (review 2.152, finding 4): once the
+// member loses the extra, a new connection no longer lists the device
+// tools, and a session opened before is refused.
+func TestRevokedExtraHidesTheDeviceTools(t *testing.T) {
+	f := newOrgFixture(t, tenancy.AreaInventoryRead)
+	devs := f.waitingDevices(t, 1)
+	_, tok := f.member(t, tenancy.RoleViewer, tenancy.RoleViewer, true, tenancy.AreaDevicesApprove)
+	before := mustConnect(t, f.s, tok)
+	if names := toolNames(t, before); !names["approve_device"] {
+		t.Fatalf("with the extra: %v", names)
+	}
+	if _, err := f.s.DB.Pool().Exec(context.Background(), `DELETE FROM org_member_permissions WHERE org_id = $1`, f.org); err != nil {
+		t.Fatal(err)
+	}
+	names := toolNames(t, mustConnect(t, f.s, tok))
+	for _, n := range deviceTools {
+		if names[n] {
+			t.Errorf("%s still listed after the extra was taken away", n)
+		}
+	}
+	if text, isErr := call(t, before, "approve_device", map[string]any{"host_id": devs[0].String()}); !isErr {
+		t.Fatalf("approve on the earlier session = %s, want refused", text)
+	}
+	if h, err := f.s.Deps.Hosts.GetHost(f.scoped, f.org, devs[0]); err != nil || h.Monitored {
+		t.Fatalf("device after the refused approval = %+v, %v; want still waiting", h, err)
+	}
+}
