@@ -76,6 +76,7 @@ import (
 	"github.com/noixdev/pulsix/internal/setup"
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
+	"github.com/noixdev/pulsix/internal/statuspages"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -899,6 +900,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Rollout:      rolloutSvc,
 		RolloutWeb:   rolloutOnMain,
 		DeviceNotify: devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
+		StatusPages: NewStatusPages(appDB, checksSvc, ac.AlertsStore,
+			statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain}),
 	})
 	if err != nil {
 		lockDB.Close()

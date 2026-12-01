@@ -78,6 +78,7 @@ import (
 	"github.com/noixdev/pulsix/internal/setup"
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
+	"github.com/noixdev/pulsix/internal/statuspages"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -1012,6 +1013,9 @@ func New(t *testing.T, opts ...Option) *Server {
 		PublicURL: publicURL,
 	}
 	s.rolloutWith(rollout.Endpoint{BaseURL: publicURL, AgentAddress: "localhost:8444", Installers: true})
+	// Status pages (plan 5A-1), wired as app.Build wires them; the test
+	// server's loopback address is a valid base for their addresses.
+	s.Deps.StatusPages = app.NewStatusPages(d, s.Checks, ac.AlertsStore, statuspages.Addresses{BaseURL: publicURL})
 	s.Deps.RunRequests = newRunRequests(d, s.Deps, time.Now)
 	// The pause after an assistant's change, exactly as production wires
 	// it (internal/app.Build).

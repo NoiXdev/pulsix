@@ -54,6 +54,7 @@ import (
 	"github.com/noixdev/pulsix/internal/setup"
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
+	"github.com/noixdev/pulsix/internal/statuspages"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -302,6 +303,10 @@ type Deps struct {
 	// waiting devices and their approval. Optional: nil leaves the routes
 	// unregistered.
 	Rollout *rollout.Service
+	// StatusPages is the organization's status pages (plan 5A-1): pages,
+	// sections, components and the state preview. Nil leaves the routes
+	// off.
+	StatusPages *statuspages.Service
 	// DeviceNotify is the organization's setting for devices waiting for
 	// approval (backlog 3.137b); nil leaves its routes unregistered.
 	DeviceNotify *devicenotify.Service
@@ -799,4 +804,5 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerAlertRoutes(orgScoped, deps)              // /orgs/{org}/alerts..., the host view is List's own ?host= filter
 	registerAlertRouteRoutes(orgScoped, deps)         // /orgs/{org}/alert-routes..., GET /orgs/{org}/hosts/{id}/alert-routes
 	registerOncallRoutes(orgScoped, deps)             // /orgs/{org}/oncall-rotations..., GET .../shifts
+	registerStatusPageRoutes(orgScoped, deps)         // /orgs/{org}/status-pages..., GET /orgs/{org}/status-components
 }

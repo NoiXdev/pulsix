@@ -4024,6 +4024,183 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/status-components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status components */
+        get: operations["get-api-v1-orgs-by-org-status-components"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages */
+        get: operations["get-api-v1-orgs-by-org-status-pages"];
+        put?: never;
+        /** Post API v1 orgs by org status pages */
+        post: operations["createStatusPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id"];
+        /** Put API v1 orgs by org status pages by ID */
+        put: operations["updateStatusPage"];
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID */
+        delete: operations["deleteStatusPage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID components */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-components"];
+        put?: never;
+        /** Post API v1 orgs by org status pages by ID components */
+        post: operations["createStatusComponent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/components/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org status pages by ID components order */
+        put: operations["reorderStatusComponents"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/components/{componentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org status pages by ID components by component ID */
+        put: operations["updateStatusComponent"];
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID components by component ID */
+        delete: operations["deleteStatusComponent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID preview */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID sections */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-sections"];
+        put?: never;
+        /** Post API v1 orgs by org status pages by ID sections */
+        post: operations["createStatusSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/sections/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org status pages by ID sections order */
+        put: operations["reorderStatusSections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/sections/{sectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API v1 orgs by org status pages by ID sections by section ID */
+        put: operations["updateStatusSection"];
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID sections by section ID */
+        delete: operations["deleteStatusSection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/tags": {
         parameters: {
             query?: never;
@@ -10546,6 +10723,244 @@ export interface components {
             /** @description Show the differences a task would make; true when omitted */
             diff?: boolean;
         } | null;
+        StatusAddressDTO: {
+            /** @description Whether pages have an address on this installation */
+            available: boolean;
+            /**
+             * @description path: <base>/status/<slug>; domain: https://<slug>.<status domain>
+             * @enum {string}
+             */
+            mode: "path" | "domain";
+            /**
+             * @description Why pages have no address: no public address, or one that is not https
+             * @enum {string}
+             */
+            reason?: "no_public_url" | "not_https";
+        };
+        StatusComponentBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusComponentBody.json
+             */
+            readonly $schema?: string;
+            /** @description At most 200 characters */
+            description?: string;
+            /** @description 1 to 100 characters; what the public page shows instead of any host or check name */
+            display_name: string;
+            /** @description A section of the same page; empty lists the component without a section */
+            section_id?: string;
+            target: components["schemas"]["StatusTargetBody"];
+        };
+        StatusComponentDTO: {
+            description: string;
+            /** @description What the public page shows */
+            display_name: string;
+            id: string;
+            page_id: string;
+            /** Format: int64 */
+            position: number;
+            /** @description Absent for a component listed without a section */
+            section_id?: string;
+            target: components["schemas"]["StatusTargetDTO"];
+        };
+        StatusComponentOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusComponentOutputBody.json
+             */
+            readonly $schema?: string;
+            component: components["schemas"]["StatusComponentDTO"];
+        };
+        StatusComponentStateDTO: {
+            id: string;
+            /** @enum {string} */
+            state: "operational" | "degraded" | "outage" | "no_data" | "maintenance";
+        };
+        StatusComponentsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusComponentsOutputBody.json
+             */
+            readonly $schema?: string;
+            components: components["schemas"]["StatusComponentDTO"][] | null;
+        };
+        StatusOrderBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusOrderBody.json
+             */
+            readonly $schema?: string;
+            /** @description Every section (or component) of the page exactly once, in the new order */
+            ids: string[] | null;
+        };
+        StatusPageBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPageBody.json
+             */
+            readonly $schema?: string;
+            description?: string;
+            /** @description en (default) or de */
+            language?: string;
+            /** @description 1 to 100 characters */
+            name: string;
+            /** @description Whether people without an account can open the page */
+            published: boolean;
+            /** @description The page's address part: 3 to 40 lower-case letters, digits and hyphens, starting with a letter; unique across the installation */
+            slug: string;
+            /** @description IANA time zone, default UTC */
+            timezone?: string;
+        };
+        StatusPageCreateBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPageCreateBody.json
+             */
+            readonly $schema?: string;
+            description?: string;
+            /** @description en (default) or de */
+            language?: string;
+            /** @description 1 to 100 characters */
+            name: string;
+            /** @description The page's address part: 3 to 40 lower-case letters, digits and hyphens, starting with a letter; unique across the installation */
+            slug: string;
+            /** @description IANA time zone, default UTC */
+            timezone?: string;
+        };
+        StatusPageDTO: {
+            /** Format: int64 */
+            component_count: number;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            id: string;
+            /**
+             * @description The language visitors whose browser asks for neither get
+             * @enum {string}
+             */
+            language: "en" | "de";
+            name: string;
+            /** @description Whether people without an account can open the page */
+            published: boolean;
+            slug: string;
+            /** @description IANA time zone; sets the day boundaries of the history */
+            timezone: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The page's address; empty when pages have no address (see address.reason) */
+            url: string;
+        };
+        StatusPageListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPageListOutputBody.json
+             */
+            readonly $schema?: string;
+            address: components["schemas"]["StatusAddressDTO"];
+            pages: components["schemas"]["StatusPageDTO"][] | null;
+        };
+        StatusPageOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPageOutputBody.json
+             */
+            readonly $schema?: string;
+            address: components["schemas"]["StatusAddressDTO"];
+            page: components["schemas"]["StatusPageDTO"];
+        };
+        StatusPlacementDTO: {
+            component: components["schemas"]["StatusComponentDTO"];
+            page_name: string;
+            section_title?: string;
+        };
+        StatusPlacementsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPlacementsOutputBody.json
+             */
+            readonly $schema?: string;
+            components: components["schemas"]["StatusPlacementDTO"][] | null;
+        };
+        StatusPreviewOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusPreviewOutputBody.json
+             */
+            readonly $schema?: string;
+            components: components["schemas"]["StatusComponentStateDTO"][] | null;
+            /**
+             * @description The page's banner
+             * @enum {string}
+             */
+            overall: "operational" | "degraded" | "outage" | "no_data" | "maintenance";
+        };
+        StatusSectionBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSectionBody.json
+             */
+            readonly $schema?: string;
+            /** @description 1 to 100 characters */
+            title: string;
+        };
+        StatusSectionDTO: {
+            id: string;
+            /** Format: int64 */
+            position: number;
+            title: string;
+        };
+        StatusSectionOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSectionOutputBody.json
+             */
+            readonly $schema?: string;
+            section: components["schemas"]["StatusSectionDTO"];
+        };
+        StatusSectionsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSectionsOutputBody.json
+             */
+            readonly $schema?: string;
+            sections: components["schemas"]["StatusSectionDTO"][] | null;
+        };
+        StatusTargetBody: {
+            check_key?: string;
+            group_id?: string;
+            host_id?: string;
+            item?: string;
+            /** @description host (a server), group (a monitoring group; only its servers count) or check (one check on one server) */
+            kind: string;
+        };
+        StatusTargetDTO: {
+            /** @description Set for check */
+            check_key?: string;
+            /** @description Set for group: a monitoring group */
+            group_id?: string;
+            group_name?: string;
+            /** @description Set for host and check */
+            host_id?: string;
+            /** @description The host's name, for the admin GUI only */
+            host_name?: string;
+            /** @description For check: one item of the check; empty means every item */
+            item?: string;
+            /** @enum {string} */
+            kind: "host" | "group" | "check";
+        };
         StorageDTO: {
             active: boolean;
             name: string;
@@ -22545,6 +22960,588 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PersonalTokenSettingsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-components": {
+        parameters: {
+            query?: {
+                /** @description The components on this host: the host itself and its checks */
+                host_id?: string;
+                /** @description The components on this monitoring group */
+                group_id?: string;
+            };
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPlacementsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createStatusPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusPageCreateBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateStatusPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusPageBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteStatusPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusComponentsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createStatusComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusComponentBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusComponentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    reorderStatusComponents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusOrderBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusComponentsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateStatusComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                componentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusComponentBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusComponentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteStatusComponent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                componentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusPreviewOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSectionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createStatusSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusSectionBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSectionOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    reorderStatusSections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusOrderBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSectionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateStatusSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                sectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusSectionBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSectionOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteStatusSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                sectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkOutputBody"];
                 };
             };
             /** @description Error */
