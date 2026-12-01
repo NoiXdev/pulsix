@@ -1773,6 +1773,21 @@ does not send queued ones, so during a rolling upgrade mails are queued and sent
 managers only. A downgrade in place leaves the table unused and the stored e-mail cells
 unread.
 
+Status pages, plan 5A-1 (backlog 5.1, 5.3, 5.4: model, API, admin GUI) add migration 00160 and
+no proto change. It adds `status_pages` (slug unique across the installation),
+`status_page_sections` and `status_components`, each with the RLS pair, composite foreign keys
+(a deleted host or monitoring group removes its components; a deleted section leaves its
+components unsectioned) and a backup fixture row. Two new permissions, `statuspages.read`
+(viewer) and `statuspages.write` (operator), in no assistant area and not grantable as extras.
+API additions under `/api/v1/orgs/{org}/status-pages` (pages, `…/sections`, `…/components`,
+both with a `PUT …/order`, `GET …/preview`) and `GET /api/v1/orgs/{org}/status-components`, all
+writes audited. **New setting:** `PULSIX_STATUS_PUBLIC_URL` (validated like `PULSIX_PUBLIC_URL`,
+falls back to it) is the base the GUI shows path addresses with. `PULSIX_STATUS_DOMAIN`, which
+was accepted and unused, is now held to a lower-case DNS name without scheme, port or wildcard;
+a value that is not refuses the manager at start. Nothing serves the pages yet (plan 5A-2).
+**Skew:** an older manager does not serve the routes and ignores the tables. A downgrade in
+place leaves them unused.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
