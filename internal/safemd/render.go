@@ -20,6 +20,9 @@ import (
 // maxDepth bounds nested emphasis and links; deeper delimiters stay text.
 const maxDepth = 8
 
+// maxTarget is the longest link target in bytes; a longer one stays text.
+const maxTarget = 2048
+
 // linkRel is every link's rel: no ranking credit, no window.opener, no
 // referrer.
 const linkRel = "nofollow noopener noreferrer"
@@ -86,6 +89,7 @@ func block(b *strings.Builder) {
 // text, where another link would nest.
 func inline(s string, depth int, noLink bool) string {
 	var b strings.Builder
+	links := linkScan{s: s, closeAt: -1, openAt: -1}
 	text := 0 // start of the plain run not yet written
 	emit := func(upto int, markup string) {
 		b.WriteString(html.EscapeString(s[text:upto]))
@@ -123,7 +127,7 @@ func inline(s string, depth int, noLink bool) string {
 			if noLink || depth >= maxDepth {
 				break
 			}
-			if label, target, n, ok := link(s[i:]); ok {
+			if label, target, n, ok := links.at(i); ok {
 				emit(i, `<a href="`+html.EscapeString(target)+`" rel="`+linkRel+`">`+inline(label, depth+1, true)+"</a>")
 				i += n
 				text = i
@@ -144,43 +148,85 @@ func tight(s string) bool {
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' }
 
-// link parses "[label](target)" at the start of s: the label without
-// brackets, the target, and the length consumed. ok is false when s does
-// not start with one, the label is empty or holds a bracket, or the target
-// is not allowed (allowedTarget).
-func link(s string) (label, target string, n int, ok bool) {
-	end := strings.IndexByte(s, ']')
-	if end <= 1 || strings.IndexByte(s[1:end], '[') >= 0 || end+1 >= len(s) || s[end+1] != '(' {
+// linkScan finds links in one line in linear time (5B fix round 2, N1):
+// the next ']' and '[' are remembered as the scan moves right, so a line
+// of unclosed brackets is not searched again for every '['; parentheses
+// are matched once for the whole line, and the first byte a target may
+// not hold is known for every position. Each '(' after a label is tried
+// at most once, and a target that fails stops at its scheme.
+type linkScan struct {
+	s                string
+	closeAt, openAt  int   // the next ']' and '[' at or after the last ask; len(s) when none
+	match, forbidden []int // built on the first label with a '(' after it
+}
+
+// next is the index of the first c at or after pos, given cur, the answer
+// for an earlier pos; len(s) when there is none. pos never decreases.
+func (l *linkScan) next(pos int, c byte, cur *int) int {
+	if *cur < pos {
+		if j := strings.IndexByte(l.s[pos:], c); j >= 0 {
+			*cur = pos + j
+		} else {
+			*cur = len(l.s)
+		}
+	}
+	return *cur
+}
+
+// at parses "[label](target)" at s[i]: the label without brackets, the
+// target, and the length consumed. ok is false when there is none there,
+// the label is empty or holds a bracket, or the target is too long, not
+// closed, holds a byte a target may not, or is not allowed
+// (allowedTarget). Parentheses inside the target nest (fix round 1,
+// finding 5), so "https://e.com/a_(b)" stays whole.
+func (l *linkScan) at(i int) (label, target string, n int, ok bool) {
+	end := l.next(i+1, ']', &l.closeAt)
+	if end >= len(l.s) || end == i+1 || l.next(i+1, '[', &l.openAt) < end || end+1 >= len(l.s) || l.s[end+1] != '(' {
 		return "", "", 0, false
 	}
-	close := targetEnd(s[end+2:])
-	if close < 0 {
+	open := end + 1
+	l.build()
+	close := l.match[open]
+	if close < 0 || close-open-1 > maxTarget || l.forbidden[open+1] < close {
 		return "", "", 0, false
 	}
-	target = s[end+2 : end+2+close]
+	target = l.s[open+1 : close]
 	if !allowedTarget(target) {
 		return "", "", 0, false
 	}
-	return s[1:end], target, end + 3 + close, true
+	return l.s[i+1 : end], target, close + 1 - i, true
 }
 
-// targetEnd is the index of the ')' that closes a link target in s, or
-// -1. Parentheses inside the target nest (fix round 1, finding 5), so
-// "https://e.com/a_(b)" stays whole.
-func targetEnd(s string) int {
-	depth := 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
+// build matches every '(' with its ')' (-1 when unmatched) and finds, for
+// every position, the first byte at or after it that a target may not
+// hold (len(s) when none), each in one pass.
+func (l *linkScan) build() {
+	if l.match != nil {
+		return
+	}
+	s := l.s
+	l.match = make([]int, len(s))
+	l.forbidden = make([]int, len(s)+1)
+	var stack []int
+	for k := 0; k < len(s); k++ {
+		l.match[k] = -1
+		switch s[k] {
 		case '(':
-			depth++
+			stack = append(stack, k)
 		case ')':
-			if depth == 0 {
-				return i
+			if n := len(stack); n > 0 {
+				l.match[stack[n-1]] = k
+				stack = stack[:n-1]
 			}
-			depth--
 		}
 	}
-	return -1
+	l.forbidden[len(s)] = len(s)
+	for k := len(s) - 1; k >= 0; k-- {
+		l.forbidden[k] = l.forbidden[k+1]
+		if b := s[k]; b <= ' ' || b == 0x7f || strings.IndexByte("\"'<>\\`", b) >= 0 || (b == 0xc2 && k+1 < len(s) && s[k+1] >= 0x80 && s[k+1] <= 0x9f) {
+			l.forbidden[k] = k
+		}
+	}
 }
 
 // allowedTarget is the spec's link rule: an https, http or mailto target
