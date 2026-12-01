@@ -275,7 +275,7 @@ export const enChecks = {
     service: {
       units: {
         label: 'Units (one per line)',
-        hint: 'systemd units on Linux, service names on Windows, launchd labels on macOS — one per line',
+        hint: 'systemd units on Linux (a name without a suffix means .service), service names on Windows, launchd labels on macOS — one per line',
         placeholder: 'sshd',
       },
     },
