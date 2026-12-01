@@ -17,7 +17,7 @@ func TestCapActiveGrant(t *testing.T) {
 	st := newFakeStore()
 	tok, org := ids()
 	st.grants[grantKey{tok, org}] = grantRow{role: tenancy.RoleOperator}
-	got, err := newService(st, fakeMembers{}).Cap(context.Background(), tok, org)
+	got, err := newService(st, newFakeMembers()).Cap(context.Background(), tok, org)
 	if err != nil || got != tenancy.RoleOperator {
 		t.Fatalf("Cap = %q, %v; want operator", got, err)
 	}
@@ -28,7 +28,7 @@ func TestCapNoGrant(t *testing.T) {
 	tok, org := ids()
 	// A grant for another organization does not count here.
 	st.grants[grantKey{tok, uuid.Must(uuid.NewV7())}] = grantRow{role: tenancy.RoleOwner}
-	if _, err := newService(st, fakeMembers{}).Cap(context.Background(), tok, org); !errors.Is(err, personaltokens.ErrNoGrant) {
+	if _, err := newService(st, newFakeMembers()).Cap(context.Background(), tok, org); !errors.Is(err, personaltokens.ErrNoGrant) {
 		t.Fatalf("Cap err = %v, want ErrNoGrant", err)
 	}
 }
@@ -37,7 +37,7 @@ func TestCapBlocked(t *testing.T) {
 	st := newFakeStore()
 	tok, org := ids()
 	st.grants[grantKey{tok, org}] = grantRow{role: tenancy.RoleAdmin, blocked: true}
-	if _, err := newService(st, fakeMembers{}).Cap(context.Background(), tok, org); !errors.Is(err, personaltokens.ErrNoGrant) {
+	if _, err := newService(st, newFakeMembers()).Cap(context.Background(), tok, org); !errors.Is(err, personaltokens.ErrNoGrant) {
 		t.Fatalf("Cap err = %v, want ErrNoGrant", err)
 	}
 }
@@ -47,7 +47,7 @@ func TestCapSwitchedOff(t *testing.T) {
 	tok, org := ids()
 	st.grants[grantKey{tok, org}] = grantRow{role: tenancy.RoleAdmin}
 	st.off[org] = true
-	svc := newService(st, fakeMembers{})
+	svc := newService(st, newFakeMembers())
 	if _, err := svc.Cap(context.Background(), tok, org); !errors.Is(err, personaltokens.ErrSwitchedOff) {
 		t.Fatalf("Cap err = %v, want ErrSwitchedOff", err)
 	}
@@ -71,7 +71,7 @@ func TestCapStoreFailuresPropagate(t *testing.T) {
 			tok, org := ids()
 			st.grants[grantKey{tok, org}] = grantRow{role: tenancy.RoleViewer}
 			spoil(st)
-			_, err := newService(st, fakeMembers{}).Cap(context.Background(), tok, org)
+			_, err := newService(st, newFakeMembers()).Cap(context.Background(), tok, org)
 			if !errors.Is(err, boom) || errors.Is(err, personaltokens.ErrNoGrant) || errors.Is(err, personaltokens.ErrSwitchedOff) {
 				t.Fatalf("Cap err = %v, want the store's error", err)
 			}
@@ -82,7 +82,7 @@ func TestCapStoreFailuresPropagate(t *testing.T) {
 func TestTouchGrantIsBestEffort(t *testing.T) {
 	st := newFakeStore()
 	tok, org := ids()
-	svc := newService(st, fakeMembers{})
+	svc := newService(st, newFakeMembers())
 	svc.TouchGrant(context.Background(), tok, org)
 	st.touchErr = errors.New("write failed")
 	svc.TouchGrant(context.Background(), tok, org) // logged, not returned
@@ -116,9 +116,9 @@ func TestEffectiveRole(t *testing.T) {
 				st.grants[grantKey{tok, org}] = *tc.grant
 			}
 			st.off[org] = tc.off
-			members := fakeMembers{}
+			members := newFakeMembers()
 			if tc.member != "" {
-				members[grantKey{user, org}] = tc.member
+				members.roles[grantKey{user, org}] = tc.member
 			}
 			got, err := newService(st, members).EffectiveRole(context.Background(), tok, org, user)
 			if tc.err != nil {

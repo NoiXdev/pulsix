@@ -525,3 +525,19 @@ func TestMainListenerServesNoRolloutWithItsOwnListener(t *testing.T) {
 		t.Fatalf("main listener answered a pairing call: %d %s", resp.StatusCode, body)
 	}
 }
+
+// TestPersonalAssistantTokenHoldsDevicesViaExtra (backlog 2.152): a viewer
+// who holds devices.approve as an extra may give their personal assistant
+// token the devices.approve area; a viewer without it may not.
+func TestPersonalAssistantTokenHoldsDevicesViaExtra(t *testing.T) {
+	f := newRolloutFixture(t, "rollout-pat")
+	body := map[string]any{"name": "bot", "kind": "assistant", "areas": []string{"devices.approve"},
+		"grants": []map[string]any{{"org": f.slug, "role": "viewer"}}}
+	if resp := requestJSON(t, f.approveC, http.MethodPost, f.s.HTTP.URL+"/api/v1/auth/me/tokens", body); resp.StatusCode != http.StatusCreated {
+		t.Fatalf("approver = %d %s, want 201", resp.StatusCode, mustReadBody(t, resp))
+	}
+	resp := requestJSON(t, f.viewerC, http.MethodPost, f.s.HTTP.URL+"/api/v1/auth/me/tokens", body)
+	if b := mustReadBody(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "devices.approve") {
+		t.Fatalf("viewer = %d %s, want 422 naming the area", resp.StatusCode, b)
+	}
+}

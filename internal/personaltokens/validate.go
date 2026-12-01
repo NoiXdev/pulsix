@@ -111,9 +111,11 @@ func checkGrantSet(set []GrantInput) error {
 
 // checkAreas checks a token's areas the way organization tokens' are
 // checked (spec rule 4): an assistant token needs at least one known,
-// distinct area, each covered by top — the highest cap; an API token has
-// none. It returns the areas in canonical order.
-func checkAreas(kind auth.TokenKind, top tenancy.Role, areas []string) ([]string, error) {
+// distinct area, each covered by top — the highest cap — or, for an area
+// top does not cover, by viaExtra (backlog 2.152: a member's extra
+// permission in a granted organization); an API token has none. It returns
+// the areas in canonical order.
+func checkAreas(kind auth.TokenKind, top tenancy.Role, areas []string, viaExtra func(tenancy.Area) (bool, error)) ([]string, error) {
 	if kind != auth.TokenKindAssistant {
 		if len(areas) > 0 {
 			return nil, invalid("only assistant tokens have areas")
@@ -132,7 +134,14 @@ func checkAreas(kind auth.TokenKind, top tenancy.Role, areas []string) ([]string
 			return nil, invalid("area " + a + " is listed twice")
 		}
 		seen[a] = true
-		if !tenancy.RoleAllowsArea(top, tenancy.Area(a)) {
+		if tenancy.RoleAllowsArea(top, tenancy.Area(a)) {
+			continue
+		}
+		ok, err := viaExtra(tenancy.Area(a))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
 			return nil, invalid("area " + a + " needs more than the token's highest role " + string(top) + " allows")
 		}
 	}
@@ -143,4 +152,44 @@ func checkAreas(kind auth.TokenKind, top tenancy.Role, areas []string) ([]string
 		}
 	}
 	return out, nil
+}
+
+// extrasCover answers checkAreas' viaExtra for userID's grants: an area is
+// covered when, in one granted organization, the member's role plus their
+// extra permissions there cover it while the grant does not cap the member
+// below their role (the rule requireOrg's extrasApply applies at use).
+// Only grantable permissions are looked up, and only when asked.
+func (s *Service) extrasCover(ctx context.Context, userID uuid.UUID, grants []GrantInput) func(tenancy.Area) (bool, error) {
+	return func(a tenancy.Area) (bool, error) {
+		perms, _ := tenancy.AreaPermissions(a)
+		for _, g := range grants {
+			member, err := s.members.MembershipOf(ctx, g.OrgID, userID)
+			if errors.Is(err, tenancy.ErrNotMember) {
+				continue
+			}
+			if err != nil {
+				return false, fmt.Errorf("read membership: %w", err)
+			}
+			if tenancy.Lower(member, g.Role) != member {
+				continue
+			}
+			var extras []tenancy.Permission
+			for _, p := range perms {
+				if tenancy.Allows(member, p) || !tenancy.Grantable(p) {
+					continue
+				}
+				has, err := s.members.HasExtraPermission(ctx, g.OrgID, userID, p)
+				if err != nil {
+					return false, fmt.Errorf("read extra permission: %w", err)
+				}
+				if has {
+					extras = append(extras, p)
+				}
+			}
+			if tenancy.RoleWithExtrasAllowsArea(member, extras, a) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
 }

@@ -344,15 +344,27 @@ func (f *fakeStore) LiveGrants(_ context.Context, tokenID uuid.UUID) (uuid.UUID,
 	return org, n, nil
 }
 
-// fakeMembers answers MembershipOf from a map.
-type fakeMembers map[grantKey]tenancy.Role // keyed by (user, org)
+// fakeMembers answers MembershipOf and HasExtraPermission from maps keyed
+// by (user, org).
+type fakeMembers struct {
+	roles  map[grantKey]tenancy.Role
+	extras map[grantKey][]tenancy.Permission
+}
+
+func newFakeMembers() fakeMembers {
+	return fakeMembers{roles: map[grantKey]tenancy.Role{}, extras: map[grantKey][]tenancy.Permission{}}
+}
 
 func (m fakeMembers) MembershipOf(_ context.Context, orgID, userID uuid.UUID) (tenancy.Role, error) {
-	r, ok := m[grantKey{userID, orgID}]
+	r, ok := m.roles[grantKey{userID, orgID}]
 	if !ok {
 		return "", tenancy.ErrNotMember
 	}
 	return r, nil
+}
+
+func (m fakeMembers) HasExtraPermission(_ context.Context, orgID, userID uuid.UUID, perm tenancy.Permission) (bool, error) {
+	return slices.Contains(m.extras[grantKey{userID, orgID}], perm), nil
 }
 
 // fixedNow is the tests' clock: nanoseconds included, as on Linux.

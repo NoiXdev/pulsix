@@ -28,13 +28,13 @@ type world struct {
 }
 
 func newWorld() world {
-	w := world{st: newFakeStore(), members: fakeMembers{}, user: uuid.Must(uuid.NewV7())}
+	w := world{st: newFakeStore(), members: newFakeMembers(), user: uuid.Must(uuid.NewV7())}
 	for i, role := range []tenancy.Role{tenancy.RoleAdmin, tenancy.RoleOperator, tenancy.RoleViewer, ""} {
 		org := uuid.Must(uuid.NewV7())
 		slug := string(rune('a' + i))
 		w.st.orgs[org] = orgInfo{slug: "org-" + slug, name: "Org " + strings.ToUpper(slug)}
 		if role != "" {
-			w.members[grantKey{w.user, org}] = role
+			w.members.roles[grantKey{w.user, org}] = role
 		}
 		switch i {
 		case 0:
@@ -191,7 +191,7 @@ func TestCreateLimit(t *testing.T) {
 	w.create(t, api(g(w.c, tenancy.RoleViewer)))
 	// Another user's tokens do not count.
 	other := uuid.Must(uuid.NewV7())
-	w.members[grantKey{other, w.c}] = tenancy.RoleViewer
+	w.members.roles[grantKey{other, w.c}] = tenancy.RoleViewer
 	if _, _, err := w.svc.Create(context.Background(), other, api(g(w.c, tenancy.RoleViewer))); err != nil {
 		t.Fatalf("another user's first token: %v", err)
 	}
@@ -220,7 +220,7 @@ func TestListShowsGrantStates(t *testing.T) {
 	second := w.create(t, api(g(w.c, tenancy.RoleViewer)))
 	// Another user's token is not listed.
 	other := uuid.Must(uuid.NewV7())
-	w.members[grantKey{other, w.c}] = tenancy.RoleViewer
+	w.members.roles[grantKey{other, w.c}] = tenancy.RoleViewer
 	if _, _, err := w.svc.Create(context.Background(), other, api(g(w.c, tenancy.RoleViewer))); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +254,7 @@ func TestUpdateReportsGrantChanges(t *testing.T) {
 	w.st.grants[grantKey{tok.ID, w.c}] = grantRow{role: tenancy.RoleViewer, blocked: true}
 	extra := uuid.Must(uuid.NewV7())
 	w.st.orgs[extra] = orgInfo{slug: "org-e", name: "Org E"}
-	w.members[grantKey{w.user, extra}] = tenancy.RoleOwner
+	w.members.roles[grantKey{w.user, extra}] = tenancy.RoleOwner
 
 	grants := []personaltokens.GrantInput{g(w.a, tenancy.RoleViewer), g(extra, tenancy.RoleOwner)}
 	before, after, changes, err := w.svc.Update(context.Background(), w.user, tok.ID, personaltokens.Change{Grants: &grants})
@@ -393,7 +393,7 @@ func TestUpdateOtherUsersTokenNotFound(t *testing.T) {
 func TestUpdateKeepsUnchangedGrantAndLowersWhileOff(t *testing.T) {
 	w := newWorld()
 	tok := w.create(t, api(g(w.a, tenancy.RoleAdmin), g(w.b, tenancy.RoleOperator)))
-	w.members[grantKey{w.user, w.a}] = tenancy.RoleViewer // demoted
+	w.members.roles[grantKey{w.user, w.a}] = tenancy.RoleViewer // demoted
 	w.st.off[w.b] = true
 	name := "renamed"
 	grants := []personaltokens.GrantInput{g(w.a, tenancy.RoleAdmin), g(w.b, tenancy.RoleViewer)}
@@ -598,7 +598,7 @@ func TestBlockIsPerPersonAndOrganization(t *testing.T) {
 	}
 	// Another user is not affected.
 	stranger := uuid.Must(uuid.NewV7())
-	w.members[grantKey{stranger, w.a}] = tenancy.RoleViewer
+	w.members.roles[grantKey{stranger, w.a}] = tenancy.RoleViewer
 	if _, _, err := w.svc.Create(ctx, stranger, api(g(w.a, tenancy.RoleViewer))); err != nil {
 		t.Fatalf("another user's grant in A: %v", err)
 	}
@@ -625,7 +625,7 @@ func TestUpdateCountsBlockedGrantsTowardLimit(t *testing.T) {
 	set := []personaltokens.GrantInput{g(w.b, tenancy.RoleViewer)}
 	for range personaltokens.MaxGrantsPerToken - 1 {
 		org := uuid.Must(uuid.NewV7())
-		w.members[grantKey{w.user, org}] = tenancy.RoleViewer
+		w.members.roles[grantKey{w.user, org}] = tenancy.RoleViewer
 		set = append(set, g(org, tenancy.RoleViewer))
 	}
 	if _, _, _, err := w.svc.Update(context.Background(), w.user, tok.ID, personaltokens.Change{Grants: &set}); !errors.Is(err, personaltokens.ErrInvalid) {
@@ -669,5 +669,79 @@ func TestUnblockThroughOwnerBlockedEntry(t *testing.T) {
 	}
 	if _, err := w.svc.UnblockGrant(ctx, w.a, t2.ID); !errors.Is(err, personaltokens.ErrNotFound) {
 		t.Fatalf("second unblock: %v, want ErrNotFound", err)
+	}
+}
+
+// TestAssistantAreaViaExtra (backlog 2.152): a personal assistant token may
+// hold devices.approve when its highest cap covers it, or when a granted
+// organization's member holds it as an extra while the grant keeps the
+// member's role; an extra elsewhere, or a cap below the role, does not.
+func TestAssistantAreaViaExtra(t *testing.T) {
+	approve := []tenancy.Permission{tenancy.PermDevicesApprove}
+	bot := func(areas []string, grants ...personaltokens.GrantInput) personaltokens.NewToken {
+		return personaltokens.NewToken{Name: "bot", Kind: auth.TokenKindAssistant, Areas: areas, Grants: grants}
+	}
+	devices := []string{"devices.approve"}
+	cases := []struct {
+		name   string
+		extras func(w world) map[uuid.UUID][]tenancy.Permission
+		in     func(w world) personaltokens.NewToken
+		ok     bool
+	}{
+		{"operator by role", nil, func(w world) personaltokens.NewToken { return bot(devices, g(w.b, tenancy.RoleOperator)) }, true},
+		{"viewer with the extra", func(w world) map[uuid.UUID][]tenancy.Permission {
+			return map[uuid.UUID][]tenancy.Permission{w.c: approve}
+		},
+			func(w world) personaltokens.NewToken { return bot(devices, g(w.c, tenancy.RoleViewer)) }, true},
+		{"viewer without the extra", nil, func(w world) personaltokens.NewToken { return bot(devices, g(w.c, tenancy.RoleViewer)) }, false},
+		{"the extra in an organization the token is not granted", func(w world) map[uuid.UUID][]tenancy.Permission {
+			return map[uuid.UUID][]tenancy.Permission{w.a: approve}
+		},
+			func(w world) personaltokens.NewToken { return bot(devices, g(w.c, tenancy.RoleViewer)) }, false},
+		{"a cap below the member's role drops the extra", func(w world) map[uuid.UUID][]tenancy.Permission {
+			return map[uuid.UUID][]tenancy.Permission{w.b: approve}
+		},
+			func(w world) personaltokens.NewToken { return bot(devices, g(w.b, tenancy.RoleViewer)) }, false},
+		{"the extra opens no other area", func(w world) map[uuid.UUID][]tenancy.Permission {
+			return map[uuid.UUID][]tenancy.Permission{w.c: approve}
+		},
+			func(w world) personaltokens.NewToken {
+				return bot([]string{"monitoring.write"}, g(w.c, tenancy.RoleViewer))
+			}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld()
+			if tc.extras != nil {
+				for org, perms := range tc.extras(w) {
+					w.members.extras[grantKey{w.user, org}] = perms
+				}
+			}
+			_, _, err := w.svc.Create(context.Background(), w.user, tc.in(w))
+			if tc.ok && err != nil {
+				t.Fatalf("Create: %v, want allowed", err)
+			}
+			if !tc.ok && !errors.Is(err, personaltokens.ErrInvalid) {
+				t.Fatalf("Create: %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
+// TestUpdateRevalidatesAnAreaHeldViaExtra: the extra is read again when the
+// areas or grants change, so a revoked extra no longer holds the area.
+func TestUpdateRevalidatesAnAreaHeldViaExtra(t *testing.T) {
+	w := newWorld()
+	w.members.extras[grantKey{w.user, w.c}] = []tenancy.Permission{tenancy.PermDevicesApprove}
+	tok := w.create(t, personaltokens.NewToken{Name: "bot", Kind: auth.TokenKindAssistant, Areas: []string{"devices.approve"},
+		Grants: []personaltokens.GrantInput{g(w.c, tenancy.RoleViewer)}})
+	areas := []string{"inventory.read", "devices.approve"}
+	_, after, _, err := w.svc.Update(context.Background(), w.user, tok.ID, personaltokens.Change{Areas: &areas})
+	if err != nil || !slices.Equal(after.Areas, []string{"inventory.read", "devices.approve"}) {
+		t.Fatalf("areas %v, err %v", after.Areas, err)
+	}
+	delete(w.members.extras, grantKey{w.user, w.c})
+	if _, _, _, err := w.svc.Update(context.Background(), w.user, tok.ID, personaltokens.Change{Areas: &areas}); !errors.Is(err, personaltokens.ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid once the extra is gone", err)
 	}
 }

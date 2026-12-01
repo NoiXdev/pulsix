@@ -130,7 +130,7 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, in NewToken) (st
 			}
 			caps = append(caps, g.Role)
 		}
-		areas, err := checkAreas(kind, tenancy.Highest(caps...), in.Areas)
+		areas, err := checkAreas(kind, tenancy.Highest(caps...), in.Areas, s.extrasCover(ctx, userID, in.Grants))
 		if err != nil {
 			return err
 		}
@@ -222,12 +222,16 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, ch Change) (
 		if err != nil {
 			return err
 		}
-		caps, err := s.planGrants(ctx, userID, before.Grants, ch.Grants, &changes)
+		live, err := s.planGrants(ctx, userID, before.Grants, ch.Grants, &changes)
 		if err != nil {
 			return err
 		}
 		if ch.Areas != nil || ch.Grants != nil {
-			if next.Areas, err = checkAreas(next.Kind, tenancy.Highest(caps...), next.Areas); err != nil {
+			caps := make([]tenancy.Role, len(live))
+			for i, g := range live {
+				caps[i] = g.Role
+			}
+			if next.Areas, err = checkAreas(next.Kind, tenancy.Highest(caps...), next.Areas, s.extrasCover(ctx, userID, live)); err != nil {
 				return err
 			}
 		}
@@ -285,17 +289,17 @@ func (s *Service) applyFields(cur auth.PersonalToken, ch Change) (auth.PersonalT
 }
 
 // planGrants checks a new grant set against the current grants and records
-// what changes in *changes. It returns the caps of the unblocked grants the
-// token holds afterwards. A nil set keeps the grants.
-func (s *Service) planGrants(ctx context.Context, userID uuid.UUID, current []Grant, set *[]GrantInput, changes *[]GrantChange) ([]tenancy.Role, error) {
+// what changes in *changes. It returns the unblocked grants (organization
+// and cap) the token holds afterwards. A nil set keeps the grants.
+func (s *Service) planGrants(ctx context.Context, userID uuid.UUID, current []Grant, set *[]GrantInput, changes *[]GrantChange) ([]GrantInput, error) {
 	if set == nil {
-		var caps []tenancy.Role
+		var live []GrantInput
 		for _, g := range current {
 			if g.State != GrantBlocked {
-				caps = append(caps, g.Role)
+				live = append(live, GrantInput{OrgID: g.OrgID, Role: g.Role})
 			}
 		}
-		return caps, nil
+		return live, nil
 	}
 	if err := checkGrantSet(*set); err != nil {
 		return nil, err
@@ -318,9 +322,7 @@ func (s *Service) planGrants(ctx context.Context, userID uuid.UUID, current []Gr
 	if total > MaxGrantsPerToken {
 		return nil, invalid(fmt.Sprintf("a personal token holds at most %d organizations, blocked ones included", MaxGrantsPerToken))
 	}
-	caps := make([]tenancy.Role, 0, len(*set))
 	for _, in := range *set {
-		caps = append(caps, in.Role)
 		ex, ok := existing[in.OrgID]
 		if ok && ex.Role == in.Role && ex.State != GrantBlocked {
 			continue
@@ -343,7 +345,7 @@ func (s *Service) planGrants(ctx context.Context, userID uuid.UUID, current []Gr
 			*changes = append(*changes, GrantChange{OrgID: g.OrgID, Kind: GrantRemoved, From: g.Role})
 		}
 	}
-	return caps, nil
+	return *set, nil
 }
 
 // writeGrants stores the planned grant changes.
