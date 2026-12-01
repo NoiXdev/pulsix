@@ -1078,33 +1078,46 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 
 const listMaintenanceWindowsForHosts = `-- name: ListMaintenanceWindowsForHosts :many
 WITH RECURSIVE targets AS (
-  SELECT DISTINCT t.host_id FROM unnest($3::uuid[]) AS t(host_id)
+  SELECT DISTINCT t.host_id FROM unnest($1::uuid[]) AS t(host_id)
 ), ancestors AS (
   SELECT m.host_id, g.id, g.parent_id FROM inventory_groups g
     JOIN inventory_memberships m ON m.group_id = g.id
-    WHERE m.org_id = $1 AND m.host_id IN (SELECT host_id FROM targets)
+    WHERE m.org_id = $2 AND m.host_id IN (SELECT host_id FROM targets)
   UNION
   SELECT a.host_id, p.id, p.parent_id FROM inventory_groups p
     JOIN ancestors a ON p.id = a.parent_id
 ), clusters AS (
   SELECT n.host_id, n.cluster_id FROM virt_nodes n
-    WHERE n.org_id = $1 AND n.host_id IN (SELECT host_id FROM targets)
+    WHERE n.org_id = $2 AND n.host_id IN (SELECT host_id FROM targets)
 )
-SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(t.host_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS target_host_id
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, t.host_id::uuid AS target_host_id
 FROM maintenance_windows w
-LEFT JOIN targets t ON
-       (w.target_kind = 'host' AND w.host_id = t.host_id)
-    OR (w.target_kind = 'inventory_group' AND EXISTS (SELECT 1 FROM ancestors a WHERE a.host_id = t.host_id AND a.id = w.group_id))
-    OR (w.target_kind = 'cluster' AND EXISTS (SELECT 1 FROM clusters c WHERE c.host_id = t.host_id AND c.cluster_id = w.cluster_id))
-WHERE w.org_id = $1
-  AND (w.target_kind IN ('org', 'monitoring_group') OR t.host_id IS NOT NULL)
-  AND (w.cron IS NOT NULL OR (w.starts_at <= $2::timestamptz AND w.ends_at > $2::timestamptz))
+JOIN targets t ON t.host_id = w.host_id
+WHERE w.org_id = $2 AND w.target_kind = 'host'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
+UNION ALL
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, a.host_id::uuid AS target_host_id
+FROM maintenance_windows w
+JOIN (SELECT DISTINCT an.host_id, an.id FROM ancestors an) a ON a.id = w.group_id
+WHERE w.org_id = $2 AND w.target_kind = 'inventory_group'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
+UNION ALL
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, c.host_id::uuid AS target_host_id
+FROM maintenance_windows w
+JOIN clusters c ON c.cluster_id = w.cluster_id
+WHERE w.org_id = $2 AND w.target_kind = 'cluster'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
+UNION ALL
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, '00000000-0000-0000-0000-000000000000'::uuid AS target_host_id
+FROM maintenance_windows w
+WHERE w.org_id = $2 AND w.target_kind IN ('org', 'monitoring_group')
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $3::timestamptz AND w.ends_at > $3::timestamptz))
 `
 
 type ListMaintenanceWindowsForHostsParams struct {
+	HostIds []uuid.UUID `json:"host_ids"`
 	OrgID   uuid.UUID   `json:"org_id"`
 	At      time.Time   `json:"at"`
-	HostIds []uuid.UUID `json:"host_ids"`
 }
 
 type ListMaintenanceWindowsForHostsRow struct {
@@ -1122,8 +1135,13 @@ type ListMaintenanceWindowsForHostsRow struct {
 // every host and resolves a monitoring group's members once). Recurring
 // windows come regardless of time, one-off windows only when they cover
 // @at, exactly as in the per-host query.
+// Each target kind is its own UNION ALL branch joined on equality
+// (fix round 1, finding 1): an OR of the kinds in one join condition,
+// with correlated EXISTS over the ancestors, could only be planned as a
+// nested loop over every (window, host) pair. Pinned by
+// TestWindowsForHostsPlanHasNoCorrelatedJoin.
 func (q *Queries) ListMaintenanceWindowsForHosts(ctx context.Context, arg ListMaintenanceWindowsForHostsParams) ([]ListMaintenanceWindowsForHostsRow, error) {
-	rows, err := q.db.Query(ctx, listMaintenanceWindowsForHosts, arg.OrgID, arg.At, arg.HostIds)
+	rows, err := q.db.Query(ctx, listMaintenanceWindowsForHosts, arg.HostIds, arg.OrgID, arg.At)
 	if err != nil {
 		return nil, err
 	}

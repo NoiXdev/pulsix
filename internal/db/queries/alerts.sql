@@ -690,14 +690,32 @@ WITH RECURSIVE targets AS (
   SELECT n.host_id, n.cluster_id FROM virt_nodes n
     WHERE n.org_id = @org_id AND n.host_id IN (SELECT host_id FROM targets)
 )
-SELECT sqlc.embed(w), COALESCE(t.host_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS target_host_id
+-- Each target kind is its own UNION ALL branch joined on equality
+-- (fix round 1, finding 1): an OR of the kinds in one join condition,
+-- with correlated EXISTS over the ancestors, could only be planned as a
+-- nested loop over every (window, host) pair. Pinned by
+-- TestWindowsForHostsPlanHasNoCorrelatedJoin.
+SELECT sqlc.embed(w), t.host_id::uuid AS target_host_id
 FROM maintenance_windows w
-LEFT JOIN targets t ON
-       (w.target_kind = 'host' AND w.host_id = t.host_id)
-    OR (w.target_kind = 'inventory_group' AND EXISTS (SELECT 1 FROM ancestors a WHERE a.host_id = t.host_id AND a.id = w.group_id))
-    OR (w.target_kind = 'cluster' AND EXISTS (SELECT 1 FROM clusters c WHERE c.host_id = t.host_id AND c.cluster_id = w.cluster_id))
-WHERE w.org_id = @org_id
-  AND (w.target_kind IN ('org', 'monitoring_group') OR t.host_id IS NOT NULL)
+JOIN targets t ON t.host_id = w.host_id
+WHERE w.org_id = @org_id AND w.target_kind = 'host'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= @at::timestamptz AND w.ends_at > @at::timestamptz))
+UNION ALL
+SELECT sqlc.embed(w), a.host_id::uuid AS target_host_id
+FROM maintenance_windows w
+JOIN (SELECT DISTINCT an.host_id, an.id FROM ancestors an) a ON a.id = w.group_id
+WHERE w.org_id = @org_id AND w.target_kind = 'inventory_group'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= @at::timestamptz AND w.ends_at > @at::timestamptz))
+UNION ALL
+SELECT sqlc.embed(w), c.host_id::uuid AS target_host_id
+FROM maintenance_windows w
+JOIN clusters c ON c.cluster_id = w.cluster_id
+WHERE w.org_id = @org_id AND w.target_kind = 'cluster'
+  AND (w.cron IS NOT NULL OR (w.starts_at <= @at::timestamptz AND w.ends_at > @at::timestamptz))
+UNION ALL
+SELECT sqlc.embed(w), '00000000-0000-0000-0000-000000000000'::uuid AS target_host_id
+FROM maintenance_windows w
+WHERE w.org_id = @org_id AND w.target_kind IN ('org', 'monitoring_group')
   AND (w.cron IS NOT NULL OR (w.starts_at <= @at::timestamptz AND w.ends_at > @at::timestamptz));
 
 -- name: AcknowledgeAlert :execrows
