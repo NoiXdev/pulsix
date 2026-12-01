@@ -198,13 +198,25 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, in Settings) 
 	return after, before, err
 }
 
-// Delete deletes an incident with its updates and links (plan R13).
+// Delete deletes an incident with its updates and links (plan R13). It
+// reads and deletes under the incident's lock, so what it returns is
+// what was deleted (fix round 1, finding 9).
 func (s *Service) Delete(ctx context.Context, orgID, id uuid.UUID) (Incident, error) {
-	inc, err := s.store.Get(ctx, orgID, id)
+	var inc Incident
+	err := s.store.InTx(ctx, orgID, func(ctx context.Context) error {
+		if err := s.store.Lock(ctx, orgID, id); err != nil {
+			return err
+		}
+		var err error
+		if inc, err = s.store.Get(ctx, orgID, id); err != nil {
+			return err
+		}
+		return s.store.Delete(ctx, orgID, id)
+	})
 	if err != nil {
 		return Incident{}, err
 	}
-	return inc, s.store.Delete(ctx, orgID, id)
+	return inc, nil
 }
 
 // PostUpdate adds an update; the incident takes its status (plan R3).
