@@ -200,3 +200,33 @@ func TestProcessLogoRefusesAScanBomb(t *testing.T) {
 		t.Fatalf("a progressive JPEG within the bound: %v", err)
 	}
 }
+
+// TestProcessLogoWritesEightBitPixelsOnly (fix round 1, finding 5): a
+// 16-bit source comes out at 8 bits a channel, and a paletted one without
+// its palette, so no unused entry of the upload's palette is served.
+func TestProcessLogoWritesEightBitPixelsOnly(t *testing.T) {
+	deep := image.NewNRGBA64(image.Rect(0, 0, 16, 16))
+	for i := range deep.Pix {
+		deep.Pix[i] = 0xff
+	}
+	logo, err := ProcessLogo(encodePNG(t, deep))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if depth := logo.PNG[8+4+4+8]; depth != 8 {
+		t.Fatalf("bit depth %d", depth)
+	}
+
+	palette := color.Palette{color.NRGBA{R: 1, A: 0xff}}
+	for i := 1; i < 256; i++ {
+		palette = append(palette, color.NRGBA{R: 'z', G: 'q', B: byte(i), A: 0xff})
+	}
+	paletted := image.NewPaletted(image.Rect(0, 0, 8, 8), palette)
+	logo, err = ProcessLogo(encodePNG(t, paletted))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(logo.PNG, []byte("PLTE")) || bytes.Contains(logo.PNG, []byte("zq")) {
+		t.Fatal("the upload's palette was served")
+	}
+}

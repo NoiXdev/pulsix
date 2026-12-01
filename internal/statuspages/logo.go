@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"image"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -90,16 +91,21 @@ func processLogo(raw []byte, maxPNG int) (Logo, error) {
 	if err != nil {
 		return Logo{}, invalid("the logo is not a readable image")
 	}
+	// Every source is drawn into 8-bit NRGBA first: a 16-bit one would
+	// be written at twice the size, and a paletted one with every entry
+	// of the upload's palette, used or not (fix round 1, finding 5).
+	b := img.Bounds()
+	flat := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Src)
 	var out bytes.Buffer
 	enc := png.Encoder{CompressionLevel: png.BestCompression}
-	if err := enc.Encode(&out, img); err != nil {
+	if err := enc.Encode(&out, flat); err != nil {
 		return Logo{}, fmt.Errorf("encode logo: %w", err)
 	}
 	if out.Len() > maxPNG {
 		return Logo{}, invalid("the logo is too detailed to keep; use a smaller or simpler image")
 	}
 	sum := sha256.Sum256(out.Bytes())
-	b := img.Bounds()
 	return Logo{PNG: out.Bytes(), SHA256: hex.EncodeToString(sum[:]), Width: b.Dx(), Height: b.Dy()}, nil
 }
 
