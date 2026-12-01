@@ -67,6 +67,12 @@ func TestRoleMatrix(t *testing.T) {
 		{tenancy.RoleViewer, tenancy.PermMaintenanceRead, true},
 		{tenancy.RoleViewer, tenancy.PermMaintenanceWrite, false},
 		{tenancy.RoleOperator, tenancy.PermMaintenanceWrite, true},
+		// Status pages (spec 2026-12-01): every member reads them, operators
+		// edit them, the same bar as checks.write.
+		{tenancy.RoleViewer, tenancy.PermStatusPagesRead, true},
+		{tenancy.RoleViewer, tenancy.PermStatusPagesWrite, false},
+		{tenancy.RoleOperator, tenancy.PermStatusPagesWrite, true},
+		{tenancy.RoleAdmin, tenancy.PermStatusPagesWrite, true},
 		// Monitoring checks (v0.3b-1) mirror agents exactly: what is
 		// measured on a host is part of operating it, so a viewer reads
 		// the definitions, groups, effective sets and graphs, and an

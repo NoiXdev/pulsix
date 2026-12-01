@@ -87,6 +87,12 @@ const (
 	PermMaintenanceRead  Permission = "maintenance.read"
 	PermMaintenanceWrite Permission = "maintenance.write"
 
+	// Status pages (spec docs/superpowers/specs/2026-12-01-status-pages-
+	// design.md): the organization's public pages, their sections and
+	// components.
+	PermStatusPagesRead  Permission = "statuspages.read"
+	PermStatusPagesWrite Permission = "statuspages.write"
+
 	// Org settings (backlog 2.44): everyone in the organization may read
 	// its job settings; only an admin changes them, the same bar
 	// org.manage clears.
@@ -170,6 +176,10 @@ var matrix = map[Permission]Role{
 	// them, operators plan them.
 	PermMaintenanceRead:  RoleViewer,
 	PermMaintenanceWrite: RoleOperator,
+	// Status pages: every member sees what the organization publishes,
+	// operators edit it, the same bar as checks.write.
+	PermStatusPagesRead:  RoleViewer,
+	PermStatusPagesWrite: RoleOperator,
 	// Org settings (backlog 2.44): a viewer reads the job settings (a
 	// refusal message names the requirement, so it must be visible); an
 	// admin changes them, since the toggle decides what jobs may run

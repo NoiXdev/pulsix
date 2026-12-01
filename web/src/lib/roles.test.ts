@@ -25,6 +25,13 @@ describe('may', () => {
     expect(may('operator', 'devices.approve')).toBe(true);
   });
 
+  it('lets every member read status pages and operators edit them', () => {
+    expect(may('viewer', 'statuspages.read')).toBe(true);
+    expect(may('viewer', 'statuspages.write')).toBe(false);
+    expect(may('operator', 'statuspages.write')).toBe(true);
+    expect(may('admin', 'statuspages.write')).toBe(true);
+  });
+
   it('lets operators handle alerts but not viewers', () => {
     expect(may('operator', 'alerts.handle')).toBe(true);
     expect(may('viewer', 'alerts.handle')).toBe(false);

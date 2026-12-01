@@ -30,6 +30,8 @@ export type UiPermission =
   | 'channels.read'
   | 'channels.write'
   | 'maintenance.write'
+  | 'statuspages.read'
+  | 'statuspages.write'
   | 'alerts.handle'
   | 'org.manage'
   | 'org.settings.read'
@@ -72,6 +74,10 @@ const MINIMUM_ROLE: Record<UiPermission, Role> = {
   'channels.read': 'operator',
   'channels.write': 'admin',
   'maintenance.write': 'operator',
+  // Status pages (spec 2026-12-01): every member sees what the
+  // organization publishes, operators edit it (the bar of checks.write).
+  'statuspages.read': 'viewer',
+  'statuspages.write': 'operator',
   // Acknowledging and snoozing alerts (PermAlertsHandle): an operator
   // handles what monitoring raises without editing the checks.
   'alerts.handle': 'operator',
