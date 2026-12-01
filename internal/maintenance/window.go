@@ -149,8 +149,11 @@ type Announcement struct {
 	// window's start and end, a recurring window's cron, duration and
 	// zone, so a recurring window moving on to its next stretch is no
 	// change of it.
-	WindowID    uuid.UUID
-	Timetable   string
+	WindowID  uuid.UUID
+	Timetable string
+	// Recurring is set for a window on a timetable: its stretches are
+	// not news one by one (plan 5C-3, fix round 1, I1).
+	Recurring   bool
 	Title, Text string
 	Start, End  time.Time
 	// Active is true when the stretch has started.

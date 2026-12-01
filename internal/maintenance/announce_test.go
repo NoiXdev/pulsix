@@ -163,6 +163,9 @@ func TestAnnouncementsNameTheirWindowAndTimetable(t *testing.T) {
 	if first[0].WindowID != once.ID || first[0].Timetable != "once|2026-12-01T11:00:00Z|2026-12-01T12:00:00Z" {
 		t.Errorf("one-off = %+v", first[0])
 	}
+	if first[0].Recurring || !first[1].Recurring {
+		t.Errorf("recurring flags = %v %v", first[0].Recurring, first[1].Recurring)
+	}
 	if first[1].WindowID != weekly.ID || first[1].Timetable != "every|0 2 * * 6|2h0m0s|Europe/Berlin" {
 		t.Errorf("recurring = %+v", first[1])
 	}

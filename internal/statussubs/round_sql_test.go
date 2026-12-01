@@ -3,6 +3,8 @@ package statussubs
 import (
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // TestSQLRoundFansOutOncePerEvent (plan R11): an update reaches each
@@ -126,5 +128,33 @@ func TestSQLRoundAnnouncesChangesAndStarts(t *testing.T) {
 	mails := w.sender.take()
 	if len(mails) != 3 || mails[2].subject != "[Status round-maint] Maintenance started: DB upgrade" {
 		t.Fatalf("sent %+v", mails)
+	}
+}
+
+// TestSQLRoundRecurringWindowMailsOnce (fix round 1, I1): a recurring
+// public window is announced once; its next stretches send nothing; a
+// change of its text sends one "changed".
+func TestSQLRoundRecurringWindowMailsOnce(t *testing.T) {
+	w := newWorld(t, "round-recurring")
+	sub := w.confirmed(t, "a@example.com")
+	win := uuid.Must(uuid.NewV7())
+	w.exec(t, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, cron, duration_seconds, timezone, visibility, public_title, public_text)
+		VALUES ($1, $2, 'every 10 min', 'org', '*/10 * * * *', 300, 'UTC', 'public', 'Rolling restart', 'Short breaks.')`, win, w.org)
+	w.exec(t, `INSERT INTO maintenance_window_pages (org_id, window_id, page_id) VALUES ($1, $2, $3)`, w.org, win, w.page)
+	mails := func() int {
+		return w.count(t, `SELECT count(*) FROM status_page_mails WHERE subscriber_id = $1`, sub)
+	}
+	for range 4 {
+		w.tick(t)
+		w.dispatch(t)
+		w.clock.add(5 * time.Minute)
+	}
+	if n := mails(); n != 1 {
+		t.Fatalf("%d mails over four stretches, want the one announcement", n)
+	}
+	w.exec(t, `UPDATE maintenance_windows SET public_text = 'Longer breaks.' WHERE id = $1`, win)
+	w.tick(t)
+	if n := w.count(t, `SELECT count(*) FROM status_page_mails WHERE what = 'changed'`); n != 1 || mails() != 2 {
+		t.Fatalf("after a change: %d changed, %d mails", n, mails())
 	}
 }

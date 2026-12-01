@@ -20,6 +20,9 @@ func TestDecide(t *testing.T) {
 	longRunning.Start, longRunning.Active = now.Add(-time.Hour), true
 	edited := ahead
 	edited.Text = "new"
+	recurringAhead := maintenance.Announcement{WindowID: win, Title: "Nightly", Text: "t", Timetable: "every|0 2 * * *|1h0m0s|UTC", Recurring: true, Start: now.Add(time.Hour), End: now.Add(2 * time.Hour)}
+	recurringNow := recurringAhead
+	recurringNow.Text, recurringNow.Start, recurringNow.Active = "new", now.Add(-time.Minute), true
 	runningEdited := longRunning
 	runningEdited.Text = "new"
 	seen := func(a maintenance.Announcement, started *time.Time) *AnnouncedRecord {
@@ -43,7 +46,9 @@ func TestDecide(t *testing.T) {
 		{"started and mailed", justStarted, seen(justStarted, &startedAt), "", false},
 		{"seen too late", longRunning, seen(longRunning, nil), "", true},
 		{"seen too late and edited", runningEdited, seen(ahead, nil), WhatChanged, true},
-		{"next stretch of a recurring window", justStarted, seen(justStarted, &oldStart), WhatStarted, true},
+		{"next stretch of a recurring window", recurringNow, seen(recurringNow, &oldStart), "", true},
+		{"a recurring window seen as it starts", recurringNow, nil, WhatAnnounced, true},
+		{"a recurring window changed as it starts", recurringNow, seen(recurringAhead, &oldStart), WhatChanged, true},
 	}
 	for _, c := range cases {
 		rec, what, write := decide(c.a, c.prev, now)

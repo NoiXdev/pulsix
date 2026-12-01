@@ -42,7 +42,7 @@ func (s *Service) Announcements(ctx context.Context, orgID, pageID uuid.UUID) ([
 			continue
 		}
 		o := occ[0]
-		out = append(out, Announcement{WindowID: w.ID, Timetable: timetable(w), Title: w.PublicTitle, Text: w.PublicText, Start: o.Start, End: o.End, Active: !o.Start.After(now)})
+		out = append(out, Announcement{WindowID: w.ID, Timetable: timetable(w), Recurring: w.Recurring(), Title: w.PublicTitle, Text: w.PublicText, Start: o.Start, End: o.End, Active: !o.Start.After(now)})
 	}
 	slices.SortFunc(out, func(a, b Announcement) int {
 		if c := a.Start.Compare(b.Start); c != 0 {

@@ -206,14 +206,18 @@ func fingerprint(a maintenance.Announcement) string {
 }
 
 // decide is the round's judgement of one announcement against what it saw
-// before (plan R10): a new one is announced (or started, when its stretch
-// began within StartGrace), a stretch that began within StartGrace and was
-// not mailed is started, a new fingerprint is changed. write says whether
+// before (plan R10): a new one is announced (or, for a one-off window,
+// started when its stretch began within StartGrace), a one-off stretch that
+// began within StartGrace and was not mailed is started, a new fingerprint
+// is changed; a recurring window's next stretch is recorded silently. write says whether
 // the record changes; what is "" when it changes silently (a stretch seen
 // too late to be news).
 func decide(a maintenance.Announcement, prev *AnnouncedRecord, now time.Time) (rec AnnouncedRecord, what string, write bool) {
 	rec = AnnouncedRecord{WindowID: a.WindowID, Fingerprint: fingerprint(a)}
-	fresh := a.Active && now.Sub(a.Start) <= StartGrace
+	// A recurring window's stretches are never mailed one by one: it is
+	// announced once and mailed again only when it changes (fix round 1,
+	// I1).
+	fresh := a.Active && !a.Recurring && now.Sub(a.Start) <= StartGrace
 	if a.Active {
 		start := a.Start
 		rec.StartedFor = &start
