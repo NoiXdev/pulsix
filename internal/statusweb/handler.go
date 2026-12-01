@@ -127,7 +127,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.
 
 // StatusHost reports whether host (a request's Host header) names a page
 // in the host-name form: <slug>.<status domain>, port and one trailing dot
-// ignored, never one of NotStatusHosts. The main listener hands such a
+// ignored, with a label that can be a slug, never one of NotStatusHosts. The main listener hands such a
 // request to this handler whatever its path (plan R4).
 func (h *Handler) StatusHost(host string) bool {
 	_, ok := h.hostSlug(host)
@@ -143,7 +143,10 @@ func (h *Handler) hostSlug(host string) (string, bool) {
 		return "", false
 	}
 	label, ok := strings.CutSuffix(host, "."+h.deps.Domain)
-	if !ok || label == "" || strings.Contains(label, ".") {
+	// Only a label that can be a slug is a page's: the reserved words
+	// (www, api, admin, …) and names no slug can take stay the manager's
+	// own on the main listener (fix round 1, finding 5).
+	if !ok || strings.Contains(label, ".") || statuspages.ValidateSlug(label) != nil {
 		return "", false
 	}
 	return label, true

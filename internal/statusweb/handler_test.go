@@ -209,6 +209,10 @@ func TestHostNameForm(t *testing.T) {
 	for host, want := range map[string]bool{
 		"acme.status.example.com": true, "a.b.status.example.com": false, "status.example.com": false,
 		"pulsix.status.example.com": false, "rollout.status.example.com": false, "acme.example.com": false,
+		// Names that can never be a page's (fix round 1, finding 5): the
+		// reserved words and labels no slug can be stay the manager's.
+		"www.status.example.com": false, "api.status.example.com": false, "admin.status.example.com": false,
+		"x.status.example.com": false, "under_score.status.example.com": false, "xn--abc.status.example.com": false,
 	} {
 		if got := w.h.StatusHost(host); got != want {
 			t.Errorf("StatusHost(%q) = %v", host, got)
@@ -217,6 +221,10 @@ func TestHostNameForm(t *testing.T) {
 	// An excluded host is the web interface's: the path form works there.
 	if rec := w.get("http://pulsix.status.example.com/status/acme"); rec.Code != http.StatusOK {
 		t.Errorf("path form on the web interface's host = %d", rec.Code)
+	}
+	// On the main listener such a name reaches the web interface.
+	if rec := w.get("http://api.status.example.com/status/acme"); rec.Code != http.StatusOK {
+		t.Errorf("path form on a reserved name = %d", rec.Code)
 	}
 	if newWorld("").h.StatusHost("acme.status.example.com") {
 		t.Error("a host-name page without a status domain")
