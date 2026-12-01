@@ -1793,16 +1793,18 @@ Status pages, plan 5A-2 (backlog 5.1, 5.5: public pages, history and uptime) add
 and no proto change. It adds `status_component_days` (seconds per public state per component and
 day, RLS pair, cascading with its component, a backup fixture row). **Public routes:** a
 published page answers without an account at `/status/<slug>` and, with `PULSIX_STATUS_DOMAIN`,
-at the root of `<slug>.<status domain>`; every request whose Host is such a name goes to the
-status page and never reaches the web interface or the API (the hosts of `PULSIX_PUBLIC_URL`,
-`PULSIX_ROLLOUT_PUBLIC_URL` and `PULSIX_STATUS_PUBLIC_URL` are never taken for one). **New
+at the root of `<slug>.<status domain>`; every request whose Host is such a name, with a label
+that can be a page address, goes to the status page and never reaches the web interface or the
+API (reserved labels such as `www`, `api` and `admin`, and the hosts of `PULSIX_PUBLIC_URL`,
+`PULSIX_ROLLOUT_PUBLIC_URL` and `PULSIX_STATUS_PUBLIC_URL`, are never taken for one). A page is
+shown at most 30 s after the manager read it, cached answers included. **New
 settings:** `PULSIX_STATUS_LISTEN` serves the pages, and nothing else, on a port of its own (the
 main listener then serves no status route); `PULSIX_STATUS_TLS_CERT` and `PULSIX_STATUS_TLS_KEY`
 (both or neither, only with the listener) let it terminate TLS, reloaded when the files change.
 The listener must differ from `PULSIX_LISTEN`, `PULSIX_ROLLOUT_LISTEN` and `PULSIX_GRPC_LISTEN`,
 or the manager refuses to start. **New loop:** every manager runs the history roll-up each
 minute; one at a time holds its advisory key (8321), so the advisory-lock pool's cap goes from 9
-to 10 sessions per manager. It prunes its own rows older than 90 days. Maintenance coverage of
+to 10 sessions per manager. A round measures on the database's clock. It prunes its own rows older than 90 days. Maintenance coverage of
 the status pages is now one window statement per organization (`WindowsForHosts`). **Skew:** an
 older manager neither serves the pages nor rolls up; while managers of both versions run, only
 the newer ones count history. Each step is measured from the stored last instant and skipped
