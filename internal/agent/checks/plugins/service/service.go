@@ -48,13 +48,14 @@ func (servicePlugin) Name() string { return "service" }
 
 // Collect reads the "units" param (required by internal/checks.
 // validateParams, but this plugin stays defensive: an absent or empty list
-// just means nothing to check, not an error). Every requested unit is
-// looked up in one call — a fault there (no systemd, no D-Bus, no service
-// manager, an unsupported platform) fails every unit together, since it is genuinely one
-// round trip, and is reported as each requested unit's own service.state
-// error observation rather than nothing at all; a unit the call didn't
-// return anything for (the lister itself succeeded) reports "unknown"
-// rather than an error, since "unknown" is itself a valid state.
+// just means nothing to check, not an error; a name listed twice is
+// reported once). Every requested unit is looked up in one lister call — a
+// fault there (no systemd, no D-Bus, no service manager, an unsupported
+// platform) fails every unit together and is reported as each requested
+// unit's own service.state error observation rather than nothing at all; a
+// unit the call didn't return anything for (the lister itself succeeded)
+// reports "unknown" rather than an error, since "unknown" is itself a
+// valid state.
 func (p servicePlugin) Collect(ctx context.Context, params map[string]any) ([]checks.Observation, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func (p servicePlugin) Collect(ctx context.Context, params map[string]any) ([]ch
 	if err != nil {
 		return nil, fmt.Errorf("service: %w", err)
 	}
+	units = distinct(units)
 	if len(units) == 0 {
 		return nil, nil
 	}
@@ -74,9 +76,10 @@ func (p servicePlugin) Collect(ctx context.Context, params map[string]any) ([]ch
 	states, err := p.Lister.States(ctx, units)
 	if err != nil {
 		wrapped := fmt.Errorf("service: %w", err)
-		// One D-Bus round trip covers every requested unit, so a fault
-		// here is genuinely indivisible — there is no per-unit call to
-		// isolate the way disk isolates per-mount faults. Still: every
+		// A lister fault is the service manager itself failing (no
+		// systemd, a dead bus connection), not one unit — there is no
+		// per-unit result to keep the way disk isolates per-mount
+		// faults. Still: every
 		// requested unit's own service.state is reported as its own error
 		// observation rather than nothing at all, so the manager shows
 		// "collection failed" for each instead of leaving every one of
@@ -101,6 +104,20 @@ func (p servicePlugin) Collect(ctx context.Context, params map[string]any) ([]ch
 		}
 	}
 	return obs, nil
+}
+
+// distinct drops repeated names, keeping each first occurrence in place: a
+// name listed twice is one item, looked up and reported once.
+func distinct(units []string) []string {
+	seen := make(map[string]bool, len(units))
+	out := make([]string, 0, len(units))
+	for _, u := range units {
+		if !seen[u] {
+			seen[u] = true
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 var _ checks.Plugin = servicePlugin{}

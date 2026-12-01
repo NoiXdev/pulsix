@@ -16,10 +16,12 @@ type fixtureUnitLister struct {
 	results map[string]unitResult
 	err     error
 	called  bool
+	asked   []string
 }
 
-func (f *fixtureUnitLister) States(_ context.Context, _ []string) (map[string]unitResult, error) {
+func (f *fixtureUnitLister) States(_ context.Context, units []string) (map[string]unitResult, error) {
 	f.called = true
+	f.asked = units
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -135,10 +137,9 @@ func TestServiceCollectKeepsTheRequestedName(t *testing.T) {
 	}
 }
 
-// TestServiceCollectListerFaultFailsTheWholeBatch: ListUnits is one batched
-// D-Bus round trip for every requested unit — its fault (no systemd, the
-// non-Linux stub, a dead connection) fails every unit together, since
-// there is no per-unit call to isolate. Every requested unit still gets
+// TestServiceCollectListerFaultFailsTheWholeBatch: a lister fault (no
+// systemd, the non-Linux stub, a dead connection) fails every unit
+// together, since it is the service manager failing, not one unit. Every requested unit still gets
 // its own service.state error observation rather than nothing at all, so
 // the manager shows "collection failed" for each instead of leaving every
 // one of them at its last-known state.
@@ -160,6 +161,37 @@ func TestServiceCollectListerFaultFailsTheWholeBatch(t *testing.T) {
 		if !strings.Contains(o.Err, "boom") {
 			t.Errorf("%s error = %q, want it to carry the underlying fault", u, o.Err)
 		}
+	}
+}
+
+// TestServiceCollectDuplicateNameReportsOnce: a name listed twice is one
+// item, so it is looked up once and reported once, first place kept.
+func TestServiceCollectDuplicateNameReportsOnce(t *testing.T) {
+	lister := &fixtureUnitLister{results: map[string]unitResult{
+		"sshd": {Label: "active"},
+		"cron": {Label: "failed"},
+	}}
+	p := servicePlugin{Lister: lister}
+	obs, err := p.Collect(context.Background(), map[string]any{"units": []string{"sshd", "cron", "sshd"}})
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if len(obs) != 2 || obs[0].Item != "sshd" || obs[1].Item != "cron" {
+		t.Fatalf("obs = %+v, want sshd then cron, once each", obs)
+	}
+	if want := []string{"sshd", "cron"}; strings.Join(lister.asked, ",") != strings.Join(want, ",") {
+		t.Errorf("lister asked for %v, want %v", lister.asked, want)
+	}
+}
+
+func TestServiceCollectDuplicateNameReportsOnceOnListerFault(t *testing.T) {
+	p := servicePlugin{Lister: &fixtureUnitLister{err: errors.New("boom")}}
+	obs, err := p.Collect(context.Background(), map[string]any{"units": []string{"sshd", "sshd"}})
+	if err == nil {
+		t.Fatal("a lister fault must surface")
+	}
+	if len(obs) != 1 || obs[0].Item != "sshd" || obs[0].Err == "" {
+		t.Fatalf("obs = %+v, want one error observation for sshd", obs)
 	}
 }
 

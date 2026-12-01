@@ -239,7 +239,7 @@ export const deChecks: Messages['checks'] = {
     service: {
       units: {
         label: 'Units (eine pro Zeile)',
-        hint: 'systemd-Units unter Linux, Dienstnamen unter Windows, launchd-Labels unter macOS – einer pro Zeile',
+        hint: 'systemd-Units unter Linux (ein Name ohne Endung meint .service), Dienstnamen unter Windows, launchd-Labels unter macOS – einer pro Zeile',
         placeholder: 'sshd',
       },
     },
