@@ -170,3 +170,26 @@ func TestDeviceToolHints(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyIrreversibleToolsAreDestructive (review 2.152, finding 2): the
+// tools that delete what cannot be brought back (a schedule or a trigger
+// with its history) are annotated destructive, every other write is not,
+// and every read is read-only and not destructive.
+func TestOnlyIrreversibleToolsAreDestructive(t *testing.T) {
+	f := newOrgFixture(t)
+	hints := toolHints(t, mustConnect(t, f.s, f.token))
+	destructive := map[string]bool{"delete_schedule": true, "delete_trigger": true}
+	for name := range destructive {
+		if _, ok := hints[name]; !ok {
+			t.Fatalf("%s is not listed for the all-areas token", name)
+		}
+	}
+	for name, h := range hints {
+		if h[1] != destructive[name] {
+			t.Errorf("%s destructive = %v, want %v", name, h[1], destructive[name])
+		}
+		if h[0] && h[1] {
+			t.Errorf("%s is read-only and destructive", name)
+		}
+	}
+}
