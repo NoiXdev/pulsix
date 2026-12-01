@@ -2,12 +2,13 @@ package app
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -19,8 +20,14 @@ import (
 
 type fakeWindows map[uuid.UUID][]maintenance.Occurrence
 
-func (f fakeWindows) WindowsFor(_ context.Context, _ uuid.UUID, t alerts.MuteTarget, _ time.Time) ([]maintenance.Occurrence, error) {
-	return f[t.HostID], nil
+func (f fakeWindows) WindowsForHosts(_ context.Context, _ uuid.UUID, hosts []uuid.UUID, _ time.Time) (map[uuid.UUID][]maintenance.Occurrence, error) {
+	out := map[uuid.UUID][]maintenance.Occurrence{}
+	for _, h := range hosts {
+		if occ, ok := f[h]; ok {
+			out[h] = occ
+		}
+	}
+	return out, nil
 }
 
 // TestMaintenanceCoverIgnoresSilence: only maintenance windows put a
@@ -107,5 +114,91 @@ func TestStatusPagesWiring(t *testing.T) {
 	}
 	if got := state(); got != statuspages.StateMaintenance {
 		t.Fatalf("group under an organization window = %q, want maintenance", got)
+	}
+}
+
+// TestStatusMaintenanceIsOneStatement (plan 5A-2 R16, 5A-1 finding 6):
+// coverage for twenty servers under organization, host and
+// monitoring-group windows costs one window statement and one group
+// expansion, not one lookup per server.
+func TestStatusMaintenanceIsOneStatement(t *testing.T) {
+	ctx := context.Background()
+	counter := newStmtCounter()
+	d := testdb.OpenTraced(t, counter)
+	q := gen.New(d.Pool())
+	org, err := q.CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "sp-count", Name: "sp-count"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	zone, err := q.CreateZone(ctx, gen.CreateZoneParams{ID: uuid.Must(uuid.NewV7()), OrgID: org.ID, Slug: "z", Name: "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hostIDs []uuid.UUID
+	for i := range 20 {
+		h, err := q.CreateHost(ctx, gen.CreateHostParams{ID: uuid.Must(uuid.NewV7()), OrgID: org.ID, ZoneID: zone.ID, Name: "srv-" + strconv.Itoa(i), Facts: []byte(`{}`), Monitored: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostIDs = append(hostIDs, h.ID)
+	}
+	parts := NewAlertsAndChecks(d, hosts.NewService(hosts.NewSQLStore(d), time.Now))
+	scoped := db.WithOrgScope(ctx, org.ID)
+	group, err := parts.Checks.CreateGroup(scoped, org.ID, checks.GroupInput{Name: "half", Selector: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hostIDs[:10] {
+		if _, err := d.Pool().Exec(ctx, `INSERT INTO monitoring_group_hosts (org_id, group_id, host_id, mode) VALUES ($1, $2, $3, 'added')`, org.ID, group.ID, h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	window := func(kind, col string, target any) {
+		t.Helper()
+		args := []any{uuid.Must(uuid.NewV7()), org.ID, kind, now.Add(-time.Hour), now.Add(time.Hour)}
+		cols, vals := "", ""
+		if col != "" {
+			cols, vals, args = ", "+col, ", $6", append(args, target)
+		}
+		if _, err := d.Pool().Exec(ctx, `INSERT INTO maintenance_windows (id, org_id, name, target_kind, starts_at, ends_at`+cols+`)
+			VALUES ($1, $2, $3 || '-' || $1::uuid::text, $3, $4, $5`+vals+`)`, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window("host", "host_id", hostIDs[15])
+	window("monitoring_group", "monitoring_group_id", group.ID)
+	cover := NewStatusMaintenance(parts.AlertsStore)
+	var got map[uuid.UUID]bool
+	counts, _ := counter.measure(func() {
+		got, err = cover.HostsUnderMaintenance(scoped, org.ID, hostIDs, now)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 11 || !got[hostIDs[0]] || !got[hostIDs[15]] || got[hostIDs[12]] {
+		t.Fatalf("covered = %v", got)
+	}
+	if counts["ListMaintenanceWindowsForHosts"] != 1 {
+		t.Fatalf("window statements = %v, want ListMaintenanceWindowsForHosts once", counts)
+	}
+	window("org", "", nil)
+	counts, _ = counter.measure(func() {
+		got, err = cover.HostsUnderMaintenance(scoped, org.ID, hostIDs, now)
+	})
+	if err != nil || len(got) != 20 {
+		t.Fatalf("under an organization window: %d covered, %v", len(got), err)
+	}
+	// One window read; the group expansion reads the groups and their
+	// entries once, whatever the number of hosts (the org scope's begin,
+	// set_config and commit aside).
+	work := 0
+	for name, n := range counts {
+		if name != "begin" && name != "commit" && !strings.HasPrefix(name, "SELECT set_config") {
+			work += n
+		}
+	}
+	if counts["ListMaintenanceWindowsForHosts"] != 1 || work > 3 {
+		t.Fatalf("statements for 20 hosts = %d: %v", work, counts)
 	}
 }

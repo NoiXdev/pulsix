@@ -28,6 +28,10 @@ func (f *fakeCheckResolver) ResolveForEvaluation(context.Context, uuid.UUID, uui
 	return f.set, f.groups, nil
 }
 
+func (f *fakeCheckResolver) GroupMembers(context.Context, uuid.UUID, uuid.UUID) ([]uuid.UUID, error) {
+	return nil, f.groupsErr
+}
+
 func (f *fakeCheckResolver) GroupsForHost(context.Context, uuid.UUID, uuid.UUID) ([]checks.Group, error) {
 	return f.groups, f.groupsErr
 }

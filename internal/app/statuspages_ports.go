@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/maintenance"
@@ -26,11 +25,12 @@ func NewStatusPages(d *db.DB, checksSvc *checks.Service, windows WindowReader, a
 	return statuspages.NewService(store, eval, addr)
 }
 
-// WindowReader is the alerts store's window resolution for one target:
-// organization, host, inventory group with its ancestors, monitoring group
-// and cluster windows active at now (alerts.SQLStore.WindowsFor).
+// WindowReader is the alerts store's window resolution for many hosts at
+// once: organization, host, inventory group with its ancestors, monitoring
+// group and cluster windows active at now, in one statement
+// (alerts.SQLStore.WindowsForHosts, plan 5A-2 R16).
 type WindowReader interface {
-	WindowsFor(ctx context.Context, orgID uuid.UUID, t alerts.MuteTarget, now time.Time) ([]maintenance.Occurrence, error)
+	WindowsForHosts(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID, now time.Time) (map[uuid.UUID][]maintenance.Occurrence, error)
 }
 
 // NewStatusMaintenance adapts the alerts store's window resolution to
@@ -41,18 +41,20 @@ func NewStatusMaintenance(windows WindowReader) statuspages.MaintenanceCover {
 
 type statusMaintenance struct{ windows WindowReader }
 
-// HostsUnderMaintenance implements statuspages.MaintenanceCover (plan
+// HostsUnderMaintenance implements statuspages.MaintenanceCover (5A-1
 // R10): a host is under maintenance while an active window with reason
 // maintenance covers it, through the same target resolution that mutes
 // alerts. A silence window only mutes notifications; nobody is working on
-// anything, so it does not count.
+// anything, so it does not count. All hosts are looked up together, so
+// the roll-up's minute over an organization costs one window read, not
+// one per server (5A-2 R16).
 func (m statusMaintenance) HostsUnderMaintenance(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID, at time.Time) (map[uuid.UUID]bool, error) {
 	out := make(map[uuid.UUID]bool)
-	for _, h := range hostIDs {
-		occ, err := m.windows.WindowsFor(ctx, orgID, alerts.HostTarget(h), at)
-		if err != nil {
-			return nil, fmt.Errorf("maintenance windows of host %s: %w", h, err)
-		}
+	byHost, err := m.windows.WindowsForHosts(ctx, orgID, hostIDs, at)
+	if err != nil {
+		return nil, fmt.Errorf("maintenance windows of %d hosts: %w", len(hostIDs), err)
+	}
+	for h, occ := range byHost {
 		for _, o := range occ {
 			if o.Reason == maintenance.ReasonMaintenance || o.Reason == "" {
 				out[h] = true

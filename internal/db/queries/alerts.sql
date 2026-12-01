@@ -666,6 +666,40 @@ WHERE w.org_id = @org_id
        OR (w.target_kind = 'monitoring_group' AND (SELECT host_id FROM target) IS NOT NULL))
   AND (w.cron IS NOT NULL OR (w.starts_at <= @to_at::timestamptz AND w.ends_at > @from_at::timestamptz));
 
+-- name: ListMaintenanceWindowsForHosts :many
+-- SQLStore.WindowsForHosts' candidate set: ListMaintenanceWindowsForTarget
+-- for many hosts in one statement (status pages 5A-2 R16, the roll-up
+-- asks for every server of an organization each minute). The same
+-- predicate per host: the host itself, an inventory group it is a member
+-- of or descends into, a cluster it is a node of. Organization and
+-- monitoring-group windows do not depend on the host and come once, with
+-- the nil UUID as target_host_id (the store applies an organization window to
+-- every host and resolves a monitoring group's members once). Recurring
+-- windows come regardless of time, one-off windows only when they cover
+-- @at, exactly as in the per-host query.
+WITH RECURSIVE targets AS (
+  SELECT DISTINCT t.host_id FROM unnest(sqlc.arg(host_ids)::uuid[]) AS t(host_id)
+), ancestors AS (
+  SELECT m.host_id, g.id, g.parent_id FROM inventory_groups g
+    JOIN inventory_memberships m ON m.group_id = g.id
+    WHERE m.org_id = @org_id AND m.host_id IN (SELECT host_id FROM targets)
+  UNION
+  SELECT a.host_id, p.id, p.parent_id FROM inventory_groups p
+    JOIN ancestors a ON p.id = a.parent_id
+), clusters AS (
+  SELECT n.host_id, n.cluster_id FROM virt_nodes n
+    WHERE n.org_id = @org_id AND n.host_id IN (SELECT host_id FROM targets)
+)
+SELECT sqlc.embed(w), COALESCE(t.host_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS target_host_id
+FROM maintenance_windows w
+LEFT JOIN targets t ON
+       (w.target_kind = 'host' AND w.host_id = t.host_id)
+    OR (w.target_kind = 'inventory_group' AND EXISTS (SELECT 1 FROM ancestors a WHERE a.host_id = t.host_id AND a.id = w.group_id))
+    OR (w.target_kind = 'cluster' AND EXISTS (SELECT 1 FROM clusters c WHERE c.host_id = t.host_id AND c.cluster_id = w.cluster_id))
+WHERE w.org_id = @org_id
+  AND (w.target_kind IN ('org', 'monitoring_group') OR t.host_id IS NOT NULL)
+  AND (w.cron IS NOT NULL OR (w.starts_at <= @at::timestamptz AND w.ends_at > @at::timestamptz));
+
 -- name: AcknowledgeAlert :execrows
 -- Service.Acknowledge's own write: acknowledged_severity is set to
 -- `severity` — the row's own column, unqualified, which standard SQL

@@ -1076,6 +1076,93 @@ func (q *Queries) ListAlertsPageSorted(ctx context.Context, arg ListAlertsPageSo
 	return items, nil
 }
 
+const listMaintenanceWindowsForHosts = `-- name: ListMaintenanceWindowsForHosts :many
+WITH RECURSIVE targets AS (
+  SELECT DISTINCT t.host_id FROM unnest($3::uuid[]) AS t(host_id)
+), ancestors AS (
+  SELECT m.host_id, g.id, g.parent_id FROM inventory_groups g
+    JOIN inventory_memberships m ON m.group_id = g.id
+    WHERE m.org_id = $1 AND m.host_id IN (SELECT host_id FROM targets)
+  UNION
+  SELECT a.host_id, p.id, p.parent_id FROM inventory_groups p
+    JOIN ancestors a ON p.id = a.parent_id
+), clusters AS (
+  SELECT n.host_id, n.cluster_id FROM virt_nodes n
+    WHERE n.org_id = $1 AND n.host_id IN (SELECT host_id FROM targets)
+)
+SELECT w.id, w.org_id, w.name, w.target_kind, w.host_id, w.group_id, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, w.note, w.created_by, w.created_at, w.updated_at, w.revision, w.reason, w.monitoring_group_id, w.cluster_id, COALESCE(t.host_id, '00000000-0000-0000-0000-000000000000'::uuid)::uuid AS target_host_id
+FROM maintenance_windows w
+LEFT JOIN targets t ON
+       (w.target_kind = 'host' AND w.host_id = t.host_id)
+    OR (w.target_kind = 'inventory_group' AND EXISTS (SELECT 1 FROM ancestors a WHERE a.host_id = t.host_id AND a.id = w.group_id))
+    OR (w.target_kind = 'cluster' AND EXISTS (SELECT 1 FROM clusters c WHERE c.host_id = t.host_id AND c.cluster_id = w.cluster_id))
+WHERE w.org_id = $1
+  AND (w.target_kind IN ('org', 'monitoring_group') OR t.host_id IS NOT NULL)
+  AND (w.cron IS NOT NULL OR (w.starts_at <= $2::timestamptz AND w.ends_at > $2::timestamptz))
+`
+
+type ListMaintenanceWindowsForHostsParams struct {
+	OrgID   uuid.UUID   `json:"org_id"`
+	At      time.Time   `json:"at"`
+	HostIds []uuid.UUID `json:"host_ids"`
+}
+
+type ListMaintenanceWindowsForHostsRow struct {
+	MaintenanceWindow MaintenanceWindow `json:"maintenance_window"`
+	TargetHostID      uuid.UUID         `json:"target_host_id"`
+}
+
+// SQLStore.WindowsForHosts' candidate set: ListMaintenanceWindowsForTarget
+// for many hosts in one statement (status pages 5A-2 R16, the roll-up
+// asks for every server of an organization each minute). The same
+// predicate per host: the host itself, an inventory group it is a member
+// of or descends into, a cluster it is a node of. Organization and
+// monitoring-group windows do not depend on the host and come once, with
+// the nil UUID as target_host_id (the store applies an organization window to
+// every host and resolves a monitoring group's members once). Recurring
+// windows come regardless of time, one-off windows only when they cover
+// @at, exactly as in the per-host query.
+func (q *Queries) ListMaintenanceWindowsForHosts(ctx context.Context, arg ListMaintenanceWindowsForHostsParams) ([]ListMaintenanceWindowsForHostsRow, error) {
+	rows, err := q.db.Query(ctx, listMaintenanceWindowsForHosts, arg.OrgID, arg.At, arg.HostIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMaintenanceWindowsForHostsRow
+	for rows.Next() {
+		var i ListMaintenanceWindowsForHostsRow
+		if err := rows.Scan(
+			&i.MaintenanceWindow.ID,
+			&i.MaintenanceWindow.OrgID,
+			&i.MaintenanceWindow.Name,
+			&i.MaintenanceWindow.TargetKind,
+			&i.MaintenanceWindow.HostID,
+			&i.MaintenanceWindow.GroupID,
+			&i.MaintenanceWindow.StartsAt,
+			&i.MaintenanceWindow.EndsAt,
+			&i.MaintenanceWindow.Cron,
+			&i.MaintenanceWindow.DurationSeconds,
+			&i.MaintenanceWindow.Timezone,
+			&i.MaintenanceWindow.Note,
+			&i.MaintenanceWindow.CreatedBy,
+			&i.MaintenanceWindow.CreatedAt,
+			&i.MaintenanceWindow.UpdatedAt,
+			&i.MaintenanceWindow.Revision,
+			&i.MaintenanceWindow.Reason,
+			&i.MaintenanceWindow.MonitoringGroupID,
+			&i.MaintenanceWindow.ClusterID,
+			&i.TargetHostID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMaintenanceWindowsForTarget = `-- name: ListMaintenanceWindowsForTarget :many
 WITH RECURSIVE target AS (
   SELECT COALESCE($4::uuid,
