@@ -3,6 +3,7 @@ package statuspages_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -410,5 +411,57 @@ func TestSQLPreview(t *testing.T) {
 	}
 	if pv.Overall != statuspages.StateOutage {
 		t.Fatalf("overall = %q", pv.Overall)
+	}
+}
+
+// TestSQLComponentWriteErrors: the store tells a write's constraint
+// failures apart by the constraints' own names (00161, fix round 1,
+// finding 8): another page's section and a vanished target are 422, a
+// vanished page 404.
+func TestSQLComponentWriteErrors(t *testing.T) {
+	d := testdb.Open(t)
+	w := newWorld(t, d, "fk-names")
+	var names []string
+	rows, err := d.Pool().Query(bg, `SELECT conname FROM pg_constraint WHERE conrelid = 'status_components'::regclass AND contype = 'f' ORDER BY conname`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, n)
+	}
+	rows.Close()
+	want := []string{"status_components_group_fkey", "status_components_host_fkey", "status_components_org_id_fkey", "status_components_page_fkey", "status_components_section_fkey"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("foreign keys = %v, want %v", names, want)
+	}
+
+	p := w.page(t, "fk-names")
+	other := w.page(t, "fk-other")
+	sec, err := w.svc.CreateSection(w.ctx, w.org, other.ID, "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := w.host(t, "web-1", "server")
+	c := func(page uuid.UUID, section *uuid.UUID, target statuspages.Target) error {
+		_, err := w.store.CreateComponent(w.ctx, statuspages.Component{
+			ID: uuid.Must(uuid.NewV7()), OrgID: w.org, PageID: page, SectionID: section, DisplayName: "X", Target: target,
+		})
+		return err
+	}
+	if err := c(p.ID, &sec.ID, statuspages.Target{Kind: statuspages.TargetHost, HostID: host}); !errors.Is(err, statuspages.ErrInvalidInput) || !strings.Contains(err.Error(), "section") {
+		t.Fatalf("another page's section: %v", err)
+	}
+	if err := c(p.ID, nil, statuspages.Target{Kind: statuspages.TargetHost, HostID: uuid.New()}); !errors.Is(err, statuspages.ErrInvalidInput) || !strings.Contains(err.Error(), "target") {
+		t.Fatalf("vanished host: %v", err)
+	}
+	if err := c(p.ID, nil, statuspages.Target{Kind: statuspages.TargetGroup, GroupID: uuid.New()}); !errors.Is(err, statuspages.ErrInvalidInput) || !strings.Contains(err.Error(), "target") {
+		t.Fatalf("vanished group: %v", err)
+	}
+	if err := c(uuid.New(), nil, statuspages.Target{Kind: statuspages.TargetHost, HostID: host}); !errors.Is(err, statuspages.ErrNotFound) {
+		t.Fatalf("vanished page: %v", err)
 	}
 }

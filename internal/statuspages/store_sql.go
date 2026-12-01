@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -359,19 +358,31 @@ func targetColumns(t Target) (host, group pgtype.UUID, key *string) {
 	return db.NullUUIDUnlessNil(t.HostID), pgtype.UUID{}, &k
 }
 
-// componentWriteErr maps a component write's constraint failures: a
-// section that is not on the page, or a target deleted since it was
-// checked.
+// The foreign keys of status_components, by the names migration 00161
+// gave them.
+const (
+	fkComponentPage    = "status_components_page_fkey"
+	fkComponentSection = "status_components_section_fkey"
+	fkComponentHost    = "status_components_host_fkey"
+	fkComponentGroup   = "status_components_group_fkey"
+)
+
+// componentWriteErr maps a component write's constraint failures by the
+// constraint's exact name: a section that is not on the page, a target
+// deleted since it was checked, or the page itself gone.
 func componentWriteErr(op string, err error) error {
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case db.IsForeignKeyViolation(err) && strings.Contains(db.ConstraintName(err), "section"):
-		return invalid("the section is not on this page")
-	case db.IsForeignKeyViolation(err) && strings.Contains(db.ConstraintName(err), "page"):
-		return ErrNotFound
-	case db.IsForeignKeyViolation(err):
-		return invalid("the target no longer exists")
+	}
+	if db.IsForeignKeyViolation(err) {
+		switch db.ConstraintName(err) {
+		case fkComponentSection:
+			return invalid("the section is not on this page")
+		case fkComponentHost, fkComponentGroup:
+			return invalid("the target no longer exists")
+		case fkComponentPage:
+			return ErrNotFound
+		}
 	}
 	return fmt.Errorf("%s: %w", op, err)
 }
