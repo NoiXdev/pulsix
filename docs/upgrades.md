@@ -1783,8 +1783,9 @@ API additions under `/api/v1/orgs/{org}/status-pages` (pages, `…/sections`, `�
 both with a `PUT …/order`, `GET …/preview`) and `GET /api/v1/orgs/{org}/status-components`, all
 writes audited. **New setting:** `PULSIX_STATUS_PUBLIC_URL` (validated like `PULSIX_PUBLIC_URL`,
 falls back to it) is the base the GUI shows path addresses with. `PULSIX_STATUS_DOMAIN`, which
-was accepted and unused, is now held to a lower-case DNS name without scheme, port or wildcard;
-a value that is not refuses the manager at start. Nothing serves the pages yet (plan 5A-2).
+was accepted and unused, is now lower-cased, loses one trailing dot, and must then be a DNS
+name of two or more labels without scheme, port or wildcard; any other value refuses the
+manager at start. Check the value before upgrading if it is set. Nothing serves the pages yet (plan 5A-2).
 **Skew:** an older manager does not serve the routes and ignores the tables. A downgrade in
 place leaves them unused.
 

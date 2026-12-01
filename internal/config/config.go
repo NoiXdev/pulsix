@@ -36,7 +36,8 @@ type Config struct {
 	PublicURL   string
 	// StatusDomain is PULSIX_STATUS_DOMAIN: with it, a status page is also
 	// reached at https://<slug>.<domain> (spec 2026-12-01 status pages,
-	// "Serving"). A lower-case DNS name of two or more labels.
+	// "Serving"). A DNS name of two or more labels, stored lower-case
+	// without a trailing dot.
 	StatusDomain string
 	// StatusPublicURL is PULSIX_STATUS_PUBLIC_URL, the base URL status
 	// pages' path addresses (<base>/status/<slug>) are shown with; empty
@@ -536,9 +537,12 @@ func loadStatus(cfg *Config, getenv func(string) string) error {
 			return err
 		}
 	}
-	cfg.StatusDomain = getenv("PULSIX_STATUS_DOMAIN")
+	// Spelled differently is not wrong (fix round 1, finding 4): the
+	// name is lower-cased and one trailing dot (the fully qualified form)
+	// dropped before it is held to the pattern.
+	cfg.StatusDomain = strings.ToLower(strings.TrimSuffix(getenv("PULSIX_STATUS_DOMAIN"), "."))
 	if cfg.StatusDomain != "" && !statusDomainPattern.MatchString(cfg.StatusDomain) {
-		return errors.New("PULSIX_STATUS_DOMAIN must be a lower-case DNS name such as status.example.com, without scheme, port or wildcard")
+		return errors.New("PULSIX_STATUS_DOMAIN must be a DNS name of two or more labels such as status.example.com, without scheme, port or wildcard")
 	}
 	return nil
 }
