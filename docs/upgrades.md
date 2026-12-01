@@ -1785,9 +1785,29 @@ writes audited. **New setting:** `PULSIX_STATUS_PUBLIC_URL` (validated like `PUL
 falls back to it) is the base the GUI shows path addresses with. `PULSIX_STATUS_DOMAIN`, which
 was accepted and unused, is now lower-cased, loses one trailing dot, and must then be a DNS
 name of two or more labels without scheme, port or wildcard; any other value refuses the
-manager at start. Check the value before upgrading if it is set. Nothing serves the pages yet (plan 5A-2).
+manager at start. Check the value before upgrading if it is set. Plan 5A-2 (below) serves the pages.
 **Skew:** an older manager does not serve the routes and ignores the tables. A downgrade in
 place leaves them unused.
+
+Status pages, plan 5A-2 (backlog 5.1, 5.5: public pages, history and uptime) add migration 00161
+and no proto change. It adds `status_component_days` (seconds per public state per component and
+day, RLS pair, cascading with its component, a backup fixture row). **Public routes:** a
+published page answers without an account at `/status/<slug>` and, with `PULSIX_STATUS_DOMAIN`,
+at the root of `<slug>.<status domain>`; every request whose Host is such a name goes to the
+status page and never reaches the web interface or the API (the hosts of `PULSIX_PUBLIC_URL`,
+`PULSIX_ROLLOUT_PUBLIC_URL` and `PULSIX_STATUS_PUBLIC_URL` are never taken for one). **New
+settings:** `PULSIX_STATUS_LISTEN` serves the pages, and nothing else, on a port of its own (the
+main listener then serves no status route); `PULSIX_STATUS_TLS_CERT` and `PULSIX_STATUS_TLS_KEY`
+(both or neither, only with the listener) let it terminate TLS, reloaded when the files change.
+The listener must differ from `PULSIX_LISTEN`, `PULSIX_ROLLOUT_LISTEN` and `PULSIX_GRPC_LISTEN`,
+or the manager refuses to start. **New loop:** every manager runs the history roll-up each
+minute; one at a time holds its advisory key (8321), so the advisory-lock pool's cap goes from 9
+to 10 sessions per manager. It prunes its own rows older than 90 days. Maintenance coverage of
+the status pages is now one window statement per organization (`WindowsForHosts`). **Skew:** an
+older manager neither serves the pages nor rolls up; while managers of both versions run, only
+the newer ones count history, and the count is measured from the stored last instant, so no
+time is counted twice. A downgrade in place leaves the table unused; days before the upgrade show
+as no data.
 
 ## Behaviour changes to check after an upgrade
 

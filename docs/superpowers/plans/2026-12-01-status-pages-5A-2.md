@@ -34,7 +34,7 @@
 
 ## Review Focus
 - Nothing internal leaks: `TestPublicPageLeaksNothing`; the 404 is one answer: `TestUnknownAndUnpublishedAreIdentical`.
-- Only the configured door serves: `TestMainListenerServesNoStatusWithItsOwnListener`, `TestStatusHostNeverSwallowsTheWebInterface`, `TestStatusOnTheMainListener` (no `Set-Cookie`).
+- Only the configured door serves: `TestMainListenerServesNoStatusWithItsOwnListener`, `TestHostNameForm`, `TestStatusOnTheMainListener` (no `Set-Cookie`).
 - The bars and uptime follow the spec's rules: `TestDayColour`, `TestUptime`, `TestDaysAcrossDST`.
 - The roll-up caps, splits at midnight and takes turns safely: `TestRollupStep*`, `TestSQLRollupTwoManagers`, `TestSQLRollupPrunes`.
 - History and badge agree because both call `Evaluator.States`: `TestRollupUsesTheEvaluator`.
