@@ -95,6 +95,11 @@ type Window struct {
 	Visibility              Visibility
 	PublicTitle, PublicText string
 	Pages                   []PageRef
+	// KeepPages is write-only: Update leaves the stored links as they are
+	// and ignores Pages (an update without a visibility, plan 5A-3 R4).
+	// The links are carried over inside the store's transaction, so a
+	// page deleted meanwhile is neither re-inserted nor refused (R16).
+	KeepPages bool
 }
 
 // Recurring reports whether the window repeats on a timetable.

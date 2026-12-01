@@ -185,3 +185,31 @@ func TestSQLPublicWindowsSkipEnded(t *testing.T) {
 		t.Fatalf("read %d windows %v, want running, coming and the recurring one", len(got), ids)
 	}
 }
+
+// TestSQLUpdateKeepsPagesInItsTransaction (fix round 1, R16): an update
+// that keeps the announcement carries the links over inside the store's
+// transaction, so a page deleted after the service read the window is
+// neither re-inserted nor refused.
+func TestSQLUpdateKeepsPagesInItsTransaction(t *testing.T) {
+	d := testdb.Open(t)
+	org, _ := seedHost(t, d, "maint-keep")
+	st := maintenance.NewSQLStore(d)
+	scoped := db.WithOrgScope(ctx, org)
+	gone, stays := seedPage(t, d, org, "gone-page", "Gone"), seedPage(t, d, org, "stays-page", "Stays")
+	w, err := st.Create(scoped, publicWindow(org, gone, stays))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := w // what the service read
+	if _, err := d.Pool().Exec(ctx, `DELETE FROM status_pages WHERE id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	stale.Name, stale.KeepPages = "renamed", true
+	got, err := st.Update(scoped, stale, stale.Revision)
+	if err != nil {
+		t.Fatalf("keep update after a page's delete = %v", err)
+	}
+	if got.Name != "renamed" || len(got.Pages) != 1 || got.Pages[0].ID != stays {
+		t.Fatalf("kept = %+v", got)
+	}
+}

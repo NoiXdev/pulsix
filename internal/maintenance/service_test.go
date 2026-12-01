@@ -69,6 +69,9 @@ func (f *fakeStore) Update(_ context.Context, w maintenance.Window, revision int
 		return maintenance.Window{}, maintenance.ErrRevisionMismatch
 	}
 	w.Revision = revision + 1
+	if w.KeepPages {
+		w.Pages, w.KeepPages = cur.Pages, false
+	}
 	f.byID[w.ID] = w
 	return w, nil
 }

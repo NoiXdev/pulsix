@@ -91,7 +91,9 @@ func (s *Service) Update(ctx context.Context, orgID, id uuid.UUID, revision int6
 		if cur.Visibility == VisibilityPublic && w.Reason != ReasonMaintenance {
 			return Window{}, fmt.Errorf("%w: a public window must stay a maintenance window; make it internal first", ErrInvalidInput)
 		}
-		w.Visibility, w.PublicTitle, w.PublicText, w.Pages = cur.Visibility, cur.PublicTitle, cur.PublicText, cur.Pages
+		// The words are covered by the revision; the links are not, so the
+		// store keeps them inside its own transaction (R16).
+		w.Visibility, w.PublicTitle, w.PublicText, w.KeepPages = cur.Visibility, cur.PublicTitle, cur.PublicText, true
 	}
 	w.ID, w.OrgID = id, orgID
 	return s.store.Update(ctx, w, revision)

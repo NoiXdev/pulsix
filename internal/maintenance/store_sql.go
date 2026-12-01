@@ -175,6 +175,9 @@ func (st *SQLStore) Update(ctx context.Context, w Window, revision int64) (Windo
 		if n == 0 {
 			return errStale
 		}
+		if w.KeepPages {
+			return nil
+		}
 		if err := st.q.DeleteMaintenanceWindowPages(ctx, gen.DeleteMaintenanceWindowPagesParams{OrgID: w.OrgID, WindowID: w.ID}); err != nil {
 			return err
 		}
