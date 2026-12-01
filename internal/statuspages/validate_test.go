@@ -34,6 +34,12 @@ func TestValidateSlug(t *testing.T) {
 		"mailer":                 true,
 		"api-docs":               true,
 		"status-" + "page-x1234": true,
+		// The reserved IDNA form (fix round 1, finding 3): an A-label
+		// could render as a homograph in the host-name address.
+		"xn--pypal-4ve": false,
+		"ab--cd":        false,
+		"abc--d":        true,
+		"a-b-c":         true,
 	} {
 		err := ValidateSlug(slug)
 		if ok && err != nil {

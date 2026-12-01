@@ -39,6 +39,13 @@ func ValidateSlug(slug string) error {
 		return fmt.Errorf("%w: the address must be %d to %d lower-case letters, digits and hyphens, start with a letter and not end with a hyphen",
 			ErrInvalidInput, slugMinLen, slugMaxLen)
 	}
+	// Hyphens at positions 3 and 4 are the reserved form of a DNS label
+	// (RFC 5891, "xn--" for IDNA A-labels): in the host-name address a
+	// browser may show such a label as Unicode, a homograph of another
+	// customer's name on a shared status domain (fix round 1, finding 3).
+	if len(slug) >= 4 && slug[2:4] == "--" {
+		return fmt.Errorf("%w: the address must not have two hyphens as its third and fourth characters", ErrInvalidInput)
+	}
 	if slices.Contains(reservedSlugs, slug) {
 		return fmt.Errorf("%w: the address %q is reserved", ErrInvalidInput, slug)
 	}
