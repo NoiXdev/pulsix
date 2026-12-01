@@ -55,6 +55,9 @@ type Deps struct {
 	// never a page's even when they sit under Domain: the web
 	// interface's and the rollout links' (plan R4).
 	NotStatusHosts []string
+	// Domains serves the verified custom domains (plan 5C-2); nil serves
+	// none.
+	Domains DomainPages
 	// ClientIP resolves the client address through the trusted proxies.
 	ClientIP *clientip.Resolver
 	// Clock drives the rate limit and the cache; nil is time.Now.
@@ -92,6 +95,8 @@ type Handler struct {
 	log     *slog.Logger
 	handler http.Handler
 	exclude map[string]bool
+	// domains is the custom domain index; nil without Deps.Domains.
+	domains *domainIndex
 	// renders counts pages rendered into the cache (a test observes it).
 	renders atomic.Int64
 }
@@ -113,6 +118,13 @@ func New(deps Deps) *Handler {
 	if h.log == nil {
 		h.log = slog.Default()
 	}
+	if deps.Domains != nil {
+		h.domains = &domainIndex{load: deps.Domains.PublicDomains, now: deps.Clock, log: h.log, refreshed: func(claims map[string]bool) {
+			// A domain no longer served leaves the cache with the index
+			// (plan 5C-2 R10).
+			h.cache.dropWhere(func(key string) bool { return isDomainKey(key) && !claims[key] })
+		}}
+	}
 	for _, host := range deps.NotStatusHosts {
 		if u, err := url.Parse(host); err == nil && u.Host != "" {
 			host = u.Host
@@ -129,13 +141,17 @@ func New(deps Deps) *Handler {
 // ServeHTTP implements http.Handler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) { h.handler.ServeHTTP(w, r) }
 
-// StatusHost reports whether host (a request's Host header) names a page
-// in the host-name form: <slug>.<status domain>, port and one trailing dot
-// ignored, with a label that can be a slug, never one of NotStatusHosts. The main listener hands such a
-// request to this handler whatever its path (plan R4).
-func (h *Handler) StatusHost(host string) bool {
-	_, ok := h.hostSlug(host)
-	return ok
+// StatusHost reports whether host (a request's Host header) is a page's
+// own: <slug>.<status domain>, port and one trailing dot ignored, with a
+// label that can be a slug, or a claimed custom domain, verified or not
+// (plan 5C-2 R12); never one of NotStatusHosts. The main listener hands
+// such a request to this handler whatever its path (plan R4).
+func (h *Handler) StatusHost(ctx context.Context, host string) bool {
+	if _, ok := h.hostSlug(host); ok {
+		return true
+	}
+	_, claimed, _ := h.customDomain(ctx, host)
+	return claimed
 }
 
 func (h *Handler) hostSlug(host string) (string, bool) {
@@ -156,34 +172,40 @@ func (h *Handler) hostSlug(host string) (string, bool) {
 	return label, true
 }
 
-// normalHost is a Host header or URL host without port, lower-cased,
-// without one trailing dot.
+// normalHost is a Host header or URL host without port, its ASCII
+// letters lower-cased, without one trailing dot. A host with any byte
+// outside ASCII is "", which names nothing: strings.ToLower would map
+// some of them onto ASCII letters (plan 5C-2 R9).
 func normalHost(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return strings.TrimSuffix(strings.ToLower(host), ".")
+	b := []byte(host)
+	for i, c := range b {
+		switch {
+		case c >= 0x80:
+			return ""
+		case 'A' <= c && c <= 'Z':
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return strings.TrimSuffix(string(b), ".")
 }
 
-// route finds the slug a request asks for: the host-name form at "/",
-// or /status/<slug> on any host that is not a page's own, each with the
-// logo and the summary below it.
+// route finds the page a request asks for: the host-name form or a
+// verified custom domain at "/", or /status/<slug> on any host that is
+// not a page's own, each with the logo and the summary below it.
 func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notFound(w, r)
 		return
 	}
 	if slug, ok := h.hostSlug(r.Host); ok {
-		rest := r.URL.Path
-		if rest == "/" {
-			rest = ""
-		}
-		p, ok := partOf(rest)
-		if !ok {
-			h.notFound(w, r)
-			return
-		}
-		h.serve(w, r, slug, p, "/")
+		h.serveHost(w, r, pageRef{slug: slug})
+		return
+	}
+	if name, _, served := h.customDomain(r.Context(), r.Host); served {
+		h.serveHost(w, r, pageRef{domain: name})
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/status/")
@@ -200,7 +222,22 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
 		h.notFound(w, r)
 		return
 	}
-	h.serve(w, r, slug, p, "/status/"+slug+"/")
+	h.serve(w, r, pageRef{slug: slug}, p, "/status/"+slug+"/")
+}
+
+// serveHost answers a page's own host: the page at "/", its logo and its
+// summary below it, the one 404 for every other path.
+func (h *Handler) serveHost(w http.ResponseWriter, r *http.Request, ref pageRef) {
+	rest := r.URL.Path
+	if rest == "/" {
+		rest = ""
+	}
+	p, ok := partOf(rest)
+	if !ok {
+		h.notFound(w, r)
+		return
+	}
+	h.serve(w, r, ref, p, "/")
 }
 
 // limited spends one request of the address's budget, answering 429

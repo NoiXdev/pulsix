@@ -115,6 +115,17 @@ func (c *pageCache) rendered(e *cachedPage, key string, render func() (string, e
 	return out, nil
 }
 
+// dropWhere forgets every page whose key matches (plan 5C-2 R10, R11).
+func (c *pageCache) dropWhere(match func(key string) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, e := range c.pages {
+		if match(key) {
+			c.drop(e)
+		}
+	}
+}
+
 // drop forgets e; c.mu is held.
 func (c *pageCache) drop(e *cachedPage) {
 	if c.pages[e.slug] == e {

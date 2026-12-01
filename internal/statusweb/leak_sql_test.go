@@ -156,8 +156,22 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := statusweb.New(statusweb.Deps{Pages: svc, Domain: "status.example.com"})
+	// A verified custom domain (plan 5C-2): its token never reaches an
+	// answer.
+	txt := &leakResolver{}
+	doms := statuspages.NewDomains(statuspages.DomainsDeps{Store: statuspages.NewSQLStore(d), Resolver: txt})
+	_, claim, _, err := doms.Set(scoped, org, page.ID, "status.leak.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt.token = claim.Token
+	if _, got, _, err := doms.VerifyNow(scoped, org, page.ID); err != nil || !got.Verified() {
+		t.Fatalf("verify = %+v %v", got, err)
+	}
+
+	h := statusweb.New(statusweb.Deps{Pages: svc, Domains: svc, Domain: "status.example.com"})
 	secrets := []string{
+		claim.Token,
 		"zq7leak", "10.66.77.88", "42.4242", "chk-", "/zq7leak", "metric-", "label-", "tagkey", "tagval", "grp-", "srv-",
 		org.String(), zone.String(), host.String(), group.String(), page.ID.String(), sec.ID.String(),
 		"win-", "note-", win.ID.String(),
@@ -182,7 +196,7 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 			}
 		}
 	}
-	for _, base := range []string{"http://x.example/status/leakcheck/", "http://leakcheck.status.example.com/"} {
+	for _, base := range []string{"http://x.example/status/leakcheck/", "http://leakcheck.status.example.com/", "http://status.leak.example/"} {
 		for _, lang := range []string{"en", "de"} {
 			req := httptest.NewRequest("GET", base+"summary.json", nil)
 			req.Header.Set("Accept-Language", lang)
@@ -215,7 +229,7 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 			noLeak(base+"logo", lang, rec)
 		}
 	}
-	for _, target := range []string{"http://x.example/status/leakcheck", "http://leakcheck.status.example.com/"} {
+	for _, target := range []string{"http://x.example/status/leakcheck", "http://leakcheck.status.example.com/", "http://status.leak.example/"} {
 		for _, lang := range []string{"en", "de"} {
 			req := httptest.NewRequest("GET", target, nil)
 			req.Header.Set("Accept-Language", lang)
@@ -237,6 +251,13 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 			noLeak(target, lang, rec)
 		}
 	}
+}
+
+// leakResolver holds token at every TXT name.
+type leakResolver struct{ token string }
+
+func (r *leakResolver) LookupTXT(context.Context, string) ([]string, error) {
+	return []string{r.token}, nil
 }
 
 // jpegWithComment is a small JPEG carrying text in a comment segment.

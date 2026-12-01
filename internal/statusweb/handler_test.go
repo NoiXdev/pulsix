@@ -227,7 +227,7 @@ func TestHostNameForm(t *testing.T) {
 		"www.status.example.com": false, "api.status.example.com": false, "admin.status.example.com": false,
 		"x.status.example.com": false, "under_score.status.example.com": false, "xn--abc.status.example.com": false,
 	} {
-		if got := w.h.StatusHost(host); got != want {
+		if got := w.h.StatusHost(context.Background(), host); got != want {
 			t.Errorf("StatusHost(%q) = %v", host, got)
 		}
 	}
@@ -239,7 +239,7 @@ func TestHostNameForm(t *testing.T) {
 	if rec := w.get("http://api.status.example.com/status/acme"); rec.Code != http.StatusOK {
 		t.Errorf("path form on a reserved name = %d", rec.Code)
 	}
-	if newWorld("").h.StatusHost("acme.status.example.com") {
+	if newWorld("").h.StatusHost(context.Background(), "acme.status.example.com") {
 		t.Error("a host-name page without a status domain")
 	}
 }

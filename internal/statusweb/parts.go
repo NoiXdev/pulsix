@@ -1,6 +1,7 @@
 package statusweb
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -37,19 +38,46 @@ func partOf(rest string) (part, bool) {
 	return 0, false
 }
 
-// serve answers one part of the page with slug from the cache, reading
+// pageRef names a page by its slug or by the verified custom domain that
+// serves it (plan 5C-2 R9).
+type pageRef struct{ slug, domain string }
+
+// key is the page's cache key: the domain or the slug, which never meet
+// (a domain has a dot, a slug none).
+func (ref pageRef) key() string {
+	if ref.domain != "" {
+		return ref.domain
+	}
+	return ref.slug
+}
+
+func (h *Handler) readPage(ctx context.Context, ref pageRef) (statuspages.PublicPage, error) {
+	if ref.domain != "" {
+		return h.deps.Domains.PublicPageByDomain(ctx, ref.domain)
+	}
+	return h.deps.Pages.PublicPage(ctx, ref.slug)
+}
+
+func (h *Handler) readLogo(ctx context.Context, ref pageRef) ([]byte, error) {
+	if ref.domain != "" {
+		return h.deps.Domains.PublicLogoByDomain(ctx, ref.domain)
+	}
+	return h.deps.Pages.PublicLogo(ctx, ref.slug)
+}
+
+// serve answers one part of the page ref names from the cache, reading
 // the page at most once per CacheTTL (plan R9). base is the page's own
 // path ("/" on its host, "/status/<slug>/" otherwise), from which the
 // logo's address is made.
-func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p part, base string) {
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ref pageRef, p part, base string) {
 	if p == partSummary {
 		// Before the lookup, so the headers never say whether a page
 		// exists (plan 5C-1 R10).
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 	}
-	entry, age, ok := h.cache.get(slug)
+	entry, age, ok := h.cache.get(ref.key())
 	if !ok {
-		pg, err := h.deps.Pages.PublicPage(r.Context(), slug)
+		pg, err := h.readPage(r.Context(), ref)
 		if err != nil {
 			if !errors.Is(err, statuspages.ErrNotFound) {
 				// Logged without the slug's page or organization; the
@@ -60,7 +88,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p p
 			h.notFound(w, r)
 			return
 		}
-		entry = h.cache.put(slug, pg)
+		entry = h.cache.put(ref.key(), pg)
 	}
 	// Browsers and proxies keep an answer only for the rest of its time
 	// here, so nobody sees a page more than CacheTTL after it was read
@@ -69,7 +97,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p p
 	maxAge := "public, max-age=" + strconv.Itoa(int((CacheTTL-age)/time.Second))
 	switch p {
 	case partLogo:
-		h.serveLogo(w, r, slug, entry, maxAge)
+		h.serveLogo(w, r, ref, entry, maxAge)
 	case partSummary:
 		body, err := h.cache.rendered(entry, "summary", func() (string, error) { return summaryJSON(entry.page) })
 		if err != nil {
@@ -87,13 +115,13 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p p
 
 // serveLogo answers the page's logo, read once per cache fill (plan 5C-1
 // R5); a page without one answers the one 404.
-func (h *Handler) serveLogo(w http.ResponseWriter, r *http.Request, slug string, entry *cachedPage, maxAge string) {
+func (h *Handler) serveLogo(w http.ResponseWriter, r *http.Request, ref pageRef, entry *cachedPage, maxAge string) {
 	if entry.page.LogoHash == "" {
 		h.notFound(w, r)
 		return
 	}
 	body, err := h.cache.rendered(entry, "logo", func() (string, error) {
-		b, err := h.deps.Pages.PublicLogo(r.Context(), slug)
+		b, err := h.readLogo(r.Context(), ref)
 		if errors.Is(err, statuspages.ErrNotFound) {
 			// Removed, or the page unpublished, since the page was read:
 			// kept as an empty logo, so the miss is read once per fill

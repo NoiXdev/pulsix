@@ -336,7 +336,7 @@ type Deps struct {
 // it: the handler, and whether a Host header names a page's own host.
 type StatusWeb interface {
 	http.Handler
-	StatusHost(host string) bool
+	StatusHost(ctx context.Context, host string) bool
 }
 
 // statusHosts hands every request whose Host is a status page's own to
@@ -346,7 +346,7 @@ type StatusWeb interface {
 func statusHosts(web StatusWeb) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if web.StatusHost(r.Host) {
+			if web.StatusHost(r.Context(), r.Host) {
 				web.ServeHTTP(w, r)
 				return
 			}
