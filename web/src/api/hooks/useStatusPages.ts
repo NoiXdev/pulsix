@@ -76,9 +76,15 @@ export function useCreateStatusPage(org: string) {
 
 export function useUpdateStatusPage(org: string, id: string) {
   const invalidate = useInvalidate(org);
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: StatusPageInput) => unwrap(api.PUT('/api/v1/orgs/{org}/status-pages/{id}', { params: { path: { org, id } }, body })),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // The maintenance list names the pages windows are announced on
+      // (plan 5A-3, fix round 1 R19).
+      void qc.invalidateQueries({ queryKey: ['maintenance-windows', org] });
+    },
   });
 }
 
