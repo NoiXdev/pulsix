@@ -62,7 +62,10 @@ func TestUnsubscribeLinkVerifiesWithoutTheDatabase(t *testing.T) {
 	if found, err := s.Unsubscribe(bg, "junk"); found || err != nil {
 		t.Fatalf("Unsubscribe(junk) = %v %v", found, err)
 	}
-	if !s.UnsubscribeLink(tok) || s.UnsubscribeLink("junk") {
-		t.Fatal("UnsubscribeLink misjudged")
+	if got, ok := s.UnsubscribeID(tok); !ok || got != id {
+		t.Fatal("UnsubscribeID misjudged a valid token")
+	}
+	if _, ok := s.UnsubscribeID("junk"); ok {
+		t.Fatal("UnsubscribeID accepted junk")
 	}
 }

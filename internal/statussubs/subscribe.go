@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+
+	"github.com/google/uuid"
 )
 
 // Subscribe asks for address to get the mails of the page t names (plan
@@ -102,9 +104,8 @@ func (s *Service) Unsubscribe(ctx context.Context, token string) (bool, error) {
 	return true, nil
 }
 
-// UnsubscribeLink reports whether token is an unsubscribe token this
-// installation issued, without reading anything (fix round 1, I2).
-func (s *Service) UnsubscribeLink(token string) bool {
-	_, ok := s.d.Keys.UnsubscribeID(token)
-	return ok
+// UnsubscribeID is the subscriber an unsubscribe token this installation
+// issued names, without reading anything (fix rounds 1 and 2, I2, N1).
+func (s *Service) UnsubscribeID(token string) (uuid.UUID, bool) {
+	return s.d.Keys.UnsubscribeID(token)
 }

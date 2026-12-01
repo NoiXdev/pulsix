@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/statussubs"
 )
 
@@ -23,9 +25,11 @@ type fakeSubs struct {
 	confirmed   []string
 	unsubscribe []string
 	confirmOK   bool
-	// valid are the unsubscribe tokens that verify and find a subscriber;
-	// nil takes every token as valid.
-	valid map[string]bool
+	// valid are the unsubscribe tokens whose MAC verifies, with their
+	// subscriber; nil takes every token as valid, each its own subscriber.
+	valid map[string]uuid.UUID
+	// used are valid tokens whose subscriber is gone already.
+	used map[string]bool
 }
 
 func (f *fakeSubs) Subscribe(_ context.Context, t statussubs.Target, address string) error {
@@ -50,13 +54,22 @@ func (f *fakeSubs) Unsubscribe(_ context.Context, token string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.unsubscribe = append(f.unsubscribe, token)
-	return f.valid == nil || f.valid[token], nil
+	_, ok := f.idOf(token)
+	return ok && !f.used[token], nil
 }
 
-func (f *fakeSubs) UnsubscribeLink(token string) bool {
+func (f *fakeSubs) UnsubscribeID(token string) (uuid.UUID, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.valid == nil || f.valid[token]
+	return f.idOf(token)
+}
+
+func (f *fakeSubs) idOf(token string) (uuid.UUID, bool) {
+	if f.valid == nil {
+		return uuid.NewSHA1(uuid.NameSpaceOID, []byte(token)), true
+	}
+	id, ok := f.valid[token]
+	return id, ok
 }
 
 func subsWorld(domain string) (*world, *fakeSubs) {
@@ -247,7 +260,7 @@ func TestConfirmAndOneClickUnsubscribe(t *testing.T) {
 // and 10 minutes.
 func TestLinkPostsAreLimited(t *testing.T) {
 	w, subs := subsWorld("")
-	subs.valid = map[string]bool{}
+	subs.valid = map[string]uuid.UUID{}
 	for i := range 20 {
 		if rec := w.post("/status/acme/unsubscribe?t=x", "", "192.0.2.7"); rec.Code != http.StatusOK {
 			t.Fatalf("post %d: %d", i, rec.Code)
@@ -258,24 +271,16 @@ func TestLinkPostsAreLimited(t *testing.T) {
 	}
 }
 
-// TestValidOneClickUnsubscribesAreNeverLimited (fix round 1, I2): a mail
-// provider's one-click POSTs come from few addresses; every one whose
-// token unsubscribes someone is answered, past the link limit and past the
-// page's limit, while tokens that unsubscribe nobody still count.
+// TestValidOneClickUnsubscribesAreNeverLimited (fix rounds 1 and 2, I2,
+// N1): a mail provider's one-click POSTs come from few addresses; every
+// one whose token names a subscriber is answered, past the link limit and
+// the page's limit, even from an address that spent its budget on forged
+// tokens; forged tokens are limited per address.
 func TestValidOneClickUnsubscribesAreNeverLimited(t *testing.T) {
 	w, subs := subsWorld("")
-	subs.valid = map[string]bool{}
+	subs.valid = map[string]uuid.UUID{}
 	for i := range RateLimit + 10 {
-		subs.valid[fmt.Sprintf("V%d", i)] = true
-	}
-	for i := range RateLimit + 10 {
-		rec := w.post(fmt.Sprintf("/status/acme/unsubscribe?t=V%d", i), "List-Unsubscribe=One-Click", "203.0.113.5")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("valid one-click %d: %d", i, rec.Code)
-		}
-	}
-	if len(subs.unsubscribe) != RateLimit+10 {
-		t.Fatalf("%d unsubscribes reached the service", len(subs.unsubscribe))
+		subs.valid[fmt.Sprintf("V%d", i)] = uuid.New()
 	}
 	for i := range LinkPostsPerAddress {
 		if rec := w.post("/status/acme/unsubscribe?t=GUESS", "List-Unsubscribe=One-Click", "203.0.113.5"); rec.Code != http.StatusOK {
@@ -284,6 +289,36 @@ func TestValidOneClickUnsubscribesAreNeverLimited(t *testing.T) {
 	}
 	if rec := w.post("/status/acme/unsubscribe?t=GUESS", "List-Unsubscribe=One-Click", "203.0.113.5"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("guess past the limit: %d", rec.Code)
+	}
+	for i := range RateLimit + 10 {
+		rec := w.post(fmt.Sprintf("/status/acme/unsubscribe?t=V%d", i), "List-Unsubscribe=One-Click", "203.0.113.5")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("valid one-click %d: %d", i, rec.Code)
+		}
+	}
+	if len(subs.unsubscribe) != RateLimit+10 {
+		t.Fatalf("%d unsubscribes reached the service, want only the valid ones", len(subs.unsubscribe))
+	}
+}
+
+// TestReplayedTokenReadsAtMostThrice (fix round 2, N1): a burst of
+// replays of one used token, from many addresses at once, reaches the
+// database at most UnsubscribeReadsPerSubscriber times.
+func TestReplayedTokenReadsAtMostThrice(t *testing.T) {
+	w, subs := subsWorld("")
+	subs.valid = map[string]uuid.UUID{"USED": uuid.New()}
+	subs.used = map[string]bool{"USED": true}
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			w.post("/status/acme/unsubscribe?t=USED", "List-Unsubscribe=One-Click", fmt.Sprintf("198.51.100.%d", 100+i))
+		}()
+	}
+	wg.Wait()
+	if n := len(subs.unsubscribe); n == 0 || n > UnsubscribeReadsPerSubscriber {
+		t.Fatalf("%d reads for one used token, want 1 to %d", n, UnsubscribeReadsPerSubscriber)
 	}
 }
 

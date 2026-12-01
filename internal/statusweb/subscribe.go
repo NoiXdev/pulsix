@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/publicweb"
 	"github.com/noixdev/pulsix/internal/statussubs"
 )
@@ -28,9 +30,9 @@ type Subscriptions interface {
 	Confirm(ctx context.Context, token string) (pageName string, ok bool, err error)
 	// Unsubscribe reports whether the token unsubscribed someone.
 	Unsubscribe(ctx context.Context, token string) (bool, error)
-	// UnsubscribeLink reports whether token is an issued unsubscribe
-	// token, without reading anything.
-	UnsubscribeLink(token string) bool
+	// UnsubscribeID is the subscriber an issued unsubscribe token names,
+	// without reading anything.
+	UnsubscribeID(token string) (uuid.UUID, bool)
 }
 
 // Subscription limits (plan R7), per manager.
@@ -41,13 +43,19 @@ const (
 	SubscribeEmailWindow = time.Hour
 	LinkPostsPerAddress  = 20
 	LinkPostWindow       = 10 * time.Minute
+	// UnsubscribeReadsPerSubscriber bounds the database reads one issued
+	// unsubscribe token buys per UnsubscribeReadWindow, whoever sends it
+	// (fix round 2, N1): the first always lands, replays of a used one
+	// cost little.
+	UnsubscribeReadsPerSubscriber = 3
+	UnsubscribeReadWindow         = 10 * time.Minute
 	// maxFormBody bounds a subscribe or link POST's body.
 	maxFormBody = 4096
 )
 
 // subscriptionLimits are the handler's subscription limiters.
 type subscriptionLimits struct {
-	ip, email, link *keyLimiter
+	ip, email, link, subscriber *keyLimiter
 }
 
 func newSubscriptionLimits(now func() time.Time) subscriptionLimits {
@@ -55,6 +63,8 @@ func newSubscriptionLimits(now func() time.Time) subscriptionLimits {
 		ip:    newKeyLimiter(SubscribePerAddress, SubscribeWindow, now),
 		email: newKeyLimiter(SubscribePerEmail, SubscribeEmailWindow, now),
 		link:  newKeyLimiter(LinkPostsPerAddress, LinkPostWindow, now),
+		// subscriber is keyed by the id an issued unsubscribe token names.
+		subscriber: newKeyLimiter(UnsubscribeReadsPerSubscriber, UnsubscribeReadWindow, now),
 	}
 }
 
@@ -132,17 +142,23 @@ func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part) {
 	// nothing; either way only the link's token counts.
 	_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxFormBody))
 	if p == partUnsubscribe {
-		// An unsubscribe that finds its subscriber is never refused: a
-		// mail provider sends many from few addresses (fix round 1, I2).
-		// One that finds nobody spends the address's link budget.
-		done, err := h.deps.Subscriptions.Unsubscribe(r.Context(), token)
-		if err != nil {
-			h.failed(w, r, fmt.Errorf("unsubscribe: %w", err))
-			return
-		}
-		if !done {
+		// An issued token is limited per subscriber, never per address: a
+		// mail provider sends many from few addresses, and the first POST
+		// for a subscriber always lands (fix rounds 1 and 2, I2, N1). A
+		// forged token reads nothing and spends the address's link budget.
+		id, issued := h.deps.Subscriptions.UnsubscribeID(token)
+		if !issued {
 			if wait, ok := h.subs.link.allow(ip); !ok {
 				h.tooMany(w, r, wait)
+				return
+			}
+		} else {
+			if wait, ok := h.subs.subscriber.allow(id.String()); !ok {
+				h.tooMany(w, r, wait)
+				return
+			}
+			if _, err := h.deps.Subscriptions.Unsubscribe(r.Context(), token); err != nil {
+				h.failed(w, r, fmt.Errorf("unsubscribe: %w", err))
 				return
 			}
 		}
@@ -182,18 +198,14 @@ func (h *Handler) tooMany(w http.ResponseWriter, r *http.Request, wait time.Dura
 }
 
 // oneClick reports whether r is an unsubscribe POST whose token this
-// installation issued while its client address still has link budget:
-// such a request skips the page's request limit (fix round 1, I2), and a
-// token that then finds nobody spends the link budget, so replaying one
-// falls back to the page's limit.
+// installation issued: such a request skips the page's request limit and
+// is limited per subscriber instead (fix rounds 1 and 2, I2, N1).
 func (h *Handler) oneClick(r *http.Request) bool {
 	if h.deps.Subscriptions == nil || r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/unsubscribe") {
 		return false
 	}
-	if h.subs.link.spent(h.deps.ClientIP.FromRequest(r).String()) {
-		return false
-	}
-	return h.deps.Subscriptions.UnsubscribeLink(r.URL.Query().Get("t"))
+	_, ok := h.deps.Subscriptions.UnsubscribeID(r.URL.Query().Get("t"))
+	return ok
 }
 
 // withFormAction lets the answer's form post to the URL of the page being
