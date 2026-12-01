@@ -37,7 +37,7 @@ type statusComponentDTO struct {
 
 // StatusTargetBody is what a component shows.
 type StatusTargetBody struct {
-	Kind     string `json:"kind" doc:"host (a server), group (a monitoring group; only its servers count) or check (one check on one server)"`
+	Kind     string `json:"kind" enum:"host,group,check" doc:"host (a server), group (a monitoring group; only its servers count) or check (one check on one server)"`
 	HostID   string `json:"host_id,omitempty"`
 	GroupID  string `json:"group_id,omitempty"`
 	CheckKey string `json:"check_key,omitempty"`

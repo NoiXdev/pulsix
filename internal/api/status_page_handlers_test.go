@@ -2,10 +2,13 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/noixdev/pulsix/internal/api"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/hosts"
 )
@@ -235,4 +238,30 @@ func TestStatusPagesCrossOrgAPI(t *testing.T) {
 		statusCall(t, c, r.method, r.url, r.body, http.StatusNotFound, nil)
 	}
 	statusCall(t, f.viewerC, http.MethodGet, f.statusPagesURL()+"/"+page.Page.ID, nil, http.StatusOK, nil)
+}
+
+// TestStatusTargetKindIsAnEnum: the request's target kind is typed in the
+// OpenAPI document, so the generated client knows its values (fix round 1,
+// finding 9).
+func TestStatusTargetKindIsAnEnum(t *testing.T) {
+	raw, err := api.Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []any `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Components.Schemas["StatusTargetBody"].Properties["kind"].Enum
+	if fmt.Sprint(got) != "[host group check]" {
+		t.Fatalf("StatusTargetBody.kind enum = %v", got)
+	}
 }

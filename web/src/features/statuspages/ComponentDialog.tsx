@@ -10,7 +10,9 @@ import type { StatusComponent, StatusComponentInput, StatusSection } from '../..
 import { useT } from '../../i18n/useT.ts';
 import { ServerPicker } from './ServerPicker.tsx';
 
-type Kind = 'host' | 'group' | 'check';
+/** The target kinds, typed by the API (StatusTargetBody.kind). */
+type Kind = StatusComponentInput['target']['kind'];
+const KINDS: readonly Kind[] = ['host', 'group', 'check'];
 
 /**
  * ComponentDialog adds a component to a page or edits one: the display
@@ -34,7 +36,7 @@ export function ComponentDialog({
   const [displayName, setDisplayName] = useState(component?.display_name ?? '');
   const [description, setDescription] = useState(component?.description ?? '');
   const [sectionId, setSectionId] = useState(component?.section_id ?? '');
-  const [kind, setKind] = useState<Kind>((component?.target.kind as Kind | undefined) ?? 'host');
+  const [kind, setKind] = useState<Kind>(component?.target.kind ?? 'host');
   const [hostId, setHostId] = useState(component?.target.host_id ?? '');
   const [groupId, setGroupId] = useState(component?.target.group_id ?? '');
   const [checkKey, setCheckKey] = useState(component?.target.check_key ?? '');
@@ -90,8 +92,8 @@ export function ComponentDialog({
           <Select
             id="status-component-kind"
             value={kind}
-            onChange={(v) => setKind(v as Kind)}
-            options={(['host', 'group', 'check'] as const).map((k) => ({ value: k, label: m.kinds[k] }))}
+            onChange={(v) => setKind(KINDS.find((k) => k === v) ?? 'host')}
+            options={KINDS.map((k) => ({ value: k, label: m.kinds[k] }))}
           />
         </Field>
         {kind === 'group' ? (

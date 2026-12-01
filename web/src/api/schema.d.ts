@@ -10943,8 +10943,11 @@ export interface components {
             group_id?: string;
             host_id?: string;
             item?: string;
-            /** @description host (a server), group (a monitoring group; only its servers count) or check (one check on one server) */
-            kind: string;
+            /**
+             * @description host (a server), group (a monitoring group; only its servers count) or check (one check on one server)
+             * @enum {string}
+             */
+            kind: "host" | "group" | "check";
         };
         StatusTargetDTO: {
             /** @description Set for check */
