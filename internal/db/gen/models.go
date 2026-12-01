@@ -1355,6 +1355,45 @@ type SharedRepo struct {
 	OriginOrgID pgtype.UUID `json:"origin_org_id"`
 }
 
+type StatusComponent struct {
+	ID          uuid.UUID   `json:"id"`
+	OrgID       uuid.UUID   `json:"org_id"`
+	PageID      uuid.UUID   `json:"page_id"`
+	SectionID   pgtype.UUID `json:"section_id"`
+	DisplayName string      `json:"display_name"`
+	Description string      `json:"description"`
+	Position    int32       `json:"position"`
+	TargetKind  string      `json:"target_kind"`
+	HostID      pgtype.UUID `json:"host_id"`
+	GroupID     pgtype.UUID `json:"group_id"`
+	CheckKey    *string     `json:"check_key"`
+	Item        string      `json:"item"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+}
+
+type StatusPage struct {
+	ID          uuid.UUID `json:"id"`
+	OrgID       uuid.UUID `json:"org_id"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Published   bool      `json:"published"`
+	Language    string    `json:"language"`
+	Timezone    string    `json:"timezone"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type StatusPageSection struct {
+	ID        uuid.UUID `json:"id"`
+	OrgID     uuid.UUID `json:"org_id"`
+	PageID    uuid.UUID `json:"page_id"`
+	Title     string    `json:"title"`
+	Position  int32     `json:"position"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type TemplateNotification struct {
 	OrgID      uuid.UUID `json:"org_id"`
 	TemplateID uuid.UUID `json:"template_id"`
