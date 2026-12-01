@@ -48,11 +48,11 @@ func (s *SQLStore) DeleteDomain(ctx context.Context, orgID, pageID uuid.UUID) er
 }
 
 // SaveDomainCheck implements DomainStore.
-func (s *SQLStore) SaveDomainCheck(ctx context.Context, d Domain) (bool, error) {
+func (s *SQLStore) SaveDomainCheck(ctx context.Context, d Domain, prev *time.Time) (bool, error) {
 	n, err := s.q.SaveStatusPageDomainCheck(ctx, gen.SaveStatusPageDomainCheckParams{
 		VerifiedAt: db.NullTime(d.VerifiedAt), UnverifiedAt: db.NullTime(d.UnverifiedAt), CheckedAt: db.NullTime(d.CheckedAt),
 		Failures: int32(min(d.Failures, 1<<30)), FailingSince: db.NullTime(d.FailingSince), LastResult: string(d.LastResult), //nolint:gosec // bounded
-		OrgID: d.OrgID, PageID: d.PageID, Domain: d.Domain, Token: d.Token,
+		OrgID: d.OrgID, PageID: d.PageID, Domain: d.Domain, Token: d.Token, PrevCheckedAt: db.NullTime(prev),
 	})
 	if db.IsUniqueViolation(err) {
 		return false, ErrDomainInUse

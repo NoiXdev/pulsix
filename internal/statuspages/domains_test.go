@@ -80,14 +80,18 @@ func (f *fakeDomainStore) DeleteDomain(_ context.Context, orgID, pageID uuid.UUI
 	return nil
 }
 
-func (f *fakeDomainStore) SaveDomainCheck(_ context.Context, d Domain) (bool, error) {
+func sameTime(a, b *time.Time) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && a.Equal(*b))
+}
+
+func (f *fakeDomainStore) SaveDomainCheck(_ context.Context, d Domain, prev *time.Time) (bool, error) {
 	if f.onSave != nil {
 		f.onSave(d)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cur, ok := f.domains[d.PageID]
-	if !ok || cur.OrgID != d.OrgID || cur.Domain != d.Domain || cur.Token != d.Token {
+	if !ok || cur.OrgID != d.OrgID || cur.Domain != d.Domain || cur.Token != d.Token || !sameTime(cur.CheckedAt, prev) {
 		return false, nil
 	}
 	if d.Verified() {
@@ -213,7 +217,8 @@ func TestDomainsRemove(t *testing.T) {
 func TestDomainsVerifyNow(t *testing.T) {
 	r := &fakeResolver{records: map[string][]string{}}
 	t0 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
-	svc, _, changes := domainFixture(t, r, func() time.Time { return t0 })
+	now := t0
+	svc, _, changes := domainFixture(t, r, func() time.Time { return now })
 	ctx := context.Background()
 	if _, _, _, err := svc.VerifyNow(ctx, domOrg, domPage); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("VerifyNow without a claim = %v", err)
@@ -224,10 +229,17 @@ func TestDomainsVerifyNow(t *testing.T) {
 		t.Fatalf("VerifyNow without a record = %+v, %v", after, err)
 	}
 	r.records[TXTName(d.Domain)] = []string{"something else", d.Token}
+	// Too soon after the last check (fix round 1, M1).
+	now = t0.Add(DomainVerifyCooldown - time.Second)
+	if _, _, _, err := svc.VerifyNow(ctx, domOrg, domPage); !errors.Is(err, ErrTooSoon) {
+		t.Fatalf("VerifyNow within the cooldown = %v, want ErrTooSoon", err)
+	}
+	now = t0.Add(DomainVerifyCooldown)
 	_, after, _, err = svc.VerifyNow(ctx, domOrg, domPage)
-	if err != nil || after.State() != DomainVerified || !after.VerifiedAt.Equal(t0) || *changes != 2 {
+	if err != nil || after.State() != DomainVerified || !after.VerifiedAt.Equal(now) || *changes != 2 {
 		t.Fatalf("VerifyNow with the record = %+v, %v; changes %d", after, err, *changes)
 	}
+	now = now.Add(time.Minute)
 	_, after, _, err = svc.VerifyNow(ctx, domOrg, domPage)
 	if err != nil || after.State() != DomainVerified || *changes != 2 {
 		t.Fatalf("VerifyNow again = %+v, %v; changes %d", after, err, *changes)
@@ -378,5 +390,30 @@ func TestDomainsRoundSkipsAClaimChangedMeanwhile(t *testing.T) {
 	}
 	if d := store.domains[domPage]; d.Domain != "new.acme.example" || d.CheckedAt != nil {
 		t.Fatalf("claim = %+v", d)
+	}
+}
+
+// TestDomainsVerifyNowLosesToAConcurrentCheck (fix round 1, M1): a check
+// whose claim was checked by someone else meanwhile writes nothing and
+// answers the claim as the other check left it.
+func TestDomainsVerifyNowLosesToAConcurrentCheck(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	svc, store, _ := domainFixture(t, &fakeResolver{}, func() time.Time { return t0 })
+	ctx := context.Background()
+	if _, _, _, err := svc.Set(ctx, domOrg, domPage, "status.acme.example"); err != nil {
+		t.Fatal(err)
+	}
+	other := t0.Add(-time.Second)
+	store.onSave = func(Domain) {
+		store.onSave = nil
+		store.mu.Lock()
+		d := store.domains[domPage]
+		d.CheckedAt, d.Failures, d.LastResult = &other, 7, DomainMismatch
+		store.domains[domPage] = d
+		store.mu.Unlock()
+	}
+	_, after, _, err := svc.VerifyNow(ctx, domOrg, domPage)
+	if err != nil || after.Failures != 7 || after.LastResult != DomainMismatch {
+		t.Fatalf("VerifyNow = %+v, %v; want the other check's state", after, err)
 	}
 }

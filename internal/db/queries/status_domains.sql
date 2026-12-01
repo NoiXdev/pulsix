@@ -21,11 +21,13 @@ DELETE FROM status_page_domains WHERE org_id = sqlc.arg(org_id) AND page_id = sq
 
 -- name: SaveStatusPageDomainCheck :execrows
 -- A check's result, written only to the claim it was made for: a domain
--- changed or removed meanwhile is left alone (plan R7).
+-- changed or removed meanwhile is left alone (plan R7), and so is a claim
+-- another check wrote after this one read it (fix round 1, M1).
 UPDATE status_page_domains SET verified_at = sqlc.narg(verified_at), unverified_at = sqlc.narg(unverified_at),
   checked_at = sqlc.arg(checked_at), failures = sqlc.arg(failures), failing_since = sqlc.narg(failing_since),
   last_result = sqlc.arg(last_result)
-WHERE org_id = sqlc.arg(org_id) AND page_id = sqlc.arg(page_id) AND domain = sqlc.arg(domain) AND token = sqlc.arg(token);
+WHERE org_id = sqlc.arg(org_id) AND page_id = sqlc.arg(page_id) AND domain = sqlc.arg(domain) AND token = sqlc.arg(token)
+  AND checked_at IS NOT DISTINCT FROM sqlc.narg(prev_checked_at);
 
 -- name: ListDueStatusPageDomains :many
 -- The re-check round (plan R6): claims never checked or last checked

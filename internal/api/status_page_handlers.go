@@ -397,6 +397,8 @@ func mapStatusPagesErr(ctx context.Context, err error) error {
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, statuspages.ErrNotFound):
 		return huma.Error404NotFound("not found")
+	case errors.Is(err, statuspages.ErrTooSoon):
+		return huma.Error429TooManyRequests(err.Error())
 	}
 	slog.ErrorContext(ctx, "status pages", "err", err)
 	return huma.Error500InternalServerError("internal error")

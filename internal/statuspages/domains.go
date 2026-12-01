@@ -26,6 +26,15 @@ import (
 // ErrDomainInUse is a domain another page of the installation serves.
 var ErrDomainInUse = errors.New("the domain is served by another status page")
 
+// ErrTooSoon is a "Verify now" within DomainVerifyCooldown of the claim's
+// last check (fix round 1, M1).
+var ErrTooSoon = errors.New("the domain was checked moments ago; try again in a few seconds")
+
+// DomainVerifyCooldown is the least time between a claim's last check
+// and a "Verify now" (fix round 1, M1): each check is a lookup, a write
+// and an audit entry.
+const DomainVerifyCooldown = 15 * time.Second
+
 // The re-check round (plan R6).
 const (
 	// DomainRoundInterval is the period between rounds.
@@ -54,10 +63,11 @@ type DomainStore interface {
 	// DeleteDomain removes a page's claim; ErrNotFound without one.
 	DeleteDomain(ctx context.Context, orgID, pageID uuid.UUID) error
 	// SaveDomainCheck writes d's check state to the claim with d's domain
-	// and token, answering false when that claim is gone (plan R7), and
-	// ErrDomainInUse when d is verified and another page serves the
-	// domain.
-	SaveDomainCheck(ctx context.Context, d Domain) (bool, error)
+	// and token whose last check is still prev, answering false when that
+	// claim is gone (plan R7) or another check wrote it meanwhile (fix
+	// round 1, M1), and ErrDomainInUse when d is verified and another
+	// page serves the domain.
+	SaveDomainCheck(ctx context.Context, d Domain, prev *time.Time) (bool, error)
 	// DueDomains lists, across organizations, up to limit claims never
 	// checked or last checked at or before due, oldest first.
 	DueDomains(ctx context.Context, due time.Time, limit int) ([]Domain, error)
@@ -208,8 +218,10 @@ func (s *Domains) Remove(ctx context.Context, orgID, pageID uuid.UUID) (p Page, 
 }
 
 // VerifyNow checks the page's claim at once ("Verify now") and answers
-// the claim before and after; ErrNotFound without one. The lookup runs
-// outside any transaction.
+// the claim before and after; ErrNotFound without one, ErrTooSoon within
+// DomainVerifyCooldown of its last check. The lookup runs outside any
+// transaction; when another check wrote the claim meanwhile, the answer
+// is the claim as that check left it (fix round 1, M1).
 func (s *Domains) VerifyNow(ctx context.Context, orgID, pageID uuid.UUID) (p Page, after, before Domain, err error) {
 	if p, err = s.d.Store.GetPage(ctx, orgID, pageID); err != nil {
 		return Page{}, Domain{}, Domain{}, err
@@ -217,7 +229,16 @@ func (s *Domains) VerifyNow(ctx context.Context, orgID, pageID uuid.UUID) (p Pag
 	if before, err = s.d.Store.GetDomain(ctx, orgID, pageID); err != nil {
 		return Page{}, Domain{}, Domain{}, err
 	}
+	if c := before.CheckedAt; c != nil && s.d.Now().Sub(*c) < DomainVerifyCooldown {
+		return Page{}, Domain{}, Domain{}, ErrTooSoon
+	}
 	after, err = s.check(ctx, before)
+	if errors.Is(err, ErrNotFound) {
+		cur, gerr := s.d.Store.GetDomain(ctx, orgID, pageID)
+		if gerr == nil && cur.Domain == before.Domain && cur.Token == before.Token {
+			return p, cur, before, nil
+		}
+	}
 	if err != nil {
 		return Page{}, Domain{}, Domain{}, err
 	}
@@ -230,10 +251,10 @@ func (s *Domains) check(ctx context.Context, d Domain) (Domain, error) {
 	result := lookupDomain(ctx, s.d.Resolver, d.Domain, d.Token, s.d.LookupTimeout)
 	now := s.d.Now()
 	next := nextDomainState(d, result, now)
-	saved, err := s.save(ctx, next)
+	saved, err := s.save(ctx, next, d.CheckedAt)
 	if errors.Is(err, ErrDomainInUse) {
 		next = nextDomainState(d, DomainInUse, now)
-		saved, err = s.save(ctx, next)
+		saved, err = s.save(ctx, next, d.CheckedAt)
 	}
 	if err != nil {
 		return Domain{}, err
@@ -247,11 +268,11 @@ func (s *Domains) check(ctx context.Context, d Domain) (Domain, error) {
 	return next, nil
 }
 
-func (s *Domains) save(ctx context.Context, d Domain) (bool, error) {
+func (s *Domains) save(ctx context.Context, d Domain, prev *time.Time) (bool, error) {
 	var saved bool
 	err := s.d.Store.InTx(ctx, d.OrgID, func(ctx context.Context) error {
 		var err error
-		saved, err = s.d.Store.SaveDomainCheck(ctx, d)
+		saved, err = s.d.Store.SaveDomainCheck(ctx, d, prev)
 		return err
 	})
 	return saved, err

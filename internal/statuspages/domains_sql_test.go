@@ -199,7 +199,7 @@ func TestSQLDomainCheckSkipsAChangedClaim(t *testing.T) {
 	var saved bool
 	err := w.store.InTx(w.ctx, w.org, func(ctx context.Context) error {
 		var err error
-		saved, err = w.store.SaveDomainCheck(ctx, old)
+		saved, err = w.store.SaveDomainCheck(ctx, old, nil)
 		return err
 	})
 	if err != nil || saved {
@@ -257,7 +257,7 @@ func TestSQLDomainClaimsAreProvenOnly(t *testing.T) {
 	now := time.Now()
 	lapsed.VerifiedAt, lapsed.UnverifiedAt = nil, &now
 	if err := w.store.InTx(w.ctx, w.org, func(ctx context.Context) error {
-		_, err := w.store.SaveDomainCheck(ctx, lapsed)
+		_, err := w.store.SaveDomainCheck(ctx, lapsed, cur.CheckedAt)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -270,5 +270,35 @@ func TestSQLDomainClaimsAreProvenOnly(t *testing.T) {
 	}
 	if claims, _ := w.svc.PublicDomains(bg); len(claims) != 0 {
 		t.Fatalf("after a new domain = %v", claims)
+	}
+}
+
+// TestSQLDomainCheckNeedsTheCheckItRead (fix round 1, M1): two checks
+// computed from the same read cannot both write.
+func TestSQLDomainCheckNeedsTheCheckItRead(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "org-dom-race")
+	p := w.page(t, "dom-race")
+	doms := domainsOf(w, &txtRecords{m: map[string][]string{}})
+	_, read, _, _ := doms.Set(w.ctx, w.org, p.ID, "status.race.example")
+	save := func(failures int) bool {
+		t.Helper()
+		d := read
+		now := time.Now()
+		d.CheckedAt, d.Failures, d.LastResult = &now, failures, statuspages.DomainNotFound
+		var saved bool
+		if err := w.store.InTx(w.ctx, w.org, func(ctx context.Context) error {
+			var err error
+			saved, err = w.store.SaveDomainCheck(ctx, d, read.CheckedAt)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	if !save(1) || save(2) {
+		t.Fatal("both checks from one read wrote")
+	}
+	if _, cur, _ := doms.Get(w.ctx, w.org, p.ID); cur.Failures != 1 {
+		t.Fatalf("failures = %d", cur.Failures)
 	}
 }

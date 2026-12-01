@@ -65,6 +65,9 @@ func TestStatusPageDomainAPI(t *testing.T) {
 		t.Fatal("an unverified domain served")
 	}
 	f.s.StatusTXT.Set("_pulsix-status.status.dom.example", token)
+	// Right after a check, "Verify now" waits (fix round 1, M1).
+	statusCall(t, f.operatorC, http.MethodPost, pageURL+"/domain/verify", nil, http.StatusTooManyRequests, nil)
+	f.s.StatusClockSkew.Add(int64(statuspages.DomainVerifyCooldown))
 	statusCall(t, f.operatorC, http.MethodPost, pageURL+"/domain/verify", nil, http.StatusOK, &got)
 	if got.Domain.State != "verified" || got.Domain.LastResult != "ok" || got.Domain.VerifiedAt == "" {
 		t.Fatalf("verify with the record = %+v", got.Domain)

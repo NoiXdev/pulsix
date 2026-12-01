@@ -213,23 +213,26 @@ UPDATE status_page_domains SET verified_at = $1, unverified_at = $2,
   checked_at = $3, failures = $4, failing_since = $5,
   last_result = $6
 WHERE org_id = $7 AND page_id = $8 AND domain = $9 AND token = $10
+  AND checked_at IS NOT DISTINCT FROM $11
 `
 
 type SaveStatusPageDomainCheckParams struct {
-	VerifiedAt   pgtype.Timestamptz `json:"verified_at"`
-	UnverifiedAt pgtype.Timestamptz `json:"unverified_at"`
-	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
-	Failures     int32              `json:"failures"`
-	FailingSince pgtype.Timestamptz `json:"failing_since"`
-	LastResult   string             `json:"last_result"`
-	OrgID        uuid.UUID          `json:"org_id"`
-	PageID       uuid.UUID          `json:"page_id"`
-	Domain       string             `json:"domain"`
-	Token        string             `json:"token"`
+	VerifiedAt    pgtype.Timestamptz `json:"verified_at"`
+	UnverifiedAt  pgtype.Timestamptz `json:"unverified_at"`
+	CheckedAt     pgtype.Timestamptz `json:"checked_at"`
+	Failures      int32              `json:"failures"`
+	FailingSince  pgtype.Timestamptz `json:"failing_since"`
+	LastResult    string             `json:"last_result"`
+	OrgID         uuid.UUID          `json:"org_id"`
+	PageID        uuid.UUID          `json:"page_id"`
+	Domain        string             `json:"domain"`
+	Token         string             `json:"token"`
+	PrevCheckedAt pgtype.Timestamptz `json:"prev_checked_at"`
 }
 
 // A check's result, written only to the claim it was made for: a domain
-// changed or removed meanwhile is left alone (plan R7).
+// changed or removed meanwhile is left alone (plan R7), and so is a claim
+// another check wrote after this one read it (fix round 1, M1).
 func (q *Queries) SaveStatusPageDomainCheck(ctx context.Context, arg SaveStatusPageDomainCheckParams) (int64, error) {
 	result, err := q.db.Exec(ctx, saveStatusPageDomainCheck,
 		arg.VerifiedAt,
@@ -242,6 +245,7 @@ func (q *Queries) SaveStatusPageDomainCheck(ctx context.Context, arg SaveStatusP
 		arg.PageID,
 		arg.Domain,
 		arg.Token,
+		arg.PrevCheckedAt,
 	)
 	if err != nil {
 		return 0, err

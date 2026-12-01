@@ -166,6 +166,9 @@ type Server struct {
 	// StatusTXT is the TXT records the status pages' custom domain checks
 	// see (plan 5C-2); a test publishes a record with Set.
 	StatusTXT *TXTRecords
+	// StatusClockSkew moves the custom domain checks' clock ahead (in
+	// nanoseconds), so a test can pass the "Verify now" cooldown.
+	StatusClockSkew atomic.Int64
 	// StatusWebHandler is the status pages' public handler, also when
 	// the main handler does not serve it.
 	StatusWebHandler *statusweb.Handler
@@ -1073,6 +1076,7 @@ func New(t *testing.T, opts ...Option) *Server {
 	s.StatusTXT = &TXTRecords{}
 	s.Deps.StatusDomains = statuspages.NewDomains(statuspages.DomainsDeps{
 		Store: statuspages.NewSQLStore(d), Resolver: s.StatusTXT, Audit: auditRec,
+		Now:   func() time.Time { return time.Now().Add(time.Duration(s.StatusClockSkew.Load())) },
 		Rules: statuspages.DomainRules{OwnHosts: []string{publicURL}, StatusDomain: StatusDomain},
 	})
 	s.Deps.StatusDomains.OnChange(s.StatusWebHandler.DomainsChanged)
