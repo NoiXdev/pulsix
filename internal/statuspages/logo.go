@@ -19,6 +19,9 @@ const (
 	MaxLogoSide = 1024
 	// MaxLogoPNG is the largest re-encoded PNG kept.
 	MaxLogoPNG = 2 << 20
+	// MaxLogoScans is the most scans a JPEG may have; the decoder walks
+	// every block once per scan (fix round 1, finding 3).
+	MaxLogoScans = 64
 )
 
 // Logo is a page's logo as stored and served: always a PNG this package
@@ -78,6 +81,11 @@ func processLogo(raw []byte, maxPNG int) (Logo, error) {
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > MaxLogoSide || cfg.Height > MaxLogoSide {
 		return Logo{}, invalid(fmt.Sprintf("the logo must be at most %d × %d pixels", MaxLogoSide, MaxLogoSide))
 	}
+	if bytes.HasPrefix(raw, jpegMagic) {
+		if err := checkJPEGMarkers(raw); err != nil {
+			return Logo{}, err
+		}
+	}
 	img, err := decode(bytes.NewReader(raw))
 	if err != nil {
 		return Logo{}, invalid("the logo is not a readable image")
@@ -93,4 +101,51 @@ func processLogo(raw []byte, maxPNG int) (Logo, error) {
 	sum := sha256.Sum256(out.Bytes())
 	b := img.Bounds()
 	return Logo{PNG: out.Bytes(), SHA256: hex.EncodeToString(sum[:]), Width: b.Dx(), Height: b.Dy()}, nil
+}
+
+// maxJPEGSegments bounds the marker segments a JPEG may have.
+const maxJPEGSegments = 1024
+
+// checkJPEGMarkers walks a JPEG's markers without decoding anything and
+// refuses one with more than MaxLogoScans scans or maxJPEGSegments
+// segments: the decoder walks every block once per scan, so a small
+// progressive file of thousands of empty scans would cost seconds of CPU
+// (fix round 1, finding 3). Malformed framing is left to the decoder.
+func checkJPEGMarkers(raw []byte) error {
+	scans, segments := 0, 0
+	i := 2 // after SOI
+	for i+1 < len(raw) {
+		if raw[i] != 0xff {
+			// Entropy-coded data after a scan: skip to the next marker,
+			// passing stuffed bytes (FF 00) and restart markers.
+			i++
+			continue
+		}
+		m := raw[i+1]
+		switch {
+		case m == 0xff: // fill byte
+			i++
+			continue
+		case m == 0x00 || (m >= 0xd0 && m <= 0xd7) || m == 0x01:
+			i += 2
+			continue
+		case m == 0xd9: // EOI
+			return nil
+		}
+		if i+3 >= len(raw) {
+			return nil
+		}
+		segments++
+		if segments > maxJPEGSegments {
+			return invalid("the logo is not a readable image: too many segments")
+		}
+		if m == 0xda {
+			scans++
+			if scans > MaxLogoScans {
+				return invalid(fmt.Sprintf("the logo is not a readable image: more than %d scans", MaxLogoScans))
+			}
+		}
+		i += 2 + (int(raw[i+2])<<8 | int(raw[i+3]))
+	}
+	return nil
 }

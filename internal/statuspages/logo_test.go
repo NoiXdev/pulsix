@@ -155,3 +155,48 @@ func TestProcessLogoRefusesALargePNG(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// scanBomb is a valid 1024 × 1024 grayscale progressive JPEG of about
+// 256 KiB: one DC scan and scans AC scans that each end every block with
+// one EOB run. Each scan makes the decoder walk all 16 384 blocks
+// (review of 5C-1, finding 3: about 3.6 s for 21 000 scans).
+func scanBomb(scans int) []byte {
+	var b bytes.Buffer
+	seg := func(marker byte, payload ...byte) {
+		b.Write([]byte{0xff, marker, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)})
+		b.Write(payload)
+	}
+	b.Write([]byte{0xff, 0xd8})
+	dqt := append([]byte{0x00}, bytes.Repeat([]byte{1}, 64)...)
+	seg(0xdb, dqt...)
+	seg(0xc2, 8, 0x04, 0x00, 0x04, 0x00, 1, 1, 0x11, 0)
+	counts := append([]byte{1}, make([]byte, 15)...)
+	seg(0xc4, append(append([]byte{0x00}, counts...), 0x00)...) // DC: "0" is category 0
+	seg(0xc4, append(append([]byte{0x10}, counts...), 0xe0)...) // AC: "0" is EOB run 2^14
+	seg(0xda, 1, 1, 0x00, 0, 0, 0x00)
+	b.Write(make([]byte, 16384/8)) // every block's DC difference is 0
+	for range scans {
+		seg(0xda, 1, 1, 0x00, 1, 63, 0x00)
+		b.Write([]byte{0x00, 0x00}) // the EOB run code and its 14 zero bits
+	}
+	b.Write([]byte{0xff, 0xd9})
+	return b.Bytes()
+}
+
+// TestProcessLogoRefusesAScanBomb (fix round 1, finding 3): a JPEG with
+// more than MaxLogoScans scans is refused from its markers, before the
+// decoder walks them.
+func TestProcessLogoRefusesAScanBomb(t *testing.T) {
+	bomb := scanBomb(21000)
+	if len(bomb) > MaxLogoInput {
+		t.Fatalf("the bomb is %d bytes", len(bomb))
+	}
+	if _, err := ProcessLogo(bomb); !errors.Is(err, ErrInvalidInput) || !strings.Contains(err.Error(), "scans") {
+		t.Fatalf("got %v", err)
+	}
+	// The same construction within the bound decodes: the file is a real
+	// JPEG, not one the decoder would refuse anyway.
+	if _, err := ProcessLogo(scanBomb(MaxLogoScans - 1)); err != nil {
+		t.Fatalf("a progressive JPEG within the bound: %v", err)
+	}
+}
