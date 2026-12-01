@@ -190,3 +190,31 @@ func TestRoleWithExtrasAllowsArea(t *testing.T) {
 		}
 	}
 }
+
+// TestMinimumRole (backlog 2.153): the lowest role that covers every
+// permission of an area, which the tool catalogue shows per tool.
+func TestMinimumRole(t *testing.T) {
+	cases := map[tenancy.Area]tenancy.Role{
+		tenancy.AreaInventoryRead:     tenancy.RoleViewer,
+		tenancy.AreaMonitoringRead:    tenancy.RoleViewer,
+		tenancy.AreaInventoryWrite:    tenancy.RoleOperator,
+		tenancy.AreaActivityRead:      tenancy.RoleOperator,
+		tenancy.AreaAutomationRequest: tenancy.RoleOperator,
+		tenancy.AreaMonitoringWrite:   tenancy.RoleOperator,
+		tenancy.AreaDevicesApprove:    tenancy.RoleOperator,
+	}
+	for a, want := range cases {
+		if got, ok := tenancy.MinimumRole(a); !ok || got != want {
+			t.Errorf("MinimumRole(%s) = %q, %v; want %q", a, got, ok, want)
+		}
+	}
+	for _, a := range tenancy.Areas() {
+		role, ok := tenancy.MinimumRole(a)
+		if !ok || !tenancy.RoleAllowsArea(role, a) {
+			t.Errorf("MinimumRole(%s) = %q, %v: does not cover the area", a, role, ok)
+		}
+	}
+	if _, ok := tenancy.MinimumRole("nope"); ok {
+		t.Error("an unknown area has a minimum role")
+	}
+}

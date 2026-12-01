@@ -135,3 +135,17 @@ func RoleWithExtrasAllowsArea(role Role, extras []Permission, a Area) bool {
 	}
 	return true
 }
+
+// MinimumRole returns the lowest role that holds every permission of a
+// (backlog 2.153: the tool catalogue shows it per tool). A member below it
+// may still reach the area through an extra permission
+// (RoleWithExtrasAllowsArea). It is false for an unknown area, or one no
+// role covers.
+func MinimumRole(a Area) (Role, bool) {
+	for _, r := range []Role{RoleViewer, RoleOperator, RoleAdmin, RoleOwner} {
+		if RoleAllowsArea(r, a) {
+			return r, true
+		}
+	}
+	return "", false
+}
