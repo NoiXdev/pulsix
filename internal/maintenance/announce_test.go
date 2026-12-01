@@ -127,6 +127,13 @@ func TestUpdateWithoutVisibilityKeepsItsAnnouncement(t *testing.T) {
 	if w.Name != "db renamed" || w.Visibility != maintenance.VisibilityPublic || w.PublicTitle != "Upgrade" || w.PublicText != "Short." || len(w.Pages) != 1 || w.Pages[0].ID != page {
 		t.Fatalf("kept = %+v", w)
 	}
+	// A client that knows no visibility cannot turn a public window into
+	// a silence: a silence is never public (R3; review 5A-3 #1).
+	silence := keep
+	silence.Reason = maintenance.ReasonSilence
+	if _, err := svc.Update(ctx, org, w.ID, w.Revision, silence); !errors.Is(err, maintenance.ErrInvalidInput) {
+		t.Fatalf("public window to silence without visibility = %v, want ErrInvalidInput", err)
+	}
 	keep.Visibility = maintenance.VisibilityInternal
 	w, err = svc.Update(ctx, org, w.ID, w.Revision, keep)
 	if err != nil || w.Visibility != maintenance.VisibilityInternal || w.PublicTitle != "" || len(w.Pages) != 0 {
