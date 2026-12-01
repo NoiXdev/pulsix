@@ -1,6 +1,7 @@
 package statussubs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -139,5 +140,38 @@ func TestDispatchRekeysAfterAKeyChange(t *testing.T) {
 	}
 	if n := w.count(t, `SELECT count(*) FROM status_page_subscribers`); n != 0 {
 		t.Fatal("the link under the new key did not unsubscribe")
+	}
+}
+
+// goneAfterClaim deletes every claimed mail's subscriber right after the
+// claim, as an unsubscribe between claim and send would.
+type goneAfterClaim struct {
+	*SQLStore
+	w *world
+	t *testing.T
+}
+
+func (g goneAfterClaim) Claim(ctx context.Context, lease time.Duration, limit int) ([]ClaimedMail, error) {
+	claimed, err := g.SQLStore.Claim(ctx, lease, limit)
+	for _, m := range claimed {
+		g.w.exec(g.t, `DELETE FROM status_page_subscribers WHERE id = $1`, m.SubscriberID)
+	}
+	return claimed, err
+}
+
+// TestDispatchSkipsASubscriberGoneAfterTheClaim (fix round 1, M5): no mail
+// goes out, and nothing of the subscriber is left.
+func TestDispatchSkipsASubscriberGoneAfterTheClaim(t *testing.T) {
+	w := newWorld(t, "disp-gone")
+	w.confirmed(t, "a@example.com")
+	w.clock.add(time.Second)
+	w.incident(t, "Down", w.clock.Now())
+	w.tick(t)
+	w.disp = NewDispatcher(goneAfterClaim{SQLStore: w.store, w: w, t: t}, w.maint, w.sender, w.keys, w.addr, nil)
+	if got := w.dispatch(t); len(got) != 0 {
+		t.Fatalf("sent %d mails to a subscriber who left", len(got))
+	}
+	if n := w.count(t, `SELECT (SELECT count(*) FROM status_page_mails) + (SELECT count(*) FROM status_page_subscribers)`); n != 0 {
+		t.Fatalf("%d rows left", n)
 	}
 }

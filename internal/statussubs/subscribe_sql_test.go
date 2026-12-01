@@ -173,3 +173,22 @@ func TestRenewalSupersedesARetryingConfirmation(t *testing.T) {
 		t.Fatalf("sent %d mails: %+v", len(got), got)
 	}
 }
+
+// TestNewConfirmationRevokesOldLink (plan Review Focus; fix round 1, M5):
+// asking again after 10 minutes sends a new link and the old one stops
+// confirming; the new one confirms.
+func TestNewConfirmationRevokesOldLink(t *testing.T) {
+	w := newWorld(t, "subs-revoke")
+	id, first := w.subscribe(t, "a@example.com")
+	w.clock.add(ConfirmResend)
+	_, second := w.subscribe(t, "a@example.com")
+	if bytes.Equal(first, second) {
+		t.Fatal("no new link")
+	}
+	if _, ok, err := w.svc.Confirm(bg, w.keys.ConfirmToken(id, first)); ok || err != nil {
+		t.Fatalf("old link = %v %v", ok, err)
+	}
+	if _, ok, err := w.svc.Confirm(bg, w.keys.ConfirmToken(id, second)); !ok || err != nil {
+		t.Fatalf("new link = %v %v", ok, err)
+	}
+}

@@ -342,3 +342,20 @@ func TestFormActionIsThePage(t *testing.T) {
 }
 
 var tlsState tls.ConnectionState
+
+// TestOneClickUnsubscribe (plan Review Focus; fix round 1, M5): a mail
+// program's RFC 8058 POST, with the body List-Unsubscribe=One-Click and no
+// browser headers, unsubscribes on the path form and on a page host, and
+// is never cached.
+func TestOneClickUnsubscribe(t *testing.T) {
+	w, subs := subsWorld("status.example.com")
+	for _, target := range []string{"/status/acme/unsubscribe?t=ONE", "http://acme.status.example.com/unsubscribe?t=TWO"} {
+		rec := w.post(target, "List-Unsubscribe=One-Click", "198.51.100.20")
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s = %d %q", target, rec.Code, rec.Header().Get("Cache-Control"))
+		}
+	}
+	if fmt.Sprint(subs.unsubscribe) != "[ONE TWO]" {
+		t.Fatalf("unsubscribed %v", subs.unsubscribe)
+	}
+}
