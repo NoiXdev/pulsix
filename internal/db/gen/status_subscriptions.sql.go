@@ -180,7 +180,7 @@ func (q *Queries) DeleteStatusSubscriberByID(ctx context.Context, id uuid.UUID) 
 const dropUnsentConfirmMails = `-- name: DropUnsentConfirmMails :exec
 DELETE FROM status_page_mails
 WHERE org_id = $1 AND subscriber_id = $2 AND kind = 'confirm'
-  AND status = 'pending' AND attempts = 0
+  AND status = 'pending' AND (locked_until IS NULL OR locked_until <= now())
 `
 
 type DropUnsentConfirmMailsParams struct {
@@ -188,6 +188,8 @@ type DropUnsentConfirmMailsParams struct {
 	SubscriberID uuid.UUID `json:"subscriber_id"`
 }
 
+// Every pending confirmation mail no manager is sending right now, unsent
+// or waiting for a retry (fix round 1, M3): the new one replaces them.
 func (q *Queries) DropUnsentConfirmMails(ctx context.Context, arg DropUnsentConfirmMailsParams) error {
 	_, err := q.db.Exec(ctx, dropUnsentConfirmMails, arg.OrgID, arg.SubscriberID)
 	return err

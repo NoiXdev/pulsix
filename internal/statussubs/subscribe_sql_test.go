@@ -153,3 +153,23 @@ func hexOf(b []byte) string {
 	}
 	return string(out)
 }
+
+// TestRenewalSupersedesARetryingConfirmation (fix round 1, M3): a
+// confirmation mail waiting for its retry is dropped when the address asks
+// again, so one mail goes out, with the new link.
+func TestRenewalSupersedesARetryingConfirmation(t *testing.T) {
+	w := newWorld(t, "subs-retrying")
+	w.subscribe(t, "a@example.com")
+	w.sender.err = errors.New("421 try again later")
+	w.dispatch(t)
+	if n := w.count(t, `SELECT count(*) FROM status_page_mails WHERE status = 'pending' AND attempts = 1`); n != 1 {
+		t.Fatalf("%d retrying mails, want 1", n)
+	}
+	w.sender.err = nil
+	w.clock.add(ConfirmResend + time.Second)
+	id, nonce := w.subscribe(t, "a@example.com")
+	got := w.dispatch(t)
+	if len(got) != 1 || !strings.Contains(got[0].body, w.keys.ConfirmToken(id, nonce)) {
+		t.Fatalf("sent %d mails: %+v", len(got), got)
+	}
+}

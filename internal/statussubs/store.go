@@ -33,8 +33,8 @@ type Store interface {
 	InsertSubscriber(ctx context.Context, n NewSubscriber) (bool, error)
 	// RenewSubscriber gives a pending subscriber a new confirmation link.
 	RenewSubscriber(ctx context.Context, orgID, id uuid.UUID, nonce, confirmHash []byte, now, expires time.Time) error
-	// QueueConfirmMail drops the subscriber's unsent confirmation mails
-	// and queues one, due now.
+	// QueueConfirmMail drops the subscriber's pending confirmation mails,
+	// unsent or waiting for a retry, and queues one, due now.
 	QueueConfirmMail(ctx context.Context, orgID, subscriberID, mailID uuid.UUID) error
 	// FindByConfirmHash finds a confirmation link's subscriber;
 	// ErrNotFound without one.

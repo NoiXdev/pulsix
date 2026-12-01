@@ -56,9 +56,11 @@ UPDATE status_page_subscribers SET nonce = sqlc.arg(nonce), confirm_hash = sqlc.
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND confirmed_at IS NULL;
 
 -- name: DropUnsentConfirmMails :exec
+-- Every pending confirmation mail no manager is sending right now, unsent
+-- or waiting for a retry (fix round 1, M3): the new one replaces them.
 DELETE FROM status_page_mails
 WHERE org_id = sqlc.arg(org_id) AND subscriber_id = sqlc.arg(subscriber_id) AND kind = 'confirm'
-  AND status = 'pending' AND attempts = 0;
+  AND status = 'pending' AND (locked_until IS NULL OR locked_until <= now());
 
 -- name: InsertStatusPageConfirmMail :exec
 INSERT INTO status_page_mails (id, org_id, subscriber_id, kind, due_at)
