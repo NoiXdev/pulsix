@@ -53,4 +53,7 @@ backlog: `docs/BACKLOG.md`, brand: `brand/`.
   changes user-visible behaviour (GUI, API, agent config, install), update the
   matching page there in the same work item and mention the docs commit in the PR.
   Work on the docs repo happens on a feature branch until the feature ships.
+- A backlog row is set to `done` only with its docs named in the row: `User docs: noix-docs
+  <commit>` or `User docs: none (no user-visible change)`. A release is not complete while the
+  docs branch for what it ships is unmerged in noix-docs (keep one open PR into its `main`).
 - Public texts (docs site, public README, landing copy) never name the tech stack.
