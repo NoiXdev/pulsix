@@ -113,3 +113,91 @@ func TestReportsInodes(t *testing.T) {
 		t.Error("only windows lacks inodes")
 	}
 }
+
+type mountRow struct {
+	fstype, mount string
+	want          bool
+}
+
+func checkLinuxMounts(t *testing.T, rows []mountRow) {
+	t.Helper()
+	for _, r := range rows {
+		t.Run(r.fstype+" "+r.mount, func(t *testing.T) {
+			got := discoveredMount("linux", disk.PartitionStat{Mountpoint: r.mount, Fstype: r.fstype}, nil)
+			if got != r.want {
+				t.Errorf("discoveredMount(linux, %s %s) = %v, want %v", r.fstype, r.mount, got, r.want)
+			}
+		})
+	}
+}
+
+// A subset of a real Docker host's /proc/1/mountinfo.
+func TestDiscoveredMountLinuxDockerHost(t *testing.T) {
+	checkLinuxMounts(t, []mountRow{
+		{"ext4", "/", true},
+		{"ext4", "/var/lib/docker", true},
+		{"proc", "/proc", false},
+		{"sysfs", "/sys", false},
+		{"cgroup2", "/sys/fs/cgroup", false},
+		{"nsfs", "/run/docker/netns/12411d201ab8", false},
+		{"nsfs", "/run/netns/services", false},
+		{"debugfs", "/sys/kernel/debug", false},
+		{"tracefs", "/sys/kernel/tracing", false},
+		{"securityfs", "/sys/kernel/security", false},
+		{"pstore", "/sys/fs/pstore", false},
+		{"bpf", "/sys/fs/bpf", false},
+		{"mqueue", "/dev/mqueue", false},
+		{"devpts", "/dev/pts", false},
+		{"configfs", "/sys/kernel/config", false},
+		{"binfmt_misc", "/proc/sys/fs/binfmt_misc", false},
+		{"fusectl", "/sys/fs/fuse/connections", false},
+		{"rpc_pipefs", "/var/lib/nfs/rpc_pipefs", false},
+		{"erofs", "/some/image", false},
+		{"overlay", "/var/lib/docker/overlay2/abc/merged", false},
+	})
+}
+
+func TestDiscoveredMountLinuxProxmoxHost(t *testing.T) {
+	checkLinuxMounts(t, []mountRow{
+		{"zfs", "/", true},
+		{"zfs", "/rpool/data", true},
+		{"zfs", "/rpool/data/subvol-100-disk-0", true},
+		{"ext4", "/boot/efi", true},
+		{"fuse.lxcfs", "/var/lib/lxcfs", false},
+		{"nfs4", "/mnt/pve/nas", true},
+		{"cifs", "/mnt/pve/share", true},
+		{"autofs", "/proc/sys/fs/binfmt_misc", false},
+		{"efivarfs", "/sys/firmware/efi/efivars", false},
+		{"hugetlbfs", "/dev/hugepages", false},
+		{"ramfs", "/run/credentials/x", false},
+		{"selinuxfs", "/sys/fs/selinux", false},
+		{"nfsd", "/proc/fs/nfsd", false},
+		{"cgroup", "/sys/fs/cgroup/systemd", false},
+	})
+}
+
+func TestDiscoveredMountLinuxRuntimePaths(t *testing.T) {
+	checkLinuxMounts(t, []mountRow{
+		{"ext4", "/run/docker", false},
+		{"ext4", "/run/docker/", false},
+		{"ext4", "/run/docker/x", false},
+		{"ext4", "/run/dockerfoo", true},
+		{"ext4", "/run/containerd/io.containerd/x", false},
+		{"ext4", "/var/lib/containerd/snap", false},
+		{"ext4", "/var/lib/containerd-data", true},
+		{"ext4", "/var/lib/kubelet/pods/uid/volumes/x", false},
+		{"ext4", "/var/lib/kubelet", true},
+		{"ext4", "/run/netns", false},
+		{"ext4", "/run/netns2", true},
+		{"ext4", "/var/lib/docker/volumes", true},
+	})
+}
+
+// The Linux additions must not leak into the other platforms' rules.
+func TestLinuxPseudoFilesystemsDoNotChangeDarwin(t *testing.T) {
+	for _, fs := range []string{"proc", "nsfs", "zfs", "nfs"} {
+		if discoveredMount("darwin", disk.PartitionStat{Mountpoint: "/Volumes/X", Fstype: fs}, nil) != !(pseudoFilesystems[fs] || darwinPseudoFilesystems[fs]) {
+			t.Errorf("darwin result for %s changed by the Linux deny-list", fs)
+		}
+	}
+}
