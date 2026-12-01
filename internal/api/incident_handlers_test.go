@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/incidents"
 	"github.com/noixdev/pulsix/internal/safemd"
 )
 
@@ -91,6 +92,9 @@ func TestIncidentsAPI(t *testing.T) {
 	if prev.HTML != safemd.Render(body) || !strings.Contains(prev.HTML, "<strong>on it</strong>") {
 		t.Fatalf("preview %q", prev.HTML)
 	}
+	// The preview refuses what saving would (fix round 1, finding 10).
+	statusCall(t, f.operatorC, http.MethodPost, f.incidentsURL()+"/preview", map[string]any{"body": strings.Repeat("ä", incidents.MaxBodyLen+1)}, http.StatusUnprocessableEntity, nil)
+	statusCall(t, f.operatorC, http.MethodPost, f.incidentsURL()+"/preview", map[string]any{"body": strings.Repeat("ä", incidents.MaxBodyLen)}, http.StatusOK, nil)
 
 	var inc incidentOut
 	statusCall(t, f.operatorC, http.MethodPost, f.incidentsURL(), map[string]any{

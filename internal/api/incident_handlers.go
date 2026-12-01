@@ -90,7 +90,9 @@ type IncidentEditBody struct {
 
 // IncidentPreviewBody is Markdown to render.
 type IncidentPreviewBody struct {
-	Body string `json:"body" maxLength:"20000"`
+	// The same bound as an update (incidents.MaxBodyLen), so the
+	// preview refuses what saving would (fix round 1, finding 10).
+	Body string `json:"body" maxLength:"5000"`
 }
 
 type incidentOutput struct {

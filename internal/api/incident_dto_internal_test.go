@@ -1,6 +1,8 @@
 package api
 
 import (
+	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -29,5 +31,14 @@ func TestIncidentDTOHidesTheAlert(t *testing.T) {
 	}
 	if d.Updates[0].Body != "b" || d.Updates[0].First || !d.Updates[1].First || d.Updates[1].BodyHTML != safemd.Render("**a**") {
 		t.Fatalf("updates %+v", d.Updates)
+	}
+}
+
+// TestPreviewBoundIsTheUpdateBound: the preview's maxLength tag follows
+// incidents.MaxBodyLen (fix round 1, finding 10).
+func TestPreviewBoundIsTheUpdateBound(t *testing.T) {
+	f, _ := reflect.TypeOf(IncidentPreviewBody{}).FieldByName("Body")
+	if f.Tag.Get("maxLength") != strconv.Itoa(incidents.MaxBodyLen) {
+		t.Fatalf("preview maxLength %q, update bound %d", f.Tag.Get("maxLength"), incidents.MaxBodyLen)
 	}
 }
