@@ -5,7 +5,10 @@
 # package with the Installer identity, notarizes, staples and verifies
 # before anything is written, and a live run without credentials fails
 # before anything is built. A dry run builds nothing; an unsigned or
-# ad hoc build calls no notary and signs nothing for real.
+# ad hoc build calls no notary and signs nothing for real. With
+# --skip-without-installer-identity a keychain without the Installer
+# identity builds and writes nothing and warns (backlog 3.141); without
+# the flag it still fails.
 #
 # It runs against fakes of swiftc, lipo, codesign, security, xattr,
 # pkgbuild, plutil, productbuild, xcrun and pkgutil on PATH, so it needs
@@ -301,6 +304,75 @@ want_fail
 want_no_package
 printf '%s' "$out" | grep -q "one Developer ID Installer identity" || bad "wrong message: $out"
 want_no_tool "swiftc|pkgbuild|productbuild|xcrun"
+printf '%s' "$out" | grep -q "::warning" && bad "a hard failure warned instead: $out"
+
+# The owner's decision of 2026-12-01: a release may ship without the
+# package while the certificate lacks the Installer identity, but only
+# when asked to, and only before anything is built.
+case_name=installer_identity_skip
+setup
+export FAKE_IDENTITIES='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example Org (TEAMID1234)"
+'
+run_script --skip-without-installer-identity --tag v1.2.3
+want_ok
+want_no_package
+[ -z "$(ls -A "$work/out" 2> /dev/null)" ] || bad "wrote files: $(ls -A "$work/out")"
+want_no_tool "swiftc|lipo|codesign|pkgbuild|productbuild|xcrun|pkgutil"
+printf '%s\n' "$out" | grep -q '^::warning' || bad "no ::warning:: annotation: $out"
+printf '%s' "$out" | grep -q "Developer ID Installer" || bad "the warning does not name the missing identity: $out"
+printf '%s' "$out" | grep -q "MACOS_CERTIFICATE" || bad "the warning does not name the secret to fix: $out"
+
+# Combined with the dry run's mode, the same.
+case_name=installer_identity_skip_dry_mode
+setup
+export FAKE_IDENTITIES='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example Org (TEAMID1234)"
+'
+run_script --skip-without-credentials --skip-without-installer-identity --tag v1.2.3
+want_ok
+want_no_package
+want_no_tool "swiftc|codesign|pkgbuild|productbuild|xcrun"
+printf '%s\n' "$out" | grep -q '^::warning' || bad "no ::warning:: annotation: $out"
+
+# With the identity present the flag changes nothing.
+case_name=installer_identity_skip_flag_with_identity
+setup
+run_script --skip-without-installer-identity --tag v1.2.3-rc.1
+want_ok
+want_package
+head -n 1 "$work/out/$pkg" | grep -Fxq "signed-by: Developer ID Installer: Example Org (TEAMID1234)" ||
+	bad "the package was not signed with the Installer identity"
+grep -q '^xcrun stapler staple' "$FAKE_LOG" || bad "not notarized and stapled"
+printf '%s' "$out" | grep -q "::warning" && bad "warned although the identity is there: $out"
+
+# A named identity is never looked up, so never skipped.
+case_name=installer_identity_skip_flag_explicit
+setup
+export MACOS_INSTALLER_IDENTITY="Developer ID Installer: Explicit (TEAMID1234)"
+export FAKE_IDENTITIES='  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Developer ID Application: Example Org (TEAMID1234)"
+'
+run_script --skip-without-installer-identity --tag v1.2.3
+want_ok
+want_package
+head -n 1 "$work/out/$pkg" | grep -Fxq "signed-by: Developer ID Installer: Explicit (TEAMID1234)" || bad "MACOS_INSTALLER_IDENTITY ignored"
+
+# Two identities are ambiguous, not missing: still a failure.
+case_name=installer_identity_skip_two
+setup
+export FAKE_IDENTITIES="$identities"'  3) FEDCBA9876543210FEDCBA9876543210FEDCBA98 "Developer ID Installer: Other Org (TEAMID9999)"
+'
+run_script --skip-without-installer-identity --tag v1.2.3
+want_fail
+want_no_package
+printf '%s' "$out" | grep -q "found 2" || bad "wrong message: $out"
+
+# The flag never skips the Application identity.
+case_name=installer_identity_skip_no_app_identity
+setup
+export FAKE_IDENTITIES=""
+run_script --skip-without-installer-identity --tag v1.2.3
+want_fail
+want_no_package
+printf '%s' "$out" | grep -q "one Developer ID Application identity" || bad "wrong message: $out"
 
 case_name=missing_credentials
 setup

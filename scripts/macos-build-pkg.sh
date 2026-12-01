@@ -30,7 +30,8 @@
 # Output: <out-dir>/pulsix-agent-darwin-universal.pkg and its .sha256
 # ("<hash>  <name>"), written only once everything above passed.
 #
-# Usage: scripts/macos-build-pkg.sh [--dry-run | --skip-without-credentials | --adhoc] --tag <tag> <agents-dir> <out-dir>
+# Usage: scripts/macos-build-pkg.sh [--dry-run | --skip-without-credentials | --adhoc]
+#          [--skip-without-installer-identity] --tag <tag> <agents-dir> <out-dir>
 #
 #   (no flag)                   credentials required; a missing one fails
 #                               before anything is built.
@@ -42,6 +43,17 @@
 #                               never embeds an unsigned package.
 #   --adhoc                     a local build: the app signed ad hoc, the
 #                               package unsigned, nothing notarized.
+#   --skip-without-installer-identity
+#                               when signing and the keychain holds no
+#                               Developer ID Installer identity (and
+#                               MACOS_INSTALLER_IDENTITY is unset), build
+#                               nothing, write nothing, print a GitHub
+#                               ::warning:: and exit 0. Owner decision
+#                               2026-12-01 (backlog 3.141): a release may
+#                               ship without the package until the org's
+#                               certificate carries that identity. Two or
+#                               more identities, or a missing Application
+#                               identity, still fail.
 #
 # <agents-dir> holds pulsix-agent-darwin-arm64 and -amd64 with their
 # .sha256 (signed in a release). <tag> names the version (vX.Y.Z[-pre.N],
@@ -60,7 +72,7 @@
 set -eu
 
 usage() {
-	echo "usage: macos-build-pkg.sh [--dry-run | --skip-without-credentials | --adhoc] --tag <tag> <agents-dir> <out-dir>" >&2
+	echo "usage: macos-build-pkg.sh [--dry-run | --skip-without-credentials | --adhoc] [--skip-without-installer-identity] --tag <tag> <agents-dir> <out-dir>" >&2
 	exit 2
 }
 
@@ -70,12 +82,14 @@ die() {
 }
 
 mode=require
+skip_no_installer=""
 tag=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--dry-run) mode=dry ;;
 	--skip-without-credentials) mode=auto ;;
 	--adhoc) mode=adhoc ;;
+	--skip-without-installer-identity) skip_no_installer=1 ;;
 	--tag)
 		[ "$#" -ge 2 ] || usage
 		tag="$2"
@@ -176,6 +190,12 @@ if [ -n "$signed" ]; then
 	if [ -z "$pkg_identity" ]; then
 		found="$(security find-identity -v | grep -F '"Developer ID Installer:' || true)"
 		count="$(printf '%s' "$found" | grep -c . || true)"
+		# Checked before anything is built, so a skip leaves no file
+		# behind for the image or the release to pick up.
+		if [ "$count" -eq 0 ] && [ -n "$skip_no_installer" ]; then
+			echo "::warning title=macOS package skipped::no Developer ID Installer identity in the keychain, so $pkg_name was not built and this release ships without it (rollout links stay unavailable). Fix: export a .p12 holding both the Developer ID Application and the Developer ID Installer identity, each with its private key, into the organization secret MACOS_CERTIFICATE (and MACOS_CERTIFICATE_PASSWORD), then remove --skip-without-installer-identity from release.yml (backlog 3.141)."
+			exit 0
+		fi
 		[ "$count" -eq 1 ] || die "expected one Developer ID Installer identity in the keychain, found $count"
 		pkg_identity="$(printf '%s\n' "$found" | sed 's/^[^"]*"\(.*\)"[^"]*$/\1/')"
 	fi
