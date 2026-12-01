@@ -139,8 +139,16 @@ LEFT JOIN check_host_states s ON s.org_id = h.org_id AND s.host_id = h.id
 WHERE h.org_id = sqlc.arg(org_id) AND h.id = ANY(sqlc.arg(host_ids)::uuid[]);
 
 -- name: ListStatusCheckStates :many
--- The state function's check read: every evaluated tuple of the given
--- check keys on the given hosts (every metric and vantage).
+-- The state function's check read: the evaluated tuples of the given check
+-- keys on the given hosts, every metric, that the host roll-up would count
+-- too (fix round 1, findings 1 and 2):
+-- - only the combined rows (vantage = ''): a per-vantage row says one
+--   probing point's view, which the roll-up leaves out (3.77 R7);
+-- - no row that went unmeasured after its last judgement
+--   (rules.TupleState.UnmeasuredSinceJudged): the check was taken off the
+--   host and the rule engine keeps the row standing (backlog 4.42).
 SELECT host_id, check_key, item, state FROM check_states
 WHERE org_id = sqlc.arg(org_id) AND host_id = ANY(sqlc.arg(host_ids)::uuid[])
-  AND check_key = ANY(sqlc.arg(check_keys)::text[]);
+  AND check_key = ANY(sqlc.arg(check_keys)::text[])
+  AND vantage = ''
+  AND NOT (unmeasured_at IS NOT NULL AND unmeasured_at > evaluated_at);

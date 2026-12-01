@@ -316,6 +316,28 @@ func TestSQLPreview(t *testing.T) {
 		w.org, db1, now); err != nil {
 		t.Fatal(err)
 	}
+	// Neither of these may darken the check (fix round 1, findings 1
+	// and 2): a tuple that went unmeasured after its last judgement (the
+	// check was taken off the host; the rule engine keeps the row), and a
+	// per-vantage row (the host roll-up reads the combined rows only).
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, evaluated_at, unmeasured_at) VALUES ($1, $2, 'disk', '/srv', 'inodes', 'crit', $3, $3, $4)`,
+		w.org, db1, now, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_states (org_id, host_id, check_key, item, metric, vantage, state, since, evaluated_at) VALUES ($1, $2, 'disk', '/srv', 'used', 'manager', 'crit', $3, $3)`,
+		w.org, db1, now); err != nil {
+		t.Fatal(err)
+	}
+	// A row judged again after a gap counts again.
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, evaluated_at, unmeasured_at) VALUES ($1, $2, 'disk', '/', 'inodes', 'warn', $3, $3, $4)`,
+		w.org, db1, now, now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	gone := w.component(t, p.ID, "Gone", statuspages.Target{Kind: statuspages.TargetCheck, HostID: web, CheckKey: "ping"}, nil)
+	if _, err := w.d.Pool().Exec(bg, `INSERT INTO check_states (org_id, host_id, check_key, item, metric, state, since, evaluated_at, unmeasured_at) VALUES ($1, $2, 'ping', '', 'rtt', 'crit', $3, $3, $4)`,
+		w.org, web, now, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	g := w.group(t, "all")
 	w.groups[g] = []uuid.UUID{web, db1, laptop}
 	host := w.component(t, p.ID, "Web", statuspages.Target{Kind: statuspages.TargetHost, HostID: web}, nil)
@@ -329,6 +351,7 @@ func TestSQLPreview(t *testing.T) {
 	want := map[uuid.UUID]statuspages.State{
 		host.ID: statuspages.StateDegraded, disk.ID: statuspages.StateOperational,
 		allDisks.ID: statuspages.StateOutage, group.ID: statuspages.StateDegraded,
+		gone.ID: statuspages.StateNoData,
 	}
 	for id, s := range want {
 		if pv.Components[id] != s {

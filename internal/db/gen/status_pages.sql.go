@@ -354,6 +354,8 @@ const listStatusCheckStates = `-- name: ListStatusCheckStates :many
 SELECT host_id, check_key, item, state FROM check_states
 WHERE org_id = $1 AND host_id = ANY($2::uuid[])
   AND check_key = ANY($3::text[])
+  AND vantage = ''
+  AND NOT (unmeasured_at IS NOT NULL AND unmeasured_at > evaluated_at)
 `
 
 type ListStatusCheckStatesParams struct {
@@ -369,8 +371,14 @@ type ListStatusCheckStatesRow struct {
 	State    string    `json:"state"`
 }
 
-// The state function's check read: every evaluated tuple of the given
-// check keys on the given hosts (every metric and vantage).
+// The state function's check read: the evaluated tuples of the given check
+// keys on the given hosts, every metric, that the host roll-up would count
+// too (fix round 1, findings 1 and 2):
+//   - only the combined rows (vantage = ”): a per-vantage row says one
+//     probing point's view, which the roll-up leaves out (3.77 R7);
+//   - no row that went unmeasured after its last judgement
+//     (rules.TupleState.UnmeasuredSinceJudged): the check was taken off the
+//     host and the rule engine keeps the row standing (backlog 4.42).
 func (q *Queries) ListStatusCheckStates(ctx context.Context, arg ListStatusCheckStatesParams) ([]ListStatusCheckStatesRow, error) {
 	rows, err := q.db.Query(ctx, listStatusCheckStates, arg.OrgID, arg.HostIds, arg.CheckKeys)
 	if err != nil {
