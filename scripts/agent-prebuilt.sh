@@ -45,9 +45,12 @@
 # Installer certificate of the NoiXdev team. An unsigned package (a dry
 # run without credentials) is never embedded: no unsigned installer
 # reaches end users. With --require-signed and --installers the package
-# is required. A package without --installers is an error. With
-# --pkg-valid-now (a fresh release, not a backfill) the signing
-# certificate must also be valid now.
+# is required, unless --pkg-optional says the release's signing run
+# skipped it (macos-build-pkg.sh --skip-without-installer-identity,
+# backlog 3.141): then its absence is a notice, while a package that is
+# there is checked exactly as before. A package without --installers is
+# an error. With --pkg-valid-now (a fresh release, not a backfill) the
+# signing certificate must also be valid now.
 #
 # A prebuilt file identical to the dist's build is what a dry run without
 # signing credentials hands over; it changes nothing and is accepted
@@ -56,7 +59,8 @@
 # --require-signed.
 #
 # Usage: scripts/agent-prebuilt.sh [--require-signed] --checker <machosigcheck>
-#          [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now]] --tag <tag> <prebuilt-dir> <dist-dir>
+#          [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now] [--pkg-optional]]
+#          --tag <tag> <prebuilt-dir> <dist-dir>
 # POSIX sh: this runs in the manager image's build stage (busybox ash).
 set -eu
 
@@ -65,7 +69,7 @@ set -eu
 team="5V8ZCK434F"
 
 usage() {
-	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now]] --tag <tag> <prebuilt-dir> <dist-dir>" >&2
+	echo "usage: agent-prebuilt.sh [--require-signed] --checker <machosigcheck> [--pkg-checker <pkgcheck> --installers <dir> [--pkg-valid-now] [--pkg-optional]] --tag <tag> <prebuilt-dir> <dist-dir>" >&2
 	exit 2
 }
 
@@ -79,6 +83,7 @@ checker=""
 pkg_checker=""
 installers=""
 pkg_valid_now=""
+pkg_optional=""
 tag=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
@@ -104,6 +109,7 @@ while [ "$#" -gt 0 ]; do
 		shift
 		;;
 	--pkg-valid-now) pkg_valid_now=1 ;;
+	--pkg-optional) pkg_optional=1 ;;
 	-*) usage ;;
 	*) break ;;
 	esac
@@ -113,6 +119,7 @@ done
 # Both or neither: a package is only ever embedded after its check.
 [ -z "$pkg_checker" ] && [ -z "$installers" ] || { [ -n "$pkg_checker" ] && [ -n "$installers" ]; } || usage
 [ -z "$pkg_valid_now" ] || [ -n "$pkg_checker" ] || usage
+[ -z "$pkg_optional" ] || [ -n "$pkg_checker" ] || usage
 prebuilt="$1"
 dist="$2"
 pkg="pulsix-agent-darwin-universal.pkg"
@@ -214,7 +221,8 @@ if [ -e "$prebuilt/$pkg" ] || [ -e "$prebuilt/$pkg.sha256" ]; then
 	*) die "$pkg is not the signed package of these agents" ;;
 	esac
 elif [ -n "$installers" ] && [ -n "$require_signed" ]; then
-	die "no $pkg in $prebuilt, but a signed package is required"
+	[ -n "$pkg_optional" ] || die "no $pkg in $prebuilt, but a signed package is required"
+	echo "agent-prebuilt: no $pkg in $prebuilt; the signing run skipped it, so this release ships without the macOS package"
 fi
 
 for name in $names; do

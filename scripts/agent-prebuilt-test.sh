@@ -9,6 +9,8 @@
 # goes into the installers directory only when it matches its checksum
 # and the package check (pkgcheck, a fake here too) accepts it as the
 # signed package of exactly these agents; an unsigned one is left out.
+# A live run requires it unless --pkg-optional (backlog 3.141) says the
+# signing run skipped it.
 #
 # Usage: scripts/agent-prebuilt-test.sh
 
@@ -444,6 +446,40 @@ run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/ins
 want_fail
 want_message "a signed package is required"
 
+# A release whose signing run skipped the package (backlog 3.141): the
+# signed agents still go in, no installer does.
+case_name=pkg_optional_missing
+setup
+dist_pair "$arm" "arm build"
+prebuilt "$arm" "arm build+signature" "arm build"
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers" --pkg-optional
+want_ok
+want_message "without the macOS package"
+[ "$(cat "$work/dist/$arm")" = "arm build+signature" ] || bad "did not embed the signed binary"
+[ ! -e "$work/installers" ] || bad "created an installers directory without a package"
+[ ! -s "$FAKE_PKG_LOG" ] || bad "ran the package check without a package: $(cat "$FAKE_PKG_LOG")"
+
+# --pkg-optional never relaxes the check of a package that is there.
+case_name=pkg_optional_present_still_checked
+setup
+with_pkg_set
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers" --pkg-optional
+want_ok
+[ "$(cat "$work/installers/$pkg")" = "the package" ] || bad "did not embed the package"
+[ "$(cat "$FAKE_PKG_LOG")" = "-team $team -require-signed $work/prebuilt/$pkg $work/prebuilt/$intel $work/prebuilt/$arm" ] ||
+	bad "the package check was not run as expected: $(cat "$FAKE_PKG_LOG")"
+
+case_name=pkg_optional_present_refused
+setup
+with_pkg_set
+export FAKE_PKG_STATUS=1
+before="$(snapshot)"
+run_script --require-signed --pkg-checker "$pkg_checker" --installers "$work/installers" --pkg-optional
+want_fail
+want_message "is not the signed package of these agents"
+want_untouched
+[ ! -e "$work/installers" ] || bad "created the installers directory"
+
 case_name=pkg_absent_is_fine
 setup
 dist_pair "$arm" "arm build"
@@ -455,7 +491,7 @@ want_ok
 case_name=usage
 for args in "" "--checker $checker --tag $tag onlyone" "--tag $tag a b" "--checker $checker a b" "--bogus a b" \
 	"--checker $checker --tag $tag --installers x a b" "--checker $checker --tag $tag --pkg-checker x a b" \
-	"--checker $checker --tag $tag --pkg-valid-now a b"; do
+	"--checker $checker --tag $tag --pkg-valid-now a b" "--checker $checker --tag $tag --pkg-optional a b"; do
 	status=0
 	# shellcheck disable=SC2086 # the argument list is split on purpose
 	out="$("$script" $args 2>&1)" || status=$?
