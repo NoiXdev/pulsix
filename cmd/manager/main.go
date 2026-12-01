@@ -226,9 +226,22 @@ func serve(ctx context.Context, stop context.CancelFunc, cfg config.Config, a *a
 		rolloutStopped, err := serveRollout(ctx, cfg, a.RolloutHandler)
 		if err != nil {
 			slog.Error("rollout listener failed to start", "addr", cfg.RolloutListen, "err", err)
+			stop() // the listeners started above drain before the deferred waits return
 			return 1
 		}
 		defer func() { <-rolloutStopped }()
+	}
+
+	if a.StatusHandler != nil {
+		statusStopped, _, err := publicweb.Serve(ctx, publicweb.Listener{
+			Name: "status", Addr: cfg.StatusListen, CertFile: cfg.StatusTLSCert, KeyFile: cfg.StatusTLSKey, ShutdownTimeout: shutdownTimeout,
+		}, a.StatusHandler)
+		if err != nil {
+			slog.Error("status listener failed to start", "addr", cfg.StatusListen, "err", err)
+			stop() // the listeners started above drain before the deferred waits return
+			return 1
+		}
+		defer func() { <-statusStopped }()
 	}
 
 	srv := &http.Server{

@@ -79,6 +79,7 @@ import (
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statusweb"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -269,6 +270,15 @@ type Server struct {
 	Agents  *agents.Service
 	// rolloutWith rebuilds the rollout service on an endpoint.
 	rolloutWith func(rollout.Endpoint)
+}
+
+// StatusDomain is the test server's PULSIX_STATUS_DOMAIN.
+const StatusDomain = "status.example.test"
+
+// WithStatusOnItsOwnListener leaves the status pages off the main
+// handler, as PULSIX_STATUS_LISTEN does (plan 5A-2 R3).
+func WithStatusOnItsOwnListener() Option {
+	return func(s *Server) { s.Deps.StatusWeb = nil }
 }
 
 // WithRolloutOnItsOwnListener leaves the rollout routes off the main
@@ -1016,6 +1026,9 @@ func New(t *testing.T, opts ...Option) *Server {
 	// Status pages (plan 5A-1), wired as app.Build wires them; the test
 	// server's loopback address is a valid base for their addresses.
 	s.Deps.StatusPages = app.NewStatusPages(d, s.Checks, ac.AlertsStore, statuspages.Addresses{BaseURL: publicURL})
+	// Their public pages on the main handler (plan 5A-2 R3), with the
+	// host-name form under StatusDomain.
+	s.Deps.StatusWeb = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domain: StatusDomain, NotStatusHosts: []string{publicURL}})
 	s.Deps.RunRequests = newRunRequests(d, s.Deps, time.Now)
 	// The pause after an assistant's change, exactly as production wires
 	// it (internal/app.Build).

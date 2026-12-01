@@ -31,6 +31,11 @@ x-manager-base: &manager-base
     PULSIX_PUBLIC_URL: "${PULSIX_PUBLIC_URL:?e.g. https://pulsix.example.com}"
     PULSIX_STATUS_DOMAIN: "${PULSIX_STATUS_DOMAIN:-}"
     PULSIX_STATUS_PUBLIC_URL: "${PULSIX_STATUS_PUBLIC_URL:-}"
+    # The status pages' own port (empty: the web interface's port serves
+    # them) and its optional certificate; see README, "Status pages".
+    PULSIX_STATUS_LISTEN: "${PULSIX_STATUS_LISTEN:-}"
+    PULSIX_STATUS_TLS_CERT: "${PULSIX_STATUS_TLS_CERT:-}"
+    PULSIX_STATUS_TLS_KEY: "${PULSIX_STATUS_TLS_KEY:-}"
     # The agent and worker endpoint (spec §17): bound on every interface
     # inside the container, so the `worker` service below reaches it over
     # the compose network as "manager:8444". Agents on your hosts and

@@ -43,7 +43,19 @@ type Config struct {
 	// pages' path addresses (<base>/status/<slug>) are shown with; empty
 	// falls back to PublicURL (StatusBaseURL).
 	StatusPublicURL string
-	MasterKey       [32]byte
+	// StatusListen is the status pages' own listener (PULSIX_STATUS_LISTEN,
+	// e.g. ":8446"; plan 5A-2 R2, owner decision in the spec). Empty, the
+	// default, lets the main listener serve them; set, the main listener
+	// does not, and this one serves nothing else.
+	StatusListen string
+	// StatusTLSCert and StatusTLSKey are the certificate and key files the
+	// status listener terminates TLS with (PULSIX_STATUS_TLS_CERT,
+	// PULSIX_STATUS_TLS_KEY; both or neither, only with StatusListen),
+	// reloaded when they change. Without them the listener speaks plain
+	// HTTP for a reverse proxy that terminates TLS in front of it.
+	StatusTLSCert string
+	StatusTLSKey  string
+	MasterKey     [32]byte
 	// GRPCListen is the worker gRPC endpoint's listener address
 	// (PULSIX_GRPC_LISTEN, e.g. ":8444"). Empty — the default — means the
 	// gRPC endpoint is disabled.
@@ -527,9 +539,9 @@ func (c Config) RolloutBaseURL() string {
 	return strings.TrimRight(c.PublicURL, "/")
 }
 
-// loadStatus reads the status pages' addresses (plan 5A-1 R12). The base
-// URL is validated like PULSIX_PUBLIC_URL; whether it is https is judged
-// where the address is shown, since no listener serves pages yet.
+// loadStatus reads the status pages' addresses (plan 5A-1 R12) and their
+// listener (5A-2 R2). The base URL is validated like PULSIX_PUBLIC_URL;
+// whether it is https is judged where the address is shown.
 func loadStatus(cfg *Config, getenv func(string) string) error {
 	cfg.StatusPublicURL = getenv("PULSIX_STATUS_PUBLIC_URL")
 	if cfg.StatusPublicURL != "" {
@@ -543,6 +555,36 @@ func loadStatus(cfg *Config, getenv func(string) string) error {
 	cfg.StatusDomain = strings.ToLower(strings.TrimSuffix(getenv("PULSIX_STATUS_DOMAIN"), "."))
 	if cfg.StatusDomain != "" && !statusDomainPattern.MatchString(cfg.StatusDomain) {
 		return errors.New("PULSIX_STATUS_DOMAIN must be a DNS name of two or more labels such as status.example.com, without scheme, port or wildcard")
+	}
+	return loadStatusListener(cfg, getenv)
+}
+
+// loadStatusListener reads the status pages' own listener (plan 5A-2 R2).
+// Unlike the rollout listener it does not insist on an https base URL: a
+// status page hands out nothing secret, and the admin GUI shows no
+// address until the base is https.
+func loadStatusListener(cfg *Config, getenv func(string) string) error {
+	cfg.StatusListen = getenv("PULSIX_STATUS_LISTEN")
+	cfg.StatusTLSCert = getenv("PULSIX_STATUS_TLS_CERT")
+	cfg.StatusTLSKey = getenv("PULSIX_STATUS_TLS_KEY")
+	if (cfg.StatusTLSCert == "") != (cfg.StatusTLSKey == "") {
+		return errors.New("PULSIX_STATUS_TLS_CERT and PULSIX_STATUS_TLS_KEY must be set together")
+	}
+	if cfg.StatusListen == "" {
+		if cfg.StatusTLSCert != "" {
+			return errors.New("PULSIX_STATUS_TLS_CERT and PULSIX_STATUS_TLS_KEY need PULSIX_STATUS_LISTEN")
+		}
+		return nil
+	}
+	if _, _, err := net.SplitHostPort(cfg.StatusListen); err != nil {
+		return fmt.Errorf("PULSIX_STATUS_LISTEN %q must be [host]:port", cfg.StatusListen)
+	}
+	for name, other := range map[string]string{
+		"PULSIX_LISTEN": cfg.Listen, "PULSIX_ROLLOUT_LISTEN": cfg.RolloutListen, "PULSIX_GRPC_LISTEN": getenv("PULSIX_GRPC_LISTEN"),
+	} {
+		if other != "" && other == cfg.StatusListen {
+			return fmt.Errorf("PULSIX_STATUS_LISTEN must differ from %s", name)
+		}
 	}
 	return nil
 }

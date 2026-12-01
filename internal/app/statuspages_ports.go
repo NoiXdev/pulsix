@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/api"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statusweb"
 )
 
 // NewStatusPages wires the status pages service (plan 5A-1): its store,
@@ -75,4 +78,14 @@ func (g statusGroupMembers) GroupMembers(ctx context.Context, orgID, groupID uui
 		return nil, statuspages.ErrNotFound
 	}
 	return m, err
+}
+
+// statusHandlers places the status pages (plan 5A-2 R3, the rollout
+// links' one-public-door rule): without their own listener the main one
+// serves them; with it, only that listener does.
+func statusHandlers(statusListen string, h *statusweb.Handler) (onMain api.StatusWeb, separate http.Handler) {
+	if statusListen != "" {
+		return nil, h
+	}
+	return h, nil
 }

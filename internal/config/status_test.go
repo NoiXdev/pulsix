@@ -33,8 +33,8 @@ func TestLoadStatusAddresses(t *testing.T) {
 			t.Fatalf("domain %q: %q, %v; want %q", raw, cfg.StatusDomain, err, want)
 		}
 	}
-	// A plain http base is allowed: no listener serves pages yet, and the
-	// GUI says why such a page has no address (plan R12).
+	// A plain http base is allowed: the GUI says why such a page has no
+	// address (5A-1 R12, 5A-2 R2).
 	if _, err := config.Load(rolloutEnv(map[string]string{"PULSIX_STATUS_PUBLIC_URL": "http://status.example.test"})); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +60,40 @@ func TestLoadStatusAddresses(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), v) {
 			t.Errorf("%s: error %q does not name %s", name, err, v)
+		}
+	}
+}
+
+// TestLoadStatusListener (plan 5A-2 R2): the status listener's address,
+// and its certificate pair both or neither and only with the listener;
+// it must not share a port with another listener. A plain http base is
+// accepted with the listener: a status page hands out nothing secret.
+func TestLoadStatusListener(t *testing.T) {
+	cfg, err := config.Load(rolloutEnv(nil))
+	if err != nil || cfg.StatusListen != "" {
+		t.Fatalf("default: %q, %v", cfg.StatusListen, err)
+	}
+	cfg, err = config.Load(rolloutEnv(map[string]string{
+		"PULSIX_STATUS_LISTEN": ":8446", "PULSIX_STATUS_TLS_CERT": "/c.pem", "PULSIX_STATUS_TLS_KEY": "/k.pem",
+		"PULSIX_STATUS_PUBLIC_URL": "http://status.example.test",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StatusListen != ":8446" || cfg.StatusTLSCert != "/c.pem" || cfg.StatusTLSKey != "/k.pem" {
+		t.Fatalf("status listener = %q %q %q", cfg.StatusListen, cfg.StatusTLSCert, cfg.StatusTLSKey)
+	}
+	for name, extra := range map[string]map[string]string{
+		"cert without key":      {"PULSIX_STATUS_LISTEN": ":8446", "PULSIX_STATUS_TLS_CERT": "/c.pem"},
+		"key without cert":      {"PULSIX_STATUS_LISTEN": ":8446", "PULSIX_STATUS_TLS_KEY": "/k.pem"},
+		"pair without listener": {"PULSIX_STATUS_TLS_CERT": "/c.pem", "PULSIX_STATUS_TLS_KEY": "/k.pem"},
+		"no port":               {"PULSIX_STATUS_LISTEN": "status"},
+		"main listener's port":  {"PULSIX_STATUS_LISTEN": ":8080"},
+		"rollout's port":        {"PULSIX_STATUS_LISTEN": ":8445", "PULSIX_ROLLOUT_LISTEN": ":8445", "PULSIX_ROLLOUT_PUBLIC_URL": "https://r.example.test"},
+		"grpc's port":           {"PULSIX_STATUS_LISTEN": ":8444", "PULSIX_GRPC_LISTEN": ":8444"},
+	} {
+		if _, err := config.Load(rolloutEnv(extra)); err == nil || !strings.Contains(err.Error(), "PULSIX_STATUS_") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

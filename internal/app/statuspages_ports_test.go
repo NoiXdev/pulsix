@@ -16,6 +16,7 @@ import (
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statusweb"
 )
 
 type fakeWindows map[uuid.UUID][]maintenance.Occurrence
@@ -200,5 +201,17 @@ func TestStatusMaintenanceIsOneStatement(t *testing.T) {
 	}
 	if counts["ListMaintenanceWindowsForHosts"] != 1 || work > 3 {
 		t.Fatalf("statements for 20 hosts = %d: %v", work, counts)
+	}
+}
+
+// TestStatusHandlersOneDoor (plan 5A-2 R3): with its own listener the
+// status pages are served there only; without, on the main listener only.
+func TestStatusHandlersOneDoor(t *testing.T) {
+	h := statusweb.New(statusweb.Deps{})
+	if onMain, separate := statusHandlers(":8446", h); onMain != nil || separate == nil {
+		t.Fatalf("own listener: main %v, separate %v", onMain, separate)
+	}
+	if onMain, separate := statusHandlers("", h); onMain == nil || separate != nil {
+		t.Fatalf("no own listener: main %v, separate %v", onMain, separate)
 	}
 }

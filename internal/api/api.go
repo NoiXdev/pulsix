@@ -315,12 +315,40 @@ type Deps struct {
 	// PULSIX_ROLLOUT_LISTEN, owner decision 2); nil leaves /rollout/ to
 	// the SPA fallback.
 	RolloutWeb http.Handler
+	// StatusWeb is the status pages' public handler (internal/statusweb),
+	// served by this listener when PULSIX_STATUS_LISTEN is not set (plan
+	// 5A-2 R3): /status/<slug>, and every request whose Host is a page's
+	// own (<slug>.<status domain>). Nil leaves both to the routes below.
+	StatusWeb StatusWeb
 	// WaitSleep replaces the pause between two reads of a long-polled job or
 	// run request (wait=); nil sleeps for real. Tests drive the wait with it.
 	WaitSleep func(ctx context.Context, d time.Duration) error
 	// WaitNow is the clock a long poll's deadline is measured on; nil is
 	// time.Now. Tests pair it with WaitSleep so a pause moves it.
 	WaitNow func() time.Time
+}
+
+// StatusWeb is the status pages' public handler as this listener needs
+// it: the handler, and whether a Host header names a page's own host.
+type StatusWeb interface {
+	http.Handler
+	StatusHost(host string) bool
+}
+
+// statusHosts hands every request whose Host is a status page's own to
+// the status handler, whatever its path, before anything else of this
+// listener sees it (plan 5A-2 R4): a page's host serves the page and the
+// same 404 for everything else, never the web interface or the API.
+func statusHosts(web StatusWeb) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if web.StatusHost(r.Host) {
+				web.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // managerVersion is the build version the public routes report: Deps.Version,
@@ -527,6 +555,9 @@ func New(deps Deps) (http.Handler, error) {
 	// later task can add a spoof-safe replacement once the deployment's
 	// reverse-proxy trust boundary is known.
 	r.Use(middleware.RequestID, requestLogger(os.Stdout), middleware.Recoverer)
+	if deps.StatusWeb != nil {
+		r.Use(statusHosts(deps.StatusWeb))
+	}
 	// Before anything can answer: the headers belong on every response,
 	// including the ones the middleware below produces (backlog 1.29).
 	r.Use(securityHeaders)
@@ -584,6 +615,11 @@ func New(deps Deps) (http.Handler, error) {
 	// serves them; they bring their own headers, limits and 404s.
 	if deps.RolloutWeb != nil {
 		r.Handle("/rollout/*", deps.RolloutWeb)
+	}
+	// The status pages' public routes (plan 5A-2) when this listener
+	// serves them; they bring their own headers, limits and 404.
+	if deps.StatusWeb != nil {
+		r.Handle("/status/*", deps.StatusWeb)
 	}
 
 	// The backup download streams a file, which huma cannot; it takes the

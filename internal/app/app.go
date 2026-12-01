@@ -77,6 +77,7 @@ import (
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statusweb"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -91,13 +92,14 @@ import (
 const appRole = "pulsix_app"
 
 // lockSessions caps the pool the advisory lockers hold their sessions on
-// (backlog 3.92): one per locker — seven today (re-test, item expiry,
-// retention purge, auth reaper, invite reaper, probe runner, backup) — one
-// for the worker revocation watcher's LISTEN session (backlog 2.54), plus
-// headroom for the next one. A locker that finds it full waits for a lock session, never for one
+// (backlog 3.92): one per locker (re-test, item expiry, virtualization
+// sweep, retention purge, auth reaper, invite reaper, personal reaper,
+// probe runner, backup, status history roll-up) — one for the worker
+// revocation watcher's LISTEN session (backlog 2.54), plus headroom
+// for the next one. A locker that finds it full waits for a lock session, never for one
 // the work it locks needs, so the cap bounds the connections the lockers
 // use and cannot deadlock them.
-const lockSessions = 9
+const lockSessions = 10
 
 // App is a fully wired manager: an http.Handler, the optional worker gRPC
 // server (nil unless cfg.GRPCListen was set), plus what main.go needs to
@@ -110,7 +112,11 @@ type App struct {
 	// separate listener (cfg.RolloutListen, backlog 3.137b); nil when that
 	// listener is not set and the main Handler serves them.
 	RolloutHandler http.Handler
-	db             *db.DB
+	// StatusHandler serves the status pages on their own listener
+	// (cfg.StatusListen, plan 5A-2); nil when that listener is not set
+	// and the main Handler serves them.
+	StatusHandler http.Handler
+	db            *db.DB
 	// locks is the pool the advisory lockers hold their sessions on, apart
 	// from db so a held lock never takes a connection its own work needs
 	// (backlog 3.92). Close closes it after every loop has stopped.
@@ -144,6 +150,9 @@ type App struct {
 	// stopRetentionPurge stops the per-organization retention purge
 	// (backlog 3.15).
 	stopRetentionPurge func()
+	// stopStatusRollup stops the status pages' history roll-up (plan
+	// 5A-2).
+	stopStatusRollup func()
 	// stopDispatch stops the notification dispatcher (spec 2026-09-18
 	// §5), waiting for a batch in flight.
 	stopDispatch func()
@@ -238,6 +247,9 @@ func (a *App) Close() {
 	}
 	if a.stopRetentionPurge != nil {
 		a.stopRetentionPurge()
+	}
+	if a.stopStatusRollup != nil {
+		a.stopStatusRollup()
 	}
 	if a.stopAuthReaper != nil {
 		a.stopAuthReaper()
@@ -688,6 +700,19 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	})
 	rolloutOnMain, rolloutSeparate := rolloutHandlers(cfg.RolloutListen, rolloutWeb)
 
+	// Status pages (plans 5A-1, 5A-2): the service, and its public pages
+	// on their own listener when PULSIX_STATUS_LISTEN is set, else on the
+	// main one. The web interface's, the rollout links' and the status
+	// base URL's hosts are never taken for a page's own host.
+	statusSvc := NewStatusPages(appDB, checksSvc, ac.AlertsStore,
+		statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain})
+	statusWeb := statusweb.New(statusweb.Deps{
+		Pages: statusSvc, Domain: cfg.StatusDomain,
+		NotStatusHosts: []string{cfg.PublicURL, cfg.RolloutBaseURL(), cfg.StatusBaseURL()},
+		ClientIP:       clientip.New(cfg.TrustedProxies), Log: slog.Default(),
+	})
+	statusOnMain, statusSeparate := statusHandlers(cfg.StatusListen, statusWeb)
+
 	// Notifications (spec §5): every outbound request goes through the
 	// outbound client, which refuses internal destinations unless
 	// PULSIX_NOTIFY_ALLOW_CIDRS admits them. The sender is shared by the
@@ -900,8 +925,8 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Rollout:      rolloutSvc,
 		RolloutWeb:   rolloutOnMain,
 		DeviceNotify: devicenotify.NewService(devicenotify.NewSQLStore(appDB)),
-		StatusPages: NewStatusPages(appDB, checksSvc, ac.AlertsStore,
-			statuspages.Addresses{BaseURL: cfg.StatusBaseURL(), Domain: cfg.StatusDomain}),
+		StatusPages:  statusSvc,
+		StatusWeb:    statusOnMain,
 	})
 	if err != nil {
 		lockDB.Close()
@@ -1191,9 +1216,16 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	}
 	backupTickerStop := startLoop(backup.NewTicker(backupsSvc, backup.DefaultTick).Run)
 
+	// The status pages' history roll-up (plan 5A-2 R12): every manager
+	// ticks every minute; one at a time gets the round's advisory key and
+	// counts each component's time since it was last counted. Stopped in
+	// Close.
+	statusRollupStop := startLoop(statuspages.NewRollup(statuspages.NewSQLStore(appDB), statusSvc.Evaluator(),
+		schedule.NewAdvisoryLocker(lockDB.Pool(), statuspages.RollupLockKey), time.Now, slog.Default()).Run)
+
 	return &App{
-		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, RolloutHandler: rolloutSeparate, db: appDB, locks: lockDB,
-		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
+		Handler: handler, GRPC: grpcServer, GRPCListen: cfg.GRPCListen, RolloutHandler: rolloutSeparate, StatusHandler: statusSeparate, db: appDB, locks: lockDB,
+		stopReaper: reaperStop, stopRetest: retestStop, stopItemExpiry: itemExpiryStop, stopVirtSweep: virtSweepStop, stopRetentionPurge: retentionPurgeStop, stopStatusRollup: statusRollupStop, stopAuthReaper: authReaperStop, stopInviteReaper: inviteReaperStop, stopTicker: tickerStop, stopSettle: settleStop, stopChain: chainStop, stopRunRequests: runRequestStop, stopDispatch: dispatchStop, stopDigest: digestStop, stopEval: evalStop, stopAlertNotify: alertNotifyStop, stopProbes: probesStop, stopEmbedded: stopEmbedded, stopRevocations: revocationsStop,
 		items: itemsSvc, backups: backupsSvc, stopBackupTicker: backupTickerStop, background: accountsSvc,
 	}, nil
 }

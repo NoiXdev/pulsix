@@ -421,6 +421,30 @@ A link's address carries its secret: the manager keeps it out of its request
 log, and a reverse proxy in front of it should not log the path under
 `/rollout/l/` either.
 
+### Status pages
+
+An organization's status pages (Status pages in the web interface) are
+public: anyone with the address sees a published page without an account,
+at `<base>/status/<page address>`, where `<base>` is
+`PULSIX_STATUS_PUBLIC_URL`, else `PULSIX_PUBLIC_URL`. With
+`PULSIX_STATUS_DOMAIN` set (for example `status.example.com`, with a
+wildcard DNS record and certificate for `*.status.example.com`), a page is
+also reached at `https://<page address>.status.example.com`. The web
+interface shows a page's address once the base is `https`.
+
+By default the web interface's port serves the status pages. To keep the
+web interface internal, set `PULSIX_STATUS_LISTEN` (for example `:8446`):
+that port then serves the status pages and nothing else, and the web
+interface's port no longer serves them. Publish it in a
+`docker-compose.override.yml` (`ports: ["8446:8446"]` on `manager`), set
+`PULSIX_STATUS_PUBLIC_URL` to the address it is reached at, and either put
+a TLS-terminating proxy in front of it or set `PULSIX_STATUS_TLS_CERT` and
+`PULSIX_STATUS_TLS_KEY` to a certificate and key mounted into the container
+(a renewed file is picked up without a restart). The pages may be cached
+for 30 seconds by browsers and proxies; each client address may ask for 120
+pages a minute (behind a proxy, set `PULSIX_TRUSTED_PROXIES` so the limit
+counts the visitors, not the proxy).
+
 ## Commands
 
 The manager's commands (`backup`, `restore`, `worker add`) run in the
