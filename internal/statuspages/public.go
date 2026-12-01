@@ -93,22 +93,23 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 	return s.publicFrom(ctx, p)
 }
 
-// PublicPageByDomain reads the published page a verified custom domain
-// serves (plan 5C-2 R9): the claim and the page are joined in the
-// database, so a domain only ever names its own page. Any other domain
-// and an unpublished page are ErrNotFound.
-func (s *Service) PublicPageByDomain(ctx context.Context, domain string) (PublicPage, error) {
-	p, err := s.store.PublishedPageByDomain(ctx, domain)
+// PublicPageByDomain reads the published page pageID when it serves the
+// verified custom domain (plan 5C-2 R9): the claim and the page are
+// joined in the database, so a domain only ever names its own page, and
+// a caller whose index still names a page the domain moved away from
+// finds nothing (fix round 1, I1). Everything else is ErrNotFound.
+func (s *Service) PublicPageByDomain(ctx context.Context, domain string, pageID uuid.UUID) (PublicPage, error) {
+	p, err := s.store.PublishedPageByDomain(ctx, domain, pageID)
 	if err != nil {
 		return PublicPage{}, err
 	}
 	return s.publicFrom(ctx, p)
 }
 
-// PublicLogoByDomain reads the logo of the published page a verified
-// custom domain serves; ErrNotFound otherwise.
-func (s *Service) PublicLogoByDomain(ctx context.Context, domain string) ([]byte, error) {
-	return s.store.PublishedLogoByDomain(ctx, domain)
+// PublicLogoByDomain reads the logo of the published page pageID when it
+// serves the verified custom domain; ErrNotFound otherwise.
+func (s *Service) PublicLogoByDomain(ctx context.Context, domain string, pageID uuid.UUID) ([]byte, error) {
+	return s.store.PublishedLogoByDomain(ctx, domain, pageID)
 }
 
 // PublicDomains answers every custom domain whose control was proven

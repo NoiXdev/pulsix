@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/noixdev/pulsix/internal/publicweb"
 	"github.com/noixdev/pulsix/internal/statuspages"
 )
@@ -39,28 +41,32 @@ func partOf(rest string) (part, bool) {
 }
 
 // pageRef names a page by its slug or by the verified custom domain that
-// serves it (plan 5C-2 R9).
-type pageRef struct{ slug, domain string }
+// serves it with the page the domain index names (plan 5C-2 R9; fix
+// round 1, I1).
+type pageRef struct {
+	slug, domain string
+	page         uuid.UUID
+}
 
-// key is the page's cache key: the domain or the slug, which never meet
-// (a domain has a dot, a slug none).
+// key is the page's cache key: the domain with its page, or the slug,
+// which never meet (a domain has a dot, a slug none).
 func (ref pageRef) key() string {
 	if ref.domain != "" {
-		return ref.domain
+		return domainKey(ref.domain, ref.page)
 	}
 	return ref.slug
 }
 
 func (h *Handler) readPage(ctx context.Context, ref pageRef) (statuspages.PublicPage, error) {
 	if ref.domain != "" {
-		return h.deps.Domains.PublicPageByDomain(ctx, ref.domain)
+		return h.deps.Domains.PublicPageByDomain(ctx, ref.domain, ref.page)
 	}
 	return h.deps.Pages.PublicPage(ctx, ref.slug)
 }
 
 func (h *Handler) readLogo(ctx context.Context, ref pageRef) ([]byte, error) {
 	if ref.domain != "" {
-		return h.deps.Domains.PublicLogoByDomain(ctx, ref.domain)
+		return h.deps.Domains.PublicLogoByDomain(ctx, ref.domain, ref.page)
 	}
 	return h.deps.Pages.PublicLogo(ctx, ref.slug)
 }

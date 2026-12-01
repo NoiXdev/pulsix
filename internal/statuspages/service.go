@@ -80,10 +80,11 @@ type Store interface {
 	PublishedLogo(ctx context.Context, slug string) ([]byte, error)
 
 	// PublishedPageByDomain and PublishedLogoByDomain find what a verified
-	// custom domain serves, across organizations (plan 5C-2 R9);
-	// ErrNotFound for any other domain or an unpublished page.
-	PublishedPageByDomain(ctx context.Context, domain string) (Page, error)
-	PublishedLogoByDomain(ctx context.Context, domain string) ([]byte, error)
+	// custom domain serves, across organizations, when it is the page
+	// pageID (plan 5C-2 R9; fix round 1, I1); ErrNotFound for any other
+	// domain or page and for an unpublished page.
+	PublishedPageByDomain(ctx context.Context, domain string, pageID uuid.UUID) (Page, error)
+	PublishedLogoByDomain(ctx context.Context, domain string, pageID uuid.UUID) ([]byte, error)
 	// DomainClaims answers every custom domain whose control was proven
 	// once, with the page serving it or uuid.Nil while none does (plan
 	// 5C-2 R10; fix round 1, C1).

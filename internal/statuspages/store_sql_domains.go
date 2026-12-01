@@ -94,10 +94,11 @@ func (s *SQLStore) DomainClaims(ctx context.Context) (map[string]uuid.UUID, erro
 	return out, nil
 }
 
-// PublishedPageByDomain finds the published page a verified domain
-// serves, across organizations (plan R9); ErrNotFound otherwise.
-func (s *SQLStore) PublishedPageByDomain(ctx context.Context, domain string) (Page, error) {
-	r, err := s.q.GetPublishedStatusPageByDomain(ctx, domain)
+// PublishedPageByDomain finds the published page pageID when it serves
+// the verified domain, across organizations (plan R9; fix round 1, I1);
+// ErrNotFound otherwise.
+func (s *SQLStore) PublishedPageByDomain(ctx context.Context, domain string, pageID uuid.UUID) (Page, error) {
+	r, err := s.q.GetPublishedStatusPageByDomain(ctx, gen.GetPublishedStatusPageByDomainParams{Domain: domain, PageID: pageID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Page{}, ErrNotFound
 	}
@@ -107,10 +108,10 @@ func (s *SQLStore) PublishedPageByDomain(ctx context.Context, domain string) (Pa
 	return pageFrom(r.StatusPage, 0, r.LogoHash), nil
 }
 
-// PublishedLogoByDomain reads the logo of the published page a verified
-// domain serves; ErrNotFound otherwise.
-func (s *SQLStore) PublishedLogoByDomain(ctx context.Context, domain string) ([]byte, error) {
-	png, err := s.q.GetPublishedStatusPageLogoByDomain(ctx, domain)
+// PublishedLogoByDomain reads the logo of the published page pageID when
+// it serves the verified domain; ErrNotFound otherwise.
+func (s *SQLStore) PublishedLogoByDomain(ctx context.Context, domain string, pageID uuid.UUID) ([]byte, error) {
+	png, err := s.q.GetPublishedStatusPageLogoByDomain(ctx, gen.GetPublishedStatusPageLogoByDomainParams{Domain: domain, PageID: pageID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}

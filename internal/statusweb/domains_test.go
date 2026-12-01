@@ -26,6 +26,14 @@ const (
 // pageOf is the fake id of the page claiming domain.
 func pageOf(domain string) uuid.UUID { return uuid.NewSHA1(uuid.NameSpaceDNS, []byte(domain)) }
 
+// owner is the page serving domain: owners overrides pageOf.
+func (f *fakeDomains) owner(domain string) uuid.UUID {
+	if id, ok := f.owners[domain]; ok {
+		return id
+	}
+	return pageOf(domain)
+}
+
 // fakeDomains serves custom domains from a map: claims (domain → state)
 // and the page and logo behind each served domain.
 type fakeDomains struct {
@@ -36,6 +44,8 @@ type fakeDomains struct {
 	loads     int
 	pageReads map[string]int
 	fail      error
+	// owners names the page serving a domain when it is not pageOf's.
+	owners map[string]uuid.UUID
 }
 
 func (f *fakeDomains) PublicDomains(context.Context) (map[string]uuid.UUID, error) {
@@ -49,7 +59,7 @@ func (f *fakeDomains) PublicDomains(context.Context) (map[string]uuid.UUID, erro
 	for d, st := range f.claims {
 		switch st {
 		case served:
-			out[d] = pageOf(d)
+			out[d] = f.owner(d)
 		case lapsed:
 			out[d] = uuid.Nil
 		}
@@ -57,22 +67,22 @@ func (f *fakeDomains) PublicDomains(context.Context) (map[string]uuid.UUID, erro
 	return out, nil
 }
 
-func (f *fakeDomains) PublicPageByDomain(_ context.Context, domain string) (statuspages.PublicPage, error) {
+func (f *fakeDomains) PublicPageByDomain(_ context.Context, domain string, page uuid.UUID) (statuspages.PublicPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pageReads[domain]++
 	p, ok := f.pages[domain]
-	if !ok || f.claims[domain] != served {
+	if !ok || f.claims[domain] != served || page != f.owner(domain) {
 		return statuspages.PublicPage{}, statuspages.ErrNotFound
 	}
 	return p, nil
 }
 
-func (f *fakeDomains) PublicLogoByDomain(_ context.Context, domain string) ([]byte, error) {
+func (f *fakeDomains) PublicLogoByDomain(_ context.Context, domain string, page uuid.UUID) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	l, ok := f.logos[domain]
-	if !ok || f.claims[domain] != served {
+	if !ok || f.claims[domain] != served || page != f.owner(domain) {
 		return nil, statuspages.ErrNotFound
 	}
 	return l, nil
@@ -353,5 +363,48 @@ func TestRefusingAnswersTheOne404(t *testing.T) {
 		if got := rf.StatusHost(context.Background(), host); got != want {
 			t.Errorf("StatusHost(%q) = %v", host, got)
 		}
+	}
+}
+
+// TestDomainMovingToAnotherPage (fix round 1, I1): a domain that stays
+// served while another page takes it over (on another manager, so no
+// DomainsChanged here) shows the new page once the index is refreshed,
+// never the old one from the cache.
+func TestDomainMovingToAnotherPage(t *testing.T) {
+	w, fd := domainWorld(t)
+	if body := w.get("http://" + verifiedHost + "/").Body.String(); !strings.Contains(body, "Verified Co") {
+		t.Fatal("before the move")
+	}
+	fd.set(func(f *fakeDomains) {
+		f.owners = map[string]uuid.UUID{verifiedHost: uuid.New()}
+		f.pages[verifiedHost] = statuspages.PublicPage{Name: "Other Org Page", Language: "en"}
+	})
+	w.now = w.now.Add(DomainRefresh)
+	body := w.get("http://" + verifiedHost + "/").Body.String()
+	if strings.Contains(body, "Verified Co") || !strings.Contains(body, "Other Org Page") {
+		t.Fatalf("after the move and a refresh: %.200q", body)
+	}
+	for _, p := range []string{"/summary.json"} {
+		if b := w.get("http://" + verifiedHost + p).Body.String(); strings.Contains(b, "Verified Co") {
+			t.Fatalf("%s kept the old page", p)
+		}
+	}
+}
+
+// TestStaleIndexNeverReadsAnotherPage (fix round 1, I1): while the index
+// still names the old page, the read asks for that page and finds
+// nothing, so the new owner's page is never cached under the old one.
+func TestStaleIndexNeverReadsAnotherPage(t *testing.T) {
+	w, fd := domainWorld(t)
+	_ = w.get("http://other.example/status/acme") // fills nothing for the domain
+	if w.h.StatusHost(context.Background(), verifiedHost) != true {
+		t.Fatal("index")
+	}
+	fd.set(func(f *fakeDomains) {
+		f.owners = map[string]uuid.UUID{verifiedHost: uuid.New()}
+		f.pages[verifiedHost] = statuspages.PublicPage{Name: "Other Org Page", Language: "en"}
+	})
+	if rec := w.get("http://" + verifiedHost + "/"); rec.Code != http.StatusNotFound {
+		t.Fatalf("stale index read = %d %.100q", rec.Code, rec.Body.String())
 	}
 }

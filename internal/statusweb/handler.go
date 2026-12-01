@@ -124,7 +124,12 @@ func New(deps Deps) *Handler {
 		h.domains = &domainIndex{load: deps.Domains.PublicDomains, now: deps.Clock, log: h.log, refreshed: func(claims map[string]uuid.UUID) {
 			// A domain no longer served leaves the cache with the index
 			// (plan 5C-2 R10).
-			h.cache.dropWhere(func(key string) bool { return isDomainKey(key) && claims[key] == uuid.Nil })
+			// A page no longer serving its domain leaves the cache with
+			// the index (plan 5C-2 R10; fix round 1, I1).
+			h.cache.dropWhere(func(key string) bool {
+				domain, page, _ := strings.Cut(key, "#")
+				return isDomainKey(key) && (claims[domain] == uuid.Nil || claims[domain].String() != page)
+			})
 		}}
 	}
 	for _, host := range deps.NotStatusHosts {
@@ -207,8 +212,8 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
 		h.serveHost(w, r, pageRef{slug: slug})
 		return
 	}
-	if name, _, served := h.customDomain(r.Context(), r.Host); served {
-		h.serveHost(w, r, pageRef{domain: name})
+	if name, _, page := h.customDomain(r.Context(), r.Host); page != uuid.Nil {
+		h.serveHost(w, r, pageRef{domain: name, page: page})
 		return
 	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/status/")

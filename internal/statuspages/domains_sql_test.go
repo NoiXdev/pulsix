@@ -109,7 +109,7 @@ func TestPublishedPageByDomainNeedsTheVerifiedClaim(t *testing.T) {
 	if _, _, _, err := db.Set(b.ctx, b.org, pb.ID, "status.shared.example"); err != nil {
 		t.Fatalf("a pending claim never collides (plan R2): %v", err)
 	}
-	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
+	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example", pa.ID); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("unverified = %v", err)
 	}
 	// Never verified: routes nothing (fix round 1, C1).
@@ -125,28 +125,32 @@ func TestPublishedPageByDomainNeedsTheVerifiedClaim(t *testing.T) {
 	if _, got, _, err := db.VerifyNow(b.ctx, b.org, pb.ID); err != nil || got.Verified() || got.LastResult != statuspages.DomainMismatch {
 		t.Fatalf("B verify = %+v %v", got, err)
 	}
-	pub, err := a.svc.PublicPageByDomain(bg, "status.shared.example")
+	pub, err := a.svc.PublicPageByDomain(bg, "status.shared.example", pa.ID)
 	if err != nil || pub.Name != pa.Name {
 		t.Fatalf("by domain = %+v %v", pub, err)
+	}
+	// Asked for another page, the domain finds nothing (fix round 1, I1).
+	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example", pb.ID); !errors.Is(err, statuspages.ErrNotFound) {
+		t.Fatalf("by domain for B's page = %v", err)
 	}
 	if claims, _ := a.svc.PublicDomains(bg); claims["status.shared.example"] != pa.ID {
 		t.Fatalf("claims = %v, want A's page", claims)
 	}
-	if _, err := a.svc.PublicLogoByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
+	if _, err := a.svc.PublicLogoByDomain(bg, "status.shared.example", pa.ID); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("logo without one = %v", err)
 	}
 	if _, _, err := a.svc.SetLogo(a.ctx, a.org, pa.ID, pngOf(t, 4, 4)); err != nil {
 		t.Fatal(err)
 	}
-	if logo, err := a.svc.PublicLogoByDomain(bg, "status.shared.example"); err != nil || len(logo) == 0 {
+	if logo, err := a.svc.PublicLogoByDomain(bg, "status.shared.example", pa.ID); err != nil || len(logo) == 0 {
 		t.Fatalf("logo = %d bytes, %v", len(logo), err)
 	}
 	// Unpublished: the domain finds nothing, logo included.
 	publish(t, a, pa, false)
-	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
+	if _, err := a.svc.PublicPageByDomain(bg, "status.shared.example", pa.ID); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("unpublished = %v", err)
 	}
-	if _, err := a.svc.PublicLogoByDomain(bg, "status.shared.example"); !errors.Is(err, statuspages.ErrNotFound) {
+	if _, err := a.svc.PublicLogoByDomain(bg, "status.shared.example", pa.ID); !errors.Is(err, statuspages.ErrNotFound) {
 		t.Fatalf("unpublished logo = %v", err)
 	}
 	// B cannot read or remove A's claim.

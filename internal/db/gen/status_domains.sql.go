@@ -34,8 +34,13 @@ SELECT p.id, p.org_id, p.slug, p.name, p.description, p.published, p.language, p
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_page_domains d
 JOIN status_pages p ON p.org_id = d.org_id AND p.id = d.page_id
-WHERE d.domain = $1 AND d.verified_at IS NOT NULL AND p.published
+WHERE d.domain = $1 AND d.page_id = $2 AND d.verified_at IS NOT NULL AND p.published
 `
+
+type GetPublishedStatusPageByDomainParams struct {
+	Domain string    `json:"domain"`
+	PageID uuid.UUID `json:"page_id"`
+}
 
 type GetPublishedStatusPageByDomainRow struct {
 	StatusPage StatusPage `json:"status_page"`
@@ -44,9 +49,10 @@ type GetPublishedStatusPageByDomainRow struct {
 
 // The public page a verified domain serves, across organizations: the
 // claim and the page are joined in the database, so a domain can only
-// ever name its own page (plan R9).
-func (q *Queries) GetPublishedStatusPageByDomain(ctx context.Context, domain string) (GetPublishedStatusPageByDomainRow, error) {
-	row := q.db.QueryRow(ctx, getPublishedStatusPageByDomain, domain)
+// ever name its own page (plan R9), and only the page the caller's index
+// names, so a stale index never reads another page (fix round 1, I1).
+func (q *Queries) GetPublishedStatusPageByDomain(ctx context.Context, arg GetPublishedStatusPageByDomainParams) (GetPublishedStatusPageByDomainRow, error) {
+	row := q.db.QueryRow(ctx, getPublishedStatusPageByDomain, arg.Domain, arg.PageID)
 	var i GetPublishedStatusPageByDomainRow
 	err := row.Scan(
 		&i.StatusPage.ID,
@@ -71,11 +77,16 @@ const getPublishedStatusPageLogoByDomain = `-- name: GetPublishedStatusPageLogoB
 SELECT l.png FROM status_page_domains d
 JOIN status_pages p ON p.org_id = d.org_id AND p.id = d.page_id
 JOIN status_page_logos l ON l.org_id = p.org_id AND l.page_id = p.id
-WHERE d.domain = $1 AND d.verified_at IS NOT NULL AND p.published
+WHERE d.domain = $1 AND d.page_id = $2 AND d.verified_at IS NOT NULL AND p.published
 `
 
-func (q *Queries) GetPublishedStatusPageLogoByDomain(ctx context.Context, domain string) ([]byte, error) {
-	row := q.db.QueryRow(ctx, getPublishedStatusPageLogoByDomain, domain)
+type GetPublishedStatusPageLogoByDomainParams struct {
+	Domain string    `json:"domain"`
+	PageID uuid.UUID `json:"page_id"`
+}
+
+func (q *Queries) GetPublishedStatusPageLogoByDomain(ctx context.Context, arg GetPublishedStatusPageLogoByDomainParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getPublishedStatusPageLogoByDomain, arg.Domain, arg.PageID)
 	var png []byte
 	err := row.Scan(&png)
 	return png, err

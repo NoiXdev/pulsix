@@ -21,8 +21,8 @@ import (
 
 // DomainPages is the slice of statuspages.Service custom domains need.
 type DomainPages interface {
-	PublicPageByDomain(ctx context.Context, domain string) (statuspages.PublicPage, error)
-	PublicLogoByDomain(ctx context.Context, domain string) ([]byte, error)
+	PublicPageByDomain(ctx context.Context, domain string, page uuid.UUID) (statuspages.PublicPage, error)
+	PublicLogoByDomain(ctx context.Context, domain string, page uuid.UUID) ([]byte, error)
 	PublicDomains(ctx context.Context) (map[string]uuid.UUID, error)
 }
 
@@ -114,22 +114,22 @@ func (x *domainIndex) invalidate() {
 
 // customDomain answers the custom domain host names, whether its control
 // was proven (verified now or before: only such a domain changes routing,
-// fix round 1, C1) and whether a page serves it. The installation's own
-// hosts and everything at or under the status domain are never a custom
-// domain (plan R9).
-func (h *Handler) customDomain(ctx context.Context, host string) (name string, proven, served bool) {
+// fix round 1, C1) and the page serving it (uuid.Nil while none does).
+// The installation's own hosts and everything at or under the status
+// domain are never a custom domain (plan R9).
+func (h *Handler) customDomain(ctx context.Context, host string) (name string, proven bool, page uuid.UUID) {
 	if h.domains == nil {
-		return "", false, false
+		return "", false, uuid.Nil
 	}
 	name = normalHost(host)
 	if name == "" || h.exclude[name] || !strings.Contains(name, ".") {
-		return "", false, false
+		return "", false, uuid.Nil
 	}
 	if d := h.deps.Domain; d != "" && (name == d || strings.HasSuffix(name, "."+d)) {
-		return "", false, false
+		return "", false, uuid.Nil
 	}
-	page, proven := h.domains.snapshot(ctx).claims[name]
-	return name, proven, page != uuid.Nil
+	page, proven = h.domains.snapshot(ctx).claims[name]
+	return name, proven, page
 }
 
 // DomainsChanged drops the domain index and every page kept by a domain,
@@ -146,6 +146,11 @@ func (h *Handler) DomainsChanged() {
 // isDomainKey tells a cache key made from a domain from one made from a
 // slug: domains always have a dot, slugs never.
 func isDomainKey(key string) bool { return strings.Contains(key, ".") }
+
+// domainKey is the cache key of the page serving domain: the domain and
+// the page, so a domain taken over by another page never answers the old
+// page from the cache (fix round 1, I1).
+func domainKey(domain string, page uuid.UUID) string { return domain + "#" + page.String() }
 
 // Refusing is the answer for page hosts on a listener that serves no
 // status page: the main one when PULSIX_STATUS_LISTEN is set (plan R12).

@@ -49,15 +49,16 @@ HAVING bool_or(verified_at IS NOT NULL OR unverified_at IS NOT NULL);
 -- name: GetPublishedStatusPageByDomain :one
 -- The public page a verified domain serves, across organizations: the
 -- claim and the page are joined in the database, so a domain can only
--- ever name its own page (plan R9).
+-- ever name its own page (plan R9), and only the page the caller's index
+-- names, so a stale index never reads another page (fix round 1, I1).
 SELECT sqlc.embed(p),
        COALESCE((SELECT l.sha256 FROM status_page_logos l WHERE l.org_id = p.org_id AND l.page_id = p.id), '')::text AS logo_hash
 FROM status_page_domains d
 JOIN status_pages p ON p.org_id = d.org_id AND p.id = d.page_id
-WHERE d.domain = sqlc.arg(domain) AND d.verified_at IS NOT NULL AND p.published;
+WHERE d.domain = sqlc.arg(domain) AND d.page_id = sqlc.arg(page_id) AND d.verified_at IS NOT NULL AND p.published;
 
 -- name: GetPublishedStatusPageLogoByDomain :one
 SELECT l.png FROM status_page_domains d
 JOIN status_pages p ON p.org_id = d.org_id AND p.id = d.page_id
 JOIN status_page_logos l ON l.org_id = p.org_id AND l.page_id = p.id
-WHERE d.domain = sqlc.arg(domain) AND d.verified_at IS NOT NULL AND p.published;
+WHERE d.domain = sqlc.arg(domain) AND d.page_id = sqlc.arg(page_id) AND d.verified_at IS NOT NULL AND p.published;
