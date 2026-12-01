@@ -1905,6 +1905,34 @@ interface, as before) and its round does not exist, so during a rolling upgrade 
 answers only from upgraded managers. Newer managers see another manager's change within 5 s. A
 downgrade in place leaves the table unused.
 
+Status pages, plan 5C-3 (backlog 5.8: visitor e-mail subscriptions) add migration 00166 and no
+proto change. `status_pages` gains `subscriptions_enabled` (false) and `privacy_url` (empty), so
+no page offers subscriptions after the upgrade. Four new tables, each with the RLS pair, composite
+foreign keys cascading with the page and a backup fixture row: `status_page_subscribers` (the
+addresses, personal data; only SHA-256 hashes of the confirmation and unsubscribe links are kept),
+the outbox `status_page_mails`, and the round's records `status_page_mail_events` and
+`status_page_announced`; plus an index on `incident_updates (created_at)`. Backups now carry the
+subscribers' addresses. **API:** new routes `GET`/`PUT …/status-pages/{id}/subscriptions` and
+`GET …/status-pages/{id}/subscribers`, `DELETE …/status-pages/{id}/subscribers/{subscriber}`
+behind the existing `statuspages.read` (switch and counts) and `statuspages.write` (changes and the
+addresses); no existing body changes. Turning subscriptions on needs the instance's mail settings
+and a public address for status pages. **Background:** every manager ticks a fan-out round every
+30 s under advisory key 8323 (the advisory lock pool grows from 11 to 12 sessions) and dispatches
+due mails every 5 s through the instance's mail settings, retrying like notification deliveries.
+The links in the mails are derived from the master key: changing `PULSIX_MASTER_KEY` invalidates
+every confirmation and unsubscribe link already sent; the next mail to a subscriber carries a
+working link again. Mails carry `List-Unsubscribe` and `List-Unsubscribe-Post`; mail providers honour the
+one-click form only for mails the sending domain signs (DKIM), which is the mail server's setup.
+**Public:** a page with the switch on shows a subscription form; the CSP's `form-action 'none'`
+becomes `form-action 'self'` on every status page answer, and every page path also answers
+`…/confirm` and `…/unsubscribe` (a button on GET, the action on POST). Request logs redact the
+query of any path ending in `confirm` or `unsubscribe`. **Skew:** an older manager neither reads
+nor writes the new columns or tables: it shows no form, answers 404 to a subscription POST and to
+the links, runs no round and sends no subscription mail, so during a rolling upgrade only upgraded
+managers take subscriptions and send them (pages are cached for 30 s, so a visitor may see the form
+appear and disappear). A downgrade in place leaves the columns and tables unused; mails queued
+meanwhile are sent once a newer manager is back.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
