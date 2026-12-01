@@ -563,6 +563,7 @@ type IncidentPage struct {
 	OrgID      uuid.UUID `json:"org_id"`
 	IncidentID uuid.UUID `json:"incident_id"`
 	PageID     uuid.UUID `json:"page_id"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type IncidentUpdate struct {
@@ -781,9 +782,10 @@ type MaintenanceWindow struct {
 }
 
 type MaintenanceWindowPage struct {
-	OrgID    uuid.UUID `json:"org_id"`
-	WindowID uuid.UUID `json:"window_id"`
-	PageID   uuid.UUID `json:"page_id"`
+	OrgID     uuid.UUID `json:"org_id"`
+	WindowID  uuid.UUID `json:"window_id"`
+	PageID    uuid.UUID `json:"page_id"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type MonitoringGroup struct {
@@ -1431,21 +1433,22 @@ type StatusComponentDay struct {
 }
 
 type StatusPage struct {
-	ID                   uuid.UUID `json:"id"`
-	OrgID                uuid.UUID `json:"org_id"`
-	Slug                 string    `json:"slug"`
-	Name                 string    `json:"name"`
-	Description          string    `json:"description"`
-	Published            bool      `json:"published"`
-	Language             string    `json:"language"`
-	Timezone             string    `json:"timezone"`
-	CreatedAt            time.Time `json:"created_at"`
-	UpdatedAt            time.Time `json:"updated_at"`
-	AccentColor          string    `json:"accent_color"`
-	Labels               []byte    `json:"labels"`
-	Indexable            bool      `json:"indexable"`
-	SubscriptionsEnabled bool      `json:"subscriptions_enabled"`
-	PrivacyUrl           string    `json:"privacy_url"`
+	ID                   uuid.UUID          `json:"id"`
+	OrgID                uuid.UUID          `json:"org_id"`
+	Slug                 string             `json:"slug"`
+	Name                 string             `json:"name"`
+	Description          string             `json:"description"`
+	Published            bool               `json:"published"`
+	Language             string             `json:"language"`
+	Timezone             string             `json:"timezone"`
+	CreatedAt            time.Time          `json:"created_at"`
+	UpdatedAt            time.Time          `json:"updated_at"`
+	AccentColor          string             `json:"accent_color"`
+	Labels               []byte             `json:"labels"`
+	Indexable            bool               `json:"indexable"`
+	SubscriptionsEnabled bool               `json:"subscriptions_enabled"`
+	PrivacyUrl           string             `json:"privacy_url"`
+	SubscriptionsSince   pgtype.Timestamptz `json:"subscriptions_since"`
 }
 
 type StatusPageAnnounced struct {

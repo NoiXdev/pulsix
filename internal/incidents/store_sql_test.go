@@ -484,3 +484,31 @@ func TestSQLPageShowsNewestUpdates(t *testing.T) {
 		t.Fatalf("updates %d (%s … %s), earlier %d", len(u), u[0].Body, u[len(u)-1].Body, got.Shown[0].EarlierUpdates)
 	}
 }
+
+// TestSQLLinksKeepTheirTime (status page subscriptions, fix round 1, M2):
+// a page is linked at the incident's stamp; an update that keeps it keeps
+// that time, a page added is linked at the update's stamp, a page dropped
+// and added again starts over.
+func TestSQLLinksKeepTheirTime(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "inc-linktime")
+	a, b := w.page("Alpha"), w.page("Beta")
+	opened := w.clock
+	inc := w.create(incidents.Input{Title: "Down", Impact: incidents.ImpactOutage, Status: incidents.StatusInvestigating, Body: "x", PageIDs: []uuid.UUID{a}})
+	linked := func(page uuid.UUID) time.Time {
+		var at time.Time
+		if err := w.d.Pool().QueryRow(bg, `SELECT created_at FROM incident_pages WHERE incident_id = $1 AND page_id = $2`, inc.ID, page).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if !linked(a).Equal(opened) {
+		t.Fatalf("linked at %v, want %v", linked(a), opened)
+	}
+	w.clock = w.clock.Add(time.Hour)
+	if _, _, err := w.svc.Update(w.ctx, w.org, inc.ID, incidents.Settings{Title: "Down", Impact: incidents.ImpactOutage, PageIDs: []uuid.UUID{a, b}}); err != nil {
+		t.Fatal(err)
+	}
+	if !linked(a).Equal(opened) || !linked(b).Equal(w.clock) {
+		t.Fatalf("after adding Beta: %v %v", linked(a), linked(b))
+	}
+}

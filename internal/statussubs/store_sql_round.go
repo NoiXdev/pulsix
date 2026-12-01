@@ -13,14 +13,14 @@ import (
 )
 
 // SubscribedPages implements RoundStore.
-func (s *SQLStore) SubscribedPages(ctx context.Context) ([]PageKey, error) {
+func (s *SQLStore) SubscribedPages(ctx context.Context) ([]SubscribedPage, error) {
 	rows, err := s.q.ListSubscribedStatusPages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list subscribed status pages: %w", err)
 	}
-	out := make([]PageKey, len(rows))
+	out := make([]SubscribedPage, len(rows))
 	for i, r := range rows {
-		out[i] = PageKey{OrgID: r.OrgID, PageID: r.ID}
+		out[i] = SubscribedPage{PageKey: PageKey{OrgID: r.OrgID, PageID: r.ID}, Since: r.Since}
 	}
 	return out, nil
 }

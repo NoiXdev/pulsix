@@ -79,15 +79,19 @@ func (q *Queries) DeleteIncidentComponents(ctx context.Context, arg DeleteIncide
 
 const deleteIncidentPages = `-- name: DeleteIncidentPages :exec
 DELETE FROM incident_pages WHERE org_id = $1 AND incident_id = $2
+  AND NOT (page_id = ANY(COALESCE($3::uuid[], '{}')))
 `
 
 type DeleteIncidentPagesParams struct {
-	OrgID      uuid.UUID `json:"org_id"`
-	IncidentID uuid.UUID `json:"incident_id"`
+	OrgID      uuid.UUID   `json:"org_id"`
+	IncidentID uuid.UUID   `json:"incident_id"`
+	KeepIds    []uuid.UUID `json:"keep_ids"`
 }
 
+// The incident's pages other than keep_ids; those keep their created_at
+// (status page subscriptions, fix round 1, M2).
 func (q *Queries) DeleteIncidentPages(ctx context.Context, arg DeleteIncidentPagesParams) error {
-	_, err := q.db.Exec(ctx, deleteIncidentPages, arg.OrgID, arg.IncidentID)
+	_, err := q.db.Exec(ctx, deleteIncidentPages, arg.OrgID, arg.IncidentID, arg.KeepIds)
 	return err
 }
 
@@ -198,18 +202,25 @@ func (q *Queries) InsertIncidentComponents(ctx context.Context, arg InsertIncide
 }
 
 const insertIncidentPages = `-- name: InsertIncidentPages :exec
-INSERT INTO incident_pages (org_id, incident_id, page_id)
-SELECT $1, $2, unnest($3::uuid[])
+INSERT INTO incident_pages (org_id, incident_id, page_id, created_at)
+SELECT $1, $2, unnest($3::uuid[]), $4
+ON CONFLICT (incident_id, page_id) DO NOTHING
 `
 
 type InsertIncidentPagesParams struct {
 	OrgID      uuid.UUID   `json:"org_id"`
 	IncidentID uuid.UUID   `json:"incident_id"`
 	PageIds    []uuid.UUID `json:"page_ids"`
+	LinkedAt   time.Time   `json:"linked_at"`
 }
 
 func (q *Queries) InsertIncidentPages(ctx context.Context, arg InsertIncidentPagesParams) error {
-	_, err := q.db.Exec(ctx, insertIncidentPages, arg.OrgID, arg.IncidentID, arg.PageIds)
+	_, err := q.db.Exec(ctx, insertIncidentPages,
+		arg.OrgID,
+		arg.IncidentID,
+		arg.PageIds,
+		arg.LinkedAt,
+	)
 	return err
 }
 

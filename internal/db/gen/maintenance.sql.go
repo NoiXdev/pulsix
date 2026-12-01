@@ -90,15 +90,19 @@ func (q *Queries) DeleteMaintenanceWindow(ctx context.Context, arg DeleteMainten
 
 const deleteMaintenanceWindowPages = `-- name: DeleteMaintenanceWindowPages :exec
 DELETE FROM maintenance_window_pages WHERE org_id = $1 AND window_id = $2
+  AND NOT (page_id = ANY(COALESCE($3::uuid[], '{}')))
 `
 
 type DeleteMaintenanceWindowPagesParams struct {
-	OrgID    uuid.UUID `json:"org_id"`
-	WindowID uuid.UUID `json:"window_id"`
+	OrgID    uuid.UUID   `json:"org_id"`
+	WindowID uuid.UUID   `json:"window_id"`
+	KeepIds  []uuid.UUID `json:"keep_ids"`
 }
 
+// The window's links other than keep_ids; those keep their created_at
+// (status page subscriptions, fix round 1, M2).
 func (q *Queries) DeleteMaintenanceWindowPages(ctx context.Context, arg DeleteMaintenanceWindowPagesParams) error {
-	_, err := q.db.Exec(ctx, deleteMaintenanceWindowPages, arg.OrgID, arg.WindowID)
+	_, err := q.db.Exec(ctx, deleteMaintenanceWindowPages, arg.OrgID, arg.WindowID, arg.KeepIds)
 	return err
 }
 
@@ -177,6 +181,7 @@ func (q *Queries) GetMaintenanceWindow(ctx context.Context, arg GetMaintenanceWi
 const insertMaintenanceWindowPages = `-- name: InsertMaintenanceWindowPages :exec
 INSERT INTO maintenance_window_pages (org_id, window_id, page_id)
 SELECT $1, $2, unnest($3::uuid[])
+ON CONFLICT (window_id, page_id) DO NOTHING
 `
 
 type InsertMaintenanceWindowPagesParams struct {
@@ -313,7 +318,7 @@ func (q *Queries) ListMaintenanceWindows(ctx context.Context, orgID uuid.UUID) (
 }
 
 const listPublicMaintenanceWindowsForPage = `-- name: ListPublicMaintenanceWindowsForPage :many
-SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone
+SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, l.created_at AS linked_at
 FROM maintenance_window_pages AS l
 JOIN maintenance_windows AS w ON w.org_id = l.org_id AND w.id = l.window_id
 WHERE l.org_id = $1 AND l.page_id = $2 AND w.visibility = 'public' AND w.reason = 'maintenance'
@@ -335,6 +340,7 @@ type ListPublicMaintenanceWindowsForPageRow struct {
 	Cron            *string            `json:"cron"`
 	DurationSeconds *int32             `json:"duration_seconds"`
 	Timezone        *string            `json:"timezone"`
+	LinkedAt        time.Time          `json:"linked_at"`
 }
 
 // The public windows announced on one page, with only what the public
@@ -359,6 +365,7 @@ func (q *Queries) ListPublicMaintenanceWindowsForPage(ctx context.Context, arg L
 			&i.Cron,
 			&i.DurationSeconds,
 			&i.Timezone,
+			&i.LinkedAt,
 		); err != nil {
 			return nil, err
 		}

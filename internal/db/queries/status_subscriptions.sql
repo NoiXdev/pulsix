@@ -84,17 +84,21 @@ SELECT id, unsubscribe_hash FROM status_page_subscribers WHERE unsubscribe_hash 
 DELETE FROM status_page_subscribers WHERE id = sqlc.arg(id);
 
 -- name: ListSubscribedStatusPages :many
--- The round's pages (plan R11): published, with the switch on.
-SELECT org_id, id FROM status_pages WHERE published AND subscriptions_enabled ORDER BY org_id, id;
+-- The round's pages (plan R11): published, with the switch on, and since
+-- when (fix round 1, M2).
+SELECT org_id, id, subscriptions_since::timestamptz AS since FROM status_pages
+WHERE published AND subscriptions_enabled AND subscriptions_since IS NOT NULL ORDER BY org_id, id;
 
 -- name: PendingIncidentEvents :many
 -- Incident updates since since on subscribed pages that the round has not
--- fanned out yet (plan R11), oldest first.
+-- fanned out yet (plan R11), oldest first: only those made after the page
+-- could send and after the incident was linked to it (fix round 1, M2).
 SELECT ip.org_id, ip.page_id, u.incident_id, u.id AS update_id, u.created_at
 FROM incident_updates u
 JOIN incident_pages ip ON ip.org_id = u.org_id AND ip.incident_id = u.incident_id
 JOIN status_pages p ON p.org_id = ip.org_id AND p.id = ip.page_id
 WHERE u.created_at > sqlc.arg(since) AND p.published AND p.subscriptions_enabled
+  AND u.created_at >= p.subscriptions_since AND u.created_at >= ip.created_at
   AND NOT EXISTS (SELECT 1 FROM status_page_mail_events e
                   WHERE e.page_id = ip.page_id AND e.event_key = 'u:' || u.id::text)
 ORDER BY u.created_at, u.id

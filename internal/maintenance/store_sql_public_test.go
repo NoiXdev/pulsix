@@ -213,3 +213,33 @@ func TestSQLUpdateKeepsPagesInItsTransaction(t *testing.T) {
 		t.Fatalf("kept = %+v", got)
 	}
 }
+
+// TestSQLUpdateKeepsLinkTimes (status page subscriptions, fix round 1,
+// M2): an update that keeps a page keeps its link time, which the page's
+// public read returns.
+func TestSQLUpdateKeepsLinkTimes(t *testing.T) {
+	d := testdb.Open(t)
+	org, _ := seedHost(t, d, "maint-linktime")
+	st := maintenance.NewSQLStore(d)
+	scoped := db.WithOrgScope(ctx, org)
+	pa, pb := seedPage(t, d, org, "page-lt-a", "A"), seedPage(t, d, org, "page-lt-b", "B")
+	w, err := st.Create(scoped, publicWindow(org, pa))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool().Exec(ctx, `UPDATE maintenance_window_pages SET created_at = '2026-11-01T00:00:00Z' WHERE window_id = $1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.Pages = []maintenance.PageRef{{ID: pa}, {ID: pb}}
+	if _, err := st.Update(scoped, w, w.Revision); err != nil {
+		t.Fatal(err)
+	}
+	onA, err := st.PublicWindowsForPage(scoped, org, pa, at("2026-12-01T10:00:00Z"))
+	if err != nil || len(onA) != 1 || !onA[0].LinkedAt.Equal(at("2026-11-01T00:00:00Z")) {
+		t.Fatalf("page A = %+v, %v", onA, err)
+	}
+	onB, err := st.PublicWindowsForPage(scoped, org, pb, at("2026-12-01T10:00:00Z"))
+	if err != nil || len(onB) != 1 || !onB[0].LinkedAt.After(at("2026-11-02T00:00:00Z")) {
+		t.Fatalf("page B = %+v, %v", onB, err)
+	}
+}

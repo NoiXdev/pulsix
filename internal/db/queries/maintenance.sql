@@ -48,18 +48,22 @@ WHERE l.org_id = @org_id AND (sqlc.narg(window_id)::uuid IS NULL OR l.window_id 
 ORDER BY p.name, l.page_id;
 
 -- name: DeleteMaintenanceWindowPages :exec
-DELETE FROM maintenance_window_pages WHERE org_id = @org_id AND window_id = @window_id;
+-- The window's links other than keep_ids; those keep their created_at
+-- (status page subscriptions, fix round 1, M2).
+DELETE FROM maintenance_window_pages WHERE org_id = @org_id AND window_id = @window_id
+  AND NOT (page_id = ANY(COALESCE(@keep_ids::uuid[], '{}')));
 
 -- name: InsertMaintenanceWindowPages :exec
 INSERT INTO maintenance_window_pages (org_id, window_id, page_id)
-SELECT @org_id, @window_id, unnest(@page_ids::uuid[]);
+SELECT @org_id, @window_id, unnest(@page_ids::uuid[])
+ON CONFLICT (window_id, page_id) DO NOTHING;
 
 -- The public windows announced on one page, with only what the public
 -- list needs (plan 5A-3 R8): never the name, note or target. A one-off
 -- window that ended by @now is left out here, so ended announcements that
 -- are never pruned cost a page nothing (fix round 1, R15).
 -- name: ListPublicMaintenanceWindowsForPage :many
-SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone
+SELECT w.id, w.public_title, w.public_text, w.starts_at, w.ends_at, w.cron, w.duration_seconds, w.timezone, l.created_at AS linked_at
 FROM maintenance_window_pages AS l
 JOIN maintenance_windows AS w ON w.org_id = l.org_id AND w.id = l.window_id
 WHERE l.org_id = @org_id AND l.page_id = @page_id AND w.visibility = 'public' AND w.reason = 'maintenance'

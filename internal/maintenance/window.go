@@ -100,6 +100,9 @@ type Window struct {
 	// The links are carried over inside the store's transaction, so a
 	// page deleted meanwhile is neither re-inserted nor refused (R16).
 	KeepPages bool
+	// LinkedAt is when the window was linked to the page it was read for;
+	// set by PublicWindowsForPage only.
+	LinkedAt time.Time
 }
 
 // Recurring reports whether the window repeats on a timetable.
@@ -153,7 +156,9 @@ type Announcement struct {
 	Timetable string
 	// Recurring is set for a window on a timetable: its stretches are
 	// not news one by one (plan 5C-3, fix round 1, I1).
-	Recurring   bool
+	Recurring bool
+	// LinkedAt is when the window was linked to the page.
+	LinkedAt    time.Time
 	Title, Text string
 	Start, End  time.Time
 	// Active is true when the stretch has started.

@@ -542,15 +542,18 @@ func (q *Queries) ListStatusPageSubscribers(ctx context.Context, arg ListStatusP
 }
 
 const listSubscribedStatusPages = `-- name: ListSubscribedStatusPages :many
-SELECT org_id, id FROM status_pages WHERE published AND subscriptions_enabled ORDER BY org_id, id
+SELECT org_id, id, subscriptions_since::timestamptz AS since FROM status_pages
+WHERE published AND subscriptions_enabled AND subscriptions_since IS NOT NULL ORDER BY org_id, id
 `
 
 type ListSubscribedStatusPagesRow struct {
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
+	Since time.Time `json:"since"`
 }
 
-// The round's pages (plan R11): published, with the switch on.
+// The round's pages (plan R11): published, with the switch on, and since
+// when (fix round 1, M2).
 func (q *Queries) ListSubscribedStatusPages(ctx context.Context) ([]ListSubscribedStatusPagesRow, error) {
 	rows, err := q.db.Query(ctx, listSubscribedStatusPages)
 	if err != nil {
@@ -560,7 +563,7 @@ func (q *Queries) ListSubscribedStatusPages(ctx context.Context) ([]ListSubscrib
 	var items []ListSubscribedStatusPagesRow
 	for rows.Next() {
 		var i ListSubscribedStatusPagesRow
-		if err := rows.Scan(&i.OrgID, &i.ID); err != nil {
+		if err := rows.Scan(&i.OrgID, &i.ID, &i.Since); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -602,6 +605,7 @@ FROM incident_updates u
 JOIN incident_pages ip ON ip.org_id = u.org_id AND ip.incident_id = u.incident_id
 JOIN status_pages p ON p.org_id = ip.org_id AND p.id = ip.page_id
 WHERE u.created_at > $1 AND p.published AND p.subscriptions_enabled
+  AND u.created_at >= p.subscriptions_since AND u.created_at >= ip.created_at
   AND NOT EXISTS (SELECT 1 FROM status_page_mail_events e
                   WHERE e.page_id = ip.page_id AND e.event_key = 'u:' || u.id::text)
 ORDER BY u.created_at, u.id
@@ -622,7 +626,8 @@ type PendingIncidentEventsRow struct {
 }
 
 // Incident updates since since on subscribed pages that the round has not
-// fanned out yet (plan R11), oldest first.
+// fanned out yet (plan R11), oldest first: only those made after the page
+// could send and after the incident was linked to it (fix round 1, M2).
 func (q *Queries) PendingIncidentEvents(ctx context.Context, arg PendingIncidentEventsParams) ([]PendingIncidentEventsRow, error) {
 	rows, err := q.db.Query(ctx, pendingIncidentEvents, arg.Since, arg.MaxRows)
 	if err != nil {

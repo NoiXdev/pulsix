@@ -115,7 +115,7 @@ func (st *SQLStore) PublicWindowsForPage(ctx context.Context, orgID, pageID uuid
 	for i, r := range rows {
 		w := Window{
 			ID: r.ID, OrgID: orgID, Reason: ReasonMaintenance, Visibility: VisibilityPublic, PublicTitle: r.PublicTitle, PublicText: r.PublicText,
-			StartsAt: db.TimePtr(r.StartsAt), EndsAt: db.TimePtr(r.EndsAt),
+			StartsAt: db.TimePtr(r.StartsAt), EndsAt: db.TimePtr(r.EndsAt), LinkedAt: r.LinkedAt,
 		}
 		setTimetable(&w, r.Cron, r.Timezone, r.DurationSeconds)
 		out[i] = w
@@ -178,7 +178,13 @@ func (st *SQLStore) Update(ctx context.Context, w Window, revision int64) (Windo
 		if w.KeepPages {
 			return nil
 		}
-		if err := st.q.DeleteMaintenanceWindowPages(ctx, gen.DeleteMaintenanceWindowPagesParams{OrgID: w.OrgID, WindowID: w.ID}); err != nil {
+		keep := make([]uuid.UUID, len(w.Pages))
+		for i, p := range w.Pages {
+			keep[i] = p.ID
+		}
+		// A page the window keeps keeps its link time (status page
+		// subscriptions, fix round 1, M2).
+		if err := st.q.DeleteMaintenanceWindowPages(ctx, gen.DeleteMaintenanceWindowPagesParams{OrgID: w.OrgID, WindowID: w.ID, KeepIds: keep}); err != nil {
 			return err
 		}
 		return st.insertPages(ctx, w)

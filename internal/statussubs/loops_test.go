@@ -40,8 +40,8 @@ type emptyRoundStore struct {
 	cleaned int
 }
 
-func (*emptyRoundStore) SubscribedPages(context.Context) ([]PageKey, error) {
-	return []PageKey{{OrgID: uuid.New(), PageID: uuid.New()}}, nil
+func (*emptyRoundStore) SubscribedPages(context.Context) ([]SubscribedPage, error) {
+	return []SubscribedPage{{PageKey: PageKey{OrgID: uuid.New(), PageID: uuid.New()}}}, nil
 }
 func (*emptyRoundStore) PendingIncidentEvents(context.Context, time.Time, int) ([]IncidentEvent, error) {
 	return nil, nil

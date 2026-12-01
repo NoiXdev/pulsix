@@ -44,7 +44,7 @@ const (
 // RoundStore is the round's database port; it reads across organizations.
 type RoundStore interface {
 	// SubscribedPages lists the published pages with the switch on.
-	SubscribedPages(ctx context.Context) ([]PageKey, error)
+	SubscribedPages(ctx context.Context) ([]SubscribedPage, error)
 	// PendingIncidentEvents lists incident updates on those pages
 	// stamped after since and not fanned out yet, oldest first.
 	PendingIncidentEvents(ctx context.Context, since time.Time, limit int) ([]IncidentEvent, error)
@@ -64,6 +64,13 @@ type RoundStore interface {
 
 // PageKey names a page.
 type PageKey struct{ OrgID, PageID uuid.UUID }
+
+// SubscribedPage is a page the round serves and since when it could send
+// (fix round 1, M2).
+type SubscribedPage struct {
+	PageKey
+	Since time.Time
+}
 
 // IncidentEvent is an incident update to fan out on a page.
 type IncidentEvent struct {
@@ -173,7 +180,7 @@ func (r *Round) Tick(ctx context.Context) error {
 }
 
 // announce compares the page's announcements with what the round saw.
-func (r *Round) announce(ctx context.Context, p PageKey, now time.Time) error {
+func (r *Round) announce(ctx context.Context, p SubscribedPage, now time.Time) error {
 	list, err := r.ann.Announcements(db.WithOrgScope(ctx, p.OrgID), p.OrgID, p.PageID)
 	if err != nil {
 		return err
@@ -187,11 +194,11 @@ func (r *Round) announce(ctx context.Context, p PageKey, now time.Time) error {
 		if rec, ok := seen[a.WindowID]; ok {
 			prev = &rec
 		}
-		rec, what, write := decide(a, prev, now)
+		rec, what, write := decide(a, prev, p.Since, now)
 		if !write {
 			continue
 		}
-		if err := r.store.FanOutAnnouncement(ctx, p, rec, what, BurstWindow); err != nil {
+		if err := r.store.FanOutAnnouncement(ctx, p.PageKey, rec, what, BurstWindow); err != nil {
 			return err
 		}
 	}
@@ -209,15 +216,17 @@ func fingerprint(a maintenance.Announcement) string {
 // before (plan R10): a new one is announced (or, for a one-off window,
 // started when its stretch began within StartGrace), a one-off stretch that
 // began within StartGrace and was not mailed is started, a new fingerprint
-// is changed; a recurring window's next stretch is recorded silently. write says whether
-// the record changes; what is "" when it changes silently (a stretch seen
-// too late to be news).
-func decide(a maintenance.Announcement, prev *AnnouncedRecord, now time.Time) (rec AnnouncedRecord, what string, write bool) {
+// is changed; a recurring window's next stretch is recorded silently.
+// since is when the page could send: an announcement the page already
+// showed then is recorded silently, and a stretch that started before is no
+// news (fix round 1, M2). write says whether the record changes; what is ""
+// when it changes silently.
+func decide(a maintenance.Announcement, prev *AnnouncedRecord, since, now time.Time) (rec AnnouncedRecord, what string, write bool) {
 	rec = AnnouncedRecord{WindowID: a.WindowID, Fingerprint: fingerprint(a)}
 	// A recurring window's stretches are never mailed one by one: it is
 	// announced once and mailed again only when it changes (fix round 1,
 	// I1).
-	fresh := a.Active && !a.Recurring && now.Sub(a.Start) <= StartGrace
+	fresh := a.Active && !a.Recurring && now.Sub(a.Start) <= StartGrace && !a.Start.Before(since)
 	if a.Active {
 		start := a.Start
 		rec.StartedFor = &start
@@ -226,8 +235,11 @@ func decide(a maintenance.Announcement, prev *AnnouncedRecord, now time.Time) (r
 	}
 	switch {
 	case prev == nil:
-		if fresh {
+		switch {
+		case fresh:
 			return rec, WhatStarted, true
+		case shownBefore(a, since):
+			return rec, "", true
 		}
 		return rec, WhatAnnounced, true
 	case a.Active && (prev.StartedFor == nil || !prev.StartedFor.Equal(a.Start)):
@@ -242,4 +254,11 @@ func decide(a maintenance.Announcement, prev *AnnouncedRecord, now time.Time) (r
 		return rec, WhatChanged, true
 	}
 	return rec, "", false
+}
+
+// shownBefore reports whether the page already listed a when it became
+// able to send: it was linked before since and its stretch was within the
+// list's horizon then.
+func shownBefore(a maintenance.Announcement, since time.Time) bool {
+	return a.LinkedAt.Before(since) && !a.Start.Add(-maintenance.AnnounceAhead).After(since)
 }

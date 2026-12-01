@@ -61,11 +61,15 @@ WHERE l.org_id = @org_id AND l.incident_id = ANY(@incident_ids::uuid[])
 ORDER BY lower(p.name), p.id;
 
 -- name: DeleteIncidentPages :exec
-DELETE FROM incident_pages WHERE org_id = @org_id AND incident_id = @incident_id;
+-- The incident's pages other than keep_ids; those keep their created_at
+-- (status page subscriptions, fix round 1, M2).
+DELETE FROM incident_pages WHERE org_id = @org_id AND incident_id = @incident_id
+  AND NOT (page_id = ANY(COALESCE(@keep_ids::uuid[], '{}')));
 
 -- name: InsertIncidentPages :exec
-INSERT INTO incident_pages (org_id, incident_id, page_id)
-SELECT @org_id, @incident_id, unnest(@page_ids::uuid[]);
+INSERT INTO incident_pages (org_id, incident_id, page_id, created_at)
+SELECT @org_id, @incident_id, unnest(@page_ids::uuid[]), @linked_at
+ON CONFLICT (incident_id, page_id) DO NOTHING;
 
 -- The affected components, in page and component order.
 -- name: ListIncidentComponents :many

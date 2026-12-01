@@ -100,6 +100,9 @@ func newWorld(t *testing.T, slug string) *world {
 	}
 	w := &world{d: d, org: org.ID, ctx: db.WithOrgScope(bg, org.ID), slug: slug, clock: &clock{t: time.Now().UTC().Truncate(time.Second)}}
 	w.page = w.newPage(t, slug, true, true)
+	// The page could send long before any event a test makes (fix
+	// round 1, M2, is tested on its own).
+	w.exec(t, `UPDATE status_pages SET subscriptions_since = now() - interval '1 hour' WHERE id = $1`, w.page)
 	w.store = NewSQLStore(d)
 	w.keys = DeriveKeys([32]byte{9})
 	w.addr = statuspages.Addresses{BaseURL: "https://status.example.test"}
@@ -168,7 +171,8 @@ func (w *world) incident(t *testing.T, title string, at time.Time) (uuid.UUID, u
 	t.Helper()
 	id := uuid.Must(uuid.NewV7())
 	w.exec(t, `INSERT INTO incidents (id, org_id, title, status, impact, created_at, updated_at) VALUES ($1, $2, $3, 'investigating', 'outage', $4, $4)`, id, w.org, title, at)
-	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id) VALUES ($1, $2, $3)`, w.org, id, w.page)
+	// Linked when it is opened, as the incident service stamps it.
+	w.exec(t, `INSERT INTO incident_pages (org_id, incident_id, page_id, created_at) VALUES ($1, $2, $3, $4)`, w.org, id, w.page, at)
 	return id, w.update(t, id, "investigating", "We are **looking** into it.", at)
 }
 
