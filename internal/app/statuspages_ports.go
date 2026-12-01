@@ -114,3 +114,18 @@ func statusHandlers(statusListen string, h *statusweb.Handler) (onMain, guard ap
 	}
 	return h, nil, nil
 }
+
+// MailConfigured is what CanMail asks; *mail.SMTP satisfies it.
+type MailConfigured interface {
+	Configured(ctx context.Context) (bool, error)
+}
+
+// CanMail is statuspages.WithSubscriptions' check (plan 5C-3 R8): the
+// public page offers the subscription form only while the installation has
+// mail settings. A settings read that fails offers no form.
+func CanMail(m MailConfigured) func(ctx context.Context) bool {
+	return func(ctx context.Context) bool {
+		ok, err := m.Configured(ctx)
+		return err == nil && ok
+	}
+}

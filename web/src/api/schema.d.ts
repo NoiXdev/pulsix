@@ -4396,6 +4396,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/status-pages/{id}/subscribers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID subscribers */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-subscribers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/subscribers/{subscriber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete API v1 orgs by org status pages by ID subscribers by subscriber */
+        delete: operations["removeStatusPageSubscriber"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/status-pages/{id}/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org status pages by ID subscriptions */
+        get: operations["get-api-v1-orgs-by-org-status-pages-by-id-subscriptions"];
+        /** Put API v1 orgs by org status pages by ID subscriptions */
+        put: operations["updateStatusPageSubscriptions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/tags": {
         parameters: {
             query?: never;
@@ -11488,6 +11540,67 @@ export interface components {
              */
             readonly $schema?: string;
             sections: components["schemas"]["StatusSectionDTO"][] | null;
+        };
+        StatusSubscriberDTO: {
+            /** Format: date-time */
+            confirmed_at?: string;
+            /** Format: date-time */
+            created_at: string;
+            email: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "pending" | "confirmed";
+        };
+        StatusSubscribersOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSubscribersOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The newest 1 000 subscribers, newest first */
+            subscribers: components["schemas"]["StatusSubscriberDTO"][] | null;
+        };
+        StatusSubscriptionsBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSubscriptionsBody.json
+             */
+            readonly $schema?: string;
+            enabled: boolean;
+            /** @description An https or http address; empty for none */
+            privacy_url?: string;
+        };
+        StatusSubscriptionsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/StatusSubscriptionsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Whether this installation can send the mails; subscriptions can only be turned on when it can */
+            available: boolean;
+            /**
+             * Format: int64
+             * @description Confirmed subscribers
+             */
+            confirmed: number;
+            /** @description Whether visitors can subscribe by e-mail */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Addresses waiting for their confirmation (deleted after 48 hours)
+             */
+            pending: number;
+            /** @description The privacy link shown under the form; empty for none */
+            privacy_url: string;
+            /**
+             * @description Why not: no outbound mail settings, or no public address for status pages
+             * @enum {string}
+             */
+            unavailable_reason?: "mail_not_configured" | "no_address";
         };
         StatusTargetBody: {
             check_key?: string;
@@ -24743,6 +24856,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-subscribers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSubscribersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    removeStatusPageSubscriber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+                subscriber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSubscriptionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-status-pages-by-id-subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSubscriptionsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateStatusPageSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusSubscriptionsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusSubscriptionsOutputBody"];
                 };
             };
             /** @description Error */

@@ -226,6 +226,7 @@ func registerStatusPageRoutes(hapi huma.API, deps Deps) {
 
 	registerStatusAppearanceRoutes(hapi, deps, svc, addr)
 	registerStatusDomainRoutes(hapi, deps, svc)
+	registerStatusSubscriptionRoutes(hapi, deps)
 	registerStatusSectionRoutes(hapi, deps, svc)
 	registerStatusComponentRoutes(hapi, deps, svc)
 }

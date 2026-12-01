@@ -79,6 +79,7 @@ import (
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statussubs"
 	"github.com/noixdev/pulsix/internal/statusweb"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -1067,10 +1068,17 @@ func New(t *testing.T, opts ...Option) *Server {
 	s.Deps.Incidents = app.NewIncidents(d, s.Checks)
 	s.Deps.StatusPages = app.NewStatusPages(d, s.Checks, ac.AlertsStore, statuspages.Addresses{BaseURL: publicURL},
 		statuspages.WithAnnouncements(app.NewStatusAnnouncements(s.Deps.Maintenance)),
-		statuspages.WithIncidents(app.NewStatusIncidents(s.Deps.Incidents)))
+		statuspages.WithIncidents(app.NewStatusIncidents(s.Deps.Incidents)),
+		statuspages.WithSubscriptions(app.CanMail(s.Mail)))
+	// Visitor e-mail subscriptions (plan 5C-3), checked against Mail.
+	s.Deps.StatusSubscriptions = statussubs.NewService(statussubs.Deps{
+		Store: statussubs.NewSQLStore(d), Keys: statussubs.DeriveKeys(testMasterKey), Mail: s.Mail,
+		Addresses: statuspages.Addresses{BaseURL: publicURL},
+	})
 	// Their public pages on the main handler (plan 5A-2 R3), with the
 	// host-name form under StatusDomain.
-	s.StatusWebHandler = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domains: s.Deps.StatusPages, Domain: StatusDomain, NotStatusHosts: []string{publicURL}})
+	s.StatusWebHandler = statusweb.New(statusweb.Deps{Pages: s.Deps.StatusPages, Domains: s.Deps.StatusPages, Domain: StatusDomain,
+		NotStatusHosts: []string{publicURL}, Subscriptions: s.Deps.StatusSubscriptions})
 	s.Deps.StatusWeb = s.StatusWebHandler
 	// Custom domains (plan 5C-2), checked against StatusTXT.
 	s.StatusTXT = &TXTRecords{}

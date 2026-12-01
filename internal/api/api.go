@@ -56,6 +56,7 @@ import (
 	"github.com/noixdev/pulsix/internal/shared"
 	"github.com/noixdev/pulsix/internal/sshconf"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statussubs"
 	"github.com/noixdev/pulsix/internal/templates"
 	"github.com/noixdev/pulsix/internal/tenancy"
 	"github.com/noixdev/pulsix/internal/triggers"
@@ -311,6 +312,9 @@ type Deps struct {
 	// StatusDomains is the status pages' custom domains (plan 5C-2). Nil
 	// leaves their routes off.
 	StatusDomains *statuspages.Domains
+	// StatusSubscriptions is the status pages' visitor e-mail
+	// subscriptions (plan 5C-3). Nil leaves their routes out.
+	StatusSubscriptions *statussubs.Service
 	// Incidents is the organization's incidents on its status pages
 	// (plan 5B). Nil leaves the routes off.
 	Incidents *incidents.Service

@@ -23,6 +23,7 @@ import (
 	"github.com/noixdev/pulsix/internal/runrequests"
 	"github.com/noixdev/pulsix/internal/setup"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statussubs"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
@@ -59,28 +60,29 @@ func Document() ([]byte, error) {
 // comment for why nothing here ever needs to actually work.
 func stubDeps() Deps {
 	return Deps{
-		Sessions:       &auth.Sessions{},
-		Auth:           stubAuthService{},
-		TOTP:           &auth.TOTP{},
-		Passkeys:       &auth.Passkeys{},
-		Tokens:         &auth.Tokens{},
-		Tenancy:        &tenancy.Service{},
-		Accounts:       &accounts.Service{},
-		Audit:          &audit.Recorder{},
-		Setup:          &setup.Service{},
-		Hosts:          &hosts.Service{},
-		Mailer:         &mail.SMTP{},
-		Assistant:      &assistant.Service{},
-		RunRequests:    &runrequests.Service{},
-		Rollout:        &rollout.Service{},
-		StatusPages:    &statuspages.Service{},
-		StatusDomains:  &statuspages.Domains{},
-		Incidents:      &incidents.Service{},
-		DeviceNotify:   &devicenotify.Service{},
-		NotifyPrefs:    &notifyprefs.Service{},
-		Inbox:          &personalnotify.Inbox{},
-		PersonalMails:  &personalnotify.MailLog{},
-		PersonalPushes: &personalnotify.PushLog{},
+		Sessions:            &auth.Sessions{},
+		Auth:                stubAuthService{},
+		TOTP:                &auth.TOTP{},
+		Passkeys:            &auth.Passkeys{},
+		Tokens:              &auth.Tokens{},
+		Tenancy:             &tenancy.Service{},
+		Accounts:            &accounts.Service{},
+		Audit:               &audit.Recorder{},
+		Setup:               &setup.Service{},
+		Hosts:               &hosts.Service{},
+		Mailer:              &mail.SMTP{},
+		Assistant:           &assistant.Service{},
+		RunRequests:         &runrequests.Service{},
+		Rollout:             &rollout.Service{},
+		StatusPages:         &statuspages.Service{},
+		StatusDomains:       &statuspages.Domains{},
+		StatusSubscriptions: &statussubs.Service{},
+		Incidents:           &incidents.Service{},
+		DeviceNotify:        &devicenotify.Service{},
+		NotifyPrefs:         &notifyprefs.Service{},
+		Inbox:               &personalnotify.Inbox{},
+		PersonalMails:       &personalnotify.MailLog{},
+		PersonalPushes:      &personalnotify.PushLog{},
 	}
 }
 
