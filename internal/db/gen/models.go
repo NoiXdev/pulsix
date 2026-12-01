@@ -1446,6 +1446,20 @@ type StatusPage struct {
 	Indexable   bool      `json:"indexable"`
 }
 
+type StatusPageDomain struct {
+	OrgID        uuid.UUID          `json:"org_id"`
+	PageID       uuid.UUID          `json:"page_id"`
+	Domain       string             `json:"domain"`
+	Token        string             `json:"token"`
+	VerifiedAt   pgtype.Timestamptz `json:"verified_at"`
+	UnverifiedAt pgtype.Timestamptz `json:"unverified_at"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
+	Failures     int32              `json:"failures"`
+	FailingSince pgtype.Timestamptz `json:"failing_since"`
+	LastResult   string             `json:"last_result"`
+	CreatedAt    time.Time          `json:"created_at"`
+}
+
 type StatusPageLogo struct {
 	OrgID     uuid.UUID `json:"org_id"`
 	PageID    uuid.UUID `json:"page_id"`
