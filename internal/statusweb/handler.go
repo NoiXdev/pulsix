@@ -87,9 +87,9 @@ var (
 
 // csp allows no script at all, inline styles for the page's own
 // stylesheet, images from the page's own origin (its logo, plan 5C-1 R4),
-// nothing framed, and forms posting only to the page's own origin (the
-// subscription form and the links' buttons, plan 5C-3 R8; plan R7).
-const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+// nothing framed and no form (plan R7). An answer that holds a form names
+// its own URL as the one place the form may post to (withFormAction).
+const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // cacheable is the Cache-Control of a page and of the 404.
 const cacheable = "public, max-age=30"

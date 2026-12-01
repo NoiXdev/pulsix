@@ -2,6 +2,7 @@ package statusweb
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -94,7 +95,7 @@ func TestSubscribeForm(t *testing.T) {
 				t.Errorf("%s lacks %q", target, want)
 			}
 		}
-		if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") || strings.Contains(csp, "script-src") {
+		if csp := rec.Header().Get("Content-Security-Policy"); strings.Contains(csp, "'self'; frame") || strings.Contains(csp, "script-src") {
 			t.Errorf("CSP = %q", csp)
 		}
 		if rec.Header().Get("Set-Cookie") != "" {
@@ -285,3 +286,59 @@ func TestValidOneClickUnsubscribesAreNeverLimited(t *testing.T) {
 		t.Fatalf("guess past the limit: %d", rec.Code)
 	}
 }
+
+// TestFormActionIsThePage (fix round 1, M1): an answer with a form lets it
+// post to that page's own URL and nowhere else; every other answer allows
+// no form; a host or path no source can carry allows none either.
+func TestFormActionIsThePage(t *testing.T) {
+	w, _ := subsWorld("status.example.com")
+	formAction := func(rec *httptest.ResponseRecorder) string {
+		for _, d := range strings.Split(rec.Header().Get("Content-Security-Policy"), ";") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(d), "form-action "); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	get := func(target string, tls bool, host string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		if tls {
+			req.TLS = &tlsState
+		}
+		if host != "" {
+			req.Host = host
+		}
+		rec := httptest.NewRecorder()
+		w.h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, c := range []struct {
+		target string
+		tls    bool
+		host   string
+		want   string
+	}{
+		{"/status/acme", false, "", "http://example.com/status/acme"},
+		{"/status/acme", true, "pages.example.org:8446", "https://pages.example.org:8446/status/acme"},
+		{"http://acme.status.example.com/", false, "", "http://acme.status.example.com/"},
+		{"/status/acme/confirm?t=x", false, "", "http://example.com/status/acme/confirm"},
+		{"http://acme.status.example.com/unsubscribe?t=x", true, "", "https://acme.status.example.com/unsubscribe"},
+		{"/status/nope", false, "", "'none'"},
+		{"/status/acme/summary.json", false, "", "'none'"},
+		{"/status/acme", false, "bad;host", "'none'"},
+	} {
+		if got := formAction(get(c.target, c.tls, c.host)); got != c.want {
+			t.Errorf("%s (tls %v, host %q): form-action %s, want %s", c.target, c.tls, c.host, got, c.want)
+		}
+	}
+	if got := formAction(w.post("/status/acme", "email=a%40example.com", "192.0.2.50")); got != "'none'" {
+		t.Errorf("the subscribe answer: form-action %s", got)
+	}
+	w.pages.page.Subscribe = false
+	w.now = w.now.Add(time.Minute)
+	if got := formAction(get("/status/acme", false, "")); got != "'none'" {
+		t.Errorf("a page without the form: form-action %s", got)
+	}
+}
+
+var tlsState tls.ConnectionState

@@ -202,6 +202,9 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, entry *cache
 		return
 	}
 	w.Header().Set("Cache-Control", maxAge)
+	if entry.page.Subscribe {
+		withFormAction(w, r, formAction(base))
+	}
 	if entry.page.Indexable {
 		// The page's owner lets search engines in (plan 5C-1 R9); every
 		// other answer keeps noindex.

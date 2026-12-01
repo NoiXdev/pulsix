@@ -122,6 +122,8 @@ func (h *Handler) serveLink(w http.ResponseWriter, r *http.Request, p part) {
 		if p == partUnsubscribe {
 			v = view{T: t, Title: t.UnsubscribeTitle, Heading: t.UnsubscribeTitle, Body: t.UnsubscribeBody, Button: t.UnsubscribeButton}
 		}
+		// The button posts to the link itself.
+		withFormAction(w, r, r.URL.EscapedPath())
 		h.render(w, r, http.StatusOK, noticePage, v)
 		return
 	}
@@ -192,4 +194,37 @@ func (h *Handler) oneClick(r *http.Request) bool {
 		return false
 	}
 	return h.deps.Subscriptions.UnsubscribeLink(r.URL.Query().Get("t"))
+}
+
+// withFormAction lets the answer's form post to the URL of the page being
+// answered, scheme, host and path, and nowhere else (fix round 1, M1). The
+// scheme is the listener's: behind a proxy that ends TLS it is http, and an
+// http source also admits the https URL the browser shows (CSP Level 3's
+// scheme upgrade). The host is the Host header as the browser sent it, the
+// same one host-name routing relies on. A host or path a source cannot
+// carry (only letters, digits and URL punctuation without ';', ',' or
+// quotes) leaves the default: no form at all.
+func withFormAction(w http.ResponseWriter, r *http.Request, path string) {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if !sourceSafe(r.Host, "-.:[]") || !strings.HasPrefix(path, "/") || !sourceSafe(path, "-._~!$&()*+=:@/%") {
+		return
+	}
+	w.Header().Set("Content-Security-Policy", strings.Replace(csp, "form-action 'none'", "form-action "+scheme+"://"+r.Host+path, 1))
+}
+
+// sourceSafe reports whether s is non-empty and holds only ASCII letters,
+// digits and the bytes in extra.
+func sourceSafe(s, extra string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range []byte(s) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && !strings.ContainsRune(extra, rune(c)) {
+			return false
+		}
+	}
+	return true
 }
