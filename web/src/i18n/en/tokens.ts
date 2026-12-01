@@ -116,10 +116,14 @@ export const enTokens = {
       credentials: 'Lets the assistant see which credentials exist, never their contents.',
       activity: 'Lets the assistant read the organization\'s activity log.',
       automation: 'Lets the assistant ask for schedules and webhook triggers to be created, changed or resumed, or for a new trigger secret, which a person still has to approve; and pause or delete schedules and disable or delete triggers.',
+      monitoringWrite: 'Lets the assistant add hosts to monitoring groups, exclude them or remove that entry. Includes reading monitoring.',
+      devices: 'Lets the assistant list devices waiting after a rollout link and approve or reject them in your name. Needs the permission to approve devices in the organization.',
     },
     credentials: 'Credentials: names only',
     activity: 'Activity log: read',
     automation: 'Schedules & triggers: request',
+    monitoringWrite: 'Monitoring groups: change hosts',
+    devices: 'Waiting devices: approve',
     /** The accessible name of one checkbox in the grid. */
     cell: (row: string, column: string) => `${row}: ${column}`,
     writeHint: 'Write includes read. Handling alerts means acknowledging and snoozing them. Credential names show which credentials exist, never their contents.',
@@ -140,6 +144,8 @@ export const enTokens = {
       'alerts.handle': 'Monitoring & alerts: handle alerts',
       'activity.read': 'Activity log: read',
       'automation.request': 'Schedules & triggers: request',
+      'monitoring.write': 'Monitoring groups: change hosts',
+      'devices.approve': 'Waiting devices: approve',
     },
   },
   /** Members' personal tokens on the organization's token page, and the

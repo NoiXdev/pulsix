@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../client.ts';
 
 /** The organizations the signed-in user belongs to — used by the root
@@ -17,6 +17,20 @@ export function useOrg(slug: string, opts: { enabled?: boolean } = {}) {
     queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}', { params: { path: { org: slug } } })),
     enabled: !!slug && (opts.enabled ?? true),
   });
+}
+
+/** useOrgExtras reads several organizations (GET /orgs/{org}, the cache
+ * useOrg fills) for the extra permissions the signed-in member holds in
+ * each; a slug maps to undefined while its answer is pending or failed. */
+export function useOrgExtras(slugs: readonly string[], opts: { enabled?: boolean } = {}): Record<string, readonly string[] | undefined> {
+  const results = useQueries({
+    queries: slugs.map((slug) => ({
+      queryKey: ['org', slug],
+      queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}', { params: { path: { org: slug } } })),
+      enabled: !!slug && (opts.enabled ?? true),
+    })),
+  });
+  return Object.fromEntries(slugs.map((slug, i) => [slug, results[i]?.data?.org.extra_permissions ?? undefined]));
 }
 
 /** Renames the organization (PATCH /orgs/{org}, org.manage). The slug is

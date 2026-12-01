@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import type { PersonalGrant, PersonalToken } from '../../api/hooks/usePersonalTokens.ts';
-import { blockedSlugs, grantRows, grantsBody, grantsChanged, grantTicked, highestRole, initialDraft, refusalOf } from './grants.ts';
+import { blockedSlugs, grantExtras, grantRows, grantsBody, grantsChanged, grantTicked, highestRole, initialDraft, refusalOf } from './grants.ts';
 
 const M = [
   { slug: 'acme', name: 'Acme', role: 'operator' },
@@ -80,5 +80,15 @@ describe('refusalOf', () => {
     expect(refusalOf(err)).toEqual({ detail: 'grant_blocked', slug: 'beta' });
     expect(refusalOf(new ApiError(409, { detail: 'personal_token_limit' }))).toEqual({ detail: 'personal_token_limit', slug: undefined });
     expect(refusalOf(new Error('network'))).toBeUndefined();
+  });
+});
+
+describe('grantExtras', () => {
+  const extras = { gamma: ['devices.approve'], acme: ['devices.approve'] };
+  it('counts an organization’s extras only while its grant keeps the member’s role', () => {
+    expect(grantExtras([{ org: 'gamma', role: 'viewer' }], M, extras)).toEqual(['devices.approve']);
+    expect(grantExtras([{ org: 'acme', role: 'viewer' }], M, extras)).toEqual([]);
+    expect(grantExtras([{ org: 'beta', role: 'admin' }], M, extras)).toEqual([]);
+    expect(grantExtras([{ org: 'gamma', role: 'viewer' }], M, {})).toEqual([]);
   });
 });

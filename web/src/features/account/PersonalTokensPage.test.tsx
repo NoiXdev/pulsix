@@ -45,19 +45,25 @@ interface Setup {
   onDelete?: (req: MockRequest) => void;
   locale?: 'de';
   initial?: string;
+  /** The person's role per organization, over ORGS'. */
+  roles?: Record<string, string>;
+  /** The extra permissions GET /orgs/{org} reports per organization. */
+  extras?: Record<string, string[]>;
 }
 
 function setup(opts: Setup = {}) {
   const routes: Record<string, unknown> = {
     'GET /api/v1/auth/me/preferences': PREFS,
     'PUT /api/v1/auth/me/preferences': (req: MockRequest) => req.body,
-    'GET /api/v1/orgs': ORGS,
+    'GET /api/v1/orgs': { orgs: ORGS.orgs.map((o) => ({ ...o, role: opts.roles?.[o.slug] ?? o.role })) },
     'GET /api/v1/auth/me/tokens': { tokens: opts.tokens ?? [] },
     'POST /api/v1/auth/me/tokens': (req: MockRequest) =>
       opts.onPost?.(req) ?? { ...token('new'), token: 'pxp_secret123', name: (req.body as { name: string }).name },
   };
   for (const slug of Object.keys(ORG_IDS)) {
     routes[`GET /api/v1/orgs/${slug}/settings/personal-tokens`] = { allowed: !(opts.off ?? []).includes(slug) };
+    const org = ORGS.orgs.find((o) => o.slug === slug);
+    routes[`GET /api/v1/orgs/${slug}`] = { org: { ...org, role: opts.roles?.[slug] ?? org?.role, extra_permissions: opts.extras?.[slug] } };
   }
   for (const t of (opts.tokens ?? []) as Array<{ id: string }>) {
     routes[`PATCH /api/v1/auth/me/tokens/${t.id}`] = (req: MockRequest) => opts.onPatch?.(req) ?? { token: t };
@@ -163,6 +169,25 @@ describe('PersonalTokensPage', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'Inventory: write' })).toBeDisabled();
     await pickOption(within(dialog), 'Role in Acme', 'Operator');
     expect(within(dialog).getByRole('checkbox', { name: 'Inventory: write' })).toBeEnabled();
+  });
+
+  it('offers the devices area to a viewer who holds the extra permission, at their own role only', async () => {
+    const user = userEvent.setup();
+    const posts: unknown[] = [];
+    setup({ roles: { acme: 'viewer', delta: 'viewer' }, extras: { acme: ['devices.approve'] }, onPost: (req) => (posts.push(req.body), undefined) });
+    const dialog = await openCreate(user);
+    await user.type(within(dialog).getByLabelText('Name'), 'bot');
+    await user.click(within(dialog).getByRole('radio', { name: 'Assistant token' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Use in Delta' }));
+    const devices = within(dialog).getByRole('checkbox', { name: 'Waiting devices: approve' });
+    expect(devices).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Use in Acme' }));
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'Waiting devices: approve' })).toBeEnabled());
+    expect(within(dialog).getByRole('checkbox', { name: 'Monitoring groups: change hosts' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Waiting devices: approve' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create token' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ kind: 'assistant', areas: ['devices.approve'] });
   });
 
   it('names the organization a create was refused for', async () => {

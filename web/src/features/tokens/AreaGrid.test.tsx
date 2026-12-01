@@ -5,7 +5,7 @@ import { en } from '../../i18n/en/index.ts';
 import { de } from '../../i18n/de/index.ts';
 import { AreaGrid } from './AreaGrid.tsx';
 
-const KEYS = ['inventory', 'repos', 'templates', 'jobs', 'monitoring', 'credentials', 'activity', 'automation'] as const;
+const KEYS = ['inventory', 'repos', 'templates', 'jobs', 'monitoring', 'credentials', 'activity', 'automation', 'monitoringWrite'] as const;
 
 describe('AreaGrid descriptions', () => {
   it.each([
@@ -49,7 +49,7 @@ describe('AreaGrid descriptions', () => {
       const row = screen.getByText(a.rows[key]).closest('tr') as HTMLElement;
       expect(within(row).getByText(a.descriptions[key])).toBeInTheDocument();
     }
-    for (const key of ['credentials', 'activity', 'automation'] as const) {
+    for (const key of ['credentials', 'activity', 'automation', 'monitoringWrite'] as const) {
       const label = screen.getByText(a.descriptions[key]).closest('label') as HTMLElement;
       expect(within(label).getByText(a[key])).toBeInTheDocument();
     }
@@ -70,6 +70,7 @@ describe('AreaGrid descriptions', () => {
       [a.credentials, a.descriptions.credentials],
       [a.activity, a.descriptions.activity],
       [a.automation, a.descriptions.automation],
+      [a.monitoringWrite, a.descriptions.monitoringWrite],
     ];
     for (const [name, text] of cases) {
       expect(screen.getByRole('checkbox', { name })).toHaveAccessibleDescription(text);
@@ -86,5 +87,38 @@ describe('AreaGrid descriptions', () => {
     expect(box).toBeDisabled();
     expect(box).toHaveAccessibleDescription(expect.stringContaining(en.tokens.areas.descriptions.inventory));
     expect(box).toHaveAccessibleDescription(expect.stringContaining('higher role'));
+  });
+
+  it('offers the devices area on a personal token only', () => {
+    const { unmount } = render(
+      <I18nProvider locale="en">
+        <AreaGrid role="owner" value={[]} onChange={() => undefined} />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole('checkbox', { name: en.tokens.areas.devices })).not.toBeInTheDocument();
+    unmount();
+    render(
+      <I18nProvider locale="en">
+        <AreaGrid role="owner" value={[]} onChange={() => undefined} personal />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('checkbox', { name: en.tokens.areas.devices })).toHaveAccessibleDescription(en.tokens.areas.descriptions.devices);
+  });
+
+  it('enables the devices area for a viewer who holds the extra permission', () => {
+    const { unmount } = render(
+      <I18nProvider locale="en">
+        <AreaGrid role="viewer" value={[]} onChange={() => undefined} personal />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('checkbox', { name: en.tokens.areas.devices })).toBeDisabled();
+    unmount();
+    render(
+      <I18nProvider locale="en">
+        <AreaGrid role="viewer" value={[]} onChange={() => undefined} personal extras={['devices.approve']} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('checkbox', { name: en.tokens.areas.devices })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: en.tokens.areas.monitoringWrite })).toBeDisabled();
   });
 });

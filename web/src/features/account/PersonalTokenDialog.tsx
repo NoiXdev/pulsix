@@ -5,7 +5,7 @@ import { Input } from '../../ui/input.tsx';
 import { Label } from '../../ui/label.tsx';
 import { useCopy } from '../../ui/useCopy.ts';
 import { useToast } from '../../ui/toastContext.ts';
-import { useOrgs } from '../../api/hooks/useOrgs.ts';
+import { useOrgExtras, useOrgs } from '../../api/hooks/useOrgs.ts';
 import {
   useCreatePersonalToken,
   usePersonalTokenSettings,
@@ -19,11 +19,12 @@ import type { Messages } from '../../i18n/types.ts';
 import { AssistantConnectGuide } from '../tokens/AssistantConnectGuide.tsx';
 import { useSettingsOrgs } from '../tokens/useSettingsOrgs.ts';
 import { AreaGrid } from '../tokens/AreaGrid.tsx';
-import { allowedAreas, sameAreas, type Area } from '../tokens/areas.ts';
+import { AREA_EXTRAS, allowedAreas, sameAreas, type Area } from '../tokens/areas.ts';
 import { endOfLocalDay, localDay } from '../tokens/expiry.ts';
 import { GrantsEditor } from './GrantsEditor.tsx';
 import {
   blockedSlugs,
+  grantExtras,
   grantRows,
   grantsBody,
   grantsChanged,
@@ -94,6 +95,14 @@ export function PersonalTokenDialog({
   const settingsOrgs = useSettingsOrgs(created?.slugs ?? []);
   const body = grantsBody(rows, draft);
   const highest = highestRole(body.map((g) => g.role));
+  // A member's extra permission lets the token hold the area it stands for
+  // below the role (backlog 2.152): read where the grant keeps their role.
+  // While an organization's answer is pending or failed, the save keeps
+  // such an area and the server decides; the grid shows what is known.
+  const extrasSlugs = body.filter((g) => memberships.some((m) => m.slug === g.org && m.role === g.role)).map((g) => g.org);
+  const orgExtras = useOrgExtras(extrasSlugs, { enabled: kind === 'assistant' });
+  const extras = grantExtras(body, memberships, orgExtras);
+  const saveExtras = extrasSlugs.some((slug) => orgExtras[slug] === undefined) ? AREA_EXTRAS : extras;
   const pending = create.isPending || update.isPending;
 
   function close() {
@@ -107,7 +116,7 @@ export function PersonalTokenDialog({
     const next: typeof errors = {};
     if (name.trim() === '') next.name = t.validation.required;
     if (body.length === 0 && (!token || grantsChanged(rows, body))) next.grants = p.grants.required;
-    if (kind === 'assistant' && allowedAreas(areas, highest).length === 0) next.areas = t.tokens.areas.required;
+    if (kind === 'assistant' && allowedAreas(areas, highest, saveExtras).length === 0) next.areas = t.tokens.areas.required;
     if (token && !never && expiry === '') next.expiry = d.expiryRequired;
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -121,7 +130,7 @@ export function PersonalTokenDialog({
 
   async function submitCreate() {
     const input: CreatePersonalTokenInput = { name, kind, grants: body };
-    if (kind === 'assistant') input.areas = allowedAreas(areas, highest);
+    if (kind === 'assistant') input.areas = allowedAreas(areas, highest, saveExtras);
     if (expiry !== '') input.expires_at = endOfLocalDay(expiry);
     try {
       const res = await create.mutateAsync(input);
@@ -141,7 +150,7 @@ export function PersonalTokenDialog({
       else patch.expires_at = endOfLocalDay(day);
     }
     if (grantsChanged(rows, body)) patch.grants = body;
-    const nextAreas = allowedAreas(areas, highest);
+    const nextAreas = allowedAreas(areas, highest, saveExtras);
     const areasChanged = tok.kind === 'assistant' && !sameAreas(nextAreas, (tok.areas ?? []) as Area[]);
     if (areasChanged) patch.areas = nextAreas;
     try {
@@ -221,7 +230,7 @@ export function PersonalTokenDialog({
           ) : (
             <GrantsEditor rows={rows} value={draft} onChange={setDraft} error={errors.grants} />
           )}
-          {kind === 'assistant' && <AreaGrid role={highest} value={areas} onChange={setAreas} error={errors.areas} />}
+          {kind === 'assistant' && <AreaGrid role={highest} extras={extras} personal value={areas} onChange={setAreas} error={errors.areas} />}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="personal_token_expiry">{d.expiresLabel}</Label>
             <Input

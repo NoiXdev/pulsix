@@ -137,6 +137,25 @@ export function highestRole(roles: readonly string[]): Role {
   return roles.reduce<Role>((top, r) => (roleRank(r) > roleRank(top) ? (r as Role) : top), 'viewer');
 }
 
+/** grantExtras is the member's extra permissions an assistant token's
+ * grants carry (backlog 2.152): an organization's extras count only while
+ * its grant keeps the member's own role, as the server decides. `extras`
+ * maps an organization to what GET /orgs/{org} reports (undefined while
+ * unknown, which counts as none). */
+export function grantExtras(
+  body: readonly PersonalGrantInput[],
+  memberships: readonly Membership[],
+  extras: Readonly<Record<string, readonly string[] | undefined>>,
+): string[] {
+  const role = new Map(memberships.map((m) => [m.slug, m.role]));
+  const out = new Set<string>();
+  for (const g of body) {
+    if (role.get(g.org) !== g.role) continue;
+    for (const p of extras[g.org] ?? []) out.add(p);
+  }
+  return [...out].sort();
+}
+
 /** A refusal of a create or edit: the contract detail, and the organization
  * it names (`errors[0].message` on a refusal about one grant). */
 export interface Refusal {

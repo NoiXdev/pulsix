@@ -8640,7 +8640,7 @@ export interface components {
              * @example https://example.com/schemas/OrgTokenCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request) */
+            /** @description Assistant tokens only: the areas the token may use (inventory.read, inventory.write, repos.read, repos.write, templates.read, templates.write, credentials.names, jobs.read, jobs.request, monitoring.read, alerts.handle, activity.read, automation.request, monitoring.write; devices.approve on a personal token only) */
             areas?: string[] | null;
             /** Format: date-time */
             expires_at?: string;
@@ -8931,7 +8931,7 @@ export interface components {
              * @example https://example.com/schemas/PersonalTokenCreateInputBody.json
              */
             readonly $schema?: string;
-            /** @description Assistant tokens only: the areas the token may use, within its highest role */
+            /** @description Assistant tokens only: the areas the token may use, within its highest role; devices.approve also within an organization where the member holds it as an extra permission and the grant keeps the member's role */
             areas?: string[] | null;
             /** Format: date-time */
             expires_at?: string;

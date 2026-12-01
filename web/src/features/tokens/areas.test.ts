@@ -20,8 +20,28 @@ describe('assistant token areas', () => {
     ['viewer', 'automation.request', false],
     ['operator', 'automation.request', true],
     ['nobody', 'inventory.read', false],
+    ['viewer', 'monitoring.write', false],
+    ['operator', 'monitoring.write', true],
+    ['viewer', 'devices.approve', false],
+    ['operator', 'devices.approve', true],
   ] as const)('%s may hold %s: %s', (role, area, want) => {
     expect(areaAllowed(role, area)).toBe(want);
+  });
+
+  it('lets a member’s extra permission open the area it stands for, and no other', () => {
+    expect(areaAllowed('viewer', 'devices.approve', ['devices.approve'])).toBe(true);
+    expect(areaAllowed('viewer', 'monitoring.write', ['devices.approve'])).toBe(false);
+    expect(allowedAreas(['devices.approve', 'inventory.write'], 'viewer', ['devices.approve'])).toEqual(['devices.approve']);
+  });
+
+  it('ticks monitoring with changing monitoring groups and unticks both writes with monitoring', () => {
+    expect(toggleArea([], 'monitoring.write', true)).toEqual(['monitoring.read', 'monitoring.write']);
+    expect(toggleArea(['monitoring.read', 'alerts.handle', 'monitoring.write'], 'monitoring.read', false)).toEqual([]);
+    expect(displayedAreas(['monitoring.read', 'monitoring.write'])).toEqual(['monitoring.write']);
+  });
+
+  it('keeps the devices area last', () => {
+    expect(toggleArea(['devices.approve'], 'automation.request', true)).toEqual(['automation.request', 'devices.approve']);
   });
 
   it('ticks the read area with its write area', () => {
