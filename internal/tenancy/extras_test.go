@@ -33,12 +33,16 @@ func TestGrantableExtrasAreInTheMatrix(t *testing.T) {
 	}
 }
 
-// TestNoAreaGrantsAGrantableExtra pins owner decision 5 of the rollout
-// spec: an assistant token never reaches an extra, not even through an area.
-func TestNoAreaGrantsAGrantableExtra(t *testing.T) {
+// TestOnlyAPersonalOnlyAreaGrantsAnExtra: owner decision 5 of the rollout
+// spec as widened by backlog 2.152: only an area an organization token can
+// never hold grants a grantable permission, so an assistant reaches an
+// extra only as a personal token acting for its member.
+func TestOnlyAPersonalOnlyAreaGrantsAnExtra(t *testing.T) {
 	for _, p := range tenancy.GrantableExtras() {
-		if tenancy.AreasAllow(tenancy.Areas(), p) {
-			t.Errorf("an area grants %s", p)
+		for _, a := range tenancy.Areas() {
+			if tenancy.AreasAllow([]tenancy.Area{a}, p) && !tenancy.PersonalOnlyArea(a) {
+				t.Errorf("area %s grants %s and an organization token may hold it", a, p)
+			}
 		}
 	}
 }
