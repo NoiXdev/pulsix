@@ -102,6 +102,9 @@ type Service struct {
 	announce Announcements
 	// incidents is optional: without it a public page shows none.
 	incidents Incidents
+	// canMail says whether the installation can send mail; nil offers no
+	// subscription form (plan 5C-3 R8).
+	canMail func(ctx context.Context) bool
 	// domainsChanged runs after a page and with it its custom domain is
 	// deleted (plan 5C-2 fix round 1, M3).
 	domainsChanged []func()
@@ -121,6 +124,13 @@ func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = 
 // WithAnnouncements wires the announced maintenance of the public pages
 // (plan 5A-3).
 func WithAnnouncements(a Announcements) Option { return func(s *Service) { s.announce = a } }
+
+// WithSubscriptions lets public pages offer the subscription form while
+// canMail says the installation can send mail (plan 5C-3 R8); it is asked
+// once per page read.
+func WithSubscriptions(canMail func(ctx context.Context) bool) Option {
+	return func(s *Service) { s.canMail = canMail }
+}
 
 // WithRand injects the entropy ids are drawn from.
 func WithRand(r io.Reader) Option { return func(s *Service) { s.rand = r } }

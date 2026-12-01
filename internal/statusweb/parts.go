@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,10 @@ const (
 	partPage part = iota
 	partLogo
 	partSummary
+	// partConfirm and partUnsubscribe are a subscription mail's links
+	// (plan 5C-3 R5).
+	partConfirm
+	partUnsubscribe
 )
 
 // partOf reads the path below a page's address: "" is the page, "/logo"
@@ -36,6 +41,10 @@ func partOf(rest string) (part, bool) {
 		return partLogo, true
 	case "/summary.json":
 		return partSummary, true
+	case "/confirm":
+		return partConfirm, true
+	case "/unsubscribe":
+		return partUnsubscribe, true
 	}
 	return 0, false
 }
@@ -76,6 +85,16 @@ func (h *Handler) readLogo(ctx context.Context, ref pageRef) ([]byte, error) {
 // path ("/" on its host, "/status/<slug>/" otherwise), from which the
 // logo's address is made.
 func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ref pageRef, p part, base string) {
+	switch {
+	case p == partConfirm || p == partUnsubscribe:
+		// Before the lookup: a link's answer never says whether the page
+		// exists (plan 5C-3 R5).
+		h.serveLink(w, r, p)
+		return
+	case r.Method == http.MethodPost && p != partPage:
+		h.notFound(w, r)
+		return
+	}
 	if p == partSummary {
 		// Before the lookup, so the headers never say whether a page
 		// exists (plan 5C-1 R10).
@@ -115,8 +134,21 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request, ref pageRef, p p
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, body)
 	default:
+		if r.Method == http.MethodPost {
+			h.subscribe(w, r, ref, entry, formAction(base))
+			return
+		}
 		h.servePage(w, r, entry, base, maxAge)
 	}
+}
+
+// formAction is the page's own path, where its form posts: base without
+// its trailing slash, "/" on a page host (plan 5C-3 R8).
+func formAction(base string) string {
+	if a := strings.TrimSuffix(base, "/"); a != "" {
+		return a
+	}
+	return "/"
 }
 
 // serveLogo answers the page's logo, read once per cache fill (plan 5C-1
@@ -163,7 +195,7 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, entry *cache
 	}
 	body, err := h.cache.rendered(entry, "html|"+t.Lang+"|"+base, func() (string, error) {
 		h.renders.Add(1)
-		return execute(statusPage, pageView(t, entry.page, logo))
+		return execute(statusPage, pageView(t, entry.page, logo, formAction(base)))
 	})
 	if err != nil {
 		h.failed(w, r, err)

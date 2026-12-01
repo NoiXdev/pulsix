@@ -1,0 +1,5 @@
+{{define "body"}}<h1>{{.Heading}}</h1>
+<p class="muted">{{.Body}}</p>
+{{with .Button}}<form method="post"><button type="submit">{{.}}</button></form>
+{{end}}{{with .Back}}<p><a href="{{.}}">{{$.T.BackToPage}}</a></p>
+{{end}}{{end}}

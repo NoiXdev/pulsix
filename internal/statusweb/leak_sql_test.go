@@ -3,6 +3,7 @@ package statusweb_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -20,6 +21,7 @@ import (
 	"github.com/noixdev/pulsix/internal/incidents"
 	"github.com/noixdev/pulsix/internal/maintenance"
 	"github.com/noixdev/pulsix/internal/statuspages"
+	"github.com/noixdev/pulsix/internal/statussubs"
 	"github.com/noixdev/pulsix/internal/statusweb"
 )
 
@@ -83,7 +85,8 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 	windows := maintenance.NewService(maintenance.NewSQLStore(d), nil, nil, nil, nil)
 	incs := incidents.NewService(incidents.NewSQLStore(d), leakMembership{host: host, group: group})
 	svc := statuspages.NewService(store, statuspages.NewEvaluator(store, groupMembers{group: {host}}, noMaintenance{}), statuspages.Addresses{},
-		statuspages.WithAnnouncements(app.NewStatusAnnouncements(windows)), statuspages.WithIncidents(app.NewStatusIncidents(incs)))
+		statuspages.WithAnnouncements(app.NewStatusAnnouncements(windows)), statuspages.WithIncidents(app.NewStatusIncidents(incs)),
+		statuspages.WithSubscriptions(func(context.Context) bool { return true }))
 	scoped := db.WithOrgScope(ctx, org)
 	page, err := svc.CreatePage(scoped, org, statuspages.PageInput{Name: "Public Name", Slug: "leakcheck"})
 	if err != nil {
@@ -169,7 +172,19 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 		t.Fatalf("verify = %+v %v", got, err)
 	}
 
-	h := statusweb.New(statusweb.Deps{Pages: svc, Domains: svc, Domain: "status.example.com"})
+	// A confirmed and a pending subscriber (plan 5C-3): their addresses
+	// are personal data and never reach an answer.
+	exec(`UPDATE status_pages SET subscriptions_enabled = true WHERE id = $1`, page.ID)
+	subs := statussubs.NewService(statussubs.Deps{Store: statussubs.NewSQLStore(d), Keys: statussubs.DeriveKeys([32]byte{7}),
+		Mail: canMail{}, Addresses: statuspages.Addresses{BaseURL: "https://s.example"}})
+	for _, a := range []string{"confirmed-zq7leak@example.com", "pending-zq7leak@example.com"} {
+		if err := subs.Subscribe(ctx, statussubs.Target{Slug: "leakcheck"}, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE status_page_subscribers SET confirmed_at = now(), confirm_hash = NULL, expires_at = NULL WHERE email LIKE 'confirmed-%'`)
+
+	h := statusweb.New(statusweb.Deps{Pages: svc, Domains: svc, Domain: "status.example.com", Subscriptions: subs})
 	secrets := []string{
 		claim.Token,
 		"zq7leak", "10.66.77.88", "42.4242", "chk-", "/zq7leak", "metric-", "label-", "tagkey", "tagval", "grp-", "srv-",
@@ -229,6 +244,7 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 			noLeak(base+"logo", lang, rec)
 		}
 	}
+	posts := 0
 	for _, target := range []string{"http://x.example/status/leakcheck", "http://leakcheck.status.example.com/", "http://status.leak.example/"} {
 		for _, lang := range []string{"en", "de"} {
 			req := httptest.NewRequest("GET", target, nil)
@@ -243,15 +259,34 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 				t.Fatalf("%s lacks the label override", target)
 			}
 			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public maintenance text",
-				"Public Incident Title", "Public incident <strong>text</strong>", "Public Past Title", "Public past fix"} {
+				"Public Incident Title", "Public incident <strong>text</strong>", "Public Past Title", "Public past fix", `name="email"`} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s lacks %q", target, want)
 				}
 			}
 			noLeak(target, lang, rec)
+
+			// Subscribing a known address answers like any other (one
+			// address per language: each may try three times an hour).
+			req = httptest.NewRequest("POST", target, strings.NewReader("email="+map[string]string{"en": "confirmed", "de": "pending"}[lang]+"-zq7leak%40example.com"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Accept-Language", lang)
+			posts++
+			req.RemoteAddr = fmt.Sprintf("198.51.100.%d:1", posts)
+			rec = httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("POST %s = %d", target, rec.Code)
+			}
+			noLeak("POST "+target, lang, rec)
 		}
 	}
 }
+
+// canMail says mail can be sent.
+type canMail struct{}
+
+func (canMail) Configured(context.Context) (bool, error) { return true, nil }
 
 // leakResolver holds token at every TXT name.
 type leakResolver struct{ token string }

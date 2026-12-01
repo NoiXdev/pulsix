@@ -43,8 +43,31 @@ type texts struct {
 	EarlierOne       string // "1 earlier update"
 	EarlierMany      string // "%d earlier updates"
 	IncidentStatus   map[string]string
-	months           [12]string
-	decimal          string
+	// Subscriptions (plan 5C-3).
+	SubscribeHeading  string
+	SubscribeText     string
+	EmailPlaceholder  string
+	SubscribeButton   string
+	Privacy           string
+	BackToPage        string
+	CheckInboxTitle   string
+	CheckInboxBody    string
+	BadAddressTitle   string
+	BadAddressBody    string
+	ConfirmTitle      string
+	ConfirmBody       string
+	ConfirmButton     string
+	ConfirmedTitle    string
+	ConfirmedBody     string // page name
+	StaleTitle        string
+	StaleBody         string
+	UnsubscribeTitle  string
+	UnsubscribeBody   string
+	UnsubscribeButton string
+	UnsubscribedTitle string
+	UnsubscribedBody  string
+	months            [12]string
+	decimal           string
 }
 
 var catalogue = map[string]texts{
@@ -81,8 +104,30 @@ var catalogue = map[string]texts{
 		IncidentStatus: map[string]string{
 			"investigating": "Investigating", "identified": "Identified", "monitoring": "Monitoring", "resolved": "Resolved",
 		},
-		months:  [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
-		decimal: ".",
+		SubscribeHeading:  "Get updates by e-mail",
+		SubscribeText:     "We e-mail you when an incident is opened, updated or resolved and when maintenance is announced or starts.",
+		EmailPlaceholder:  "you@example.com",
+		SubscribeButton:   "Subscribe",
+		Privacy:           "Privacy",
+		BackToPage:        "Back to the status page",
+		CheckInboxTitle:   "Check your inbox",
+		CheckInboxBody:    "If the address can receive e-mail from this page, a message with a confirmation link is on its way. The link works for 48 hours.",
+		BadAddressTitle:   "Please check the address",
+		BadAddressBody:    "That is not an e-mail address we can send to. Go back and enter it again.",
+		ConfirmTitle:      "Confirm your subscription",
+		ConfirmBody:       "Press the button to receive e-mail updates from this status page.",
+		ConfirmButton:     "Confirm subscription",
+		ConfirmedTitle:    "Subscription confirmed",
+		ConfirmedBody:     "You will receive e-mail updates from %s. Every e-mail has a link to unsubscribe.",
+		StaleTitle:        "This link is no longer valid",
+		StaleBody:         "It was used already or is older than 48 hours. Subscribe again on the status page.",
+		UnsubscribeTitle:  "Unsubscribe",
+		UnsubscribeBody:   "Press the button to stop receiving e-mail from this status page.",
+		UnsubscribeButton: "Unsubscribe",
+		UnsubscribedTitle: "You are unsubscribed",
+		UnsubscribedBody:  "You will receive no more e-mail from this status page.",
+		months:            [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"},
+		decimal:           ".",
 	},
 	"de": {
 		Lang:               "de",
@@ -117,8 +162,30 @@ var catalogue = map[string]texts{
 		IncidentStatus: map[string]string{
 			"investigating": "Wird untersucht", "identified": "Ursache gefunden", "monitoring": "Wird beobachtet", "resolved": "Behoben",
 		},
-		months:  [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."},
-		decimal: ",",
+		SubscribeHeading:  "Benachrichtigungen per E-Mail",
+		SubscribeText:     "Wir schreiben dir, wenn ein Vorfall eröffnet, aktualisiert oder behoben wird und wenn eine Wartung angekündigt wird oder beginnt.",
+		EmailPlaceholder:  "du@example.com",
+		SubscribeButton:   "Abonnieren",
+		Privacy:           "Datenschutz",
+		BackToPage:        "Zurück zur Statusseite",
+		CheckInboxTitle:   "Schau in dein Postfach",
+		CheckInboxBody:    "Wenn die Adresse E-Mails dieser Seite empfangen kann, ist eine Nachricht mit einem Bestätigungslink unterwegs. Der Link gilt 48 Stunden.",
+		BadAddressTitle:   "Bitte prüfe die Adresse",
+		BadAddressBody:    "An diese E-Mail-Adresse können wir nicht schreiben. Geh zurück und gib sie noch einmal ein.",
+		ConfirmTitle:      "Abonnement bestätigen",
+		ConfirmBody:       "Drücke die Schaltfläche, um E-Mail-Benachrichtigungen dieser Statusseite zu erhalten.",
+		ConfirmButton:     "Abonnement bestätigen",
+		ConfirmedTitle:    "Abonnement bestätigt",
+		ConfirmedBody:     "Du erhältst E-Mail-Benachrichtigungen von %s. Jede E-Mail enthält einen Link zum Abbestellen.",
+		StaleTitle:        "Dieser Link gilt nicht mehr",
+		StaleBody:         "Er wurde schon benutzt oder ist älter als 48 Stunden. Abonniere auf der Statusseite neu.",
+		UnsubscribeTitle:  "Abbestellen",
+		UnsubscribeBody:   "Drücke die Schaltfläche, um keine E-Mails dieser Statusseite mehr zu erhalten.",
+		UnsubscribeButton: "Abbestellen",
+		UnsubscribedTitle: "Du hast abbestellt",
+		UnsubscribedBody:  "Du erhältst keine E-Mails dieser Statusseite mehr.",
+		months:            [12]string{"Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez."},
+		decimal:           ",",
 	},
 }
 

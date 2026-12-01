@@ -263,3 +263,35 @@ func TestPublicPageMaintenance(t *testing.T) {
 		t.Fatalf("without a port = %+v, %v", pp.Maintenance, err)
 	}
 }
+
+// TestPublicPageOffersSubscriptions (plan 5C-3 R8): the public page offers
+// the form, with its privacy link, only while the page's switch is on and
+// the installation can send mail.
+func TestPublicPageOffersSubscriptions(t *testing.T) {
+	w := newWorld(t, testdb.Open(t), "public-subs")
+	p := w.page(t, "public-subs")
+	w.publish(t, p, true)
+	canMail := true
+	svc := statuspages.NewService(w.store, statuspages.NewEvaluator(w.store, w.groups, noMaintenance{}),
+		statuspages.Addresses{BaseURL: "https://pulsix.example"}, statuspages.WithSubscriptions(func(context.Context) bool { return canMail }))
+	got, err := svc.PublicPage(bg, "public-subs")
+	if err != nil || got.Subscribe || got.PrivacyURL != "" {
+		t.Fatalf("switched off: %+v %v", got, err)
+	}
+	if _, err := w.d.Pool().Exec(bg, `UPDATE status_pages SET subscriptions_enabled = true, privacy_url = 'https://example.com/privacy' WHERE id = $1`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = svc.PublicPage(bg, "public-subs"); err != nil || !got.Subscribe || got.PrivacyURL != "https://example.com/privacy" {
+		t.Fatalf("switched on: %+v %v", got, err)
+	}
+	canMail = false
+	if got, err = svc.PublicPage(bg, "public-subs"); err != nil || got.Subscribe || got.PrivacyURL != "" {
+		t.Fatalf("without mail: %+v %v", got, err)
+	}
+	if got, err = w.svc.PublicPage(bg, "public-subs"); err != nil || got.Subscribe {
+		t.Fatalf("without the option: %+v %v", got, err)
+	}
+	if page, err := w.svc.GetPage(w.ctx, w.org, p.ID); err != nil || !page.SubscriptionsEnabled || page.PrivacyURL != "https://example.com/privacy" {
+		t.Fatalf("GetPage = %+v %v", page, err)
+	}
+}

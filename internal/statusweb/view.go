@@ -28,6 +28,10 @@ type view struct {
 	Maintenance []maintenanceView
 	// Incidents and PastIncidents (plan 5B R12).
 	Incidents, PastIncidents []incidentView
+	// FormAction is where the subscription form posts; Button and Back
+	// are a notice's button label and link back to the page (plan 5C-3).
+	FormAction   string
+	Button, Back string
 }
 
 // incidentView is one incident (plan 5B R12).
@@ -82,11 +86,12 @@ type barView struct {
 }
 
 // pageView lays the page out for the template in language t, with the
-// logo at logoURL ("" without one).
-func pageView(t texts, p statuspages.PublicPage, logoURL string) view {
+// logo at logoURL ("" without one) and the subscription form posting to
+// formAction.
+func pageView(t texts, p statuspages.PublicPage, logoURL, formAction string) view {
 	v := view{
 		T: t, Title: p.Name, Page: p, Banner: p.Labels.BannerLabel(t.Lang, p.Overall),
-		LogoURL: logoURL, Indexable: p.Indexable,
+		LogoURL: logoURL, Indexable: p.Indexable, FormAction: formAction,
 	}
 	v.Theme, v.Band = themeCSS(p.AccentColor)
 	for _, s := range p.Sections {

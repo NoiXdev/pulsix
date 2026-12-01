@@ -1,0 +1,7 @@
+{{define "subscribe"}}{{if .Page.Subscribe}}<h2>{{.T.SubscribeHeading}}</h2>
+<div class="card subscribe">
+<form method="post" action="{{.FormAction}}"><label for="email">{{.T.SubscribeText}}</label>
+<div class="row"><input id="email" name="email" type="email" required maxlength="254" autocomplete="email" placeholder="{{.T.EmailPlaceholder}}"><button type="submit">{{.T.SubscribeButton}}</button></div></form>
+{{with .Page.PrivacyURL}}<p class="privacy"><a href="{{.}}" rel="nofollow noopener noreferrer">{{$.T.Privacy}}</a></p>{{end}}
+</div>
+{{end}}{{end}}

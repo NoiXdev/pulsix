@@ -19,11 +19,9 @@ import (
 	"html/template"
 	"io"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -60,6 +58,9 @@ type Deps struct {
 	// Domains serves the verified custom domains (plan 5C-2); nil serves
 	// none.
 	Domains DomainPages
+	// Subscriptions takes the visitors' subscriptions (plan 5C-3); nil
+	// answers the one 404 to every POST and subscription link.
+	Subscriptions Subscriptions
 	// ClientIP resolves the client address through the trusted proxies.
 	ClientIP *clientip.Resolver
 	// Clock drives the rate limit and the cache; nil is time.Now.
@@ -70,7 +71,7 @@ type Deps struct {
 //go:embed assets
 var assets embed.FS
 
-var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html", "assets/incidents.html"))
+var layout = template.Must(template.New("").ParseFS(assets, "assets/layout.html", "assets/maintenance.html", "assets/incidents.html", "assets/subscribe.html"))
 
 func pageSet(body string) *template.Template {
 	return template.Must(template.Must(layout.Clone()).ParseFS(assets, "assets/"+body))
@@ -79,12 +80,16 @@ func pageSet(body string) *template.Template {
 var (
 	messagePage = pageSet("message.html")
 	statusPage  = pageSet("page.html")
+	// noticePage answers the subscription form and the mails' links
+	// (plan 5C-3).
+	noticePage = pageSet("notice.html")
 )
 
 // csp allows no script at all, inline styles for the page's own
 // stylesheet, images from the page's own origin (its logo, plan 5C-1 R4),
-// nothing framed and no form (plan R7).
-const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+// nothing framed, and forms posting only to the page's own origin (the
+// subscription form and the links' buttons, plan 5C-3 R8; plan R7).
+const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // cacheable is the Cache-Control of a page and of the 404.
 const cacheable = "public, max-age=30"
@@ -99,6 +104,8 @@ type Handler struct {
 	exclude map[string]bool
 	// domains is the custom domain index; nil without Deps.Domains.
 	domains *domainIndex
+	// subs are the subscription limits (plan 5C-3 R7).
+	subs subscriptionLimits
 	// renders counts pages rendered into the cache (a test observes it).
 	renders atomic.Int64
 }
@@ -116,6 +123,7 @@ func New(deps Deps) *Handler {
 		limit:   clientip.NewLimiter(RateLimit, LimitWindow, deps.Clock),
 		cache:   newPageCache(deps.Clock),
 		exclude: map[string]bool{},
+		subs:    newSubscriptionLimits(deps.Clock),
 	}
 	if h.log == nil {
 		h.log = slog.Default()
@@ -204,7 +212,7 @@ func normalHost(host string) string {
 // verified custom domain at "/", or /status/<slug> on any host that is
 // not a page's own, each with the logo and the summary below it.
 func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 		h.notFound(w, r)
 		return
 	}
@@ -258,10 +266,7 @@ func (h *Handler) limited(next http.Handler) http.Handler {
 			return
 		}
 		remaining, _ := h.limit.Refused(ip)
-		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(remaining.Seconds())))))
-		w.Header().Set("Cache-Control", "no-store")
-		t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), "en", "en", "de")]
-		h.render(w, r, http.StatusTooManyRequests, messagePage, view{T: t, Title: t.TooManyTitle, Heading: t.TooManyTitle, Body: t.TooManyBody})
+		h.tooMany(w, r, remaining)
 	})
 }
 

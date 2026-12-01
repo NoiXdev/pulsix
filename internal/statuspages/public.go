@@ -38,6 +38,11 @@ type PublicPage struct {
 	LogoHash    string
 	Labels      Labels
 	Indexable   bool
+	// Subscribe offers the subscription form, with PrivacyURL beneath it
+	// when set (plan 5C-3 R8): the page's switch is on and the
+	// installation can send mail.
+	Subscribe  bool
+	PrivacyURL string
 }
 
 // PublicMaintenance is one announced stretch of public maintenance: the
@@ -151,6 +156,9 @@ func (s *Service) publicFrom(ctx context.Context, p Page) (PublicPage, error) {
 	out := PublicPage{
 		Name: p.Name, Description: p.Description, Language: p.Language,
 		AccentColor: p.AccentColor, LogoHash: p.LogoHash, Labels: p.Labels, Indexable: p.Indexable,
+	}
+	if p.SubscriptionsEnabled && s.canMail != nil && s.canMail(ctx) {
+		out.Subscribe, out.PrivacyURL = true, p.PrivacyURL
 	}
 	rows := make([]PublicComponent, len(cs))
 	byID := make(map[uuid.UUID]*PublicComponent, len(cs))

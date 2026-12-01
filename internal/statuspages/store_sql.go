@@ -406,6 +406,7 @@ func pageFrom(r gen.StatusPage, components int32, logoHash string) Page {
 		ID: r.ID, OrgID: r.OrgID, Slug: r.Slug, Name: r.Name, Description: r.Description, Published: r.Published,
 		Language: r.Language, Timezone: r.Timezone, ComponentCount: int(components),
 		AccentColor: r.AccentColor, Labels: labels, Indexable: r.Indexable, LogoHash: logoHash,
+		SubscriptionsEnabled: r.SubscriptionsEnabled, PrivacyURL: r.PrivacyUrl,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }

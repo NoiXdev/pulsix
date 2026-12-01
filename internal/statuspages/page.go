@@ -54,8 +54,13 @@ type Page struct {
 	Labels      Labels
 	Indexable   bool
 	LogoHash    string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	// SubscriptionsEnabled and PrivacyURL are the visitor e-mail
+	// subscriptions' switch and privacy link (plan 5C-3 R9), written by
+	// internal/statussubs.
+	SubscriptionsEnabled bool
+	PrivacyURL           string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 // Appearance is what a person sets on a page's look (plan 5C-1 R11).
