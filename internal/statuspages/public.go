@@ -88,7 +88,7 @@ func (s *Service) PublicPage(ctx context.Context, slug string) (PublicPage, erro
 		pct, known := uptime(days[c.ID])
 		pc := PublicComponent{
 			Name: c.DisplayName, Description: c.Description, State: st,
-			Days: buildDays(days[c.ID], now, loc), Uptime: pct, UptimeKnown: known,
+			Days: buildDays(days[c.ID], now, loc, c.CreatedAt), Uptime: pct, UptimeKnown: known,
 		}
 		if c.SectionID == nil {
 			unsectioned = append(unsectioned, pc)

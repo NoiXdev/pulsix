@@ -76,16 +76,23 @@ func historyStart(now time.Time, loc *time.Location) time.Time {
 }
 
 // buildDays lays out the HistoryDays bars ending today in loc, oldest
-// first, from the rows by day key. A day without a row has no data.
-func buildDays(rows map[string]DaySeconds, now time.Time, loc *time.Location) []Day {
+// first, from the rows by day key. A day without a row has no data. A
+// day is judged by the part of it the component could be observed: today
+// up to now, and the day it was created (created) from its creation on
+// (fix round 1, finding 3).
+func buildDays(rows map[string]DaySeconds, now time.Time, loc *time.Location, created time.Time) []Day {
 	out := make([]Day, HistoryDays)
 	start := historyStart(now, loc)
 	for i := range out {
 		day := start.AddDate(0, 0, i)
-		length := day.AddDate(0, 0, 1).Sub(day)
-		if i == HistoryDays-1 {
-			length = now.Sub(day)
+		from, end := day, day.AddDate(0, 0, 1)
+		if end.After(now) {
+			end = now
 		}
+		if created.After(from) && created.Before(end) {
+			from = created
+		}
+		length := end.Sub(from)
 		d := rows[dayKey(day)]
 		out[i] = Day{Date: day, Colour: dayColour(d, length), OutageMinutes: (d.Crit + 30) / 60, DegradedMinutes: (d.Warn + 30) / 60}
 	}

@@ -66,7 +66,7 @@ func TestBuildDays(t *testing.T) {
 		"2026-09-03": {OK: 86400}, // the first day shown
 		"2026-09-02": {Crit: 86400},
 	}
-	days := buildDays(rows, now, loc)
+	days := buildDays(rows, now, loc, time.Time{})
 	if len(days) != HistoryDays {
 		t.Fatalf("%d days", len(days))
 	}
@@ -98,7 +98,7 @@ func TestDaysAcrossDST(t *testing.T) {
 		"2026-10-25": {OK: 44000}, // a 25 h day: half is 45000 s, so not enough
 		"2026-10-24": {OK: 45000},
 	}
-	days := buildDays(rows, now, berlin)
+	days := buildDays(rows, now, berlin, time.Time{})
 	for _, d := range days {
 		if h, m, _ := d.Date.Clock(); h != 0 || m != 0 {
 			t.Fatalf("day %s starts at %02d:%02d", d.Date, h, m)
@@ -113,5 +113,29 @@ func TestDaysAcrossDST(t *testing.T) {
 	}
 	if got := byKey["2026-10-24"].Colour; got != DayOperational {
 		t.Fatalf("45000 s of a 24 h day = %q", got)
+	}
+}
+
+// TestBuildDaysCreationDay (fix round 1, finding 3): the day a component
+// was added is judged by the part after its creation, so a component
+// added in the afternoon and healthy since gets a green first bar.
+func TestBuildDaysCreationDay(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	created := time.Date(2026, 11, 29, 14, 0, 0, 0, time.UTC) // 10 h left that day
+	rows := map[string]DaySeconds{
+		"2026-11-29": {OK: 18001}, // just over half of the 10 h
+		"2026-11-30": {OK: 18001}, // a whole day: far under half
+	}
+	days := buildDays(rows, now, time.UTC, created)
+	if got := days[HistoryDays-3]; dayKey(got.Date) != "2026-11-29" || got.Colour != DayOperational {
+		t.Fatalf("creation day = %+v", got)
+	}
+	if got := days[HistoryDays-2].Colour; got != DayNoData {
+		t.Fatalf("the next whole day = %q", got)
+	}
+	// Created today: the part between creation and now.
+	days = buildDays(map[string]DaySeconds{"2026-12-01": {OK: 1801}}, now, time.UTC, now.Add(-time.Hour))
+	if got := days[HistoryDays-1].Colour; got != DayOperational {
+		t.Fatalf("created an hour ago, half an hour observed = %q", got)
 	}
 }
