@@ -19,6 +19,19 @@ type fakePages struct {
 	reads int
 	page  statuspages.PublicPage
 	fail  error
+	// logo is acme's logo; logoReads counts its reads.
+	logo      []byte
+	logoReads int
+}
+
+func (f *fakePages) PublicLogo(_ context.Context, slug string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logoReads++
+	if slug != "acme" || f.logo == nil {
+		return nil, statuspages.ErrNotFound
+	}
+	return f.logo, nil
 }
 
 func (f *fakePages) PublicPage(_ context.Context, slug string) (statuspages.PublicPage, error) {

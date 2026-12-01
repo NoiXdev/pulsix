@@ -45,7 +45,9 @@ type cachedPage struct {
 	// cache's mutex).
 	size int
 	mu   sync.Mutex
-	html map[string]string // by language
+	// out holds what was made from the model, by key: a page's HTML per
+	// language and form, the summary feed, the logo (plan 5C-1 R5, R10).
+	out map[string]string
 }
 
 func newPageCache(now func() time.Time) *pageCache {
@@ -79,21 +81,22 @@ func (c *pageCache) put(slug string, p statuspages.PublicPage) *cachedPage {
 		clear(c.pages)
 		c.bytes = 0
 	}
-	e := &cachedPage{slug: slug, page: p, at: c.now(), size: modelBytes(p), html: map[string]string{}}
+	e := &cachedPage{slug: slug, page: p, at: c.now(), size: modelBytes(p), out: map[string]string{}}
 	c.pages[slug] = e
 	c.bytes += e.size
 	c.trim()
 	return e
 }
 
-// rendered answers e's HTML in lang, rendering it with render the first
-// time; visitors asking at once wait for that one render. A render over
-// renderMax, or one for an entry no longer kept, is answered but not
+// rendered answers what e holds under key (a page's HTML in one
+// language and form, the summary, the logo), making it with render the
+// first time; visitors asking at once wait for that one render. A render
+// over renderMax, or one for an entry no longer kept, is answered but not
 // kept.
-func (c *pageCache) rendered(e *cachedPage, lang string, render func() (string, error)) (string, error) {
+func (c *pageCache) rendered(e *cachedPage, key string, render func() (string, error)) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if out, ok := e.html[lang]; ok {
+	if out, ok := e.out[key]; ok {
 		return out, nil
 	}
 	out, err := render()
@@ -105,7 +108,7 @@ func (c *pageCache) rendered(e *cachedPage, lang string, render func() (string, 
 	if c.pages[e.slug] != e {
 		return out, nil
 	}
-	e.html[lang] = out
+	e.out[key] = out
 	e.size += len(out)
 	c.bytes += len(out)
 	c.trim()

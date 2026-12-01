@@ -16,8 +16,6 @@ type texts struct {
 	NotFoundBody   string
 	TooManyTitle   string
 	TooManyBody    string
-	Banner         map[statuspages.State]string
-	State          map[statuspages.State]string
 	DaysAgo        string
 	Today          string
 	Uptime         string // "%s uptime"
@@ -52,19 +50,11 @@ type texts struct {
 
 var catalogue = map[string]texts{
 	"en": {
-		Lang:          "en",
-		NotFoundTitle: "Page not found",
-		NotFoundBody:  "There is no status page at this address.",
-		TooManyTitle:  "Too many requests",
-		TooManyBody:   "Please wait a minute and try again.",
-		Banner: map[statuspages.State]string{
-			statuspages.StateOperational: "All systems operational", statuspages.StateDegraded: "Degraded performance",
-			statuspages.StateOutage: "Outage", statuspages.StateMaintenance: "Under maintenance", statuspages.StateNoData: "No data",
-		},
-		State: map[statuspages.State]string{
-			statuspages.StateOperational: "Operational", statuspages.StateDegraded: "Degraded performance",
-			statuspages.StateOutage: "Outage", statuspages.StateMaintenance: "Under maintenance", statuspages.StateNoData: "No data",
-		},
+		Lang:               "en",
+		NotFoundTitle:      "Page not found",
+		NotFoundBody:       "There is no status page at this address.",
+		TooManyTitle:       "Too many requests",
+		TooManyBody:        "Please wait a minute and try again.",
 		DaysAgo:            "90 days ago",
 		Today:              "Today",
 		Uptime:             "%s uptime",
@@ -97,19 +87,11 @@ var catalogue = map[string]texts{
 		decimal: ".",
 	},
 	"de": {
-		Lang:          "de",
-		NotFoundTitle: "Seite nicht gefunden",
-		NotFoundBody:  "Unter dieser Adresse gibt es keine Statusseite.",
-		TooManyTitle:  "Zu viele Anfragen",
-		TooManyBody:   "Bitte warte eine Minute und versuche es dann erneut.",
-		Banner: map[statuspages.State]string{
-			statuspages.StateOperational: "Alle Systeme in Betrieb", statuspages.StateDegraded: "Eingeschränkte Leistung",
-			statuspages.StateOutage: "Ausfall", statuspages.StateMaintenance: "In Wartung", statuspages.StateNoData: "Keine Daten",
-		},
-		State: map[statuspages.State]string{
-			statuspages.StateOperational: "In Betrieb", statuspages.StateDegraded: "Eingeschränkte Leistung",
-			statuspages.StateOutage: "Ausfall", statuspages.StateMaintenance: "In Wartung", statuspages.StateNoData: "Keine Daten",
-		},
+		Lang:               "de",
+		NotFoundTitle:      "Seite nicht gefunden",
+		NotFoundBody:       "Unter dieser Adresse gibt es keine Statusseite.",
+		TooManyTitle:       "Zu viele Anfragen",
+		TooManyBody:        "Bitte warte eine Minute und versuche es dann erneut.",
 		DaysAgo:            "vor 90 Tagen",
 		Today:              "Heute",
 		Uptime:             "%s Verfügbarkeit",

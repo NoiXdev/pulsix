@@ -1,4 +1,4 @@
-{{define "body"}}<h1>{{.Page.Name}}</h1>
+{{define "body"}}<header class="top{{if .Band}} band{{end}}">{{with .LogoURL}}<img class="logo" src="{{.}}" alt="{{$.Page.Name}}">{{end}}<h1>{{.Page.Name}}</h1></header>
 {{with .Page.Description}}<p class="muted">{{.}}</p>{{end}}
 <div class="banner s-{{.Page.Overall}}" role="status">{{.Banner}}</div>
 {{template "incidents" .}}{{range .Sections}}{{with .Title}}<h2>{{.}}</h2>{{end}}

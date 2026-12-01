@@ -39,6 +39,8 @@ import (
 // Pages is the slice of statuspages.Service the handler reads.
 type Pages interface {
 	PublicPage(ctx context.Context, slug string) (statuspages.PublicPage, error)
+	// PublicLogo reads a published page's logo (plan 5C-1 R5).
+	PublicLogo(ctx context.Context, slug string) ([]byte, error)
 }
 
 // Rate limit per client address (plan R8).
@@ -78,8 +80,9 @@ var (
 )
 
 // csp allows no script at all, inline styles for the page's own
-// stylesheet, nothing framed and no form (plan R7).
-const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+// stylesheet, images from the page's own origin (its logo, plan 5C-1 R4),
+// nothing framed and no form (plan R7).
+const csp = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 // cacheable is the Cache-Control of a page and of the 404.
 const cacheable = "public, max-age=30"
@@ -165,27 +168,65 @@ func normalHost(host string) string {
 	return strings.TrimSuffix(strings.ToLower(host), ".")
 }
 
+// part is what a request asks of a page.
+type part int
+
+const (
+	partPage part = iota
+	partLogo
+	partSummary
+)
+
+// partOf reads the path below a page's address: "" is the page, "/logo"
+// its logo, "/summary.json" its feed (plan 5C-1 R4, R10).
+func partOf(rest string) (part, bool) {
+	switch rest {
+	case "":
+		return partPage, true
+	case "/logo":
+		return partLogo, true
+	case "/summary.json":
+		return partSummary, true
+	}
+	return 0, false
+}
+
 // route finds the slug a request asks for: the host-name form at "/",
-// or /status/<slug> on any host that is not a page's own.
+// or /status/<slug> on any host that is not a page's own, each with the
+// logo and the summary below it.
 func (h *Handler) route(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		h.notFound(w, r)
 		return
 	}
 	if slug, ok := h.hostSlug(r.Host); ok {
-		if r.URL.Path != "/" {
+		rest := r.URL.Path
+		if rest == "/" {
+			rest = ""
+		}
+		p, ok := partOf(rest)
+		if !ok {
 			h.notFound(w, r)
 			return
 		}
-		h.servePage(w, r, slug)
+		h.serve(w, r, slug, p, "/")
 		return
 	}
-	slug, ok := strings.CutPrefix(r.URL.Path, "/status/")
-	if !ok || slug == "" || strings.Contains(slug, "/") {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/status/")
+	if !ok {
 		h.notFound(w, r)
 		return
 	}
-	h.servePage(w, r, slug)
+	slug, below := rest, ""
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		slug, below = rest[:i], rest[i:]
+	}
+	p, ok := partOf(below)
+	if !ok || slug == "" {
+		h.notFound(w, r)
+		return
+	}
+	h.serve(w, r, slug, p, "/status/"+slug+"/")
 }
 
 // limited spends one request of the address's budget, answering 429
@@ -212,16 +253,19 @@ func (h *Handler) notFound(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, http.StatusNotFound, messagePage, view{T: t, Title: t.NotFoundTitle, Heading: t.NotFoundTitle, Body: t.NotFoundBody})
 }
 
-func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string) {
+// serve answers one part of the page with slug from the cache, reading
+// the page at most once per CacheTTL (plan R9). base is the page's own
+// path ("/" on its host, "/status/<slug>/" otherwise), from which the
+// logo's address is made.
+func (h *Handler) serve(w http.ResponseWriter, r *http.Request, slug string, p part, base string) {
+	if p == partSummary {
+		// Before the lookup, so the headers never say whether a page
+		// exists (plan 5C-1 R10).
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
 	entry, age, ok := h.cache.get(slug)
-	if ok {
-		// Browsers and proxies keep it only for the rest of its time
-		// here, so nobody sees a page more than CacheTTL after it was
-		// read (fix round 1, finding 4).
-		left := int((CacheTTL - age) / time.Second)
-		w.Header().Set("Cache-Control", "public, max-age="+strconv.Itoa(left))
-	} else {
-		p, err := h.deps.Pages.PublicPage(r.Context(), slug)
+	if !ok {
+		pg, err := h.deps.Pages.PublicPage(r.Context(), slug)
 		if err != nil {
 			if !errors.Is(err, statuspages.ErrNotFound) {
 				// Logged without the slug's page or organization; the
@@ -232,19 +276,84 @@ func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, slug string)
 			h.notFound(w, r)
 			return
 		}
-		entry = h.cache.put(slug, p)
+		entry = h.cache.put(slug, pg)
 	}
+	// Browsers and proxies keep an answer only for the rest of its time
+	// here, so nobody sees a page more than CacheTTL after it was read
+	// (fix round 1, finding 4). Set only on a page's own answers: a 404
+	// keeps the one 404's headers.
+	maxAge := "public, max-age=" + strconv.Itoa(int((CacheTTL-age)/time.Second))
+	switch p {
+	case partLogo:
+		h.serveLogo(w, r, slug, entry, maxAge)
+	case partSummary:
+		body, err := h.cache.rendered(entry, "summary", func() (string, error) { return summaryJSON(entry.page) })
+		if err != nil {
+			h.failed(w, r, err)
+			return
+		}
+		w.Header().Set("Cache-Control", maxAge)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, body)
+	default:
+		h.servePage(w, r, entry, base, maxAge)
+	}
+}
+
+// errNoLogo is a logo removed after the page was read.
+var errNoLogo = errors.New("the page has no logo")
+
+// serveLogo answers the page's logo, read once per cache fill (plan 5C-1
+// R5); a page without one answers the one 404.
+func (h *Handler) serveLogo(w http.ResponseWriter, r *http.Request, slug string, entry *cachedPage, maxAge string) {
+	if entry.page.LogoHash == "" {
+		h.notFound(w, r)
+		return
+	}
+	body, err := h.cache.rendered(entry, "logo", func() (string, error) {
+		b, err := h.deps.Pages.PublicLogo(r.Context(), slug)
+		if errors.Is(err, statuspages.ErrNotFound) {
+			return "", errNoLogo
+		}
+		return string(b), err
+	})
+	if err != nil {
+		if !errors.Is(err, errNoLogo) {
+			h.log.ErrorContext(r.Context(), "status page logo", "err", err)
+		}
+		h.notFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", maxAge)
+	w.Header().Set("Content-Type", "image/png")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, body)
+}
+
+// servePage answers the page's HTML in the visitor's language.
+func (h *Handler) servePage(w http.ResponseWriter, r *http.Request, entry *cachedPage, base, maxAge string) {
 	t := catalogue[publicweb.PickLang(r.Header.Get("Accept-Language"), entry.page.Language, "en", "de")]
 	if t.Lang == "" {
 		t = catalogue["en"]
 	}
-	body, err := h.cache.rendered(entry, t.Lang, func() (string, error) {
+	logo := ""
+	if entry.page.LogoHash != "" {
+		logo = base + "logo?v=" + statuspages.ShortHash(entry.page.LogoHash)
+	}
+	body, err := h.cache.rendered(entry, "html|"+t.Lang+"|"+base, func() (string, error) {
 		h.renders.Add(1)
-		return execute(statusPage, pageView(t, entry.page))
+		return execute(statusPage, pageView(t, entry.page, logo))
 	})
 	if err != nil {
 		h.failed(w, r, err)
 		return
+	}
+	w.Header().Set("Cache-Control", maxAge)
+	if entry.page.Indexable {
+		// The page's owner lets search engines in (plan 5C-1 R9); every
+		// other answer keeps noindex.
+		w.Header().Del("X-Robots-Tag")
 	}
 	write(w, http.StatusOK, body)
 }
@@ -284,12 +393,19 @@ func write(w http.ResponseWriter, status int, body string) {
 
 // view is what the templates read.
 type view struct {
-	T           texts
-	Title       string
-	Heading     string
-	Body        string
-	Page        statuspages.PublicPage
-	Banner      string
+	T       texts
+	Title   string
+	Heading string
+	Body    string
+	Page    statuspages.PublicPage
+	Banner  string
+	// The theme (plan 5C-1): Theme is the stylesheet the accent adds,
+	// Band whether the header is a band, LogoURL the logo's address,
+	// Indexable whether the robots meta tag is left out.
+	Theme       template.CSS
+	Band        bool
+	LogoURL     string
+	Indexable   bool
 	Sections    []sectionView
 	Maintenance []maintenanceView
 	// Incidents and PastIncidents (plan 5B R12).
@@ -347,9 +463,14 @@ type barView struct {
 	Title  string
 }
 
-// pageView lays the page out for the template in language t.
-func pageView(t texts, p statuspages.PublicPage) view {
-	v := view{T: t, Title: p.Name, Page: p, Banner: t.Banner[p.Overall]}
+// pageView lays the page out for the template in language t, with the
+// logo at logoURL ("" without one).
+func pageView(t texts, p statuspages.PublicPage, logoURL string) view {
+	v := view{
+		T: t, Title: p.Name, Page: p, Banner: p.Labels.BannerLabel(t.Lang, p.Overall),
+		LogoURL: logoURL, Indexable: p.Indexable,
+	}
+	v.Theme, v.Band = themeCSS(p.AccentColor)
 	for _, s := range p.Sections {
 		sv := sectionView{Title: s.Title}
 		for _, c := range s.Components {
@@ -361,7 +482,7 @@ func pageView(t texts, p statuspages.PublicPage) view {
 				spoken = uptime
 			}
 			cv := componentView{
-				Name: c.Name, Description: c.Description, State: c.State, StateLabel: t.State[c.State],
+				Name: c.Name, Description: c.Description, State: c.State, StateLabel: p.Labels.StateLabel(t.Lang, c.State),
 				UptimeText: uptime, HistoryLabel: fmt.Sprintf(t.HistoryLabel, c.Name, spoken), Incident: c.Incident,
 			}
 			for _, d := range c.Days {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
+{{if not .Indexable}}<meta name="robots" content="noindex, nofollow">{{end}}
 <meta name="color-scheme" content="light dark">
 <title>{{.Title}}</title>
 <style>
@@ -12,7 +12,10 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:860px;margin:0 auto;padding:32px 16px 48px}
-h1{font-size:28px;line-height:1.2;margin:0 0 6px;overflow-wrap:anywhere}
+h1{font-size:28px;line-height:1.2;margin:0;overflow-wrap:anywhere}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 6px}
+.band{border-radius:10px;padding:16px 20px}
+.logo{display:block;max-height:56px;max-width:min(240px,100%);width:auto;height:auto}
 h2{font-size:15px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:28px 0 10px}
 p{margin:0 0 12px}
 .muted{color:var(--muted)}
@@ -53,7 +56,8 @@ details.past .when{font-size:14px;color:var(--muted)}
 footer{margin-top:40px;text-align:center;font-size:13px;color:var(--muted)}
 @media (max-width:480px){.bars{gap:1px;height:30px}h1{font-size:24px}}
 </style>
-</head>
+{{with .Theme}}<style>{{.}}</style>
+{{end}}</head>
 <body>
 <main>
 {{template "body" .}}

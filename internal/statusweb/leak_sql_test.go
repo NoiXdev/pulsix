@@ -1,7 +1,11 @@
 package statusweb_test
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -142,6 +146,16 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A theme (plan 5C-1) and a JPEG logo whose comment segment carries a
+	// distinctive text: only the re-encoded pixels may be served.
+	if _, _, err := svc.UpdateAppearance(scoped, org, page.ID, statuspages.Appearance{AccentColor: "#1a7f5a", Labels: statuspages.Labels{EN: statuspages.LabelSet{Outage: "Public Outage Label"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, logo, err := svc.SetLogo(scoped, org, page.ID, jpegWithComment(t, "jpegcomment-zq7leak"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	h := statusweb.New(statusweb.Deps{Pages: svc, Domain: "status.example.com"})
 	secrets := []string{
 		"zq7leak", "10.66.77.88", "42.4242", "chk-", "/zq7leak", "metric-", "label-", "tagkey", "tagval", "grp-", "srv-",
@@ -155,6 +169,52 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 	for _, c := range comps {
 		secrets = append(secrets, c.ID.String())
 	}
+	// noLeak fails on any secret in an answer's body or headers.
+	noLeak := func(target, lang string, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		var headers strings.Builder
+		for k, vs := range rec.Header() {
+			headers.WriteString(k + ": " + strings.Join(vs, ", ") + "\n")
+		}
+		for _, s := range secrets {
+			if strings.Contains(strings.ToLower(rec.Body.String()), strings.ToLower(s)) || strings.Contains(strings.ToLower(headers.String()), strings.ToLower(s)) {
+				t.Errorf("%s (%s) carries %q", target, lang, s)
+			}
+		}
+	}
+	for _, base := range []string{"http://x.example/status/leakcheck/", "http://leakcheck.status.example.com/"} {
+		for _, lang := range []string{"en", "de"} {
+			req := httptest.NewRequest("GET", base+"summary.json", nil)
+			req.Header.Set("Accept-Language", lang)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+				t.Fatalf("%ssummary.json = %d %v", base, rec.Code, rec.Header())
+			}
+			for _, want := range []string{"Public Name", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public Incident Title", `"state":"outage"`} {
+				if !strings.Contains(rec.Body.String(), want) {
+					t.Fatalf("%ssummary.json lacks %q: %s", base, want, rec.Body.String())
+				}
+			}
+			for _, absent := range []string{"Public maintenance text", "Public incident", "Public Past Title", "Public Outage Label"} {
+				if strings.Contains(rec.Body.String(), absent) {
+					t.Errorf("%ssummary.json carries %q", base, absent)
+				}
+			}
+			noLeak(base+"summary.json", lang, rec)
+
+			req = httptest.NewRequest("GET", base+"logo?v="+statuspages.ShortHash(logo.SHA256), nil)
+			rec = httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != string(logo.PNG) {
+				t.Fatalf("%slogo = %d %v", base, rec.Code, rec.Header())
+			}
+			if _, err := png.Decode(bytes.NewReader(rec.Body.Bytes())); err != nil {
+				t.Fatalf("%slogo is no PNG: %v", base, err)
+			}
+			noLeak(base+"logo", lang, rec)
+		}
+	}
 	for _, target := range []string{"http://x.example/status/leakcheck", "http://leakcheck.status.example.com/"} {
 		for _, lang := range []string{"en", "de"} {
 			req := httptest.NewRequest("GET", target, nil)
@@ -165,23 +225,31 @@ func TestPublicPageLeaksNothing(t *testing.T) {
 				t.Fatalf("%s = %d", target, rec.Code)
 			}
 			body := rec.Body.String()
+			if lang == "en" && !strings.Contains(body, "Public Outage Label") {
+				t.Fatalf("%s lacks the label override", target)
+			}
 			for _, want := range []string{"Public Name", "Public Section", "Public Server", "Public Group", "Public Check", "Public Maintenance Title", "Public maintenance text",
 				"Public Incident Title", "Public incident <strong>text</strong>", "Public Past Title", "Public past fix"} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("%s lacks %q", target, want)
 				}
 			}
-			var headers strings.Builder
-			for k, vs := range rec.Header() {
-				headers.WriteString(k + ": " + strings.Join(vs, ", ") + "\n")
-			}
-			for _, s := range secrets {
-				if strings.Contains(strings.ToLower(body), strings.ToLower(s)) || strings.Contains(strings.ToLower(headers.String()), strings.ToLower(s)) {
-					t.Errorf("%s (%s) carries %q", target, lang, s)
-				}
-			}
+			noLeak(target, lang, rec)
 		}
 	}
+}
+
+// jpegWithComment is a small JPEG carrying text in a comment segment.
+func jpegWithComment(t *testing.T, text string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, 24, 12)), nil); err != nil {
+		t.Fatal(err)
+	}
+	raw := b.Bytes()
+	n := len(text) + 2
+	seg := append([]byte{0xff, 0xfe, byte(n >> 8), byte(n)}, text...)
+	return append(append(append([]byte{}, raw[:2]...), seg...), raw[2:]...)
 }
 
 // TestUnpublishedAndUnknownAreIdenticalOnTheRealStore: an existing page
@@ -195,7 +263,12 @@ func TestUnpublishedAndUnknownAreIdenticalOnTheRealStore(t *testing.T) {
 	}
 	store := statuspages.NewSQLStore(d)
 	svc := statuspages.NewService(store, statuspages.NewEvaluator(store, groupMembers{}, noMaintenance{}), statuspages.Addresses{})
-	if _, err := svc.CreatePage(db.WithOrgScope(ctx, org), org, statuspages.PageInput{Name: "Hidden", Slug: "hidden-page"}); err != nil {
+	hidden, err := svc.CreatePage(db.WithOrgScope(ctx, org), org, statuspages.PageInput{Name: "Hidden", Slug: "hidden-page"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With a logo (plan 5C-1): its address answers like an unknown page's.
+	if _, _, err := svc.SetLogo(db.WithOrgScope(ctx, org), org, hidden.ID, jpegWithComment(t, "hidden")); err != nil {
 		t.Fatal(err)
 	}
 	h := statusweb.New(statusweb.Deps{Pages: svc})
@@ -204,16 +277,18 @@ func TestUnpublishedAndUnknownAreIdenticalOnTheRealStore(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
 		return rec
 	}
-	a, b := get("/status/hidden-page"), get("/status/never-was")
-	if a.Code != http.StatusNotFound || a.Code != b.Code || a.Body.String() != b.Body.String() || len(a.Header()) != len(b.Header()) {
-		t.Fatalf("unpublished %d %v, unknown %d %v", a.Code, a.Header(), b.Code, b.Header())
-	}
-	for k := range a.Header() {
-		if a.Header().Get(k) != b.Header().Get(k) {
-			t.Fatalf("header %s: %q vs %q", k, a.Header().Get(k), b.Header().Get(k))
+	for _, part := range []string{"", "/logo", "/summary.json"} {
+		a, b := get("/status/hidden-page"+part), get("/status/never-was"+part)
+		if a.Code != http.StatusNotFound || a.Code != b.Code || a.Body.String() != b.Body.String() || len(a.Header()) != len(b.Header()) {
+			t.Fatalf("%q: unpublished %d %v, unknown %d %v", part, a.Code, a.Header(), b.Code, b.Header())
 		}
-	}
-	if strings.Contains(a.Body.String(), "Hidden") {
-		t.Fatal("the 404 names the unpublished page")
+		for k := range a.Header() {
+			if a.Header().Get(k) != b.Header().Get(k) {
+				t.Fatalf("%q: header %s: %q vs %q", part, k, a.Header().Get(k), b.Header().Get(k))
+			}
+		}
+		if strings.Contains(a.Body.String(), "Hidden") {
+			t.Fatal("the 404 names the unpublished page")
+		}
 	}
 }
