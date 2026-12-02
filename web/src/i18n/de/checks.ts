@@ -580,7 +580,7 @@ export const deChecks: Messages['checks'] = {
     directShort: (n: number) => `(${n} direkt)`,
     parent: 'Übergeordnete Gruppe',
     noParent: 'Keine (oberste Ebene)',
-    parentHint: 'Ein Mitglied dieser Gruppe ist auch Mitglied jeder Gruppe darüber, deren Checks, Regeln, Wartungsfenster und Alarm-Routen gelten also auch für es. Eigene Checks und Regeln überschreiben die der Gruppen darüber. Gruppen lassen sich bis zu fünf Ebenen tief schachteln.',
+    parentHint: 'Die Hosts dieser Gruppe gehören auch zu jeder Gruppe darüber; deren Checks, Regeln, Wartungsfenster und Alarm-Routen gelten also auch für sie. Eigene Checks und Regeln dieser Gruppe überschreiben die der Gruppen darüber. Gruppen lassen sich bis zu fünf Ebenen tief schachteln.',
     membership: 'Mitgliedschaft',
     mode: { within_parent: 'Nur Hosts der übergeordneten Gruppe', independent: 'Unabhängig' },
     modeHint: {
