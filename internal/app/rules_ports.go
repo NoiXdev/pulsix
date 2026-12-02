@@ -116,3 +116,24 @@ func asksFor(c checks.Resolved) func(item string) bool {
 		return item == "" || checkplugins.AsksForItem(c.Plugin, c.Params, item)
 	}
 }
+
+// rulesGroupHosts adapts checks.Service to rules.GroupHosts, the port the
+// rule dialog's conflict answer reads (backlog 4.1b).
+type rulesGroupHosts struct{ checks checkGroupExpander }
+
+// NewRulesGroupHosts wires the adapter.
+func NewRulesGroupHosts(svc *checks.Service) rules.GroupHosts { return rulesGroupHosts{checks: svc} }
+
+// GroupMembers implements rules.GroupHosts.
+func (r rulesGroupHosts) GroupMembers(ctx context.Context, orgID, groupID uuid.UUID) ([]uuid.UUID, error) {
+	return r.checks.GroupMembers(ctx, orgID, groupID)
+}
+
+// GroupRanksForHost implements rules.GroupHosts.
+func (r rulesGroupHosts) GroupRanksForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]rules.GroupRank, error) {
+	groups, err := r.checks.GroupsForHost(ctx, orgID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	return checkContextOf(checks.ResolvedSet{}, groups).Groups, nil
+}
