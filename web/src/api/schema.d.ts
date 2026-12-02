@@ -2072,6 +2072,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/hosts/{id}/monitoring-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org hosts by ID monitoring groups */
+        get: operations["get-api-v1-orgs-by-org-hosts-by-id-monitoring-groups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/hosts/{id}/ssh": {
         parameters: {
             query?: never;
@@ -3689,6 +3706,23 @@ export interface paths {
         post?: never;
         /** Delete API v1 orgs by org rules by ID */
         delete: operations["deleteRule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/rules/{id}/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org rules by ID conflicts */
+        get: operations["get-api-v1-orgs-by-org-rules-by-id-conflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6463,13 +6497,21 @@ export interface components {
         EffectiveRuleDTO: {
             /** @description The key of the check that reports this tuple, which may differ from the winner's check_key (the plugin's) */
             check_key: string;
+            /** @description Set when groups of equal priority hold different rules and the older group won only by that: every tied rule, the winner first */
+            conflict: components["schemas"]["GroupRuleRefDTO"][] | null;
             item?: string;
             metric: string;
             /** @description False when an item-scoped rule names a tuple (check key and item) the host does not report */
             observed: boolean;
+            /** @description For a group rule: the winning group's ancestors and the group itself, root first */
+            origin_path?: string[] | null;
+            /** @description The ancestor groups' rules the winning group's rule overrode, or that a disabled descendant rule switched off */
+            overrides: components["schemas"]["GroupRuleRefDTO"][] | null;
             /** @enum {string} */
             severity: "warn" | "crit";
             shadowed: components["schemas"]["RuleDTO"][] | null;
+            /** @description Disabled descendant group rules that switched the inherited group rules off, so the organization's rule decides */
+            switched_off_by: components["schemas"]["GroupRuleRefDTO"][] | null;
             winner: components["schemas"]["RuleDTO"];
         };
         EffectiveRulesOutputBody: {
@@ -6480,6 +6522,8 @@ export interface components {
              */
             readonly $schema?: string;
             effective: components["schemas"]["EffectiveRuleDTO"][] | null;
+            /** @description Tuples a disabled rule of a descendant monitoring group switched off, with no other rule deciding them */
+            switched_off: components["schemas"]["SwitchedOffDTO"][] | null;
         };
         EnrollHostDTO: {
             id: string;
@@ -6786,15 +6830,29 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        GroupDefinitionRefDTO: {
+            definition_id: string;
+            enabled: boolean;
+            group_id: string;
+            /** @description The group's ancestors and the group itself, root first */
+            group_path: string[] | null;
+            /** Format: int64 */
+            interval_seconds: number;
+            params: {
+                [key: string]: unknown;
+            };
+        };
         GroupHostDTO: {
             id: string;
             monitored: boolean;
             name: string;
             /**
-             * @description selector: the selector matches it; added: added by hand; excluded: excluded by hand, so not a member
+             * @description selector: the selector matches it; added: added by hand; excluded: excluded by hand, so not a member; child: a member through a child group (via); filtered: added by hand, but the parent group does not have it or an ancestor excludes it, so not a member
              * @enum {string}
              */
-            source: "selector" | "added" | "excluded";
+            source: "selector" | "added" | "excluded" | "child" | "filtered";
+            /** @description The child group a host of source child comes through */
+            via?: components["schemas"]["GroupRefDTO"];
         };
         GroupListOutputBody: {
             /**
@@ -6847,7 +6905,7 @@ export interface components {
             readonly $schema?: string;
             /**
              * Format: int64
-             * @description The group's members: every listed host that is not excluded
+             * @description The group's members: every listed host that is not excluded or filtered, its child groups' members included
              */
             count: number;
             hosts: components["schemas"]["GroupHostDTO"][] | null;
@@ -6860,6 +6918,22 @@ export interface components {
              */
             readonly $schema?: string;
             group: components["schemas"]["GroupDTO"];
+        };
+        GroupRefDTO: {
+            id: string;
+            name: string;
+        };
+        GroupRuleRefDTO: {
+            enabled: boolean;
+            /** @description The rule as written */
+            expression: string;
+            /** Format: int64 */
+            for_seconds: number;
+            group_id: string;
+            /** @description The group's ancestors and the group itself, root first */
+            group_path: string[] | null;
+            name: string;
+            rule_id: string;
         };
         GroupSchemaInputBody: {
             /**
@@ -7022,6 +7096,8 @@ export interface components {
             monitored?: boolean;
         };
         HostCheckDTO: {
+            /** @description Set when groups of equal priority define this key differently and the older group won only by that: every tied definition, the winner first */
+            conflict?: components["schemas"]["GroupDefinitionRefDTO"][] | null;
             /** @description The winning definition; absent for a check defined on the host (source local) */
             definition_id?: string;
             /** @description false means the winning scope turned this check off; it is listed so the GUI can show where */
@@ -7041,6 +7117,8 @@ export interface components {
              * @enum {string}
              */
             origin: "seed" | "custom" | "shared" | "local";
+            /** @description The ancestor groups' definitions of this key the winning group's definition overrode */
+            overrides?: components["schemas"]["GroupDefinitionRefDTO"][] | null;
             params: {
                 [key: string]: unknown;
             };
@@ -7054,6 +7132,8 @@ export interface components {
             /** @description The group or host it is bound to; absent for an organization-bound check */
             source_id?: string;
             source_name?: string;
+            /** @description For a group-bound check: the group's ancestors and the group itself, root first */
+            source_path?: string[] | null;
             values: components["schemas"]["HostCheckValueDTO"][] | null;
             /** @description The vantage points this check is probed from, in the order its combined verdict picks a representative: the Pulsix server when it probes, then the assigned agents by host name. Present only for a check with vantage groups */
             vantages?: components["schemas"]["HostCheckVantageDTO"][];
@@ -8388,20 +8468,51 @@ export interface components {
              * @example https://example.com/schemas/MonitoringGroupBody.json
              */
             readonly $schema?: string;
+            /**
+             * @description Only with a parent; within_parent when absent
+             * @enum {string}
+             */
+            membership_mode?: "within_parent" | "independent";
             name: string;
+            /** @description The parent group, in the same organization; absent or empty for a top-level group. A group cannot hang under itself or one of its descendants, and groups nest at most 5 levels deep. A full replace: an update without it moves the group to the top level */
+            parent_id?: string;
             /** Format: int64 */
             priority?: number;
-            /** @description A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only */
+            /** @description A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only, or a folder for child groups */
             selector: string;
         };
         MonitoringGroupDTO: {
             /** Format: date-time */
             created_at: string;
-            id: string;
-            name: string;
             /**
              * Format: int64
-             * @description Higher wins when two groups bind the same check key to one host; an older group breaks a tie
+             * @description 1 for a top-level group, 2 for its child, up to 5
+             */
+            depth: number;
+            /**
+             * Format: int64
+             * @description The group's own members: its selector's matches and added hosts (filtered by the parent when within_parent), minus the excluded ones
+             */
+            direct_count: number;
+            id: string;
+            /**
+             * Format: int64
+             * @description The group's members, its descendant groups' members included
+             */
+            member_count: number;
+            /**
+             * @description Only with a parent. within_parent: the selector and added hosts count only for hosts that are direct members of the parent; independent: they decide on their own. Either way a member of this group is a member of every ancestor
+             * @enum {string}
+             */
+            membership_mode?: "within_parent" | "independent";
+            name: string;
+            /** @description The parent group; absent for a top-level group */
+            parent_id?: string;
+            /** @description The ancestors' names, root first; empty for a top-level group */
+            path: string[] | null;
+            /**
+             * Format: int64
+             * @description Higher wins when two groups that are not ancestor and descendant of each other bind the same check key or rule to one host; an older group breaks a tie. A descendant group always overrides its ancestors
              */
             priority: number;
             selector: string;
@@ -8433,8 +8544,15 @@ export interface components {
              * @example https://example.com/schemas/MonitoringGroupPreviewInputBody.json
              */
             readonly $schema?: string;
-            /** @description A saved group whose added and excluded hosts are applied to the selector (its editor's preview) */
+            /** @description A saved group whose added and excluded hosts and child groups are applied to the selector (its editor's preview) */
             group_id?: string;
+            /**
+             * @description Only with parent_id; within_parent when absent
+             * @enum {string}
+             */
+            membership_mode?: "within_parent" | "independent";
+            /** @description The parent the group would be saved under; absent for top level. With group_id or parent_id the answer is the group as it would be saved in the tree */
+            parent_id?: string;
             /** @description The selector to resolve; nothing is saved. Empty matches no host */
             selector: string;
         };
@@ -10494,6 +10612,22 @@ export interface components {
             /** @description What Create/Update would store: a rendered summary in form mode, the caller's own text in expression mode */
             source?: string;
         };
+        RuleConflictHostDTO: {
+            id: string;
+            name: string;
+            /** @description The tied rules on this host, the winner first */
+            with: components["schemas"]["GroupRuleRefDTO"][] | null;
+        };
+        RuleConflictsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/RuleConflictsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** @description The hosts where this group rule ties with a different rule of a group of equal priority; empty for a rule that is not group-scoped */
+            hosts: components["schemas"]["RuleConflictHostDTO"][] | null;
+        };
         RuleDTO: {
             /** @description Derived from metric; the plugin this rule's metric belongs to. Org, group and host rules judge every check of this plugin, whatever its key */
             check_key: string;
@@ -11639,6 +11773,15 @@ export interface components {
             type: string;
             /** Format: int64 */
             used_bytes: number;
+        };
+        SwitchedOffDTO: {
+            blocked: components["schemas"]["GroupRuleRefDTO"][] | null;
+            by: components["schemas"]["GroupRuleRefDTO"][] | null;
+            check_key: string;
+            item?: string;
+            metric: string;
+            /** @enum {string} */
+            severity: "warn" | "crit";
         };
         TagDTO: {
             key: string;
@@ -17987,6 +18130,38 @@ export interface operations {
             };
         };
     };
+    "get-api-v1-orgs-by-org-hosts-by-id-monitoring-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringGroupListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-api-v1-orgs-by-org-hosts-by-id-ssh": {
         parameters: {
             query?: never;
@@ -22754,6 +22929,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-rules-by-id-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleConflictsOutputBody"];
                 };
             };
             /** @description Error */

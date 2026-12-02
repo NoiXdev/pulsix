@@ -186,6 +186,43 @@ type hostCheckDTO struct {
 	// check with no expected vantage at all still says so with [].
 	Vantages   *[]hostCheckVantageDTO `json:"vantages,omitempty" doc:"The vantage points this check is probed from, in the order its combined verdict picks a representative: the Pulsix server when it probes, then the assigned agents by host name. Present only for a check with vantage groups"`
 	FailPolicy string                 `json:"fail_policy,omitempty" enum:"any,majority,all" doc:"When the check as a whole is down: any, a majority, or all of the vantage points with a result say down. Present only for a check with vantage groups"`
+	// Nested monitoring groups (backlog 4.1b): where a group's definition
+	// sits, what it overrode and whether it won only by the fallback.
+	SourcePath []string                `json:"source_path,omitempty" doc:"For a group-bound check: the group's ancestors and the group itself, root first"`
+	Overrides  []groupDefinitionRefDTO `json:"overrides,omitempty" doc:"The ancestor groups' definitions of this key the winning group's definition overrode"`
+	Conflict   []groupDefinitionRefDTO `json:"conflict,omitempty" doc:"Set when groups of equal priority define this key differently and the older group won only by that: every tied definition, the winner first"`
+}
+
+// groupDefinitionRefDTO is a group-bound check definition with its group's
+// path.
+type groupDefinitionRefDTO struct {
+	DefinitionID    string         `json:"definition_id"`
+	GroupID         string         `json:"group_id"`
+	GroupPath       []string       `json:"group_path" doc:"The group's ancestors and the group itself, root first"`
+	IntervalSeconds int            `json:"interval_seconds"`
+	Enabled         bool           `json:"enabled"`
+	Params          map[string]any `json:"params"`
+}
+
+func toGroupDefinitionRefs(defs []checks.Definition, paths map[uuid.UUID][]string) []groupDefinitionRefDTO {
+	if len(defs) == 0 {
+		return nil
+	}
+	out := make([]groupDefinitionRefDTO, 0, len(defs))
+	for _, d := range defs {
+		ref := groupDefinitionRefDTO{DefinitionID: d.ID.String(), IntervalSeconds: int(d.Interval / time.Second), Enabled: d.Enabled, Params: d.Params, GroupPath: []string{}}
+		if ref.Params == nil {
+			ref.Params = map[string]any{}
+		}
+		if d.GroupID != nil {
+			ref.GroupID = d.GroupID.String()
+			if p := paths[*d.GroupID]; p != nil {
+				ref.GroupPath = p
+			}
+		}
+		out = append(out, ref)
+	}
+	return out
 }
 
 type hostChecksOutput struct {
@@ -269,7 +306,15 @@ func registerHostCheckRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		effective, err := deps.Checks.EffectiveHost(ctx, scope.OrgID, hostID)
+		detail, err := deps.Checks.EffectiveHostDetail(ctx, scope.OrgID, hostID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
+		effective := make([]checks.Definition, len(detail))
+		for i, d := range detail {
+			effective[i] = d.Definition
+		}
+		paths, err := monitoringGroupPaths(ctx, deps, scope.OrgID)
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
@@ -334,11 +379,16 @@ func registerHostCheckRoutes(hapi huma.API, deps Deps) {
 		for _, r := range resolved.Local {
 			local[r.Key] = true
 		}
-		for _, d := range effective {
+		for _, det := range detail {
+			d := det.Definition
 			if local[d.Key] {
 				continue
 			}
 			dto := toHostCheckDTO(d, stillAsked(d.AsksForItem, d.AsksForMetric, d.HeldOn, byKey[d.Key]), groupNames, host.Name, now, statesByTuple, ignored)
+			if d.BindingKind == checks.BindingGroup && d.GroupID != nil {
+				dto.SourcePath = paths[*d.GroupID]
+			}
+			dto.Overrides, dto.Conflict = toGroupDefinitionRefs(det.Overrides, paths), toGroupDefinitionRefs(det.Conflict, paths)
 			dto.MissingSecret = checks.MissingSecret(d.Plugin, d.Params, d.Enabled, known)
 			if d.Enabled {
 				hostCheckVantages(&dto, vantages, statesByTuple)
