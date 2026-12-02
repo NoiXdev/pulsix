@@ -175,9 +175,10 @@ func (g *Galaxy) command(in requirements.Install) (*exec.Cmd, error) {
 // collections already installed elsewhere are not seen, so every listed
 // collection lands in the entry; git reads no system or global config,
 // never prompts, and speaks no local (file) or ext protocol; Python reads
-// no user site-packages of the uid it runs as and writes no bytecode.
+// no user site-packages of the uid it runs as, writes no bytecode and
+// prints no warnings of its own (pythonWarningsOff).
 func galaxyEnv(in requirements.Install, environ []string) []string {
-	out := make([]string, 0, len(environ)+13)
+	out := make([]string, 0, len(environ)+14)
 	for _, kv := range environ {
 		if name, _, _ := strings.Cut(kv, "="); galaxyEnvAllowed(name) {
 			out = append(out, kv)
@@ -197,6 +198,7 @@ func galaxyEnv(in requirements.Install, environ []string) []string {
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"PYTHONNOUSERSITE=1",
 		"PYTHONDONTWRITEBYTECODE=1",
+		pythonWarningsOff,
 	)
 }
 

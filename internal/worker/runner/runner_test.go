@@ -291,6 +291,10 @@ func TestRunEnvIsHygienic(t *testing.T) {
 	t.Setenv("PULSIX_ANSIBLE_RUNNER_BIN", "/usr/bin/decoy")
 	t.Setenv("ANSIBLE_CONFIG", "/operator/leaked.cfg")
 	t.Setenv("ANSIBLE_SSH_ARGS", "-o leaked=1")
+	// An operator's own Python warning filter does not reach the run: a
+	// Python warning printed by ansible lands in the event stream (the pty
+	// merges stderr into stdout) and is not an event (backlog 2.155).
+	t.Setenv("PYTHONWARNINGS", "error")
 
 	env := runEnv(t)
 	if _, _, err := (&Runner{RunnerBin: fake}).Run(context.Background(), runJob(t), env, func(*workerpb.RunEvent) error { return nil }); err != nil {
@@ -310,13 +314,14 @@ func TestRunEnvIsHygienic(t *testing.T) {
 		"ANSIBLE_CONFIG=" + filepath.Join(env.WorkDir, "ansible.cfg"),
 		"ANSIBLE_LOCAL_TEMP=" + filepath.Join(env.WorkDir, "ansible-local"),
 		"HOME=" + filepath.Join(env.WorkDir, "home"),
+		"PYTHONWARNINGS=ignore",
 		"PATH=",
 	} {
 		if !strings.Contains(envText, want) {
 			t.Errorf("the run env lacks %q", want)
 		}
 	}
-	for _, forbidden := range []string{"PULSIX_", "leaked.cfg", "leaked=1"} {
+	for _, forbidden := range []string{"PULSIX_", "leaked.cfg", "leaked=1", "PYTHONWARNINGS=error"} {
 		if strings.Contains(envText, forbidden) {
 			t.Errorf("the run env leaks %q", forbidden)
 		}
