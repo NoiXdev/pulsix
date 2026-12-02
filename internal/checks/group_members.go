@@ -218,21 +218,21 @@ func (s *Service) GroupHosts(ctx context.Context, orgID, groupID uuid.UUID) ([]G
 // group's editor: the typed text, held to selector.Parse (empty allowed),
 // in the group's saved place in the tree, with its saved entries applied.
 func (s *Service) PreviewGroup(ctx context.Context, orgID, groupID uuid.UUID, sel string) ([]GroupHost, error) {
-	g, err := s.GetGroup(ctx, orgID, groupID)
-	if err != nil {
-		return nil, err
-	}
-	return s.PreviewPlaced(ctx, orgID, PlacedPreview{GroupID: &groupID, Selector: sel, ParentID: g.ParentID, Mode: g.Mode})
+	return s.PreviewPlaced(ctx, orgID, PlacedPreview{GroupID: &groupID, Selector: sel, KeepParent: true, KeepMode: true})
 }
 
 // PlacedPreview is a group as its editor holds it before saving (backlog
 // 4.1a, plan R15): a saved group (GroupID) or a new one, the typed
-// selector, and the parent and mode it would be saved with.
+// selector, and the parent and mode it would be saved with. For a saved
+// group KeepParent and KeepMode use the saved ones, as an update that
+// leaves them out does (fix round 1, M-3); a new group ignores both.
 type PlacedPreview struct {
-	GroupID  *uuid.UUID
-	Selector string
-	ParentID *uuid.UUID
-	Mode     MembershipMode
+	GroupID    *uuid.UUID
+	Selector   string
+	ParentID   *uuid.UUID
+	Mode       MembershipMode
+	KeepParent bool
+	KeepMode   bool
 }
 
 // PreviewPlaced lists the hosts the group would have if saved as in: the
@@ -257,6 +257,15 @@ func (s *Service) PreviewPlaced(ctx context.Context, orgID uuid.UUID, in PlacedP
 		}
 		self, g = *in.GroupID, groups[i]
 		groups = slices.Delete(slices.Clone(groups), i, i+1)
+		if in.KeepParent {
+			in.ParentID = g.ParentID
+		}
+		if in.KeepMode {
+			in.Mode = g.Mode
+			if in.ParentID == nil {
+				in.Mode = ModeNone
+			}
+		}
 	}
 	mode, err := normalizePlace(append(slices.Clone(groups), g), self, in.ParentID, in.Mode)
 	if err != nil {

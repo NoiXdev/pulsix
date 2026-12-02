@@ -336,3 +336,30 @@ func TestMonitoringGroupUpdateKeepsAnOmittedParent(t *testing.T) {
 		t.Fatalf("after a null parent = %+v, want top level", g)
 	}
 }
+
+// TestMonitoringGroupPreviewKeepsTheSavedPlace (fix round 1, M-3): a
+// preview that names a saved group but not its parent previews it in its
+// saved place, as an update does; an explicit null previews it at the top
+// level.
+func TestMonitoringGroupPreviewKeepsTheSavedPlace(t *testing.T) {
+	f := newChecksFixture(t, "grouppreviewkeep")
+	parent := f.createGroup(t, map[string]any{"name": "web", "selector": "role=web"})
+	child := f.createGroup(t, map[string]any{"name": "child", "selector": "role=db", "parent_id": parent.ID})
+	preview := func(body map[string]any) membersOut {
+		t.Helper()
+		resp := postJSON(t, f.viewerC, f.groupsURL()+"/preview", body)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("preview %v = %d %s", body, resp.StatusCode, mustReadBody(t, resp))
+		}
+		var out membersOut
+		decodeInto(t, resp, &out)
+		return out
+	}
+	// db-1 is not in the parent: a within_parent child does not get it.
+	if got := preview(map[string]any{"selector": "role=db", "group_id": child.ID}); got.Count != 0 {
+		t.Fatalf("saved place = %+v, want db-1 filtered out", got)
+	}
+	if got := preview(map[string]any{"selector": "role=db", "group_id": child.ID, "parent_id": nil}); got.Count != 1 {
+		t.Fatalf("top level = %+v, want db-1", got)
+	}
+}

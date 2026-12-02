@@ -8547,12 +8547,12 @@ export interface components {
             /** @description A saved group whose added and excluded hosts and child groups are applied to the selector (its editor's preview) */
             group_id?: string;
             /**
-             * @description Only with parent_id; within_parent when absent
-             * @enum {string}
+             * @description Only with a parent. null: within_parent. Omitted: the saved mode of group_id, or within_parent
+             * @enum {string|null}
              */
-            membership_mode?: "within_parent" | "independent";
-            /** @description The parent the group would be saved under; absent for top level. With group_id or parent_id the answer is the group as it would be saved in the tree */
-            parent_id?: string;
+            membership_mode?: "within_parent" | "independent" | null;
+            /** @description The parent the group would be saved under; null (or empty) for the top level. Omitted: the saved parent of group_id, or the top level for a new group, as an update reads it. With group_id or a parent the answer is the group as it would be saved in the tree */
+            parent_id?: string | null;
             /** @description The selector to resolve; nothing is saved. Empty matches no host */
             selector: string;
         };

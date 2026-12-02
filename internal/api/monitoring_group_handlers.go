@@ -130,10 +130,10 @@ type monitoringGroupOutput struct {
 type monitoringGroupPreviewInput struct {
 	Org  string `path:"org"`
 	Body struct {
-		Selector       string `json:"selector" doc:"The selector to resolve; nothing is saved. Empty matches no host"`
-		GroupID        string `json:"group_id,omitempty" doc:"A saved group whose added and excluded hosts and child groups are applied to the selector (its editor's preview)"`
-		ParentID       string `json:"parent_id,omitempty" doc:"The parent the group would be saved under; absent for top level. With group_id or parent_id the answer is the group as it would be saved in the tree"`
-		MembershipMode string `json:"membership_mode,omitempty" enum:"within_parent,independent" doc:"Only with parent_id; within_parent when absent"`
+		Selector       string                 `json:"selector" doc:"The selector to resolve; nothing is saved. Empty matches no host"`
+		GroupID        string                 `json:"group_id,omitempty" doc:"A saved group whose added and excluded hosts and child groups are applied to the selector (its editor's preview)"`
+		ParentID       optionalNullableString `json:"parent_id,omitempty" doc:"The parent the group would be saved under; null (or empty) for the top level. Omitted: the saved parent of group_id, or the top level for a new group, as an update reads it. With group_id or a parent the answer is the group as it would be saved in the tree"`
+		MembershipMode optionalNullableString `json:"membership_mode,omitempty" enum:"within_parent,independent" doc:"Only with a parent. null: within_parent. Omitted: the saved mode of group_id, or within_parent"`
 	}
 }
 
@@ -359,8 +359,16 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 			return nil, err
 		}
 		var listed []checks.GroupHost
-		if in.Body.GroupID != "" || in.Body.ParentID != "" {
-			placed := checks.PlacedPreview{Selector: in.Body.Selector, Mode: checks.MembershipMode(in.Body.MembershipMode)}
+		hasParent := in.Body.ParentID.Sent && !in.Body.ParentID.Null && in.Body.ParentID.Value != ""
+		if in.Body.GroupID != "" || hasParent {
+			// An omitted parent or mode keeps the saved one, as an update
+			// does (fix round 1, M-3).
+			placed := checks.PlacedPreview{
+				Selector: in.Body.Selector, KeepParent: !in.Body.ParentID.Sent, KeepMode: !in.Body.MembershipMode.Sent,
+			}
+			if in.Body.MembershipMode.Sent && !in.Body.MembershipMode.Null {
+				placed.Mode = checks.MembershipMode(in.Body.MembershipMode.Value)
+			}
 			if in.Body.GroupID != "" {
 				groupID, err := parseUUID(in.Body.GroupID, "monitoring group id")
 				if err != nil {
@@ -368,8 +376,8 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 				}
 				placed.GroupID = &groupID
 			}
-			if in.Body.ParentID != "" {
-				parentID, err := parseUUID(in.Body.ParentID, "parent group id")
+			if hasParent {
+				parentID, err := parseUUID(in.Body.ParentID.Value, "parent group id")
 				if err != nil {
 					return nil, err
 				}

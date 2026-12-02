@@ -401,3 +401,21 @@ func TestUpdateGroupKeepsAnOmittedPlace(t *testing.T) {
 		t.Fatalf("new parent from top level = %+v, %v", got, err)
 	}
 }
+
+// TestPreviewPlacedKeepsAnOmittedPlace (fix round 1, M-3): a saved group's
+// preview that leaves the parent and the mode out uses the saved ones, as
+// an update does; an explicit top level previews it unfiltered.
+func TestPreviewPlacedKeepsAnOmittedPlace(t *testing.T) {
+	f := newTreeFixture()
+	p := f.put("p", nil, "", 0)
+	c := f.put("c", &p, checks.ModeWithinParent, 0, 1)
+	svc := f.svc()
+	got, err := svc.PreviewPlaced(ctx, f.org, checks.PlacedPreview{GroupID: &c.ID, Selector: "name=c", KeepParent: true, KeepMode: true})
+	if err != nil || len(got) != 1 || got[0].HostID != f.h[0] {
+		t.Fatalf("kept place = %+v, %v, want host 0 only", got, err)
+	}
+	got, err = svc.PreviewPlaced(ctx, f.org, checks.PlacedPreview{GroupID: &c.ID, Selector: "name=c", KeepMode: true})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("top level = %+v, %v, want hosts 0 and 1", got, err)
+	}
+}
