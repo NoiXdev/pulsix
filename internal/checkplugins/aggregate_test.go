@@ -23,11 +23,11 @@ func TestDefaultAggregate(t *testing.T) {
 		{"docker.cpu_percent", checkplugins.AggAvg},
 		{"temp.celsius", checkplugins.AggMax},
 		{"smart.temperature_celsius", checkplugins.AggMax},
-		{"docker.restart_count", ""},
-		{"zfs.errors_read", ""},
-		{"cpu.load1", ""},
-		{"http.response_ms", ""},
-		{"", ""},
+		{"docker.restart_count", checkplugins.AggNone},
+		{"zfs.errors_read", checkplugins.AggNone},
+		{"cpu.load1", checkplugins.AggNone},
+		{"http.response_ms", checkplugins.AggNone},
+		{"", checkplugins.AggNone},
 	}
 	for _, c := range cases {
 		if got := checkplugins.DefaultAggregate(c.metric); got != c.want {
@@ -49,22 +49,76 @@ func TestParseAggregate(t *testing.T) {
 	}
 }
 
-// TestNumericMetricsCarryTheirDefault: the descriptors carry the default
-// for the SPA, on numeric metrics only.
-func TestNumericMetricsCarryTheirDefault(t *testing.T) {
+// TestNumericMetricsCarryAnAggregate: the descriptors are the one source
+// of the all-items fold. Every numeric metric ends up with an explicit
+// value — a fold or none — whether its plugin set one or the name filled
+// it in; a discrete metric carries none at all.
+func TestNumericMetricsCarryAnAggregate(t *testing.T) {
 	for _, d := range checkplugins.All() {
 		for _, m := range d.Metrics {
-			want := checkplugins.Aggregate("")
-			if m.Kind == checkplugins.Numeric {
-				want = checkplugins.DefaultAggregate(m.Name)
-			}
-			if m.Aggregate != want {
-				t.Errorf("%s %s: aggregate %q, want %q", d.Name, m.Name, m.Aggregate, want)
+			switch {
+			case m.Kind == checkplugins.Discrete && m.Aggregate != "":
+				t.Errorf("%s %s: discrete metric carries aggregate %q", d.Name, m.Name, m.Aggregate)
+			case m.Kind == checkplugins.Numeric && m.Aggregate != checkplugins.AggNone:
+				if _, ok := checkplugins.ParseAggregate(string(m.Aggregate)); !ok {
+					t.Errorf("%s %s: aggregate %q is neither a fold nor none", d.Name, m.Name, m.Aggregate)
+				}
 			}
 		}
 	}
-	d, _ := checkplugins.Get("network")
-	if d.Metrics[0].Aggregate != checkplugins.AggSum {
-		t.Errorf("Get(network) %s aggregate = %q, want sum", d.Metrics[0].Name, d.Metrics[0].Aggregate)
+}
+
+// TestAggregateOverrides pins the plugins' own choices where the name
+// would mislead (backlog 3.164 review): capacity percentages show the
+// fullest item, thresholds and fixed sizes have no chart, the worst
+// replica's lag and the failing disk's spare are what an operator needs.
+func TestAggregateOverrides(t *testing.T) {
+	want := map[string]checkplugins.Aggregate{
+		"pg.replica_lag_bytes":           checkplugins.AggMax,
+		"pg.replica_lag_seconds":         checkplugins.AggMax,
+		"temp.high_celsius":              checkplugins.AggNone,
+		"temp.critical_celsius":          checkplugins.AggNone,
+		"temp.celsius":                   checkplugins.AggMax,
+		"disk.used_pct":                  checkplugins.AggMax,
+		"disk.inodes_used_pct":           checkplugins.AggMax,
+		"zfs.capacity_pct":               checkplugins.AggMax,
+		"zfs.fragmentation_pct":          checkplugins.AggMax,
+		"zfs.size_bytes":                 checkplugins.AggNone,
+		"zfs.errors_read":                checkplugins.AggMax,
+		"zfs.errors_write":               checkplugins.AggMax,
+		"zfs.errors_checksum":            checkplugins.AggMax,
+		"zfs.data_errors":                checkplugins.AggMax,
+		"pve.used_pct":                   checkplugins.AggMax,
+		"pve.memory_pct":                 checkplugins.AggMax,
+		"pve.cpu_pct":                    checkplugins.AggAvg,
+		"pve.total_bytes":                checkplugins.AggNone,
+		"smart.nvme_percentage_used":     checkplugins.AggMax,
+		"smart.nvme_available_spare_pct": checkplugins.AggMin,
+		"smart.power_on_hours":           checkplugins.AggNone,
+		"smart.reallocated_sectors":      checkplugins.AggMax,
+		"smart.pending_sectors":          checkplugins.AggMax,
+		"smart.offline_uncorrectable":    checkplugins.AggMax,
+		"smart.nvme_media_errors":        checkplugins.AggMax,
+		"docker.memory_percent":          checkplugins.AggMax,
+		"docker.cpu_percent":             checkplugins.AggAvg,
+		"docker.restart_count":           checkplugins.AggNone,
+		"docker.exit_code":               checkplugins.AggNone,
+		"raid.devices_total":             checkplugins.AggNone,
+		"raid.devices_active":            checkplugins.AggNone,
+		"raid.devices_failed":            checkplugins.AggNone,
+		"redis.memory_max_bytes":         checkplugins.AggNone,
+		"snmp.if.errors":                 checkplugins.AggSum,
+		"net.rx_bytes_per_s":             checkplugins.AggSum,
+	}
+	for metric, agg := range want {
+		if got, ok := checkplugins.AggregateOf(metric); !ok || got != agg {
+			t.Errorf("AggregateOf(%q) = %q, %v, want %q", metric, got, ok, agg)
+		}
+	}
+	if got, ok := checkplugins.AggregateOf("custom.thing_pct"); ok || got != checkplugins.AggNone {
+		t.Errorf("AggregateOf(unknown) = %q, %v, want none, false", got, ok)
+	}
+	if got, ok := checkplugins.AggregateOf("docker.state"); !ok || got != checkplugins.AggNone {
+		t.Errorf("AggregateOf(discrete) = %q, %v, want none, true", got, ok)
 	}
 }

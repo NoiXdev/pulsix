@@ -6212,10 +6212,10 @@ export interface components {
         };
         CheckPluginMetricDTO: {
             /**
-             * @description How the host page's all-items chart folds this metric's items into one line by default; absent when the metric has no all-items chart
+             * @description Numeric metrics only: how the host page's all-items chart folds this metric's items into one line by default; none when the metric has no all-items chart
              * @enum {string}
              */
-            aggregate?: "sum" | "avg" | "min" | "max";
+            aggregate?: "sum" | "avg" | "min" | "max" | "none";
             /**
              * @description numeric metrics carry a number a threshold compares against, discrete ones a state label
              * @enum {string}
@@ -18204,7 +18204,7 @@ export interface operations {
                 range?: string;
                 /** @description overlay (default): one series per item, the items with the highest peak first; aggregate: one series folded across the items */
                 mode?: string;
-                /** @description aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric without one */
+                /** @description aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric whose aggregate is none */
                 agg?: string;
                 /** @description overlay only: how many items to return, 1 to 50; 0 or absent means 10 */
                 limit?: number;

@@ -13,11 +13,15 @@ const (
 	AggAvg Aggregate = "avg"
 	// AggMin takes the lowest item.
 	AggMin Aggregate = "min"
-	// AggMax takes the highest item: temperatures.
+	// AggMax takes the highest item: temperatures, capacity percentages.
 	AggMax Aggregate = "max"
+	// AggNone means the metric has no all-items chart: counts, states
+	// carried as numbers, thresholds and other fixed values.
+	AggNone Aggregate = "none"
 )
 
-// ParseAggregate reads an Aggregate spelled exactly as one of the constants.
+// ParseAggregate reads a fold — sum, avg, min or max — spelled exactly as
+// its constant; none is not a fold and is refused.
 func ParseAggregate(s string) (Aggregate, bool) {
 	switch a := Aggregate(s); a {
 	case AggSum, AggAvg, AggMin, AggMax:
@@ -41,21 +45,23 @@ var aggregateSuffixes = []struct {
 	{"celsius", AggMax},
 }
 
-// DefaultAggregate is the default fold of metric's items, by its name:
-// sum for rates and byte sizes, average for percentages, maximum for
-// temperatures. Any other metric — counts above all — returns "", which
-// means it has no all-items chart.
+// DefaultAggregate is the fold a metric's name suggests: sum for rates
+// and byte sizes, average for percentages, maximum for temperatures, and
+// none for anything else — counts above all. It only fills a numeric
+// metric whose plugin left MetricSpec.Aggregate empty; a plugin overrides
+// it where the name misleads (a capacity percentage, a threshold).
 func DefaultAggregate(metric string) Aggregate {
 	for _, s := range aggregateSuffixes {
 		if strings.HasSuffix(metric, s.suffix) {
 			return s.agg
 		}
 	}
-	return ""
+	return AggNone
 }
 
 // withAggregates fills each numeric metric's Aggregate from its name where
-// the plugin did not set one itself.
+// the plugin did not set one itself, so every numeric metric leaves the
+// registry with an explicit fold or none.
 func withAggregates(d Descriptor) Descriptor {
 	for i, m := range d.Metrics {
 		if m.Kind == Numeric && m.Aggregate == "" {
@@ -63,4 +69,22 @@ func withAggregates(d Descriptor) Descriptor {
 		}
 	}
 	return d
+}
+
+// AggregateOf is the descriptors' fold for metric: what the all-items
+// chart uses when the caller names none. A metric no plugin declares
+// answers none and false; a discrete one none and true.
+func AggregateOf(metric string) (Aggregate, bool) {
+	for _, d := range All() {
+		for _, m := range d.Metrics {
+			if m.Name != metric {
+				continue
+			}
+			if m.Aggregate == "" {
+				return AggNone, true
+			}
+			return m.Aggregate, true
+		}
+	}
+	return AggNone, false
 }

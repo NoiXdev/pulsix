@@ -13,8 +13,8 @@ func temperaturePlugin() Descriptor {
 		HostItemAlwaysAsked: true,
 		Metrics: []MetricSpec{
 			{Name: "temp.celsius", Kind: Numeric},
-			{Name: "temp.high_celsius", Kind: Numeric},
-			{Name: "temp.critical_celsius", Kind: Numeric},
+			{Name: "temp.high_celsius", Kind: Numeric, Aggregate: AggNone},
+			{Name: "temp.critical_celsius", Kind: Numeric, Aggregate: AggNone},
 			{Name: "temp.sensors", Kind: Numeric},
 		},
 	}

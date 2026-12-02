@@ -12,9 +12,9 @@ func raidPlugin() Descriptor {
 		HostItemAlwaysAsked: true,
 		Metrics: []MetricSpec{
 			{Name: "raid.state", Kind: Discrete},
-			{Name: "raid.devices_total", Kind: Numeric},
-			{Name: "raid.devices_active", Kind: Numeric},
-			{Name: "raid.devices_failed", Kind: Numeric},
+			{Name: "raid.devices_total", Kind: Numeric, Aggregate: AggNone},
+			{Name: "raid.devices_active", Kind: Numeric, Aggregate: AggNone},
+			{Name: "raid.devices_failed", Kind: Numeric, Aggregate: AggNone},
 			{Name: "raid.sync_pct", Kind: Numeric},
 			{Name: "raid.arrays", Kind: Numeric},
 		},

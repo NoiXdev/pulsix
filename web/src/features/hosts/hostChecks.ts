@@ -38,7 +38,8 @@ export interface MetricKinds {
   discreteMetrics: ReadonlySet<string>;
   labelOnlyPlugins: ReadonlySet<string>;
   /** Backlog 3.164: each metric's default all-items fold, for the metrics
-   * that have an all-items chart at all. */
+   * that have an all-items chart at all (the descriptors' `none` is left
+   * out). */
   aggregates: ReadonlyMap<string, MetricAggregate>;
 }
 
@@ -69,7 +70,7 @@ export function metricKinds(plugins: readonly CheckPluginDescriptor[] | undefine
   for (const p of plugins ?? []) {
     for (const m of p.metrics) {
       if (m.kind === 'discrete') discreteMetrics.add(m.name);
-      if (m.aggregate) aggregates.set(m.name, m.aggregate);
+      if (m.aggregate && m.aggregate !== 'none') aggregates.set(m.name, m.aggregate);
     }
     if (p.metrics.length > 0 && p.metrics.every((m) => m.kind === 'discrete')) labelOnlyPlugins.add(p.name);
   }

@@ -136,7 +136,7 @@ func TestSyntheticPluginsReportAFailureReason(t *testing.T) {
 		if !ok {
 			t.Fatalf("no descriptor %s", name)
 		}
-		if len(d.Metrics) < 2 || d.Metrics[0] != (checkplugins.MetricSpec{Name: name + ".up", Kind: checkplugins.Numeric}) ||
+		if len(d.Metrics) < 2 || d.Metrics[0] != (checkplugins.MetricSpec{Name: name + ".up", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggNone}) ||
 			d.Metrics[1] != (checkplugins.MetricSpec{Name: name + ".failure", Kind: checkplugins.Discrete}) {
 			t.Fatalf("%s metrics = %v, want %s.up then %s.failure (discrete)", name, d.Metrics, name, name)
 		}

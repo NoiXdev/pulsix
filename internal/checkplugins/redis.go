@@ -14,7 +14,7 @@ func redisPlugin() Descriptor {
 		Metrics: []MetricSpec{
 			{Name: "redis.up", Kind: Numeric},
 			{Name: "redis.memory_used_bytes", Kind: Numeric},
-			{Name: "redis.memory_max_bytes", Kind: Numeric},
+			{Name: "redis.memory_max_bytes", Kind: Numeric, Aggregate: AggNone},
 			{Name: "redis.memory_pct", Kind: Numeric},
 			{Name: "redis.clients", Kind: Numeric},
 			{Name: "redis.role", Kind: Discrete},

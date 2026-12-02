@@ -17,7 +17,11 @@ const check = (plugin: HostCheck['plugin'], values: HostCheckValue[]): HostCheck
 describe('metricKinds aggregates', () => {
   it('reads each metric’s default fold off the descriptors', () => {
     expect(kinds.aggregates.get('net.rx_bytes_per_s')).toBe('sum');
-    expect(kinds.aggregates.get('disk.used_pct')).toBe('avg');
+    expect(kinds.aggregates.get('disk.used_pct')).toBe('max');
+    expect(kinds.aggregates.get('docker.cpu_percent')).toBe('avg');
+    expect(kinds.aggregates.get('smart.nvme_available_spare_pct')).toBe('min');
+    // none is the descriptors' way of saying "no all-items chart".
+    expect(kinds.aggregates.has('temp.high_celsius')).toBe(false);
     expect(kinds.aggregates.get('temp.celsius')).toBe('max');
     expect(kinds.aggregates.has('docker.restart_count')).toBe(false);
     expect(kinds.aggregates.has('docker.state')).toBe(false);

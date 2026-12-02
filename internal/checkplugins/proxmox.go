@@ -27,7 +27,7 @@ func proxmoxPlugin() Descriptor {
 			// item "node"
 			{Name: "pve.version", Kind: Discrete},
 			{Name: "pve.cpu_pct", Kind: Numeric},
-			{Name: "pve.memory_pct", Kind: Numeric},
+			{Name: "pve.memory_pct", Kind: Numeric, Aggregate: AggMax},
 			{Name: "pve.load1", Kind: Numeric},
 			{Name: "pve.subscription", Kind: Discrete},
 			{Name: "pve.updates_pending", Kind: Numeric},
@@ -42,9 +42,9 @@ func proxmoxPlugin() Descriptor {
 			{Name: "pve.online", Kind: Numeric},
 			// item "storage/<id>"
 			{Name: "pve.active", Kind: Numeric},
-			{Name: "pve.used_pct", Kind: Numeric},
+			{Name: "pve.used_pct", Kind: Numeric, Aggregate: AggMax},
 			{Name: "pve.used_bytes", Kind: Numeric},
-			{Name: "pve.total_bytes", Kind: Numeric},
+			{Name: "pve.total_bytes", Kind: Numeric, Aggregate: AggNone},
 			// items "qemu/<vmid>" and "lxc/<vmid>" (pve.cpu_pct and
 			// pve.memory_pct too, against the guest's own limits)
 			{Name: "pve.status", Kind: Discrete},

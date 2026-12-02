@@ -65,7 +65,7 @@ func snmpPlugin() Descriptor {
 			{Name: "snmp.if.status", Kind: Discrete},
 			{Name: "snmp.if.in_bps", Kind: Numeric},
 			{Name: "snmp.if.out_bps", Kind: Numeric},
-			{Name: "snmp.if.errors", Kind: Numeric},
+			{Name: "snmp.if.errors", Kind: Numeric, Aggregate: AggSum},
 			// Item: an assertions entry's name. pass, or the entry's
 			// severity (warn, crit) when it failed; and what was seen.
 			{Name: "snmp.assertion", Kind: Discrete},

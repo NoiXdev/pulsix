@@ -99,9 +99,10 @@ type MetricSpec struct {
 	Name string     `json:"name"`
 	Kind MetricKind `json:"kind"`
 	// Aggregate is the default fold of the metric's items in the host
-	// page's all-items chart (backlog 3.164); "" means the metric has no
-	// such chart. A numeric metric that leaves it empty gets
-	// DefaultAggregate of its name when the descriptor is built.
+	// page's all-items chart (backlog 3.164): sum, avg, min, max, or none
+	// for a metric with no such chart. A numeric metric that leaves it
+	// empty gets DefaultAggregate of its name when the descriptor is
+	// built, so every numeric metric carries one; a discrete metric none.
 	Aggregate Aggregate `json:"aggregate,omitempty"`
 }
 

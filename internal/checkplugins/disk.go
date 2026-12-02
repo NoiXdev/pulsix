@@ -12,9 +12,9 @@ func diskPlugin() Descriptor {
 		},
 		ItemParam: "mounts",
 		Metrics: []MetricSpec{
-			{Name: "disk.used_pct", Kind: Numeric},
+			{Name: "disk.used_pct", Kind: Numeric, Aggregate: AggMax},
 			{Name: "disk.free_bytes", Kind: Numeric},
-			{Name: "disk.inodes_used_pct", Kind: Numeric},
+			{Name: "disk.inodes_used_pct", Kind: Numeric, Aggregate: AggMax},
 		},
 	}
 }

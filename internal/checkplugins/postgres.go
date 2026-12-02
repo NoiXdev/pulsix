@@ -56,8 +56,8 @@ func postgresPlugin() Descriptor {
 			// item "", and per replica (PostgresReplicaItemPrefix) how far
 			// behind its replay is and the sender's state.
 			{Name: "pg.replicas", Kind: Numeric},
-			{Name: "pg.replica_lag_bytes", Kind: Numeric},
-			{Name: "pg.replica_lag_seconds", Kind: Numeric},
+			{Name: "pg.replica_lag_bytes", Kind: Numeric, Aggregate: AggMax},
+			{Name: "pg.replica_lag_seconds", Kind: Numeric, Aggregate: AggMax},
 			{Name: "pg.replica_state", Kind: Discrete},
 		},
 	}

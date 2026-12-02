@@ -132,16 +132,16 @@ func TestSNMPDescriptor(t *testing.T) {
 		t.Fatalf("oids = %+v", oids)
 	}
 	want := []checkplugins.MetricSpec{
-		{Name: "snmp.up", Kind: checkplugins.Numeric},
+		{Name: "snmp.up", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggNone},
 		{Name: "snmp.failure", Kind: checkplugins.Discrete},
-		{Name: "snmp.response_ms", Kind: checkplugins.Numeric},
-		{Name: "snmp.uptime_seconds", Kind: checkplugins.Numeric},
-		{Name: "snmp.value", Kind: checkplugins.Numeric},
+		{Name: "snmp.response_ms", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggNone},
+		{Name: "snmp.uptime_seconds", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggNone},
+		{Name: "snmp.value", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggNone},
 		{Name: "snmp.text", Kind: checkplugins.Discrete},
 		{Name: "snmp.if.status", Kind: checkplugins.Discrete},
 		{Name: "snmp.if.in_bps", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggSum},
 		{Name: "snmp.if.out_bps", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggSum},
-		{Name: "snmp.if.errors", Kind: checkplugins.Numeric},
+		{Name: "snmp.if.errors", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggSum},
 		{Name: "snmp.assertion", Kind: checkplugins.Discrete},
 		{Name: "snmp.assertion_actual", Kind: checkplugins.Discrete},
 	}

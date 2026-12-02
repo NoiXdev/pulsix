@@ -27,8 +27,8 @@ func dockerPlugin() Descriptor {
 		Metrics: []MetricSpec{
 			{Name: "docker.state", Kind: Discrete},
 			{Name: "docker.health", Kind: Discrete},
-			{Name: "docker.restart_count", Kind: Numeric},
-			{Name: "docker.exit_code", Kind: Numeric},
+			{Name: "docker.restart_count", Kind: Numeric, Aggregate: AggNone},
+			{Name: "docker.exit_code", Kind: Numeric, Aggregate: AggNone},
 			{Name: "docker.containers_running", Kind: Numeric},
 			{Name: "docker.containers_total", Kind: Numeric},
 			// Containers left out of a round because their name is refused
@@ -40,7 +40,7 @@ func dockerPlugin() Descriptor {
 			// what it reported while running.
 			{Name: "docker.cpu_percent", Kind: Numeric},
 			{Name: "docker.memory_bytes", Kind: Numeric},
-			{Name: "docker.memory_percent", Kind: Numeric},
+			{Name: "docker.memory_percent", Kind: Numeric, Aggregate: AggMax},
 			{Name: "docker.net_rx_bytes_per_s", Kind: Numeric},
 			{Name: "docker.net_tx_bytes_per_s", Kind: Numeric},
 			{Name: "docker.block_read_bytes_per_s", Kind: Numeric},

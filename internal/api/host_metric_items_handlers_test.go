@@ -62,6 +62,8 @@ func TestHostMetricItems(t *testing.T) {
 		rx("eth0", 10), rx("eth1", 30), rx("eth2", 20), rx("", 999),
 		checks.Observation{HostID: f.web, CheckKey: "docker", Item: "web", Metric: "docker.restart_count", At: at, Value: floatPtr(1)},
 		checks.Observation{HostID: f.web, CheckKey: "docker", Item: "db", Metric: "docker.restart_count", At: at, Value: floatPtr(2)},
+		checks.Observation{HostID: f.web, CheckKey: "postgres", Item: "replica-a", Metric: "pg.replica_lag_bytes", At: at, Value: floatPtr(100)},
+		checks.Observation{HostID: f.web, CheckKey: "postgres", Item: "replica-b", Metric: "pg.replica_lag_bytes", At: at, Value: floatPtr(700)},
 		checks.Observation{HostID: f.web, CheckKey: "service", Item: "sshd", Metric: "state", At: at, Label: strPtr("active")},
 		checks.Observation{HostID: f.web, CheckKey: "service", Item: "cron", Metric: "state", At: at, Label: strPtr("active")},
 	)
@@ -92,6 +94,12 @@ func TestHostMetricItems(t *testing.T) {
 		out = f.metricItems(t, f.viewerC, f.web, base+"&mode=aggregate&agg=max", http.StatusOK)
 		if out.Agg != "max" || len(out.Points) != 1 || out.Points[0].Value != 30 {
 			t.Fatalf("max = %+v, want 30", out)
+		}
+		// The default is the descriptor's, not the name's: a replica's lag
+		// bytes would sum by name, but the worst replica is what counts.
+		out = f.metricItems(t, f.viewerC, f.web, "check=postgres&metric=pg.replica_lag_bytes&range=1h&mode=aggregate", http.StatusOK)
+		if out.Agg != "max" || len(out.Points) != 1 || out.Points[0].Value != 700 {
+			t.Fatalf("replica lag = %+v, want the descriptor's max, 700", out)
 		}
 		// A count has no default fold; the caller must name one.
 		f.metricItems(t, f.viewerC, f.web, "check=docker&metric=docker.restart_count&range=1h&mode=aggregate", http.StatusBadRequest)

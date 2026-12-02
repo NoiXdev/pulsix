@@ -58,7 +58,7 @@ type checkPluginMetricDTO struct {
 	Name string `json:"name"`
 	Kind string `json:"kind" enum:"numeric,discrete" doc:"numeric metrics carry a number a threshold compares against, discrete ones a state label"`
 	// Aggregate is backlog 3.164's default for the host page's all-items chart.
-	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,min,max" doc:"How the host page's all-items chart folds this metric's items into one line by default; absent when the metric has no all-items chart"`
+	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,min,max,none" doc:"Numeric metrics only: how the host page's all-items chart folds this metric's items into one line by default; none when the metric has no all-items chart"`
 }
 
 type checkPluginDTO struct {
