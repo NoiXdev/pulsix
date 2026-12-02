@@ -167,6 +167,9 @@ done < <(go list -f $'{{.ImportPath}}\t{{.Dir}}' ./...)
 # a -v value that spans lines ("newline in string").
 generated_list="${generated_pkgs[*]:-}"
 harness_list="${harness_pkgs[*]}"
+# The cmd/... packages, collected once above; the table and exclusions.txt
+# both read this list.
+cmd_list="${cmd_pkgs[*]:-}"
 
 tmp_dir=$(mktemp -d)
 test_output="$tmp_dir/go-test.txt"
@@ -227,7 +230,7 @@ else
 fi
 
 gate_rc=0
-awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list" '
+awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list" -v cmd="$cmd_list" '
 	BEGIN {
 		FS = "\t"
 		default_floor = 80
@@ -240,6 +243,10 @@ awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list
 		for (i = 1; i <= n; i++) {
 			if (harness_arr[i] != "") harness_set[harness_arr[i]] = 1
 		}
+		n = split(cmd, cmd_arr, " ")
+		for (i = 1; i <= n; i++) {
+			if (cmd_arr[i] != "") cmd_set[cmd_arr[i]] = 1
+		}
 	}
 
 	# Only lines shaped like "<result>\t<package>\t<duration>\t<coverage>"
@@ -251,7 +258,7 @@ awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list
 	{
 		pkg = $2
 
-		if (pkg ~ ("^" module "/cmd(/|$)")) {
+		if (pkg in cmd_set) {
 			printf "SKIP  %-55s (cmd/... entry-point wiring, excluded from gate)\n", pkg
 			next
 		}
