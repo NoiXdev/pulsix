@@ -553,7 +553,8 @@ export const deHosts: Messages['hosts'] = {
     aggLabel: 'Zusammenfassen als',
     aggs: { sum: 'Summe', avg: 'Mittelwert', min: 'Minimum', max: 'Maximum' },
     overlayLabel: (key: string, metric: string) => `${key} ${metric}, alle Elemente`,
-    aggregateLabel: (key: string, metric: string, agg: string, items: number) => `${key} ${metric}, ${agg} aus ${items === 1 ? '1 Element' : `${items} Elementen`}`,
+    aggregateLabel: (key: string, metric: string, agg: 'sum' | 'avg' | 'min' | 'max', items: number) =>
+      `${key} ${metric}, ${{ sum: 'Summe', avg: 'Mittelwert', min: 'Minimum', max: 'Maximum' }[agg]} aus ${items === 1 ? '1 Element' : `${items} Elementen`}`,
     more: (shown: number, more: number) => `Gezeigt werden die ${shown} Elemente mit dem höchsten Spitzenwert, und ${more} weitere.`,
   },
   zone: {

@@ -48,7 +48,7 @@ export function MetricItemsPanel({
   if (data) {
     const series = data.series ?? [];
     if (active.mode === 'aggregate') {
-      const label = a.aggregateLabel(active.check, active.metric, a.aggs[active.agg].toLowerCase(), data.total_items);
+      const label = a.aggregateLabel(active.check, active.metric, active.agg, data.total_items);
       chart = <MetricChart points={data.points ?? []} range={active.range} label={label} height={CHART_HEIGHT} />;
     } else {
       chart = <MultiSeriesChart series={overlaySeries(series)} range={active.range} label={a.overlayLabel(active.check, active.metric)} height={CHART_HEIGHT} />;
