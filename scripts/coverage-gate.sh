@@ -2,7 +2,7 @@
 # coverage-gate.sh — per-package statement coverage gate.
 #
 # Policy (plan Global Constraints): every Go package must be at or above
-# 80% line coverage, and the packages listed in the awk block below --
+# 80% statement coverage, and the packages listed in the awk block below --
 # the ones carrying auth, tenancy, the database layer, the CA and the
 # job and check engines -- at or above 90%. A single blended number
 # across the whole module cannot express two different floors and lets
