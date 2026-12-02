@@ -1954,6 +1954,23 @@ manager's incident or window update rewrites links anew (a link it touches looks
 incident update recorded in the same moment may not be mailed); the trigger keeps
 `subscriptions_since` and the column defaults keep the link and record times for its writes too.
 
+Nested monitoring groups (backlog 4.1a, 4.1b) add migration 00168 and no proto change.
+`monitoring_groups` gains `parent_id` (a composite foreign key to a group of the same organization,
+deferred to the end of the transaction) and `membership_mode` (`within_parent` or `independent`,
+NULL exactly when there is no parent), an index on `(org_id, parent_id)`, a tree guard trigger
+(no cycle, at most five levels, checked under a per-organization advisory lock) and a
+statement-level delete trigger that moves a deleted group's children up to its parent, or to the
+top level with no mode. Nothing is backfilled: every existing group stays top level, and a flat
+installation resolves exactly as before. 00143's resolve-generation trigger already fires on any
+column change, so parent and mode writes and the re-parenting are seen by the heartbeat cache. A
+backup carries the columns. **Skew:** an older manager still running during a rolling upgrade
+does not read `parent_id`, so it computes flat membership: a nested child behaves like a top-level
+group on that replica (its members do not count for its ancestors, a `within_parent` child is not
+filtered, and among groups priority alone decides) until it is replaced. Its group update leaves
+the parent and mode as they are, and a group it deletes still has its children moved up by the
+trigger. Nest groups only after every manager runs this release. A downgrade in place leaves the
+columns unused and every group flat.
+
 ## Behaviour changes to check after an upgrade
 
 - **A worker revocation now cuts its open run streams on every manager
@@ -3303,6 +3320,21 @@ file turned the page on.
   the fleet's group filter all follow. Existing groups are unchanged until an entry is made. A
   selector may now be left empty for a group of hand-picked hosts. The preview API marks each
   host's `source`; its `hosts` entries carry the field in addition to before.
+- **Monitoring groups nest (backlog 4.1a, 4.1b, migration 00168):** a group may have a parent
+  group, up to five levels. A member of a child counts for every ancestor, so whatever is bound to
+  a parent (checks, rules, maintenance and silence windows, alert routes, status page components,
+  personal notification settings) reaches it, and a probe vantage group or a fleet group filter
+  on a parent includes its children's hosts and agents. Among the groups of one host a child's
+  check or rule overrides its ancestors' whatever the priority; between other groups the higher
+  priority, then the older group still wins, and a tie between different values is now marked as
+  a conflict (the only visible change for an installation without nesting). A disabled rule in a
+  child switches the parent's rule off for the child's hosts. Deleting a group moves its children
+  up instead of deleting them. **API:** `PUT /monitoring-groups/{id}` is a full replace, so a
+  client that omits `parent_id` moves the group to the top level; group reads, the members answer
+  (`source` `child` and `filtered`, `via`), the effective-rules answer (`origin_path`,
+  `overrides`, `conflict`, `switched_off_by`, `switched_off`) and the host checks answer
+  (`source_path`, `overrides`, `conflict`) gain fields; `GET /hosts/{id}/monitoring-groups` and
+  `GET /rules/{id}/conflicts` are new.
 
 ## Roll order
 
