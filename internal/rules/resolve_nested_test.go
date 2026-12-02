@@ -268,3 +268,34 @@ func TestResolveMatchesLegacyOnFlatGroups(t *testing.T) {
 		}
 	}
 }
+
+// TestResolveNamesOnlyWhatWasDisplaced (fix round 1, M-5): a switch-off
+// or an override is named only when it displaced a rule — not a disabled
+// rule whose ancestors hold none, and not a disabled ancestor rule.
+func TestResolveNamesOnlyWhatWasDisplaced(t *testing.T) {
+	a, b, c := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	tuple := rules.Tuple{CheckKey: "cpu", Metric: "cpu.used_pct"}
+	host := rules.HostContext{HostID: uuid.Must(uuid.NewV7()), Tuples: []rules.Tuple{tuple}, Groups: []rules.GroupRank{
+		{ID: a, CreatedAt: fixedTime(1)}, {ID: b, ParentID: a, CreatedAt: fixedTime(2)}, {ID: c, Priority: -1, CreatedAt: fixedTime(3)},
+	}}
+	groupRule := func(g uuid.UUID, enabled bool) rules.Rule {
+		r := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
+		r.Scope, r.GroupID, r.Enabled = rules.ScopeGroup, &g, enabled
+		return r
+	}
+	// B is switched off but A holds no rule: nothing was displaced.
+	view := rules.ResolveView([]rules.Rule{groupRule(b, false), groupRule(c, true)}, host)
+	if len(view.Effective) != 1 || len(view.Effective[0].SwitchedOffBy) != 0 {
+		t.Fatalf("effective = %+v, want C without a switch-off named", view.Effective)
+	}
+	// Nothing at all decides and nothing was displaced: no entry.
+	if view := rules.ResolveView([]rules.Rule{groupRule(b, false)}, host); len(view.SwitchedOff) != 0 || len(view.Effective) != 0 {
+		t.Fatalf("view = %+v, want nothing", view)
+	}
+	// A disabled ancestor rule is not "overridden".
+	child := groupRule(b, true)
+	view = rules.ResolveView([]rules.Rule{groupRule(a, false), child}, host)
+	if len(view.Effective) != 1 || view.Effective[0].Winner.ID != child.ID || len(view.Effective[0].Overrides) != 0 {
+		t.Fatalf("effective = %+v, want B overriding nothing", view.Effective)
+	}
+}

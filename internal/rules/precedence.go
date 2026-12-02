@@ -78,12 +78,24 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 			}
 		}
 		if winner == nil && len(blockedBy) > 0 {
+			var orgRules []Rule
 			for _, c := range enabled {
 				if c.rule.Scope == ScopeOrg {
-					blocked = append(blocked, c.rule)
+					orgRules = append(orgRules, c.rule)
 				}
 			}
-			return Effective{}, &SwitchedOff{By: blockedBy, Blocked: blocked}, false
+			// Only a switch-off that displaced a rule is named (fix round
+			// 1, M-5): with an organization rule every nested switch-off
+			// displaced it; otherwise only those above which a group rule
+			// was blocked.
+			by := displacing(tree, blockedBy, blocked)
+			if len(orgRules) > 0 {
+				by = blockedBy
+			}
+			if len(by) == 0 {
+				return Effective{}, nil, false
+			}
+			return Effective{}, &SwitchedOff{By: by, Blocked: append(blocked, orgRules...)}, false
 		}
 		if winner == nil {
 			for i, c := range enabled {
@@ -97,7 +109,7 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 	if winner == nil {
 		return Effective{}, nil, false
 	}
-	e.Winner, e.Overrides, e.SwitchedOffBy = *winner, blocked, blockedBy
+	e.Winner, e.Overrides, e.SwitchedOffBy = *winner, blocked, displacing(tree, blockedBy, blocked)
 	for _, c := range enabled {
 		if c.rule.ID != winner.ID {
 			e.Shadowed = append(e.Shadowed, c.rule)
@@ -115,6 +127,21 @@ func switchedOffAbove(tree grouptree.Tree, group uuid.UUID, offs []Rule) bool {
 		}
 	}
 	return false
+}
+
+// displacing keeps the switched-off rules that blocked one of blocked: a
+// rule of their own group or of an ancestor.
+func displacing(tree grouptree.Tree, offs, blocked []Rule) []Rule {
+	var out []Rule
+	for _, o := range offs {
+		for _, b := range blocked {
+			if b.GroupID != nil && o.GroupID != nil && (*b.GroupID == *o.GroupID || tree.IsAncestor(*b.GroupID, *o.GroupID)) {
+				out = append(out, o)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // decideGroups decides one specificity class of group rules. A group with
@@ -147,7 +174,14 @@ func decideGroups(tree grouptree.Tree, class []candidate) (winner *Rule, overrid
 	if d.Winner >= 0 {
 		winner = &reps[d.Winner].rule
 	}
-	return winner, pick(d.Overridden), pick(d.SwitchedOff), pick(d.Conflict)
+	// A disabled ancestor rule displaced nothing, so it is not named as
+	// overridden (fix round 1, M-5).
+	for _, r := range pick(d.Overridden) {
+		if r.Enabled {
+			overridden = append(overridden, r)
+		}
+	}
+	return winner, overridden, pick(d.SwitchedOff), pick(d.Conflict)
 }
 
 // groupRuleBefore orders two rules of one group for one tuple.
