@@ -205,6 +205,17 @@ var Cases = []Case{
 		Want:    Outcome{Winner: "B"},
 	},
 	{
+		// Fix round 1, I-1: a disabled child rule for one vantage means "no
+		// rule for that vantage here" — it blocks the ancestor's rule for
+		// every vantage and the organization's, not only rules of its own
+		// specificity.
+		Name:    "a disabled child rule for one vantage blocks the ancestor's rule for every vantage",
+		Groups:  []Group{{Name: "A"}, {Name: "B", Parent: "A", Age: 1}},
+		Org:     "90",
+		Entries: []Entry{{Group: "A", Value: "80"}, {Group: "B", Value: "80", Off: true, Vantage: true}},
+		Want:    Outcome{Overridden: []string{"A"}, SwitchedOff: []string{"B"}},
+	},
+	{
 		Name:    "vantage specificity comes before descent",
 		Groups:  []Group{{Name: "A"}, {Name: "B", Parent: "A", Age: 1}},
 		Entries: []Entry{{Group: "A", Value: "1", Vantage: true}, {Group: "B", Value: "2"}},

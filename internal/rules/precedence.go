@@ -52,9 +52,20 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 		for _, named := range []bool{true, false} {
 			var class []candidate
 			for _, c := range group {
-				if (c.rule.Vantage != "") == named {
-					class = append(class, c)
+				if (c.rule.Vantage != "") != named {
+					continue
 				}
+				// A switch-off of a more specific class (fix round 1, I-1)
+				// means "no rule for this vantage here": the same group's
+				// and its ancestors' rules of a less specific class are
+				// blocked too.
+				if switchedOffAbove(tree, c.group.ID, blockedBy) {
+					if c.rule.Enabled {
+						blocked = append(blocked, c.rule)
+					}
+					continue
+				}
+				class = append(class, c)
 			}
 			if len(class) == 0 {
 				continue
@@ -93,6 +104,17 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 		}
 	}
 	return e, nil, true
+}
+
+// switchedOffAbove reports whether group is one of the switched-off rules'
+// groups or an ancestor of one.
+func switchedOffAbove(tree grouptree.Tree, group uuid.UUID, offs []Rule) bool {
+	for _, o := range offs {
+		if o.GroupID != nil && (*o.GroupID == group || tree.IsAncestor(group, *o.GroupID)) {
+			return true
+		}
+	}
+	return false
 }
 
 // decideGroups decides one specificity class of group rules. A group with
