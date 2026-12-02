@@ -290,6 +290,11 @@ func TestItemsSeriesNinetyDays(t *testing.T) {
 		t.Fatalf("aggregate = %d points, second %v; want 168 buckets summing 1..12 = 78", n, agg.Points[1].Value)
 	}
 
+	// Fresh statistics, as autovacuum would have them on a real host: the
+	// plan must not depend on the planner guessing at a just-loaded table.
+	if _, err := d.Pool().Exec(context.Background(), `ANALYZE check_samples`); err != nil {
+		t.Fatal(err)
+	}
 	width := float64(90*24*3600) / 168
 	plans := []struct {
 		name string
