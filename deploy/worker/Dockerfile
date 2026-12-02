@@ -65,8 +65,30 @@ RUN apt-get update \
 
 # The Ansible runtime, version-pinned: re-pinning is a deliberate,
 # documented change (a new ansible-core changes behavior of a running
-# fleet's playbooks in visible ways).
-RUN pip install --no-cache-dir "ansible-core==2.21.4" "ansible-runner==2.4.3"
+# fleet's playbooks in visible ways). Every package they pull in is pinned
+# too, in constraints.txt: without it a dependency release changed the
+# shipped image with no commit at all — cryptography 51.0.0 put a
+# deprecation warning into every run (backlog 2.155).
+#
+# Bumping (ansible-core, ansible-runner, or only their dependencies):
+#   1. Resolve the new set in the run stage's own base image, unconstrained:
+#        docker run --rm python:3.13-slim@sha256:<digest below> sh -c \
+#          'pip install -q "ansible-core==X" "ansible-runner==Y" && pip freeze'
+#   2. Copy every line except ansible-core and ansible-runner into
+#      constraints.txt (and the new X/Y onto the pip line below). Hold a
+#      package back only for a recorded reason, written next to it there.
+#   3. Check the runtime prints nothing of its own; an empty output is the
+#      pass (a warning here is what the run stream would carry):
+#        docker run --rm --entrypoint sh <image> -c \
+#          'ansible-playbook --version >/dev/null; ansible-runner --version >/dev/null;
+#           python -W error -c "import ansible._internal._ssh._ssh_agent"'
+#   4. Run `PULSIX_E2E_WORKER_IMAGE=<image> go test ./internal/e2e -run
+#      TestPlaybookUIDBoundary -count=1 -timeout 1200s`; the docker CI job
+#      runs the same against every image it builds.
+COPY deploy/worker/constraints.txt /tmp/pulsix-constraints.txt
+RUN pip install --no-cache-dir -c /tmp/pulsix-constraints.txt \
+		"ansible-core==2.21.4" "ansible-runner==2.4.3" \
+	&& rm /tmp/pulsix-constraints.txt
 
 COPY --from=build /out/pulsix-worker /pulsix-worker
 
