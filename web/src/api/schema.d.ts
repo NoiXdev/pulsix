@@ -8469,13 +8469,13 @@ export interface components {
              */
             readonly $schema?: string;
             /**
-             * @description Only with a parent; within_parent when absent
-             * @enum {string}
+             * @description Only with a parent. null: the default, within_parent. Omitted: the default on create, the stored mode kept on update (cleared when the group ends up at the top level)
+             * @enum {string|null}
              */
-            membership_mode?: "within_parent" | "independent";
+            membership_mode?: "within_parent" | "independent" | null;
             name: string;
-            /** @description The parent group, in the same organization; absent or empty for a top-level group. A group cannot hang under itself or one of its descendants, and groups nest at most 5 levels deep. A full replace: an update without it moves the group to the top level */
-            parent_id?: string;
+            /** @description The parent group, in the same organization. null (or empty) for a top-level group. Omitted: top level on create, the stored parent kept on update, so a client that knows nothing of nesting never moves a group. A group cannot hang under itself or one of its descendants, and groups nest at most 5 levels deep */
+            parent_id?: string | null;
             /** Format: int64 */
             priority?: number;
             /** @description A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only, or a folder for child groups */

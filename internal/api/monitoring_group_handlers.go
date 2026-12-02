@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -42,22 +45,61 @@ type monitoringGroupDTO struct {
 // the priority range and the selector (by parsing it), and its message is
 // the one an operator can act on.
 type monitoringGroupBody struct {
-	Name           string `json:"name"`
-	Selector       string `json:"selector" doc:"A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only, or a folder for child groups"`
-	Priority       int    `json:"priority,omitempty"`
-	ParentID       string `json:"parent_id,omitempty" doc:"The parent group, in the same organization; absent or empty for a top-level group. A group cannot hang under itself or one of its descendants, and groups nest at most 5 levels deep. A full replace: an update without it moves the group to the top level"`
-	MembershipMode string `json:"membership_mode,omitempty" enum:"within_parent,independent" doc:"Only with a parent; within_parent when absent"`
+	Name           string                 `json:"name"`
+	Selector       string                 `json:"selector" doc:"A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only, or a folder for child groups"`
+	Priority       int                    `json:"priority,omitempty"`
+	ParentID       optionalNullableString `json:"parent_id,omitempty" doc:"The parent group, in the same organization. null (or empty) for a top-level group. Omitted: top level on create, the stored parent kept on update, so a client that knows nothing of nesting never moves a group. A group cannot hang under itself or one of its descendants, and groups nest at most 5 levels deep"`
+	MembershipMode optionalNullableString `json:"membership_mode,omitempty" enum:"within_parent,independent" doc:"Only with a parent. null: the default, within_parent. Omitted: the default on create, the stored mode kept on update (cleared when the group ends up at the top level)"`
 }
 
-// groupInput decodes the body into the service's input.
-func (b monitoringGroupBody) groupInput() (checks.GroupInput, error) {
-	in := checks.GroupInput{Name: b.Name, Selector: b.Selector, Priority: b.Priority, Mode: checks.MembershipMode(b.MembershipMode)}
-	if b.ParentID != "" {
-		parent, err := parseUUID(b.ParentID, "parent group id")
+// optionalNullableString is a request field that tells an omitted field
+// (Sent false) from an explicit null (Null true) from a string, the
+// string counterpart of optionalNullableInt.
+type optionalNullableString struct {
+	Sent  bool
+	Null  bool
+	Value string
+}
+
+// UnmarshalJSON implements json.Unmarshaler; encoding/json calls it for
+// a present field only, null included.
+func (o *optionalNullableString) UnmarshalJSON(b []byte) error {
+	o.Sent = true
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		o.Null = true
+		return nil
+	}
+	return json.Unmarshal(b, &o.Value)
+}
+
+// Schema implements huma.SchemaProvider: a nullable string.
+func (o optionalNullableString) Schema(r huma.Registry) *huma.Schema {
+	s := r.Schema(reflect.TypeOf(o.Value), true, "")
+	s.Nullable = true
+	return s
+}
+
+// groupInput decodes the body into the service's input. On an update an
+// omitted parent or mode keeps the stored one (pre-review ruling 2); an
+// explicit null (or an empty parent) is the top level, or the default
+// mode.
+func (b monitoringGroupBody) groupInput(update bool) (checks.GroupInput, error) {
+	in := checks.GroupInput{Name: b.Name, Selector: b.Selector, Priority: b.Priority}
+	switch {
+	case !b.ParentID.Sent:
+		in.KeepParent = update
+	case !b.ParentID.Null && b.ParentID.Value != "":
+		parent, err := parseUUID(b.ParentID.Value, "parent group id")
 		if err != nil {
 			return checks.GroupInput{}, err
 		}
 		in.ParentID = &parent
+	}
+	switch {
+	case !b.MembershipMode.Sent:
+		in.KeepMode = update
+	case !b.MembershipMode.Null:
+		in.Mode = checks.MembershipMode(b.MembershipMode.Value)
 	}
 	return in, nil
 }
@@ -210,7 +252,7 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		input, err := in.Body.groupInput()
+		input, err := in.Body.groupInput(false)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +293,7 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		// only trims it). An unparseable new selector simply contributes
 		// no hosts — the write below is what refuses it.
 		affected := affectedByGroup(ctx, deps, scope.OrgID, id, before.Selector, in.Body.Selector)
-		input, err := in.Body.groupInput()
+		input, err := in.Body.groupInput(true)
 		if err != nil {
 			return nil, err
 		}

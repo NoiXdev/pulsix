@@ -352,3 +352,52 @@ func TestAffectedHostsForGroupCoversTree(t *testing.T) {
 		t.Fatalf("bound descendant = %+v, %v, want hosts 0, 1 and 2", got, err)
 	}
 }
+
+// TestUpdateGroupKeepsAnOmittedPlace (pre-review ruling 2): an update
+// that leaves the parent or the mode out keeps the stored one, so a
+// client that knows nothing of nesting never un-nests a group; an
+// explicit top level clears both.
+func TestUpdateGroupKeepsAnOmittedPlace(t *testing.T) {
+	f := newTreeFixture()
+	svc := f.svc()
+	p, err := svc.CreateGroup(ctx, f.org, checks.GroupInput{Name: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := svc.CreateGroup(ctx, f.org, checks.GroupInput{Name: "q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := p.ID
+	c, err := svc.CreateGroup(ctx, f.org, checks.GroupInput{Name: "c", ParentID: &pid, Mode: checks.ModeIndependent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both left out: the place stays.
+	got, err := svc.UpdateGroup(ctx, f.org, c.ID, checks.GroupInput{Name: "c2", Priority: 3, KeepParent: true, KeepMode: true})
+	if err != nil || got.ParentID == nil || *got.ParentID != p.ID || got.Mode != checks.ModeIndependent || got.Name != "c2" {
+		t.Fatalf("keep both = %+v, %v", got, err)
+	}
+	// A new parent with the mode left out keeps the mode.
+	qid := q.ID
+	got, err = svc.UpdateGroup(ctx, f.org, c.ID, checks.GroupInput{Name: "c2", ParentID: &qid, KeepMode: true})
+	if err != nil || got.ParentID == nil || *got.ParentID != q.ID || got.Mode != checks.ModeIndependent {
+		t.Fatalf("new parent, kept mode = %+v, %v", got, err)
+	}
+	// The parent left out with a new mode.
+	got, err = svc.UpdateGroup(ctx, f.org, c.ID, checks.GroupInput{Name: "c2", KeepParent: true, Mode: checks.ModeWithinParent})
+	if err != nil || *got.ParentID != q.ID || got.Mode != checks.ModeWithinParent {
+		t.Fatalf("kept parent, new mode = %+v, %v", got, err)
+	}
+	// An explicit top level with the mode left out clears the mode.
+	got, err = svc.UpdateGroup(ctx, f.org, c.ID, checks.GroupInput{Name: "c2", KeepMode: true})
+	if err != nil || got.ParentID != nil || got.Mode != checks.ModeNone {
+		t.Fatalf("top level = %+v, %v", got, err)
+	}
+	// A top-level group given a parent with the mode left out gets the
+	// default.
+	got, err = svc.UpdateGroup(ctx, f.org, c.ID, checks.GroupInput{Name: "c2", ParentID: &pid, KeepMode: true})
+	if err != nil || got.Mode != checks.ModeWithinParent {
+		t.Fatalf("new parent from top level = %+v, %v", got, err)
+	}
+}

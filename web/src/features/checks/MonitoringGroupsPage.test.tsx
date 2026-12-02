@@ -247,7 +247,7 @@ describe('MonitoringGroupsPage', () => {
     await user.type(screen.getByLabelText('Priority'), '30');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(put).toEqual({ name: 'Web tier', selector: 'role=web', priority: 30 }));
+    await waitFor(() => expect(put).toEqual({ name: 'Web tier', selector: 'role=web', priority: 30, parent_id: null, membership_mode: null }));
   });
 
   it('deletes a group once the operator has confirmed it', async () => {
@@ -305,7 +305,7 @@ describe('MonitoringGroupsPage', () => {
     await user.type(screen.getByLabelText('Priority'), '10');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(posted).toEqual({ name: 'Web tier', selector: 'role=web', priority: 10 }));
+    await waitFor(() => expect(posted).toEqual({ name: 'Web tier', selector: 'role=web', priority: 10, parent_id: null, membership_mode: null }));
   });
 
   it('lists a group\'s hosts with why each is there, and adds, excludes and removes entries', async () => {

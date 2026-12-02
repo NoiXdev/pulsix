@@ -306,3 +306,33 @@ func TestEffectiveRulesConflictAndOverrides(t *testing.T) {
 		t.Fatalf("parent rule conflicts = %+v, want none", conflicts)
 	}
 }
+
+// TestMonitoringGroupUpdateKeepsAnOmittedParent (pre-review ruling 2): an
+// update that leaves parent_id and membership_mode out keeps them, as an
+// older client or script sends it; an explicit null moves the group to
+// the top level.
+func TestMonitoringGroupUpdateKeepsAnOmittedParent(t *testing.T) {
+	f := newChecksFixture(t, "groupkeep")
+	parent := f.createGroup(t, map[string]any{"name": "parent", "selector": ""})
+	child := f.createGroup(t, map[string]any{"name": "child", "selector": "role=web", "parent_id": parent.ID, "membership_mode": "independent"})
+	put := func(body map[string]any) {
+		t.Helper()
+		resp := requestJSON(t, f.operatorC, http.MethodPut, f.groupsURL()+"/"+child.ID, body)
+		if b := mustReadBody(t, resp); resp.StatusCode != http.StatusOK {
+			t.Fatalf("PUT %v = %d %s", body, resp.StatusCode, b)
+		}
+	}
+	put(map[string]any{"name": "child", "selector": "role=db", "priority": 2})
+	g := f.treeGroups(t, f.groupsURL())["child"]
+	if g.ParentID == nil || *g.ParentID != parent.ID || g.MembershipMode != "independent" {
+		t.Fatalf("after an update without the place = %+v, want it kept", g)
+	}
+	put(map[string]any{"name": "child", "selector": "role=db", "membership_mode": nil})
+	if g := f.treeGroups(t, f.groupsURL())["child"]; g.MembershipMode != "within_parent" || g.ParentID == nil {
+		t.Fatalf("after a null mode = %+v, want the default under the kept parent", g)
+	}
+	put(map[string]any{"name": "child", "selector": "role=db", "parent_id": nil})
+	if g := f.treeGroups(t, f.groupsURL())["child"]; g.ParentID != nil || g.MembershipMode != "" || g.Depth != 1 {
+		t.Fatalf("after a null parent = %+v, want top level", g)
+	}
+}

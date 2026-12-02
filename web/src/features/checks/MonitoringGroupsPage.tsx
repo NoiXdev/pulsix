@@ -209,7 +209,10 @@ function GroupDialog({ org, group, groups, onClose }: { org: string; group?: Mon
         name: name.trim(),
         selector: selector.trim(),
         priority: Number(priority),
-        ...(parentId ? { parent_id: parentId, membership_mode: mode } : {}),
+        // Always explicit (pre-review ruling 2): an omitted place would keep
+        // the stored one, so the top level is said with null.
+        parent_id: parentId || null,
+        membership_mode: parentId ? mode : null,
       };
       if (group) await update.mutateAsync(body);
       else await create.mutateAsync(body);

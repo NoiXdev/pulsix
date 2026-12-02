@@ -3331,8 +3331,10 @@ file turned the page on.
   group that has a parent switches that rule off for the group's hosts: the parent groups' rules
   and the organization's rule no longer judge it (a disabled rule in a top-level group still has
   no effect, as before). Deleting a group moves its children
-  up instead of deleting them. **API:** `PUT /monitoring-groups/{id}` is a full replace, so a
-  client that omits `parent_id` moves the group to the top level; group reads, the members answer
+  up instead of deleting them. **API:** `PUT /monitoring-groups/{id}` keeps the stored parent and
+  mode when the request omits `parent_id` or `membership_mode`, so an older client or script never
+  un-nests a group; an explicit `null` moves it to the top level (or picks the default mode); group
+  reads, the members answer
   (`source` `child` and `filtered`, `via`), the effective-rules answer (`origin_path`,
   `overrides`, `conflict`, `switched_off_by`, `switched_off`) and the host checks answer
   (`source_path`, `overrides`, `conflict`) gain fields; `GET /hosts/{id}/monitoring-groups` and

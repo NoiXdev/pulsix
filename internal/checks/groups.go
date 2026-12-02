@@ -114,15 +114,20 @@ const (
 	ModeIndependent MembershipMode = "independent"
 )
 
-// GroupInput is the caller-supplied shape for creating or fully replacing
-// a group. ParentID nil makes it top level; Mode is only valid with a
-// parent and defaults to ModeWithinParent there.
+// GroupInput is the caller-supplied shape for creating or replacing a
+// group. ParentID nil makes it top level; Mode is only valid with a parent
+// and defaults to ModeWithinParent there. On an update, KeepParent and
+// KeepMode keep the stored parent and mode instead (a request that left
+// them out, pre-review ruling 2); a kept mode is cleared at the top level.
+// A create ignores both.
 type GroupInput struct {
-	Name     string
-	Selector string
-	Priority int
-	ParentID *uuid.UUID
-	Mode     MembershipMode
+	Name       string
+	Selector   string
+	Priority   int
+	ParentID   *uuid.UUID
+	Mode       MembershipMode
+	KeepParent bool
+	KeepMode   bool
 }
 
 // HostMatcher resolves a selector expression to the ids of the hosts in
@@ -373,6 +378,21 @@ func (s *Service) writeGroup(ctx context.Context, orgID, id uuid.UUID, in GroupI
 	groups, err := s.store.List(ctx, orgID)
 	if err != nil {
 		return Group{}, err
+	}
+	if id != uuid.Nil && (in.KeepParent || in.KeepMode) {
+		i := slices.IndexFunc(groups, func(x Group) bool { return x.ID == id })
+		if i < 0 {
+			return Group{}, ErrNotFound
+		}
+		if in.KeepParent {
+			in.ParentID = groups[i].ParentID
+		}
+		if in.KeepMode {
+			in.Mode = groups[i].Mode
+			if in.ParentID == nil {
+				in.Mode = ModeNone
+			}
+		}
 	}
 	if g.Mode, err = normalizePlace(groups, id, in.ParentID, in.Mode); err != nil {
 		return Group{}, err
