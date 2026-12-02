@@ -23,8 +23,8 @@ func TestEffective(t *testing.T) {
 	warn := Cell{EventAlertWarning, KindInApp}
 	mail := Cell{EventAlertCritical, KindEmail}
 	runs := Cell{EventRunFailed, KindInApp}
-	both := []GroupRef{{grpLo, 1}, {grpHi, 5}}
-	tied := []GroupRef{{grpHi, 5}, {grpH2, 5}}
+	both := []GroupRef{{ID: grpLo, Priority: 1}, {ID: grpHi, Priority: 5}}
+	tied := []GroupRef{{ID: grpHi, Priority: 5}, {ID: grpH2, Priority: 5}}
 	tests := []struct {
 		name       string
 		rules      []Rule
@@ -67,7 +67,7 @@ func TestEffective(t *testing.T) {
 			alice, orgA, tied, crit, true, Source{Layer: LayerUserGroup, GroupID: grpH2}},
 		{"a group the person said nothing about is silent",
 			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpLo, Cell: crit}, {Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: crit, Enabled: true}},
-			alice, orgA, []GroupRef{{grpHi, 5}}, crit, true, Source{Layer: LayerUserOrg}},
+			alice, orgA, []GroupRef{{ID: grpHi, Priority: 5}}, crit, true, Source{Layer: LayerUserOrg}},
 		{"a group cell of the wrong event is silent",
 			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: warn, Enabled: true}},
 			alice, orgA, both, crit, true, Source{Layer: LayerInstallation}},
@@ -133,5 +133,30 @@ func TestAllowed(t *testing.T) {
 		if got := Allowed(tt.e, tt.role, tt.extras); got != tt.want {
 			t.Errorf("Allowed(%s, %s, %v) = %v, want %v", tt.e, tt.role, tt.extras, got, tt.want)
 		}
+	}
+}
+
+// TestEffectiveDescendantBeatsAncestor (backlog 4.1b, plan R12): among
+// the groups that set a cell, a descendant's value beats its ancestor's,
+// whatever the priorities; unrelated groups still decide by priority,
+// ties going to notify.
+func TestEffectiveDescendantBeatsAncestor(t *testing.T) {
+	crit := Cell{EventAlertCritical, KindInApp}
+	parent, child, other := grpHi, grpLo, grpH2
+	groups := []GroupRef{{ID: parent, Priority: 10}, {ID: child, Priority: 0, ParentID: parent}, {ID: other, Priority: 5}}
+	rules := []Rule{
+		{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: parent, Cell: crit, Enabled: true},
+		{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: child, Cell: crit},
+	}
+	got, src := NewPrefs(rules).Effective(alice, orgA, groups, crit)
+	if got || src.GroupID != child {
+		t.Fatalf("Effective = %v from %+v, want off from the child", got, src)
+	}
+	// The spec's non-transitive shape: the child (priority 0) beats its
+	// parent (10), and the unrelated group (5) beats the child.
+	rules = append(rules, Rule{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: other, Cell: crit, Enabled: true})
+	got, src = NewPrefs(rules).Effective(alice, orgA, groups, crit)
+	if !got || src.GroupID != other {
+		t.Fatalf("Effective = %v from %+v, want on from the unrelated group", got, src)
 	}
 }

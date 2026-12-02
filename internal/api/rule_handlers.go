@@ -390,7 +390,7 @@ func toRuleFilter(in *ruleListInput) (rules.Filter, error) {
 func toGroupRanks(groups []checks.Group) []rules.GroupRank {
 	out := make([]rules.GroupRank, len(groups))
 	for i, g := range groups {
-		out[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
+		out[i] = rules.GroupRank{ID: g.ID, ParentID: g.Parent(), Priority: g.Priority, CreatedAt: g.CreatedAt}
 	}
 	return out
 }

@@ -175,69 +175,83 @@ func (s *Service) loadResolveBundle(ctx context.Context, orgID uuid.UUID) (*reso
 	return b, nil
 }
 
-// groupWinner is a candidate contributing a key at group scope: the group
-// it belongs to (for the priority/created_at/id tie-break) alongside the
-// definition itself.
-type groupWinner struct {
-	group Group
-	def   Definition
+// keyDecision is one key's outcome for one host: the winning definition,
+// and — when a group's won — the ancestors' definitions it overrode and
+// the tied definitions with different values (backlog 4.1b).
+type keyDecision struct {
+	winner              Definition
+	overrides, conflict []Definition
 }
 
-// beats reports whether candidate g/d should replace the current winner
-// cur for the same key: higher Group.Priority wins; a tie goes to the
-// older group (earlier CreatedAt); a further tie (equal priority, equal
-// timestamp) is broken by the smaller id, byte for byte. This is a strict
-// total order over Group — no two distinct groups ever compare equal,
-// since IDs are unique — which is what makes the reduction below safe to
-// run over a map in any iteration order: a maximum under a strict total
-// order does not depend on the order visited.
-func (g Group) beats(other Group) bool {
-	if g.Priority != other.Priority {
-		return g.Priority > other.Priority
+// definitionValue is what two definitions are compared by for a conflict
+// (plan R9): plugin, canonical params, interval and enabled.
+func definitionValue(d Definition) string {
+	params, err := canonicalParams(d.Params)
+	if err != nil {
+		params = []byte(fmt.Sprint(d.Params))
 	}
-	if !g.CreatedAt.Equal(other.CreatedAt) {
-		return g.CreatedAt.Before(other.CreatedAt)
-	}
-	return bytes.Compare(g.ID[:], other.ID[:]) < 0
+	return d.Plugin + "\x00" + string(params) + "\x00" + strconv.FormatInt(int64(d.Interval/time.Second), 10) + "\x00" + strconv.FormatBool(d.Enabled)
 }
 
-// winningDefinitions is the merge alone, with no Enabled filter applied:
-// hostID's winning Definition per key after precedence — organization
-// first, then every group whose expansion contains hostID (the
-// among-groups tie-break applied independently per key), then the host's
-// own — each later layer overriding on Key. The result includes a key
-// whose winner is disabled; resolve (below) and Service.EffectiveHost
-// both build on this exact same reduction so there is exactly one
-// implementation of precedence to keep in sync with what an agent
-// actually runs — splitting the merge from the Enabled filter is what
-// lets EffectiveHost show a disabled key's source without re-deriving
-// precedence itself.
-func (b *resolveBundle) winningDefinitions(hostID uuid.UUID) map[string]Definition {
-	winners := make(map[string]Definition, len(b.orgDefs))
+// decideKeys is the merge, with no Enabled filter applied: hostID's
+// decision per key — organization first, then the groups hostID is in,
+// decided by grouptree.Decide per key (descendants override ancestors,
+// then priority, age and id; a disabled definition competes as a value,
+// plan R10), then the host's own — each later layer overriding on Key. A
+// key whose winner is disabled is included; resolve and EffectiveHost
+// build on this one reduction, so the effective view can never name a
+// different winner than the one an agent runs.
+func (b *resolveBundle) decideKeys(hostID uuid.UUID) map[string]keyDecision {
+	out := make(map[string]keyDecision, len(b.orgDefs))
 	for k, d := range b.orgDefs {
-		winners[k] = d
+		out[k] = keyDecision{winner: d}
 	}
 
-	groupKeyWinner := map[string]groupWinner{}
+	type entry struct {
+		cands []grouptree.Candidate
+		defs  []Definition
+	}
+	byKey := map[string]*entry{}
 	for _, g := range b.groups {
 		if _, matched := b.groupHosts[g.ID][hostID]; !matched {
 			continue
 		}
 		for k, d := range b.groupDefs[g.ID] {
-			cur, exists := groupKeyWinner[k]
-			if !exists || g.beats(cur.group) {
-				groupKeyWinner[k] = groupWinner{group: g, def: d}
+			e := byKey[k]
+			if e == nil {
+				e = &entry{}
+				byKey[k] = e
 			}
+			e.cands = append(e.cands, grouptree.Candidate{Group: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt, Value: definitionValue(d)})
+			e.defs = append(e.defs, d)
 		}
 	}
-	for k, w := range groupKeyWinner {
-		winners[k] = w.def
+	for k, e := range byKey {
+		dec := b.tree.Decide(e.cands)
+		kd := keyDecision{winner: e.defs[dec.Winner]}
+		for _, i := range dec.Overridden {
+			kd.overrides = append(kd.overrides, e.defs[i])
+		}
+		for _, i := range dec.Conflict {
+			kd.conflict = append(kd.conflict, e.defs[i])
+		}
+		out[k] = kd
 	}
 
 	for k, d := range b.hostDefs[hostID] {
-		winners[k] = d
+		out[k] = keyDecision{winner: d}
 	}
-	return winners
+	return out
+}
+
+// winningDefinitions is decideKeys' winners alone.
+func (b *resolveBundle) winningDefinitions(hostID uuid.UUID) map[string]Definition {
+	decided := b.decideKeys(hostID)
+	out := make(map[string]Definition, len(decided))
+	for k, d := range decided {
+		out[k] = d.winner
+	}
+	return out
 }
 
 // resolve computes hostID's Resolved list (unsorted) from bundle b: the
@@ -502,14 +516,38 @@ func (s *Service) ResolveOrg(ctx context.Context, orgID uuid.UUID) (map[uuid.UUI
 // elsewhere. Requires WithMatcher if orgID has any monitoring groups,
 // exactly like ResolveHost.
 func (s *Service) EffectiveHost(ctx context.Context, orgID, hostID uuid.UUID) ([]Definition, error) {
+	detail, err := s.EffectiveHostDetail(ctx, orgID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Definition, len(detail))
+	for i, d := range detail {
+		out[i] = d.Definition
+	}
+	return out, nil
+}
+
+// EffectiveDefinition is one key's winner with where it came from (backlog
+// 4.1b): the ancestors' definitions a group winner overrode, and the
+// definitions of groups tied with it on priority holding a different value
+// — winner first — when the older group won only by the fallback.
+type EffectiveDefinition struct {
+	Definition
+	Overrides []Definition
+	Conflict  []Definition
+}
+
+// EffectiveHostDetail is EffectiveHost with each winner's overrides and
+// conflict, sorted by Key.
+func (s *Service) EffectiveHostDetail(ctx context.Context, orgID, hostID uuid.UUID) ([]EffectiveDefinition, error) {
 	bundle, err := s.loadResolveBundle(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	winners := bundle.winningDefinitions(hostID)
-	out := make([]Definition, 0, len(winners))
-	for _, d := range winners {
-		out = append(out, d)
+	decided := bundle.decideKeys(hostID)
+	out := make([]EffectiveDefinition, 0, len(decided))
+	for _, d := range decided {
+		out = append(out, EffectiveDefinition{Definition: d.winner, Overrides: d.overrides, Conflict: d.conflict})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out, nil

@@ -1,0 +1,133 @@
+package rules
+
+import (
+	"bytes"
+	"sort"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/grouptree"
+)
+
+// treeOfRanks is the tree of a host's groups (backlog 4.1a).
+func treeOfRanks(groups []GroupRank) grouptree.Tree {
+	nodes := make([]grouptree.Node, len(groups))
+	for i, g := range groups {
+		nodes[i] = grouptree.Node{ID: g.ID, ParentID: g.ParentID}
+	}
+	return grouptree.New(nodes)
+}
+
+// ruleValue is what two group rules are compared by for a conflict (plan
+// R9): the rule as written and how long it must hold.
+func ruleValue(r Rule) string { return r.Source + "\x00" + r.For.String() }
+
+// decidePrecedence is one (tuple, severity)'s outcome. Enabled item and host rules
+// beat every group as always; otherwise the group layer is decided by
+// decideGroups, a vantage-naming class first (backlog 3.77, R2), and an
+// empty group layer — no group rule, or every one switched off — leaves
+// the organization's rule to decide. ok is false when nothing decides;
+// off then names the switch-off that blocked the group layer, if any.
+// Shadowed keeps Resolve's long-standing order (candidate.beats) over the
+// enabled losers.
+func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off *SwitchedOff, ok bool) {
+	var enabled, group []candidate
+	for _, c := range cands {
+		if c.rule.Enabled {
+			enabled = append(enabled, c)
+		}
+		if c.rule.Scope == ScopeGroup {
+			group = append(group, c)
+		}
+	}
+	sort.Slice(enabled, func(i, j int) bool { return enabled[i].beats(enabled[j]) })
+
+	var winner *Rule
+	var blocked, blockedBy []Rule
+	if len(enabled) > 0 && scopeRank(enabled[0].rule.Scope) > scopeRank(ScopeGroup) {
+		winner = &enabled[0].rule
+	} else {
+		for _, named := range []bool{true, false} {
+			var class []candidate
+			for _, c := range group {
+				if (c.rule.Vantage != "") == named {
+					class = append(class, c)
+				}
+			}
+			if len(class) == 0 {
+				continue
+			}
+			w, overridden, switchedOff, conflict := decideGroups(tree, class)
+			blocked, blockedBy = append(blocked, overridden...), append(blockedBy, switchedOff...)
+			if w != nil {
+				winner, e.Conflict = w, conflict
+				break
+			}
+		}
+		if winner == nil {
+			for i, c := range enabled {
+				if c.rule.Scope == ScopeOrg {
+					winner = &enabled[i].rule
+					break
+				}
+			}
+		}
+	}
+	if winner == nil {
+		if len(blockedBy) > 0 {
+			return Effective{}, &SwitchedOff{By: blockedBy, Blocked: blocked}, false
+		}
+		return Effective{}, nil, false
+	}
+	e.Winner, e.Overrides, e.SwitchedOffBy = *winner, blocked, blockedBy
+	for _, c := range enabled {
+		if c.rule.ID != winner.ID {
+			e.Shadowed = append(e.Shadowed, c.rule)
+		}
+	}
+	return e, nil, true
+}
+
+// decideGroups decides one specificity class of group rules. A group with
+// several rules for the tuple is reduced to one first (plan R8: an enabled
+// rule before a disabled one, then the older, then the smaller id).
+func decideGroups(tree grouptree.Tree, class []candidate) (winner *Rule, overridden, switchedOff, conflict []Rule) {
+	best := map[uuid.UUID]candidate{}
+	for _, c := range class {
+		cur, seen := best[c.group.ID]
+		if !seen || groupRuleBefore(c.rule, cur.rule) {
+			best[c.group.ID] = c
+		}
+	}
+	reps := make([]candidate, 0, len(best))
+	for _, c := range best {
+		reps = append(reps, c)
+	}
+	gc := make([]grouptree.Candidate, len(reps))
+	for i, c := range reps {
+		gc[i] = grouptree.Candidate{Group: c.group.ID, Priority: c.group.Priority, CreatedAt: c.group.CreatedAt, Off: !c.rule.Enabled, Value: ruleValue(c.rule)}
+	}
+	d := tree.Decide(gc)
+	pick := func(idx []int) []Rule {
+		out := make([]Rule, 0, len(idx))
+		for _, i := range idx {
+			out = append(out, reps[i].rule)
+		}
+		return out
+	}
+	if d.Winner >= 0 {
+		winner = &reps[d.Winner].rule
+	}
+	return winner, pick(d.Overridden), pick(d.SwitchedOff), pick(d.Conflict)
+}
+
+// groupRuleBefore orders two rules of one group for one tuple.
+func groupRuleBefore(a, b Rule) bool {
+	if a.Enabled != b.Enabled {
+		return a.Enabled
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return bytes.Compare(a.ID[:], b.ID[:]) < 0
+}

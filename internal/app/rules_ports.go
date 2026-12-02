@@ -98,7 +98,7 @@ func checkContextOf(set checks.ResolvedSet, groups []checks.Group) rules.CheckCo
 	}
 	ranks := make([]rules.GroupRank, len(groups))
 	for i, g := range groups {
-		ranks[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
+		ranks[i] = rules.GroupRank{ID: g.ID, ParentID: g.Parent(), Priority: g.Priority, CreatedAt: g.CreatedAt}
 	}
 	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}
 }

@@ -91,6 +91,14 @@ type Group struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
+// Parent is the group's parent id, uuid.Nil at the top level.
+func (g Group) Parent() uuid.UUID {
+	if g.ParentID == nil {
+		return uuid.Nil
+	}
+	return *g.ParentID
+}
+
 // MembershipMode is how a child group's own selector and added hosts relate
 // to its parent's (backlog 4.1a).
 type MembershipMode string
