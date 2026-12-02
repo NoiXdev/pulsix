@@ -28,7 +28,12 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/dist/**', 'e2e/**'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html'],
+      // json-summary writes coverage/coverage-summary.json, the per-file
+      // statement counts scripts/coverage-spa.sh checks against the 80 %
+      // per-file floor and the global baseline (backlog 7.126). vitest's own
+      // thresholds.perFile cannot express a legacy list of files allowed
+      // under the floor, so that check lives there, not below.
+      reporter: ['text', 'html', 'json-summary'],
       // Gated on the whole source tree (finding "Important 11",
       // task-15a-report.md fix round 1: the previous five-glob
       // whitelist covered ~100 statements and excluded RootRedirect —
@@ -65,6 +70,9 @@ export default defineConfig({
         'src/vite-env.d.ts',
         'src/test/**',
       ],
+      // The old 70 % rule, kept: for statements the per-file floor and the
+      // global baseline above are stricter, for lines, functions and
+      // branches it is the only gate.
       thresholds: {
         lines: 70,
         statements: 70,

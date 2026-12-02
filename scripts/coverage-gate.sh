@@ -27,7 +27,7 @@
 # testpki and webcheck/webchecktest. They are infrastructure other
 # packages' tests run on, measured through those tests; none has a
 # non-test importer (a harness that gains one belongs back under the
-# floor). The list lives in the awk condition further down.
+# floor). The list lives in the harness_pkgs array below.
 #
 # Machine-generated packages (sqlc, protoc, mockgen, ...) are excluded
 # too, but the exclusion is EARNED BY EVIDENCE IN THE FILES, never
@@ -57,24 +57,88 @@
 # Portable across awk implementations (GNU awk, mawk, BSD awk on macOS):
 # no multi-line -v assignments, no gawk-only functions.
 #
+# Per-file floor and global ratchet (backlog 7.126). The same go test
+# invocations also write one -coverprofile per group, and cmd/covgate
+# checks the merged profile file by file: every file at 80 % or more,
+# except the ones on scripts/coverage/go-legacy.tsv, which may not drop
+# below their recorded value and must leave the list once they reach 80 %;
+# and the global statement coverage at or above
+# scripts/coverage/go-baseline.txt (0.1 points tolerance), with the value
+# to raise it to printed once the measurement is 0.5 points above. The
+# exclusions are the ones above, decided here and handed to covgate as
+# exclusions.txt: "pkg" lines for cmd/..., the harnesses and the wholly
+# generated packages, and "file" lines for every file carrying the
+# generated-code header, wherever it lives. The ratchet runs only when
+# every go test invocation passed: failing tests lower the numbers and
+# would bury the real failure under coverage noise. When origin/main
+# resolves, the legacy list is compared with main's copy and an entry that
+# is new or lowered there prints a warning (CI fetches main for this).
+#
+# Regenerating the list and the baseline (a manual, reviewed edit — CI
+# never rewrites them): take the coverage-go artifact of a CI run (the
+# three profiles and exclusions.txt; or set COVERAGE_GATE_OUT_DIR on a
+# Linux run) and run, from the repository root,
+#   go run ./cmd/covgate -side go -module github.com/noixdev/pulsix \
+#     -exclude <dir>/exclusions.txt \
+#     -write-legacy scripts/coverage/go-legacy.tsv \
+#     -write-baseline scripts/coverage/go-baseline.txt <dir>/*.out
+# CI runs on Linux, and the platform files (*_linux.go, *_other.go, ...)
+# measure differently on a Mac, so seed from Linux numbers only.
+#
 # Usage: scripts/coverage-gate.sh
 #   COVERAGE_GATE_GO_TEST_OUTPUT=<file> evaluates a saved
 #   `go test -cover ./...` output instead of running the tests (used to
-#   check the gate's own parsing without a full test run).
-# Exit status: 0 if every non-excluded package meets its floor and go test
-# succeeded, 1 otherwise.
+#   check the gate's own parsing without a full test run); the ratchet
+#   then reads the *.out profiles in COVERAGE_GATE_PROFILE_DIR, and is
+#   skipped when that is unset.
+#   COVERAGE_GATE_OUT_DIR=<dir> keeps the profiles and exclusions.txt
+#   there (CI uploads them); a temporary directory otherwise.
+#   COVERAGE_GATE_GO_LEGACY, COVERAGE_GATE_GO_BASELINE and
+#   COVERAGE_GATE_BASE_REF override the list, the baseline and the ref
+#   whose list the warning compares with (scripts/coverage-gate-test.sh).
+# Exit status: 0 if every non-excluded package meets its floor, the
+# ratchet passes and go test succeeded, 1 otherwise.
 
 set -euo pipefail
 
 module=$(go list -m)
+legacy="${COVERAGE_GATE_GO_LEGACY:-scripts/coverage/go-legacy.tsv}"
+baseline="${COVERAGE_GATE_GO_BASELINE:-scripts/coverage/go-baseline.txt}"
+base_ref="${COVERAGE_GATE_BASE_REF:-origin/main}"
+
+# Test harnesses (backlog 1.36): internal/api/apitest, internal/db/testdb,
+# internal/worker/requirements/requirementstest (the fake galaxy and the
+# tarball builder, 7.88), internal/probe/probetest (the probe packages'
+# loopback guard and assertions) and the check plugins' fastcgitest (an
+# in-process FastCGI responder), testpki (throwaway CAs) and webchecktest
+# (a status page server and assertions) are infrastructure the tests of
+# other packages run on, the way cmd/... is wiring; those tests exercise
+# them, no suite of their own measures them, and only _test.go files import
+# them. The per-package table and the per-file ratchet both read this list.
+harness_pkgs=(
+	"$module/internal/api/apitest"
+	"$module/internal/db/testdb"
+	"$module/internal/worker/requirements/requirementstest"
+	"$module/internal/probe/probetest"
+	"$module/internal/agent/checks/plugins/internal/fastcgi/fastcgitest"
+	"$module/internal/agent/checks/plugins/internal/testpki"
+	"$module/internal/agent/checks/plugins/internal/webcheck/webchecktest"
+)
 
 # Find packages that are wholly machine-generated, by inspecting their own
 # files rather than trusting their path. A package qualifies only if it has
 # at least one non-test .go file and every such file has a
 # "Code generated ... DO NOT EDIT." line somewhere before its package
-# clause.
+# clause. The same test also names each generated file on its own, for the
+# per-file ratchet, so the loop looks at every file instead of stopping at
+# the first hand-written one. cmd/... packages are collected on the way.
 generated_pkgs=()
+generated_files=()
+cmd_pkgs=()
 while IFS=$'\t' read -r import_path dir; do
+	case "$import_path" in
+		"$module/cmd" | "$module/cmd/"*) cmd_pkgs+=("$import_path") ;;
+	esac
 	has_generated_file=0
 	all_generated=1
 	for f in "$dir"/*.go; do
@@ -84,9 +148,9 @@ while IFS=$'\t' read -r import_path dir; do
 		esac
 		if sed -n '1,/^package /p' "$f" | grep -qE '^// Code generated .* DO NOT EDIT\.$'; then
 			has_generated_file=1
+			generated_files+=("$import_path/$(basename "$f")")
 		elif grep -qw 'func' "$f"; then
 			all_generated=0
-			break
 		fi
 	done
 	if [ "$has_generated_file" -eq 1 ] && [ "$all_generated" -eq 1 ]; then
@@ -97,10 +161,31 @@ done < <(go list -f $'{{.ImportPath}}\t{{.Dir}}' ./...)
 # Space-separated: import paths never contain spaces, and BSD awk rejects
 # a -v value that spans lines ("newline in string").
 generated_list="${generated_pkgs[*]:-}"
+harness_list="${harness_pkgs[*]}"
 
 test_output=$(mktemp)
-trap 'rm -f "$test_output"' EXIT
+out_dir="${COVERAGE_GATE_OUT_DIR:-}"
+if [ -z "$out_dir" ]; then
+	out_dir=$(mktemp -d)
+	trap 'rm -f "$test_output"; rm -rf "$out_dir"' EXIT
+else
+	mkdir -p "$out_dir"
+	rm -f "$out_dir"/*.out
+	trap 'rm -f "$test_output"' EXIT
+fi
 test_rc=0
+
+# The exclusions as cmd/covgate reads them. ${a[@]+...} keeps bash 3.2
+# (macOS) from calling an empty array unbound under set -u.
+{
+	echo "# Written by scripts/coverage-gate.sh: what the per-file ratchet leaves out."
+	for p in ${cmd_pkgs[@]+"${cmd_pkgs[@]}"} "${harness_pkgs[@]}" ${generated_pkgs[@]+"${generated_pkgs[@]}"}; do
+		echo "pkg $p"
+	done
+	for f in ${generated_files[@]+"${generated_files[@]}"}; do
+		echo "file $f"
+	done
+} >"$out_dir/exclusions.txt"
 
 # The race suite runs as package groups, never one whole-module
 # invocation. scripts/test-groups.sh owns which packages are in which
@@ -116,18 +201,27 @@ test_rc=0
 #
 # The groups are disjoint (test-groups.sh checks that), so appending every
 # group's output still gives the coverage table one line per package.
+#
+# Each group also writes its own -coverprofile into $out_dir for the
+# per-file ratchet: the same run, so CI time does not double.
+profile_dir="$out_dir"
 if [ -n "${COVERAGE_GATE_GO_TEST_OUTPUT:-}" ]; then
 	cp "$COVERAGE_GATE_GO_TEST_OUTPUT" "$test_output"
+	profile_dir="${COVERAGE_GATE_PROFILE_DIR:-}"
+	# A saved output has no exit status; a FAIL line stands in for one.
+	if grep -q '^FAIL' "$test_output"; then
+		test_rc=1
+	fi
 else
 	while read -r group timeout pkgs; do
 		echo "==== $group group, -timeout $timeout" >>"$test_output"
 		# shellcheck disable=SC2086 # the package list is intentionally split
-		go test -race -cover -timeout "$timeout" $pkgs >>"$test_output" 2>&1 || test_rc=$?
+		go test -race -cover -coverprofile "$out_dir/$group.out" -timeout "$timeout" $pkgs >>"$test_output" 2>&1 || test_rc=$?
 	done < <(scripts/test-groups.sh)
 fi
 
 gate_rc=0
-awk -v module="$module" -v generated="$generated_list" '
+awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list" '
 	BEGIN {
 		FS = "\t"
 		default_floor = 80
@@ -135,6 +229,10 @@ awk -v module="$module" -v generated="$generated_list" '
 		n = split(generated, gen_arr, " ")
 		for (i = 1; i <= n; i++) {
 			if (gen_arr[i] != "") generated_set[gen_arr[i]] = 1
+		}
+		n = split(harness, harness_arr, " ")
+		for (i = 1; i <= n; i++) {
+			if (harness_arr[i] != "") harness_set[harness_arr[i]] = 1
 		}
 	}
 
@@ -165,24 +263,11 @@ awk -v module="$module" -v generated="$generated_list" '
 			next
 		}
 
-		# Test harnesses (backlog 1.36): internal/api/apitest,
-		# internal/db/testdb, internal/worker/requirements/requirementstest
-		# (the fake galaxy and the tarball builder, 7.88),
-		# internal/probe/probetest (the probe packages loopback guard and
-		# assertions) and the check plugins fastcgitest (an in-process
-		# FastCGI responder), testpki (throwaway CAs) and webchecktest (a
-		# status page server and assertions) are infrastructure the tests
-		# of other packages run on, the way cmd/... is wiring; those tests
-		# exercise them, no suite of their own measures them, and only
-		# _test.go files import them. Placed after the FAIL check, so a
+		# Test harnesses (backlog 1.36; the list and its reasons are the
+		# harness_pkgs array at the top). Placed after the FAIL check, so a
 		# failing harness test still fails the gate. (No apostrophes in
 		# this awk program: it sits inside single quotes.)
-		if (pkg == module "/internal/api/apitest" || pkg == module "/internal/db/testdb" ||
-		    pkg == module "/internal/worker/requirements/requirementstest" ||
-		    pkg == module "/internal/probe/probetest" ||
-		    pkg == module "/internal/agent/checks/plugins/internal/fastcgi/fastcgitest" ||
-		    pkg == module "/internal/agent/checks/plugins/internal/testpki" ||
-		    pkg == module "/internal/agent/checks/plugins/internal/webcheck/webchecktest") {
+		if (pkg in harness_set) {
 			printf "SKIP  %-55s (test harness, exercised by the tests of other packages, excluded from gate)\n", pkg
 			next
 		}
@@ -227,6 +312,31 @@ awk -v module="$module" -v generated="$generated_list" '
 		}
 	}
 ' "$test_output" || gate_rc=$?
+
+# The per-file floor and the global ratchet (backlog 7.126; see the
+# header).
+ratchet_rc=0
+echo
+if [ "$test_rc" -ne 0 ]; then
+	echo "coverage ratchet, Go: skipped, go test failed"
+elif [ -z "$profile_dir" ] || ! ls "$profile_dir"/*.out >/dev/null 2>&1; then
+	echo "coverage ratchet, Go: skipped, no coverage profiles (COVERAGE_GATE_PROFILE_DIR)"
+else
+	base_args=()
+	if git rev-parse -q --verify "$base_ref" >/dev/null 2>&1 &&
+		git show "$base_ref:$legacy" >"$out_dir/legacy-main.tsv" 2>/dev/null; then
+		base_args=(-legacy-base "$out_dir/legacy-main.tsv")
+	else
+		echo "coverage ratchet, Go: $base_ref:$legacy not readable, the list-grew warning is skipped"
+	fi
+	go run ./cmd/covgate -side go -module "$module" -exclude "$out_dir/exclusions.txt" \
+		-legacy "$legacy" -baseline "$baseline" ${base_args[@]+"${base_args[@]}"} \
+		"$profile_dir"/*.out || ratchet_rc=$?
+fi
+
+if [ "$ratchet_rc" -ne 0 ] && [ "$test_rc" -eq 0 ] && [ "$gate_rc" -eq 0 ]; then
+	exit 1
+fi
 
 if [ "$test_rc" -ne 0 ] || [ "$gate_rc" -ne 0 ]; then
 	# Passing packages print only their "ok" line (a package without tests
