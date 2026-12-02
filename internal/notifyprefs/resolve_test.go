@@ -1,6 +1,8 @@
 package notifyprefs
 
 import (
+	"bytes"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/google/uuid"
@@ -158,5 +160,69 @@ func TestEffectiveDescendantBeatsAncestor(t *testing.T) {
 	got, src = NewPrefs(rules).Effective(alice, orgA, groups, crit)
 	if !got || src.GroupID != other {
 		t.Fatalf("Effective = %v from %+v, want on from the unrelated group", got, src)
+	}
+}
+
+// legacyGroup is the person×group decision as it was before backlog 4.1b:
+// the top priority among the groups that set the cell, ties going to on,
+// the smallest id among the top-priority groups holding the value.
+func legacyGroup(rules []Rule, user, org uuid.UUID, groups []GroupRef, c Cell) (bool, uuid.UUID, bool) {
+	set := map[uuid.UUID]bool{}
+	for _, r := range rules {
+		if r.Layer == LayerUserGroup && r.UserID == user && r.OrgID == org && r.Cell == c {
+			set[r.GroupID] = r.Enabled
+		}
+	}
+	found, best := false, 0
+	for _, g := range groups {
+		if _, ok := set[g.ID]; ok && (!found || g.Priority > best) {
+			found, best = true, g.Priority
+		}
+	}
+	if !found {
+		return false, uuid.Nil, false
+	}
+	value := false
+	for _, g := range groups {
+		if v, ok := set[g.ID]; ok && g.Priority == best && v {
+			value = true
+		}
+	}
+	var winner uuid.UUID
+	for _, g := range groups {
+		if v, ok := set[g.ID]; ok && g.Priority == best && v == value && (winner == uuid.Nil || bytes.Compare(g.ID[:], winner[:]) < 0) {
+			winner = g.ID
+		}
+	}
+	return value, winner, true
+}
+
+// TestEffectiveFlatGroupsUnchanged (golden, fix round 1 M-9): without a
+// parent anywhere the person×group layer decides exactly as before nesting,
+// over random priorities, values and memberships.
+func TestEffectiveFlatGroupsUnchanged(t *testing.T) {
+	crit := Cell{EventAlertCritical, KindInApp}
+	r := rand.New(rand.NewPCG(9, 4))
+	for round := range 500 {
+		var groups []GroupRef
+		var rules []Rule
+		for range 1 + r.IntN(5) {
+			g := GroupRef{ID: uuid.New(), Priority: r.IntN(3)}
+			groups = append(groups, g)
+			if r.IntN(3) > 0 {
+				rules = append(rules, Rule{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: g.ID, Cell: crit, Enabled: r.IntN(2) == 0})
+			}
+		}
+		got, src := NewPrefs(rules).Effective(alice, orgA, groups, crit)
+		want, winner, ok := legacyGroup(rules, alice, orgA, groups, crit)
+		if !ok {
+			if src.Layer == LayerUserGroup {
+				t.Fatalf("round %d: group layer decided, want none", round)
+			}
+			continue
+		}
+		if got != want || src != (Source{Layer: LayerUserGroup, GroupID: winner}) {
+			t.Fatalf("round %d: got %v from %+v, want %v from %s", round, got, src, want, winner)
+		}
 	}
 }
