@@ -3303,6 +3303,15 @@ file turned the page on.
   the fleet's group filter all follow. Existing groups are unchanged until an entry is made. A
   selector may now be left empty for a group of hand-picked hosts. The preview API marks each
   host's `source`; its `hosts` entries carry the field in addition to before.
+- **Python warnings stay out of runs, and the worker image's Python packages are pinned
+  (backlog 2.155, no migration):** the worker starts `ansible-runner` and `ansible-galaxy`
+  with `PYTHONWARNINGS=ignore`, overriding a `PYTHONWARNINGS` set on the worker, so a Python
+  warning (cryptography 51.0.0's DSA deprecation printed one on every run) no longer appears
+  as a "skipping malformed runner event" line in the worker log. Ansible's own `[WARNING]`
+  and deprecation output is unaffected. The worker image now installs every Python package of
+  its Ansible runtime at an exact version (`deploy/worker/constraints.txt`, cryptography at
+  50.0.2). A derived image that pip-installs more packages can still move them; install with
+  `-c` against the same file to keep them.
 
 ## Roll order
 
