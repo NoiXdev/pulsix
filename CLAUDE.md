@@ -35,7 +35,22 @@ backlog: `docs/BACKLOG.md`, brand: `brand/`.
 - No feature without tests. TDD: failing test first, then the minimal implementation.
 - Table-driven unit tests for logic; integration tests against the Postgres container;
   API tests through `internal/api/apitest`; SPA with Vitest; E2E with Playwright.
-- Coverage gates: Go ≥ 80 % (auth, tenancy, db ≥ 90 %), SPA ≥ 70 %.
+- Coverage policy (owner decision 2026-12-02, backlog 7.126): every file at ≥ 80 % and
+  global coverage at 95 %, for Go and the SPA, measured in statements. CI enforces it as:
+  - **Per package (Go):** ≥ 80 %, and ≥ 90 % for the packages listed in
+    `scripts/coverage-gate.sh` (auth, tenancy, db and the other core packages).
+  - **Per file (Go and SPA):** ≥ 80 %. Files below that when the rule came in are listed in
+    `scripts/coverage/go-legacy.tsv` and `spa-legacy.tsv` with their value then. A listed
+    file may not drop below its value, and it leaves the list in the change that lifts it to
+    80 % (CI fails until it does). A new file meets 80 % from its first commit. Adding or
+    lowering an entry is a manual, reviewed edit, never a way to get a change through.
+  - **Global (per side):** at or above `scripts/coverage/go-baseline.txt` and
+    `spa-baseline.txt`, with a 0.1-point tolerance. When CI prints a higher value to raise the
+    baseline to, raise it in the same change. The baseline only goes up, until it is 95.
+  - **SPA:** vitest's 70 % thresholds for lines, functions and branches stay in
+    `web/vitest.config.ts`.
+  - Exclusions are the gate's own: for Go `cmd/...`, the test harnesses and generated code
+    (`scripts/coverage-gate.sh`), for the SPA the coverage excludes in `web/vitest.config.ts`.
 - Run the race suite as `make test`, never one whole-module `go test ./...`. `scripts/test-groups.sh` defines the groups and their timeouts — `internal/e2e` on its own invocation or its SSH loopback fixtures time out under load (backlog 2.83), `internal/api` at 1800 s because it is the slowest package by far (about 160 s under `-race` since backlog 3.46, over 1 000 s before), everything else at 900 s (backlog 3.21). `go test`'s 600 s per-package default panics the whole invocation rather than failing one test, so never run these without a timeout. That and `golangci-lint run` must pass before every commit; since backlog 3.25 the linter set carries gofmt (simplifying, so `gofmt -s -l .` is the equivalent by hand), and CI keeps its own cheap `gofmt -s -l .` step ahead of it (backlog 2.59).
 
 ## Git
