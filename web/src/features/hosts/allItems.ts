@@ -34,8 +34,9 @@ export function allItemsMetrics(check: HostCheck, kinds: MetricKinds): AllItemsM
 
 /**
  * overlaySeries turns the server's top items — ordered by peak — into the
- * chart's lines ordered by name: a line's colour follows its place in the
- * list, and a refresh that reorders the peaks must not repaint the items.
+ * chart's lines ordered by name, so the legend does not reshuffle when the
+ * peaks do. Colours follow the item's name (seriesStyle), so an item keeps
+ * its colour when the set of top items changes too.
  */
 export function overlaySeries(series: readonly MetricItemSeries[]): ChartSeries[] {
   return [...series]

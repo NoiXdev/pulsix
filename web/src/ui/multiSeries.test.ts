@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alignSeries, seriesStyle, SERIES_HUES } from './multiSeries.ts';
+import { alignSeries, isolatedIndices, seriesStyle, SERIES_HUES } from './multiSeries.ts';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 2, 12, min)).toISOString();
 const sec = (min: number) => Date.UTC(2026, 11, 2, 12, min) / 1000;
@@ -23,10 +23,34 @@ describe('alignSeries', () => {
 });
 
 describe('seriesStyle', () => {
-  it('walks the hues in order, then repeats them dashed', () => {
-    expect(seriesStyle(0)).toEqual({ token: '--px-chart-1', fallback: SERIES_HUES[0], dash: undefined });
-    expect(seriesStyle(4).token).toBe('--px-chart-5');
-    expect(seriesStyle(5)).toEqual({ token: '--px-chart-1', fallback: SERIES_HUES[0], dash: [6, 4] });
-    expect(seriesStyle(9).token).toBe('--px-chart-5');
+  it('derives a line’s style from its name alone, so it keeps it whatever else is shown', () => {
+    expect(seriesStyle('eth0')).toEqual(seriesStyle('eth0'));
+    const all = Array.from({ length: 200 }, (_, i) => seriesStyle(`item-${i}`));
+    // Every one of the ten styles is reached: five hues, solid and dashed.
+    const seen = new Set(all.map((s) => `${s.token}:${s.dash ? 'dashed' : 'solid'}`));
+    expect(seen.size).toBe(10);
+    for (const s of all) {
+      const slot = Number(s.token.slice('--px-chart-'.length)) - 1;
+      expect(s.fallback).toBe(SERIES_HUES[slot]);
+      expect(s.dash === undefined || s.dash.join(' ') === '6 4').toBe(true);
+    }
+  });
+
+  it('is stable for known names (pinned so a refactor cannot repaint every chart)', () => {
+    expect(seriesStyle('eth0')).toEqual({ token: '--px-chart-3', fallback: SERIES_HUES[2], dash: undefined });
+    expect(seriesStyle('eth1')).toEqual({ token: '--px-chart-2', fallback: SERIES_HUES[1], dash: undefined });
+    expect(seriesStyle('/var')).toEqual({ token: '--px-chart-1', fallback: SERIES_HUES[0], dash: [6, 4] });
+  });
+});
+
+describe('isolatedIndices', () => {
+  it('names the values with no neighbour to draw a segment to', () => {
+    expect(isolatedIndices([1, null, 3, null, null, 6, 7, null, 9])).toEqual([0, 2, 8]);
+    expect(isolatedIndices([5])).toEqual([0]);
+  });
+
+  it('answers null when every value has a neighbour', () => {
+    expect(isolatedIndices([1, 2, null, 4, 5])).toBeNull();
+    expect(isolatedIndices([])).toBeNull();
   });
 });

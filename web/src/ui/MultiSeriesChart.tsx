@@ -3,7 +3,7 @@ import uPlot from 'uplot';
 import 'uplot/dist/uPlot.min.css';
 import type { MetricRange } from '../api/types.ts';
 import { useT } from '../i18n/useT.ts';
-import { alignSeries, seriesStyle, type ChartSeries } from './multiSeries.ts';
+import { alignSeries, isolatedIndices, seriesStyle, type ChartSeries } from './multiSeries.ts';
 
 /** The same per-range tick formats as MetricChart's. */
 const TICK_FORMAT: Record<MetricRange, string> = {
@@ -22,8 +22,8 @@ function token(name: string, fallback: string): string {
 }
 
 export interface MultiSeriesChartProps {
-  /** The lines, in the order they are coloured: a caller that keeps an
-   * entity's place in this list keeps its colour. */
+  /** The lines, in legend order. Each line's colour and dash follow its
+   * label (seriesStyle), not its place in this list. */
   series: ChartSeries[];
   range: MetricRange;
   /** What is being plotted; part of the accessible name. */
@@ -90,15 +90,20 @@ export function MultiSeriesChart({ series, range, label, height = 180 }: MultiSe
         ],
         series: [
           {},
-          ...current.map((s, i) => {
-            const style = seriesStyle(i);
+          ...current.map((s) => {
+            const style = seriesStyle(s.label);
             return {
               label: s.label,
               stroke: token(style.token, style.fallback),
               dash: style.dash,
               width: 1.5,
               show: !hiddenRef.current.has(s.label),
-              points: { show: (u: uPlot) => u.data[0].length < 40 },
+              // Markers on every point while the grid is sparse; past that
+              // only on a value with no neighbour, which a line cannot draw.
+              points: {
+                show: (u: uPlot) => u.data[0].length < 40,
+                filter: (u: uPlot, si: number, show: boolean) => (show ? null : isolatedIndices(u.data[si])),
+              },
             };
           }),
         ],
@@ -141,7 +146,7 @@ export function MultiSeriesChart({ series, range, label, height = 180 }: MultiSe
       {series.length > 0 && (
         <ul aria-label={t.ui.chart.legend} className="flex flex-wrap gap-1">
           {series.map((s, i) => {
-            const style = seriesStyle(i);
+            const style = seriesStyle(s.label);
             const shown = !hidden.has(s.label);
             return (
               <li key={s.label}>

@@ -68,12 +68,33 @@ describe('MultiSeriesChart', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
-  it('dashes the lines past the fifth hue', () => {
-    const series = Array.from({ length: 6 }, (_, i) => line(`eth${i}`, 2));
-    render(<MultiSeriesChart series={series} range="24h" label="rx" />);
-    const swatch = screen.getByRole('button', { name: 'eth5' }).querySelector('line');
-    expect(swatch).toHaveAttribute('stroke-dasharray', '6 4');
+  it('styles a line by its name, so it keeps its colour when the shown set changes', () => {
+    const { rerender } = render(<MultiSeriesChart series={[line('/var', 2), line('eth0', 2)]} range="24h" label="rx" />);
+    // seriesStyle pins /var to a dashed and eth0 to a solid style.
+    expect(screen.getByRole('button', { name: '/var' }).querySelector('line')).toHaveAttribute('stroke-dasharray', '6 4');
     expect(screen.getByRole('button', { name: 'eth0' }).querySelector('line')).not.toHaveAttribute('stroke-dasharray');
+    // uPlot wraps a stroke in a function; calling it yields the colour.
+    const stroke = (plot: uPlot, i: number) => (plot.series[i].stroke as (u: uPlot, si: number) => string)(plot, i);
+    const before = stroke(spy.built[0], 2);
+    expect(before).toBe('#9887ef');
+
+    rerender(<MultiSeriesChart series={[line('eth0', 2), line('eth9', 2)]} range="24h" label="rx" />);
+    expect(spy.built).toHaveLength(2);
+    expect(spy.built[1].series[1].label).toBe('eth0');
+    expect(stroke(spy.built[1], 1)).toBe(before);
+  });
+
+  it('marks a lone bucket that has no neighbour to draw a line to', () => {
+    // 50 buckets: past the marker threshold, so only isolated values get one.
+    const dense = line('eth0', 50);
+    const lone: ChartSeries = { label: 'eth1', points: [dense.points[49]] };
+    render(<MultiSeriesChart series={[dense, lone]} range="24h" label="rx" />);
+    const plot = spy.built[0];
+    const filter = plot.series[2].points!.filter as (u: uPlot, si: number, show: boolean) => number[] | null;
+    expect(filter(plot, 2, false)).toEqual([49]);
+    expect(filter(plot, 1, false)).toBeNull();
+    // While every point carries a marker, nothing is filtered.
+    expect(filter(plot, 2, true)).toBeNull();
   });
 
   it('follows its container width', () => {

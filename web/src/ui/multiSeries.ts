@@ -37,14 +37,43 @@ export function alignSeries(series: ChartSeries[]): AlignedSeries {
  */
 export const SERIES_HUES = ['#00A8C6', '#e76624', '#9887ef', '#e24d8b', '#338ced'] as const;
 
-/** seriesStyle is the i-th line's colour token and dash: the five hues in
- * order, then the same five dashed, so ten lines stay apart without
- * inventing hues. */
-export function seriesStyle(i: number): { token: string; fallback: string; dash: number[] | undefined } {
-  const slot = i % SERIES_HUES.length;
+/** The number of distinct line styles: every hue solid, then dashed. */
+const STYLES = SERIES_HUES.length * 2;
+
+/** nameHash is FNV-1a over the name's UTF-16 code units: small, stable
+ * across sessions and browsers, and spread well enough for ten slots. */
+function nameHash(name: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < name.length; i++) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+/** seriesStyle is a line's colour token and dash, derived from its name
+ * alone: an item keeps its colour whichever other items are shown, and in
+ * every chart it appears in. Ten styles — the five hues solid, then
+ * dashed — so two names may share one; the legend's text tells them apart. */
+export function seriesStyle(name: string): { token: string; fallback: string; dash: number[] | undefined } {
+  const style = nameHash(name) % STYLES;
+  const slot = style % SERIES_HUES.length;
   return {
     token: `--px-chart-${slot + 1}`,
     fallback: SERIES_HUES[slot],
-    dash: i >= SERIES_HUES.length ? [6, 4] : undefined,
+    dash: style >= SERIES_HUES.length ? [6, 4] : undefined,
   };
+}
+
+/** isolatedIndices lists the values with no neighbour on either side — a
+ * bucket between gaps, an item that appeared in the last bucket. A line
+ * needs two points, so without a marker such a value draws nothing at
+ * all. Null when there is none. */
+export function isolatedIndices(ys: ArrayLike<number | null | undefined>): number[] | null {
+  const out: number[] = [];
+  for (let i = 0; i < ys.length; i++) {
+    if (ys[i] == null) continue;
+    if ((i === 0 || ys[i - 1] == null) && (i === ys.length - 1 || ys[i + 1] == null)) out.push(i);
+  }
+  return out.length > 0 ? out : null;
 }
