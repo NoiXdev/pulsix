@@ -229,3 +229,68 @@ func TestRulesHostChecksContextForHostAsksPerMetric(t *testing.T) {
 		}
 	}
 }
+
+type fakeMemberGroups struct {
+	byHost map[uuid.UUID][]checks.Group
+	err    error
+}
+
+func (f fakeMemberGroups) MemberGroups(context.Context, uuid.UUID, uuid.UUID) (map[uuid.UUID][]checks.Group, error) {
+	return f.byHost, f.err
+}
+
+// TestRulesGroupHostsMemberGroupRanks pins the translation the rule
+// dialog's conflict answer depends on: every member host keeps its own
+// groups, and each group carries its parent, priority and creation time.
+func TestRulesGroupHostsMemberGroupRanks(t *testing.T) {
+	parent, child, other := uuid.New(), uuid.New(), uuid.New()
+	hostA, hostB := uuid.New(), uuid.New()
+	created := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	adapter := rulesGroupHosts{checks: fakeMemberGroups{byHost: map[uuid.UUID][]checks.Group{
+		hostA: {
+			{ID: parent, Priority: 1, CreatedAt: created},
+			{ID: child, ParentID: &parent, Priority: 5, CreatedAt: created.Add(time.Hour)},
+		},
+		hostB: {{ID: other, Priority: 9, CreatedAt: created}},
+	}}}
+
+	got, err := adapter.MemberGroupRanks(context.Background(), uuid.New(), parent)
+	if err != nil {
+		t.Fatalf("MemberGroupRanks: %v", err)
+	}
+	if len(got) != 2 || len(got[hostA]) != 2 || len(got[hostB]) != 1 {
+		t.Fatalf("ranks per host = %+v, want 2 hosts with 2 and 1 groups", got)
+	}
+	if r := got[hostA][0]; r.ID != parent || r.ParentID != uuid.Nil || r.Priority != 1 || !r.CreatedAt.Equal(created) {
+		t.Fatalf("top-level rank = %+v", r)
+	}
+	if r := got[hostA][1]; r.ID != child || r.ParentID != parent || r.Priority != 5 || !r.CreatedAt.Equal(created.Add(time.Hour)) {
+		t.Fatalf("child rank = %+v", r)
+	}
+	if r := got[hostB][0]; r.ID != other || r.Priority != 9 {
+		t.Fatalf("other host rank = %+v", r)
+	}
+}
+
+func TestRulesGroupHostsMemberGroupRanksNoMembers(t *testing.T) {
+	adapter := rulesGroupHosts{checks: fakeMemberGroups{}}
+	got, err := adapter.MemberGroupRanks(context.Background(), uuid.New(), uuid.New())
+	if err != nil {
+		t.Fatalf("MemberGroupRanks: %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("ranks = %#v, want an empty non-nil map", got)
+	}
+}
+
+func TestRulesGroupHostsMemberGroupRanksPropagatesFailure(t *testing.T) {
+	boom := errors.New("bundle unavailable")
+	adapter := rulesGroupHosts{checks: fakeMemberGroups{err: boom}}
+	got, err := adapter.MemberGroupRanks(context.Background(), uuid.New(), uuid.New())
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want %v", err, boom)
+	}
+	if got != nil {
+		t.Fatalf("ranks = %#v, want nil on failure", got)
+	}
+}
