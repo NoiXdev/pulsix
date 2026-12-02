@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
@@ -31,21 +32,58 @@ type SQLStore struct {
 func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d), d: d} }
 
 func toGroup(r gen.MonitoringGroup) Group {
-	return Group{
+	g := Group{
 		ID: r.ID, OrgID: r.OrgID, Name: r.Name, Selector: r.Selector,
-		Priority: int(r.Priority), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Priority: int(r.Priority), ParentID: db.UUIDPtr(r.ParentID), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
+	if r.MembershipMode != nil {
+		g.Mode = MembershipMode(*r.MembershipMode)
+	}
+	return g
+}
+
+// modeParam is g's mode as the column stores it: NULL for a top-level group.
+func modeParam(g Group) *string {
+	if g.Mode == ModeNone {
+		return nil
+	}
+	m := string(g.Mode)
+	return &m
+}
+
+// groupWriteErr maps a group write's failure: the tree guard (00168) and
+// the mode-with-parent check refuse the input, as does a parent that is not
+// the organization's (the deferred foreign key, reported at commit).
+func groupWriteErr(op string, err error) error {
+	switch {
+	case db.ConstraintName(err) == "monitoring_groups_tree":
+		return fmt.Errorf("%w: %s", ErrInvalidInput, pgMessage(err))
+	case db.ConstraintName(err) == "monitoring_groups_mode_with_parent":
+		return fmt.Errorf("%w: a membership mode needs a parent group, and a parent group needs a mode", ErrInvalidInput)
+	case db.ConstraintName(err) == "monitoring_groups_parent_fkey":
+		return fmt.Errorf("%w: the parent group is not a monitoring group of this organization", ErrInvalidInput)
+	case db.IsUniqueViolation(err):
+		return ErrNameTaken
+	}
+	return fmt.Errorf("%s monitoring group: %w", op, err)
+}
+
+// pgMessage is a PostgreSQL error's own message (the tree guard's words).
+func pgMessage(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Message
+	}
+	return err.Error()
 }
 
 func (s *SQLStore) Create(ctx context.Context, g Group) (Group, error) {
 	row, err := s.q.CreateMonitoringGroup(ctx, gen.CreateMonitoringGroupParams{
 		ID: g.ID, OrgID: g.OrgID, Name: g.Name, Selector: g.Selector, Priority: int32(g.Priority), //nolint:gosec // bounded to int32 by normalize
+		ParentID: db.NullUUID(g.ParentID), MembershipMode: modeParam(g),
 	})
 	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return Group{}, ErrNameTaken
-		}
-		return Group{}, fmt.Errorf("create monitoring group: %w", err)
+		return Group{}, groupWriteErr("create", err)
 	}
 	return toGroup(row), nil
 }
@@ -65,16 +103,14 @@ func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID) ([]Group, error) {
 func (s *SQLStore) Update(ctx context.Context, g Group) (Group, error) {
 	row, err := s.q.UpdateMonitoringGroup(ctx, gen.UpdateMonitoringGroupParams{
 		Name: g.Name, Selector: g.Selector, Priority: int32(g.Priority), //nolint:gosec // bounded to int32 by normalize
+		ParentID: db.NullUUID(g.ParentID), MembershipMode: modeParam(g),
 		OrgID: g.OrgID, ID: g.ID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Group{}, ErrNotFound
 		}
-		if db.IsUniqueViolation(err) {
-			return Group{}, ErrNameTaken
-		}
-		return Group{}, fmt.Errorf("update monitoring group: %w", err)
+		return Group{}, groupWriteErr("update", err)
 	}
 	return toGroup(row), nil
 }

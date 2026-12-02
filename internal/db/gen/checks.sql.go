@@ -94,17 +94,20 @@ func (q *Queries) CreateCheckDefinition(ctx context.Context, arg CreateCheckDefi
 }
 
 const createMonitoringGroup = `-- name: CreateMonitoringGroup :one
-INSERT INTO monitoring_groups (id, org_id, name, selector, priority)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, org_id, name, selector, priority, created_at, updated_at
+INSERT INTO monitoring_groups (id, org_id, name, selector, priority, parent_id, membership_mode)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7)
+RETURNING id, org_id, name, selector, priority, created_at, updated_at, parent_id, membership_mode
 `
 
 type CreateMonitoringGroupParams struct {
-	ID       uuid.UUID `json:"id"`
-	OrgID    uuid.UUID `json:"org_id"`
-	Name     string    `json:"name"`
-	Selector string    `json:"selector"`
-	Priority int32     `json:"priority"`
+	ID             uuid.UUID   `json:"id"`
+	OrgID          uuid.UUID   `json:"org_id"`
+	Name           string      `json:"name"`
+	Selector       string      `json:"selector"`
+	Priority       int32       `json:"priority"`
+	ParentID       pgtype.UUID `json:"parent_id"`
+	MembershipMode *string     `json:"membership_mode"`
 }
 
 func (q *Queries) CreateMonitoringGroup(ctx context.Context, arg CreateMonitoringGroupParams) (MonitoringGroup, error) {
@@ -114,6 +117,8 @@ func (q *Queries) CreateMonitoringGroup(ctx context.Context, arg CreateMonitorin
 		arg.Name,
 		arg.Selector,
 		arg.Priority,
+		arg.ParentID,
+		arg.MembershipMode,
 	)
 	var i MonitoringGroup
 	err := row.Scan(
@@ -124,6 +129,8 @@ func (q *Queries) CreateMonitoringGroup(ctx context.Context, arg CreateMonitorin
 		&i.Priority,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.MembershipMode,
 	)
 	return i, err
 }
@@ -959,7 +966,7 @@ func (q *Queries) ListMonitoringGroupHosts(ctx context.Context, orgID uuid.UUID)
 }
 
 const listMonitoringGroups = `-- name: ListMonitoringGroups :many
-SELECT id, org_id, name, selector, priority, created_at, updated_at FROM monitoring_groups WHERE org_id = $1 ORDER BY name
+SELECT id, org_id, name, selector, priority, created_at, updated_at, parent_id, membership_mode FROM monitoring_groups WHERE org_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListMonitoringGroups(ctx context.Context, orgID uuid.UUID) ([]MonitoringGroup, error) {
@@ -979,6 +986,8 @@ func (q *Queries) ListMonitoringGroups(ctx context.Context, orgID uuid.UUID) ([]
 			&i.Priority,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ParentID,
+			&i.MembershipMode,
 		); err != nil {
 			return nil, err
 		}
@@ -1289,17 +1298,20 @@ func (q *Queries) UpdateCheckDefinition(ctx context.Context, arg UpdateCheckDefi
 
 const updateMonitoringGroup = `-- name: UpdateMonitoringGroup :one
 UPDATE monitoring_groups
-SET name = $1, selector = $2, priority = $3, updated_at = now()
-WHERE org_id = $4 AND id = $5
-RETURNING id, org_id, name, selector, priority, created_at, updated_at
+SET name = $1, selector = $2, priority = $3,
+    parent_id = $4, membership_mode = $5, updated_at = now()
+WHERE org_id = $6 AND id = $7
+RETURNING id, org_id, name, selector, priority, created_at, updated_at, parent_id, membership_mode
 `
 
 type UpdateMonitoringGroupParams struct {
-	Name     string    `json:"name"`
-	Selector string    `json:"selector"`
-	Priority int32     `json:"priority"`
-	OrgID    uuid.UUID `json:"org_id"`
-	ID       uuid.UUID `json:"id"`
+	Name           string      `json:"name"`
+	Selector       string      `json:"selector"`
+	Priority       int32       `json:"priority"`
+	ParentID       pgtype.UUID `json:"parent_id"`
+	MembershipMode *string     `json:"membership_mode"`
+	OrgID          uuid.UUID   `json:"org_id"`
+	ID             uuid.UUID   `json:"id"`
 }
 
 // Full replace of every mutable column; org_id in the WHERE clause is what
@@ -1311,6 +1323,8 @@ func (q *Queries) UpdateMonitoringGroup(ctx context.Context, arg UpdateMonitorin
 		arg.Name,
 		arg.Selector,
 		arg.Priority,
+		arg.ParentID,
+		arg.MembershipMode,
 		arg.OrgID,
 		arg.ID,
 	)
@@ -1323,6 +1337,8 @@ func (q *Queries) UpdateMonitoringGroup(ctx context.Context, arg UpdateMonitorin
 		&i.Priority,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ParentID,
+		&i.MembershipMode,
 	)
 	return i, err
 }

@@ -79,20 +79,42 @@ func (e *GroupInUseError) Unwrap() error { return ErrConflict }
 // windows use for theirs.
 const maxGroupNameRunes = 100
 
-// Group is a named, saved host-tag selector with a priority.
+// Group is a named, saved host-tag selector with a priority. ParentID and
+// Mode place it in its organization's tree (backlog 4.1a): a group with a
+// parent has a Mode, a top-level group has neither.
 type Group struct {
 	ID, OrgID            uuid.UUID
 	Name, Selector       string
 	Priority             int
+	ParentID             *uuid.UUID
+	Mode                 MembershipMode
 	CreatedAt, UpdatedAt time.Time
 }
 
+// MembershipMode is how a child group's own selector and added hosts relate
+// to its parent's (backlog 4.1a).
+type MembershipMode string
+
+const (
+	// ModeNone is a top-level group's: it has no parent.
+	ModeNone MembershipMode = ""
+	// ModeWithinParent filters the child's selector and added hosts to its
+	// parent's direct members (the default for a group with a parent).
+	ModeWithinParent MembershipMode = "within_parent"
+	// ModeIndependent lets the child's selector and added hosts decide on
+	// their own.
+	ModeIndependent MembershipMode = "independent"
+)
+
 // GroupInput is the caller-supplied shape for creating or fully replacing
-// a group.
+// a group. ParentID nil makes it top level; Mode is only valid with a
+// parent and defaults to ModeWithinParent there.
 type GroupInput struct {
 	Name     string
 	Selector string
 	Priority int
+	ParentID *uuid.UUID
+	Mode     MembershipMode
 }
 
 // HostMatcher resolves a selector expression to the ids of the hosts in

@@ -790,13 +790,15 @@ type MaintenanceWindowPage struct {
 }
 
 type MonitoringGroup struct {
-	ID        uuid.UUID `json:"id"`
-	OrgID     uuid.UUID `json:"org_id"`
-	Name      string    `json:"name"`
-	Selector  string    `json:"selector"`
-	Priority  int32     `json:"priority"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             uuid.UUID   `json:"id"`
+	OrgID          uuid.UUID   `json:"org_id"`
+	Name           string      `json:"name"`
+	Selector       string      `json:"selector"`
+	Priority       int32       `json:"priority"`
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
+	ParentID       pgtype.UUID `json:"parent_id"`
+	MembershipMode *string     `json:"membership_mode"`
 }
 
 type MonitoringGroupHost struct {
