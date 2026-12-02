@@ -196,6 +196,10 @@ func TestMonitoringGroupToolsDescribeNesting(t *testing.T) {
 		"get_monitoring_group":          {"parent", "path"},
 		"list_monitoring_group_members": {"child", "via", "filtered"},
 		"get_host_effective_rules":      {"overrides", "conflict", "switched_off"},
+		// Fix round 1, M-7: the entry tools under nesting.
+		"add_monitoring_group_host":     {"filtered", "parent group"},
+		"exclude_monitoring_group_host": {"child groups"},
+		"remove_monitoring_group_entry": {"filtered"},
 	} {
 		for _, w := range words {
 			if !strings.Contains(by[name].Description, w) {
