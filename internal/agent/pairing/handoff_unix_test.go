@@ -160,6 +160,11 @@ func TestConsoleUserOrRoot(t *testing.T) {
 	if !ConsoleUserOrRoot(0) {
 		t.Fatal("root refused")
 	}
+	// A uid nobody has never owns the console, whether this system has
+	// one or not.
+	if ConsoleUserOrRoot(4294967000) {
+		t.Fatal("a user that does not exist admitted")
+	}
 	owner, ok := ownerOf(consoleDevice)
 	if !ok {
 		t.Skip("no console device here")
@@ -169,6 +174,23 @@ func TestConsoleUserOrRoot(t *testing.T) {
 	}
 	if owner != 0 && ConsoleUserOrRoot(owner+1) {
 		t.Fatal("another user admitted")
+	}
+}
+
+// TestOwnerOf runs everywhere, unlike the console half above, which
+// skips where there is no /dev/console (a container): the file's coverage
+// no longer depends on the machine (backlog 7.126).
+func TestOwnerOf(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "owned")
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	owner, ok := ownerOf(f)
+	if !ok || owner != uint32(os.Getuid()) {
+		t.Fatalf("ownerOf(own file) = %d, %v; want %d, true", owner, ok, os.Getuid())
+	}
+	if _, ok := ownerOf(filepath.Join(t.TempDir(), "missing")); ok {
+		t.Fatal("ownerOf(missing file) reported an owner")
 	}
 }
 
