@@ -499,7 +499,7 @@ export const enHosts = {
   checkOrigin: {
     overrides: (groups: string) => `overrides ${groups}`,
     conflict: 'Conflict',
-    conflictWith: (groups: string) => `Groups of equal priority define this check differently: ${groups}. The older group wins.`,
+    tiedWith: (groups: string) => `tied with ${groups}; the older group wins`,
   },
   decision: {
     ignore: 'Ignore',

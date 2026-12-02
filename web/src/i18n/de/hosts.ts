@@ -488,7 +488,7 @@ export const deHosts: Messages['hosts'] = {
   checkOrigin: {
     overrides: (groups: string) => `überschreibt ${groups}`,
     conflict: 'Konflikt',
-    conflictWith: (groups: string) => `Gruppen gleicher Priorität definieren diesen Check verschieden: ${groups}. Die ältere Gruppe gewinnt.`,
+    tiedWith: (groups: string) => `gleichauf mit ${groups}; die ältere Gruppe gewinnt`,
   },
   decision: {
     ignore: 'Ignorieren',

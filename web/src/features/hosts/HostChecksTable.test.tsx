@@ -216,6 +216,8 @@ describe('HostChecksCard — compact table', () => {
     const source = within(disk).getAllByRole('cell')[1];
     expect(source).toHaveTextContent('Linux / Build');
     expect(source).toHaveTextContent('overrides Linux');
-    expect(within(source).getByText('Conflict').closest('[data-conflict]')).toHaveAttribute('title', expect.stringContaining('Other'));
+    // The tied groups are visible text, not only a tooltip (fix round 1, M-6).
+    expect(within(source).getByText('Conflict')).toBeInTheDocument();
+    expect(within(source).getByText('tied with Other; the older group wins')).toBeVisible();
   });
 });

@@ -168,8 +168,11 @@ function CheckGroupOrigin({ check }: { check: HostCheck }) {
     <div className="mt-1 flex flex-col gap-1 text-[11px] text-muted-foreground">
       {overrides.length > 0 && <span>{o.overrides(paths(overrides))}</span>}
       {conflict.length > 1 && (
-        <span title={o.conflictWith(paths(conflict))} data-conflict>
+        // The tied groups as text beside the pill, reachable by keyboard,
+        // touch and screen reader alike (fix round 1, M-6).
+        <span className="flex flex-wrap items-center gap-1.5" data-conflict>
           <Pill tone="warn">{o.conflict}</Pill>
+          <span>{o.tiedWith(paths(conflict.slice(1)))}</span>
         </span>
       )}
     </div>
