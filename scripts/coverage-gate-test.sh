@@ -43,7 +43,7 @@ EOF
 echo "90.0" >"$work/baseline"
 
 gate() {
-	COVERAGE_GATE_GO_TEST_OUTPUT="$1" COVERAGE_GATE_PROFILE_DIR="$work/profiles" \
+	COVERAGE_GATE_RATCHET="${mode:-enforce}" COVERAGE_GATE_GO_TEST_OUTPUT="$1" COVERAGE_GATE_PROFILE_DIR="$work/profiles" \
 		COVERAGE_GATE_OUT_DIR="$work/out" COVERAGE_GATE_GO_LEGACY="$work/legacy" \
 		COVERAGE_GATE_GO_BASELINE="$work/baseline" COVERAGE_GATE_BASE_REF=refs/heads/no-such-ref \
 		scripts/coverage-gate.sh >"$work/stdout" 2>&1
@@ -67,6 +67,18 @@ if grep -E "FAIL  (cmd/|internal/api/apitest|internal/db/gen)" "$work/stdout"; t
 	bad "an excluded file was checked"
 fi
 grep -q "list-grew warning is skipped" "$work/stdout" || bad "no note about the skipped warning"
+
+case_name=report_mode_does_not_fail
+echo "# none" >"$work/legacy"
+mode=report gate "$work/ok.txt" || bad "report mode failed: $(cat "$work/stdout")"
+grep -q "FAIL  internal/covgate/percent.go at 50.00 %" "$work/stdout" || bad "report mode hid the failure"
+grep -q "coverage ratchet, Go: report only" "$work/stdout" || bad "no report-only line"
+
+case_name=report_mode_still_fails_bad_input
+echo "nonsense" >"$work/legacy"
+if mode=report gate "$work/ok.txt"; then
+	bad "report mode passed a malformed list"
+fi
 
 case_name=listed_file_passes
 printf '50.0\tinternal/covgate/percent.go\n' >"$work/legacy"

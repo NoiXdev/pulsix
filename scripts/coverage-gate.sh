@@ -93,6 +93,11 @@
 #   skipped when that is unset.
 #   COVERAGE_GATE_OUT_DIR=<dir> keeps the profiles and exclusions.txt
 #   there (CI uploads them); a temporary directory otherwise.
+#   COVERAGE_GATE_RATCHET=enforce|report (default report): whether a
+#   per-file or global rule failure fails the script. Linux CI decides and
+#   sets enforce; platform files (*_linux.go, *_darwin.go, *_other.go)
+#   measure differently elsewhere, so other runs print the result as
+#   "report only". A malformed list, baseline or profile fails either way.
 #   COVERAGE_GATE_GO_LEGACY, COVERAGE_GATE_GO_BASELINE and
 #   COVERAGE_GATE_BASE_REF override the list, the baseline and the ref
 #   whose list the warning compares with (scripts/coverage-gate-test.sh).
@@ -163,16 +168,17 @@ done < <(go list -f $'{{.ImportPath}}\t{{.Dir}}' ./...)
 generated_list="${generated_pkgs[*]:-}"
 harness_list="${harness_pkgs[*]}"
 
-test_output=$(mktemp)
+tmp_dir=$(mktemp -d)
+test_output="$tmp_dir/go-test.txt"
 out_dir="${COVERAGE_GATE_OUT_DIR:-}"
 if [ -z "$out_dir" ]; then
-	out_dir=$(mktemp -d)
-	trap 'rm -f "$test_output"; rm -rf "$out_dir"' EXIT
+	out_dir="$tmp_dir/out"
+	mkdir -p "$out_dir"
 else
 	mkdir -p "$out_dir"
 	rm -f "$out_dir"/*.out
-	trap 'rm -f "$test_output"' EXIT
 fi
+trap 'rm -rf "$tmp_dir"' EXIT
 test_rc=0
 
 # The exclusions as cmd/covgate reads them. ${a[@]+...} keeps bash 3.2
@@ -315,6 +321,7 @@ awk -v module="$module" -v generated="$generated_list" -v harness="$harness_list
 
 # The per-file floor and the global ratchet (backlog 7.126; see the
 # header).
+ratchet_mode="${COVERAGE_GATE_RATCHET:-report}"
 ratchet_rc=0
 echo
 if [ "$test_rc" -ne 0 ]; then
@@ -329,9 +336,18 @@ else
 	else
 		echo "coverage ratchet, Go: $base_ref:$legacy not readable, the list-grew warning is skipped"
 	fi
-	go run ./cmd/covgate -side go -module "$module" -exclude "$out_dir/exclusions.txt" \
+	# Built, not `go run`: go run turns every non-zero exit into 1, and
+	# report mode must tell a rule failure (1) from bad input (2).
+	go build -o "$tmp_dir/covgate" ./cmd/covgate
+	"$tmp_dir/covgate" -side go -module "$module" -exclude "$out_dir/exclusions.txt" \
 		-legacy "$legacy" -baseline "$baseline" ${base_args[@]+"${base_args[@]}"} \
 		"$profile_dir"/*.out || ratchet_rc=$?
+	# Only status 1 (rule failures) depends on the platform; status 2 (bad
+	# input) fails everywhere.
+	if [ "$ratchet_rc" -eq 1 ] && [ "$ratchet_mode" != enforce ]; then
+		echo "coverage ratchet, Go: report only (COVERAGE_GATE_RATCHET=$ratchet_mode); Linux CI decides"
+		ratchet_rc=0
+	fi
 fi
 
 if [ "$ratchet_rc" -ne 0 ] && [ "$test_rc" -eq 0 ] && [ "$gate_rc" -eq 0 ]; then

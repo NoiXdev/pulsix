@@ -114,6 +114,9 @@ jobs:
         env:
           PULSIX_TEST_REQUIRE_DOCKER: "1"
           COVERAGE_GATE_OUT_DIR: ${{ runner.temp }}/coverage-go
+          # Linux CI decides; elsewhere the per-file and global checks only
+          # report (platform files measure differently).
+          COVERAGE_GATE_RATCHET: enforce
       # The Linux measurement the legacy list and the baseline are
       # regenerated from (scripts/coverage-gate.sh's header says how).
       - name: upload the Go coverage measurement
@@ -409,6 +412,8 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main || echo "main not fetched: the coverage list-grew warning is skipped"
           ../scripts/coverage-spa.sh
+        env:
+          COVERAGE_GATE_RATCHET: enforce
       - name: upload the SPA coverage measurement
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

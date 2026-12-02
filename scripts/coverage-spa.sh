@@ -29,7 +29,11 @@
 # /home/runner/work/pulsix/pulsix/web.
 #
 # Usage: scripts/coverage-spa.sh (from anywhere)
-# Exit status: 0 when the ratchet passes, 1 when it fails, 2 on bad input.
+#   COVERAGE_GATE_RATCHET=enforce|report (default report), as in
+#   scripts/coverage-gate.sh: CI sets enforce; in report mode a rule failure
+#   prints "report only" and exits 0, while bad input still fails.
+# Exit status: 0 when the ratchet passes (or only reports), 1 when it fails,
+# 2 on bad input.
 
 set -euo pipefail
 
@@ -48,6 +52,16 @@ else
 	echo "coverage ratchet, SPA: $base_ref:$legacy not readable, the list-grew warning is skipped"
 fi
 
-go run ./cmd/covgate -side spa -root web -legacy "$legacy" \
+rc=0
+# Built, not `go run`: go run turns every non-zero exit into 1, and report
+# mode must tell a rule failure (1) from bad input (2).
+go build -o "$tmp/covgate" ./cmd/covgate
+"$tmp/covgate" -side spa -root web -legacy "$legacy" \
 	-baseline scripts/coverage/spa-baseline.txt ${base_args[@]+"${base_args[@]}"} \
-	web/coverage/coverage-summary.json
+	web/coverage/coverage-summary.json || rc=$?
+mode="${COVERAGE_GATE_RATCHET:-report}"
+if [ "$rc" -eq 1 ] && [ "$mode" != enforce ]; then
+	echo "coverage ratchet, SPA: report only (COVERAGE_GATE_RATCHET=$mode); CI decides"
+	rc=0
+fi
+exit "$rc"

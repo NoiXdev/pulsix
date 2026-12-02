@@ -49,6 +49,9 @@ backlog: `docs/BACKLOG.md`, brand: `brand/`.
     baseline to, raise it in the same change. The baseline only goes up, until it is 95.
   - **SPA:** vitest's 70 % thresholds for lines, functions and branches stay in
     `web/vitest.config.ts`.
+  - Linux CI decides: it runs both checks with `COVERAGE_GATE_RATCHET=enforce`. Elsewhere
+    `scripts/coverage-gate.sh` and `scripts/coverage-spa.sh` report per-file and global results
+    without failing, because platform files measure differently (set `enforce` to fail locally).
   - Exclusions are the gate's own: for Go `cmd/...`, the test harnesses and generated code
     (`scripts/coverage-gate.sh`), for the SPA the coverage excludes in `web/vitest.config.ts`.
 - Run the race suite as `make test`, never one whole-module `go test ./...`. `scripts/test-groups.sh` defines the groups and their timeouts — `internal/e2e` on its own invocation or its SSH loopback fixtures time out under load (backlog 2.83), `internal/api` at 1800 s because it is the slowest package by far (about 160 s under `-race` since backlog 3.46, over 1 000 s before), everything else at 900 s (backlog 3.21). `go test`'s 600 s per-package default panics the whole invocation rather than failing one test, so never run these without a timeout. That and `golangci-lint run` must pass before every commit; since backlog 3.25 the linter set carries gofmt (simplifying, so `gofmt -s -l .` is the equivalent by hand), and CI keeps its own cheap `gofmt -s -l .` step ahead of it (backlog 2.59).
