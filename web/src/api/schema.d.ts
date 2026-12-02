@@ -2072,6 +2072,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/hosts/{id}/metrics/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org hosts by ID metrics items */
+        get: operations["get-api-v1-orgs-by-org-hosts-by-id-metrics-items"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/hosts/{id}/monitoring-groups": {
         parameters: {
             query?: never;
@@ -7399,6 +7416,37 @@ export interface components {
              */
             total?: number;
         };
+        HostMetricItemsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/HostMetricItemsOutputBody.json
+             */
+            readonly $schema?: string;
+            /**
+             * @description The fold applied; aggregate only
+             * @enum {string}
+             */
+            agg?: "sum" | "avg" | "min" | "max";
+            check: string;
+            /** Format: date-time */
+            from: string;
+            metric: string;
+            /** @enum {string} */
+            mode: "overlay" | "aggregate";
+            /** @description aggregate: the folded series; empty for overlay */
+            points: components["schemas"]["MetricPointDTO"][];
+            range: string;
+            /** @description overlay: one series per item, highest peak first (ties by name); empty for aggregate */
+            series: components["schemas"]["MetricItemSeriesDTO"][];
+            /** Format: date-time */
+            to: string;
+            /**
+             * Format: int64
+             * @description How many items had samples in the window; an overlay returns at most limit of them
+             */
+            total_items: number;
+        };
         HostMetricsOutputBody: {
             /**
              * Format: uri
@@ -8459,6 +8507,15 @@ export interface components {
             readonly $schema?: string;
             /** @enum {string} */
             role: "owner" | "admin" | "operator" | "viewer";
+        };
+        MetricItemSeriesDTO: {
+            item: string;
+            /**
+             * Format: double
+             * @description The item's highest bucket value in the window
+             */
+            peak: number;
+            points: components["schemas"]["MetricPointDTO"][];
         };
         MetricPointDTO: {
             /** Format: date-time */
@@ -18123,6 +18180,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostMetricsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-hosts-by-id-metrics-items": {
+        parameters: {
+            query?: {
+                /** @description The check key, as reported by GET /hosts/{id}/checks */
+                check?: string;
+                /** @description A numeric metric the check reports for several items */
+                metric?: string;
+                /** @description One of 1h, 24h, 7d, 30d, 90d */
+                range?: string;
+                /** @description overlay (default): one series per item, the items with the highest peak first; aggregate: one series folded across the items */
+                mode?: string;
+                /** @description aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric without one */
+                agg?: string;
+                /** @description overlay only: how many items to return, 1 to 50; 0 or absent means 10 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                org: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostMetricItemsOutputBody"];
                 };
             };
             /** @description Error */

@@ -36,10 +36,7 @@ const staleIntervals = 3
 // lands on a readable grid — a minute over an hour, ten minutes over a
 // day, an hour over a week — rather than to fill a particular pixel width,
 // which the browser does not report and the API must not guess.
-var metricRanges = map[string]struct {
-	window  time.Duration
-	buckets int
-}{
+var metricRanges = map[string]metricRangeSpec{
 	"1h":  {time.Hour, 60},
 	"24h": {24 * time.Hour, 144},
 	"7d":  {7 * 24 * time.Hour, 168},
@@ -48,6 +45,12 @@ var metricRanges = map[string]struct {
 	// 12.9 h wide. The graph offers them only within the org's retention.
 	"30d": {30 * 24 * time.Hour, 168},
 	"90d": {90 * 24 * time.Hour, 168},
+}
+
+// metricRangeSpec is one graph range: its window and bucket count.
+type metricRangeSpec struct {
+	window  time.Duration
+	buckets int
 }
 
 // metricRangeNames lists the accepted ranges for a refusal message, in the
@@ -467,6 +470,7 @@ func registerHostCheckRoutes(hapi huma.API, deps Deps) {
 		}
 		return out, nil
 	})
+	registerHostMetricItemsRoute(hapi, deps) // GET .../metrics/items (backlog 3.164)
 }
 
 // requireNumericMetric refuses a metric this host has never reported (404 —
