@@ -13,7 +13,7 @@ import { acceptConfirm } from '../../test/confirmDialog.ts';
 const org = (role: string) => ({ org: { id: 'o', name: 'Acme', slug: 'acme', role, created_at: '' } });
 
 const group = (over: Record<string, unknown> = {}) => ({
-  id: 'g1', name: 'Web tier', selector: 'role=web', priority: 10, created_at: '', updated_at: '', ...over,
+  id: 'g1', name: 'Web tier', selector: 'role=web', priority: 10, created_at: '', updated_at: '', depth: 1, path: [], member_count: 2, direct_count: 2, ...over,
 });
 
 // The hosts of g1 (backlog 4.1): web-1 via the selector, web-2 excluded,
@@ -432,5 +432,104 @@ describe('MonitoringGroupsPage', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
     const broken = await screen.findByRole('dialog', { name: 'Hosts of Broken' });
     expect(await within(broken).findByRole('alert')).toHaveTextContent('Could not load the hosts of this group');
+  });
+
+  // Backlog 4.1a: nested groups.
+  const tree = () => [
+    group({ id: 'p', name: 'Customer A', selector: '', depth: 1, path: [], member_count: 3, direct_count: 0 }),
+    group({ id: 'c', name: 'Web', parent_id: 'p', membership_mode: 'independent', depth: 2, path: ['Customer A'], member_count: 2, direct_count: 2 }),
+    group({ id: 'z', name: 'Zed', depth: 1, path: [] }),
+  ];
+
+  it('lists groups as a tree that folds, with the members of the child groups counted', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: tree().reverse() },
+    });
+    renderPage();
+
+    const web = await screen.findByText('Web');
+    const names = screen.getAllByText(/^(Customer A|Web|Zed)$/).map((el) => el.textContent);
+    expect(names).toEqual(['Customer A', 'Web', 'Zed']);
+    expect(web.closest('[data-depth]')).toHaveAttribute('data-depth', '2');
+    expect(screen.getByText('Folder of groups')).toBeInTheDocument();
+    expect(screen.getByText('(0 direct)')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Hide the groups under Customer A' }));
+    expect(screen.queryByText('Web')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show the groups under Customer A' }));
+    expect(await screen.findByText('Web')).toBeInTheDocument();
+  });
+
+  it('creates a child under a folder as Independent, and warns that within the folder it would be empty', async () => {
+    const user = userEvent.setup();
+    let posted: unknown;
+    const previews: unknown[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: tree() },
+      'POST /api/v1/orgs/acme/monitoring-groups/preview': (req: MockRequest) => {
+        previews.push(req.body);
+        return { count: 0, hosts: [] };
+      },
+      'POST /api/v1/orgs/acme/monitoring-groups': (req: MockRequest) => {
+        posted = req.body;
+        return { group: group() };
+      },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'New group' }));
+    await user.type(screen.getByLabelText('Name'), 'Db');
+    await user.click(screen.getByRole('combobox', { name: 'Parent group' }));
+    await user.click(await screen.findByRole('option', { name: 'Customer A' }));
+    expect(screen.getByRole('radio', { name: 'Independent' })).toBeChecked();
+    expect(screen.queryByText(/would stay empty/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Only hosts of the parent group' }));
+    expect(screen.getByText(/would stay empty/)).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Independent' }));
+    await user.type(screen.getByLabelText('Selector'), 'role=db');
+    await waitFor(() => expect(previews).toContainEqual({ selector: 'role=db', parent_id: 'p', membership_mode: 'independent' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(posted).toEqual({ name: 'Db', selector: 'role=db', priority: 0, parent_id: 'p', membership_mode: 'independent' }),
+    );
+  });
+
+  it('offers no parent that would put a group under itself or its own child', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: tree() },
+      'POST /api/v1/orgs/acme/monitoring-groups/preview': { count: 0, hosts: [] },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Customer A' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    await user.click(screen.getByRole('combobox', { name: 'Parent group' }));
+    const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
+    expect(options.join('|')).toContain('Zed');
+    expect(options.join('|')).not.toContain('Customer A / Web');
+  });
+
+  it('names the child group a member comes through', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': org('viewer'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: tree() },
+      'GET /api/v1/orgs/acme/monitoring-groups/p/members': {
+        count: 1,
+        hosts: [{ id: 'h1', name: 'web-1', monitored: true, source: 'child', via: { id: 'c', name: 'Web' } }],
+      },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Customer A' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hosts of Customer A' });
+    expect(await within(dialog).findByText('via Web')).toBeInTheDocument();
   });
 });

@@ -11,7 +11,9 @@ const ZONES = [
   { id: '00000000-0000-4000-8000-000000000003', name: 'Frankfurt', slug: 'fra' },
   { id: '00000000-0000-4000-8000-000000000009', name: 'Amsterdam', slug: 'ams' },
 ];
-const GROUPS = [{ id: '00000000-0000-4000-8000-000000000004', name: 'Web tier', selector: 'role=web', priority: 0, created_at: '', updated_at: '' }];
+const GROUPS = [
+  { id: '00000000-0000-4000-8000-000000000004', name: 'Web tier', selector: 'role=web', priority: 0, created_at: '', updated_at: '', depth: 1, path: [], member_count: 1, direct_count: 1 },
+];
 
 function Harness({ tagError }: { tagError?: string }) {
   const list = useListFilters(FLEET_FILTERS);

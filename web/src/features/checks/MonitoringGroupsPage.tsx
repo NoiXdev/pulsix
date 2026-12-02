@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { Layers } from 'lucide-react';
 import { Button } from '../../ui/button.tsx';
@@ -8,6 +8,8 @@ import { Tag } from '../../ui/badge.tsx';
 import { Dialog } from '../../ui/dialog.tsx';
 import { Input } from '../../ui/input.tsx';
 import { Label } from '../../ui/label.tsx';
+import { Select } from '../../ui/Select.tsx';
+import { Segmented } from '../../ui/segmented.tsx';
 import { QueryLoading } from '../../ui/QueryState.tsx';
 import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { useT } from '../../i18n/useT.ts';
@@ -22,6 +24,9 @@ import { GroupMembersDialog } from './GroupMembersDialog.tsx';
 import { monitoringGroupColumns } from './monitoringGroupColumns.tsx';
 import { MONITORING_GROUPS_FILTERS, filterMonitoringGroups } from './monitoringGroupsSearch.ts';
 import { useMonitoringGroupListActions } from './useMonitoringGroupListActions.tsx';
+import { isFolder, parentsOf, pathLabel, treeSortKey, validParents, visibleRows } from './groupTree.ts';
+
+type Mode = 'within_parent' | 'independent';
 
 /** How long the selector field stays quiet before the preview asks. The
  * route expands the expression across the organization's whole host
@@ -45,10 +50,12 @@ export function MonitoringGroupsPage() {
   const canRead = may(role, 'checks.read');
   const canWrite = may(role, 'checks.write');
   const groups = useMonitoringGroups(org, !!orgInfo.data && canRead);
+  // Tree order: a parent right before its children (backlog 4.1a).
+  const all = useMemo(() => [...(groups.data?.groups ?? [])].sort((a, b) => treeSortKey(a).localeCompare(treeSortKey(b))), [groups.data]);
   const actions = useMonitoringGroupListActions(
     org,
     canWrite,
-    (group, onClose) => <GroupDialog org={org} group={group} onClose={onClose} />,
+    (group, onClose) => <GroupDialog org={org} group={group} groups={all} onClose={onClose} />,
     (group, onClose) => (
       <GroupMembersDialog
         org={org}
@@ -59,7 +66,16 @@ export function MonitoringGroupsPage() {
       />
     ),
   );
-  const columns = monitoringGroupColumns(t);
+  // The tree (backlog 4.1a): a group with children folds its subtree away.
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) =>
+    setCollapsed((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const columns = monitoringGroupColumns(t, { parents: parentsOf(all), collapsed, toggle });
   const { filters, active, setFilter, reset } = useListFilters(MONITORING_GROUPS_FILTERS);
   const view = useListView('monitoring-groups', columns, { mode: 'client', rowKey: (g) => g.id, resetKey: JSON.stringify(filters) });
 
@@ -108,8 +124,10 @@ export function MonitoringGroupsPage() {
       </>
     );
   }
-  const list = groups.data.groups ?? [];
-  const shown = filterMonitoringGroups(list, filters);
+  const list = all;
+  // A filter shows every match, folded or not; otherwise a folded group
+  // hides its subtree.
+  const shown = active ? filterMonitoringGroups(list, filters) : visibleRows(list, collapsed);
   const { rows, total } = view.view(view.ready ? shown : undefined);
 
   return (
@@ -154,21 +172,45 @@ export function MonitoringGroupsPage() {
 }
 
 /** GroupDialog creates or edits one monitoring group, with the live match
- * count the spec asks for beside the selector field. */
-function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringGroup; onClose: () => void }) {
+ * count the spec asks for beside the selector field, and its place in the
+ * tree (backlog 4.1a): a parent group, offered only where the tree stays
+ * whole and five levels deep, and the membership mode once a parent is
+ * set. Under a folder (no selector, no members of its own) a new child
+ * defaults to Independent, since "only hosts of the parent group" would be
+ * empty. */
+function GroupDialog({ org, group, groups, onClose }: { org: string; group?: MonitoringGroup; groups: MonitoringGroup[]; onClose: () => void }) {
   const t = useT();
+  const g = t.checks.groups;
   const create = useCreateMonitoringGroup(org);
   const update = useUpdateMonitoringGroup(org, group?.id ?? '');
   const [name, setName] = useState(group?.name ?? '');
   const [selector, setSelector] = useState(group?.selector ?? '');
   const [priority, setPriority] = useState(String(group?.priority ?? 0));
+  const [parentId, setParentId] = useState(group?.parent_id ?? '');
+  const [mode, setMode] = useState<Mode>((group?.membership_mode as Mode | undefined) ?? 'within_parent');
   const [error, setError] = useState<string | null>(null);
+  const parents = validParents(groups, group);
+  const parent = groups.find((p) => p.id === parentId);
+  const underFolder = !!parent && isFolder(parent);
+
+  function pickParent(id: string) {
+    setParentId(id);
+    const next = groups.find((p) => p.id === id);
+    // A child placed under a folder defaults to Independent (spec "Folder
+    // groups"); anywhere else to the parent's hosts.
+    if (next && !group?.parent_id) setMode(isFolder(next) ? 'independent' : 'within_parent');
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      const body = { name: name.trim(), selector: selector.trim(), priority: Number(priority) };
+      const body = {
+        name: name.trim(),
+        selector: selector.trim(),
+        priority: Number(priority),
+        ...(parentId ? { parent_id: parentId, membership_mode: mode } : {}),
+      };
       if (group) await update.mutateAsync(body);
       else await create.mutateAsync(body);
       onClose();
@@ -178,7 +220,7 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
   }
 
   return (
-    <Dialog open onClose={onClose} title={group ? t.checks.groups.editTitle(group.name) : t.checks.groups.newTitle} size="wide">
+    <Dialog open onClose={onClose} title={group ? g.editTitle(group.name) : g.newTitle} size="wide">
       <form className="flex flex-col gap-3" onSubmit={(e) => void submit(e)}>
         <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
           <div className="flex flex-col gap-1">
@@ -186,11 +228,42 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
             <Input id="mg-name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor="mg-priority">{t.checks.groups.priority}</Label>
+            <Label htmlFor="mg-priority">{g.priority}</Label>
             <Input id="mg-priority" type="number" value={priority} onChange={(e) => setPriority(e.target.value)} required />
           </div>
         </div>
-        <Label htmlFor="mg-selector">{t.checks.groups.selector}</Label>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="mg-parent">{g.parent}</Label>
+          <Select
+            id="mg-parent"
+            aria-label={g.parent}
+            placeholder={g.noParent}
+            value={parentId}
+            onChange={pickParent}
+            options={parents.map((p) => ({ value: p.id, label: pathLabel(p) }))}
+          />
+          <p className="text-[11px] text-muted-foreground">{g.parentHint}</p>
+        </div>
+        {parentId && (
+          <div className="flex flex-col gap-1">
+            <Segmented<Mode>
+              label={g.membership}
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'within_parent', label: g.mode.within_parent },
+                { value: 'independent', label: g.mode.independent },
+              ]}
+            />
+            <p className="text-[11px] text-muted-foreground">{g.modeHint[mode]}</p>
+            {underFolder && mode === 'within_parent' && (
+              <p data-folder-hint className="text-[11px] text-[var(--px-warn)]">
+                {g.folderWithinEmpty}
+              </p>
+            )}
+          </div>
+        )}
+        <Label htmlFor="mg-selector">{g.selector}</Label>
         <Input
           id="mg-selector"
           className="font-mono"
@@ -200,9 +273,9 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
           aria-describedby="mg-selector-hint"
         />
         <p id="mg-selector-hint" className="text-[11px] text-muted-foreground">
-          {t.checks.groups.selectorHint}
+          {g.selectorHint}
         </p>
-        <SelectorPreview org={org} selector={selector} groupId={group?.id} />
+        <SelectorPreview org={org} selector={selector} groupId={group?.id} place={parentId ? { parentId, mode } : undefined} />
         {error && (
           <p role="alert" className="text-xs text-[var(--px-crit)]">
             {error}
@@ -240,7 +313,15 @@ function GroupDialog({ org, group, onClose }: { org: string; group?: MonitoringG
  * sentence in the warning colour rather than as the number 0 in the same
  * type as any other count.
  */
-function SelectorPreview({ org, selector, groupId }: { org: string; selector: string; groupId?: string }) {
+function SelectorPreview({
+  org, selector, groupId, place,
+}: {
+  org: string;
+  selector: string;
+  groupId?: string;
+  /** The parent and mode the group would be saved with (backlog 4.1a). */
+  place?: { parentId: string; mode: Mode };
+}) {
   const t = useT();
   const trimmed = selector.trim();
   const [debounced, setDebounced] = useState<string | null>(trimmed === '' && !groupId ? null : trimmed);
@@ -248,7 +329,7 @@ function SelectorPreview({ org, selector, groupId }: { org: string; selector: st
     const timer = setTimeout(() => setDebounced(trimmed === '' && !groupId ? null : trimmed), PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [trimmed, groupId]);
-  const preview = useMonitoringGroupPreview(org, debounced, groupId);
+  const preview = useMonitoringGroupPreview(org, debounced, groupId, place);
 
   if (debounced === null) {
     return <span className="text-[11px] text-muted-foreground">{t.checks.groups.typeSelector}</span>;
@@ -269,7 +350,7 @@ function SelectorPreview({ org, selector, groupId }: { org: string; selector: st
   // three parts; a new group has only the selector.
   const by = (source: string) => hosts.filter((h) => (h.source ?? 'selector') === source).length;
   const summary = groupId
-    ? t.checks.groups.groupMembers(preview.data.count, by('selector'), by('added'), by('excluded'))
+    ? t.checks.groups.groupMembers(preview.data.count, by('selector'), by('added'), by('excluded'), by('child'))
     : preview.data.count === 0
       ? t.checks.groups.noMatch
       : t.checks.groups.matches(preview.data.count);
@@ -288,9 +369,9 @@ function SelectorPreview({ org, selector, groupId }: { org: string; selector: st
       <div className="flex max-h-24 flex-wrap gap-1 overflow-auto">
         {hosts.map((h) => {
           const name = h.monitored ? h.name : t.checks.groups.notMonitored(h.name);
-          const source = h.source === 'added' || h.source === 'excluded' ? t.checks.groups.previewSource[h.source] : '';
+          const source = h.source === 'selector' ? '' : h.source === 'child' && h.via ? t.checks.groups.members.via(h.via.name) : t.checks.groups.previewSource[h.source];
           return (
-            <Tag key={h.id} className={h.source === 'excluded' ? 'line-through' : undefined}>
+            <Tag key={h.id} className={h.source === 'excluded' || h.source === 'filtered' ? 'line-through' : undefined}>
               {source ? `${name} · ${source}` : name}
             </Tag>
           );
