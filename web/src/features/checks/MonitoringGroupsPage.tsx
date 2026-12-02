@@ -24,7 +24,7 @@ import { GroupMembersDialog } from './GroupMembersDialog.tsx';
 import { monitoringGroupColumns } from './monitoringGroupColumns.tsx';
 import { MONITORING_GROUPS_FILTERS, filterMonitoringGroups } from './monitoringGroupsSearch.ts';
 import { useMonitoringGroupListActions } from './useMonitoringGroupListActions.tsx';
-import { isFolder, parentsOf, pathLabel, treeSortKey, validParents, visibleRows } from './groupTree.ts';
+import { comparePaths, isFolder, parentsOf, pathLabel, treeRanks, validParents, visibleRows } from './groupTree.ts';
 
 type Mode = 'within_parent' | 'independent';
 
@@ -51,7 +51,11 @@ export function MonitoringGroupsPage() {
   const canWrite = may(role, 'checks.write');
   const groups = useMonitoringGroups(org, !!orgInfo.data && canRead);
   // Tree order: a parent right before its children (backlog 4.1a).
-  const all = useMemo(() => [...(groups.data?.groups ?? [])].sort((a, b) => treeSortKey(a).localeCompare(treeSortKey(b))), [groups.data]);
+  // Without nesting the server's order stands, as before.
+  const all = useMemo(() => {
+    const list = groups.data?.groups ?? [];
+    return list.some((g) => g.parent_id) ? [...list].sort(comparePaths) : list;
+  }, [groups.data]);
   const actions = useMonitoringGroupListActions(
     org,
     canWrite,
@@ -75,7 +79,7 @@ export function MonitoringGroupsPage() {
       else next.add(id);
       return next;
     });
-  const columns = monitoringGroupColumns(t, { parents: parentsOf(all), collapsed, toggle });
+  const columns = monitoringGroupColumns(t, { parents: parentsOf(all), collapsed, toggle, ranks: treeRanks(all) });
   const { filters, active, setFilter, reset } = useListFilters(MONITORING_GROUPS_FILTERS);
   const view = useListView('monitoring-groups', columns, { mode: 'client', rowKey: (g) => g.id, resetKey: JSON.stringify(filters) });
 

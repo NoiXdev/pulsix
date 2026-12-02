@@ -3,7 +3,6 @@ import { Tag } from '../../ui/badge.tsx';
 import type { DataListColumn } from '../../ui/data-list/index.ts';
 import type { MonitoringGroup } from '../../api/types.ts';
 import type { Messages } from '../../i18n/types.ts';
-import { treeSortKey } from './groupTree.ts';
 
 /** The tree's state the group column renders (backlog 4.1a). */
 export interface GroupTreeControls {
@@ -11,6 +10,8 @@ export interface GroupTreeControls {
   parents: ReadonlySet<string>;
   collapsed: ReadonlySet<string>;
   toggle: (id: string) => void;
+  /** Each group's place in tree order (groupTree's comparePaths). */
+  ranks: ReadonlyMap<string, number>;
 }
 
 /**
@@ -29,7 +30,7 @@ export function monitoringGroupColumns(t: Messages, tree?: GroupTreeControls): D
       label: c.group,
       width: 'minmax(0, 0.9fr)',
       sortKey: 'name',
-      sortValue: (r) => treeSortKey(r),
+      sortValue: (r) => tree?.ranks.get(r.id) ?? r.name,
       required: true,
       defaultVisible: true,
       render: (r) => {

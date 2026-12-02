@@ -13,16 +13,28 @@ export function pathLabel(g: Pick<MonitoringGroup, 'name' | 'path'>): string {
   return fullPath(g).join(' / ');
 }
 
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 /**
- * treeSortKey sorts groups into tree order by their full path: a parent
- * right before its children, siblings by name. The NUL separator sorts
- * before every character a name can hold, so "a" and its children come
- * before "a b".
+ * comparePaths orders groups into tree order: a parent right before its
+ * children, siblings by name. It compares the paths name by name with the
+ * collator; on an equal prefix the shorter path, the ancestor, comes first.
+ * A joined key cannot do this: the collation ignores a separator like NUL,
+ * so "web / prod" would land after "webapp" (fix round 1, I-2).
  */
-export function treeSortKey(g: Pick<MonitoringGroup, 'name' | 'path'>): string {
-  return fullPath(g)
-    .map((n) => n.toLocaleLowerCase())
-    .join('\u0000');
+export function comparePaths(a: Pick<MonitoringGroup, 'name' | 'path'>, b: Pick<MonitoringGroup, 'name' | 'path'>): number {
+  const pa = fullPath(a);
+  const pb = fullPath(b);
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    const c = collator.compare(pa[i], pb[i]);
+    if (c !== 0) return c;
+  }
+  return pa.length - pb.length;
+}
+
+/** treeRanks numbers groups in tree order, for a list column to sort by. */
+export function treeRanks(groups: readonly MonitoringGroup[]): Map<string, number> {
+  return new Map([...groups].sort(comparePaths).map((g, i) => [g.id, i]));
 }
 
 /** The ids of the groups that have at least one child. */
@@ -71,7 +83,7 @@ export function validParents(groups: readonly MonitoringGroup[], self?: Monitori
   }
   return groups
     .filter((g) => g.id !== self?.id && !below.has(g.id) && g.depth + 1 + height <= MAX_GROUP_DEPTH)
-    .sort((a, b) => treeSortKey(a).localeCompare(treeSortKey(b)));
+    .sort(comparePaths);
 }
 
 /**
