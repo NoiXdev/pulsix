@@ -25,7 +25,7 @@ const legacyHeader = `# Files allowed under the 80 % per-file statement coverage
 
 const baselineHeader = `# Global statement coverage floor (backlog 7.126). CI fails 0.1 points
 # below it and prints the value to raise it to once the measurement is 0.5
-# points above. The target, and the highest value it takes, is 95. Checked
+# points above, or at 95. The target, and the highest value it takes, is 95. Checked
 # and regenerated as described in scripts/coverage-gate.sh (Go) and
 # scripts/coverage-spa.sh (SPA).
 `

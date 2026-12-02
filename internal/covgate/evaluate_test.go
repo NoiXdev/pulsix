@@ -137,6 +137,16 @@ func TestEvaluate(t *testing.T) {
 			wantNotice: []string{"raise scripts/coverage/go-baseline.txt to 95.0"},
 		},
 		{
+			name: "raise to target within half a point",
+			edit: func(in *input) {
+				in.files = map[string]FileCount{"internal/a/a.go": {Covered: 952, Total: 1000}}
+				in.legacy = map[string]hundredths{}
+				in.baseline = 9480
+			},
+			passes:     true,
+			wantNotice: []string{"global 95.20 %", "to 95.0"},
+		},
+		{
 			name: "no raise at target",
 			edit: func(in *input) {
 				in.files = map[string]FileCount{"internal/a/a.go": {Covered: 990, Total: 1000}}

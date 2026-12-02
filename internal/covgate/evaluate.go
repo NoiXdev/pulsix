@@ -63,7 +63,9 @@ func evaluate(in input) report {
 	if r.total > 0 && global.below(in.baseline-tolerance) {
 		r.failures = append(r.failures, fmt.Sprintf("global %s is below the baseline %s %% in %s (tolerance %s points)", global, in.baseline.twoPlaces(), in.baselinePath, tolerance))
 	}
-	if in.baseline < target && r.total > 0 && !global.below(in.baseline+raiseStep) {
+	// At 0.5 points above the baseline, or at the target when that is
+	// closer: a measurement at 95 always lets the baseline reach 95.
+	if in.baseline < target && r.total > 0 && !global.below(min(in.baseline+raiseStep, target)) {
 		raise := min(global.tenths(), target)
 		r.notices = append(r.notices, fmt.Sprintf("global %s: raise %s to %s", global, in.baselinePath, raise))
 	}
