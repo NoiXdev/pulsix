@@ -1968,8 +1968,11 @@ does not read `parent_id`, so it computes flat membership: a nested child behave
 group on that replica (its members do not count for its ancestors, a `within_parent` child is not
 filtered, and among groups priority alone decides) until it is replaced. Its group update leaves
 the parent and mode as they are, and a group it deletes still has its children moved up by the
-trigger. Nest groups only after every manager runs this release. A downgrade in place leaves the
-columns unused and every group flat.
+trigger. The new GUI sends `parent_id` and `membership_mode` only for a group that has or had a
+parent, so saving a flat group works against an older manager; placing a group under a parent,
+moving or un-nesting it, and previewing it under a parent are refused by an older manager with 422
+("unexpected property") until it is replaced. Nest groups only after every manager runs this
+release. A downgrade in place leaves the columns unused and every group flat.
 
 ## Behaviour changes to check after an upgrade
 

@@ -247,7 +247,7 @@ describe('MonitoringGroupsPage', () => {
     await user.type(screen.getByLabelText('Priority'), '30');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(put).toEqual({ name: 'Web tier', selector: 'role=web', priority: 30, parent_id: null, membership_mode: null }));
+    await waitFor(() => expect(put).toEqual({ name: 'Web tier', selector: 'role=web', priority: 30 }));
   });
 
   it('deletes a group once the operator has confirmed it', async () => {
@@ -305,7 +305,7 @@ describe('MonitoringGroupsPage', () => {
     await user.type(screen.getByLabelText('Priority'), '10');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(posted).toEqual({ name: 'Web tier', selector: 'role=web', priority: 10, parent_id: null, membership_mode: null }));
+    await waitFor(() => expect(posted).toEqual({ name: 'Web tier', selector: 'role=web', priority: 10 }));
   });
 
   it('lists a group\'s hosts with why each is there, and adds, excludes and removes entries', async () => {
@@ -531,5 +531,37 @@ describe('MonitoringGroupsPage', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Hosts' }));
     const dialog = await screen.findByRole('dialog', { name: 'Hosts of Customer A' });
     expect(await within(dialog).findByText('via Web')).toBeInTheDocument();
+  });
+
+  // Fix round 1, M-4: a flat group's save carries no place, so an older
+  // server still takes it; a nested group's save says its place, and
+  // moving one to the top level says so with null.
+  it('says a group’s place only when it has one or it changed', async () => {
+    const user = userEvent.setup();
+    const puts: unknown[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/monitoring-groups': { groups: tree() },
+      'POST /api/v1/orgs/acme/monitoring-groups/preview': { count: 0, hosts: [] },
+      'PUT /api/v1/orgs/acme/monitoring-groups/c': (req: MockRequest) => {
+        puts.push(req.body);
+        return { group: group() };
+      },
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ parent_id: 'p', membership_mode: 'independent' });
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for Web' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    await user.click(screen.getByRole('combobox', { name: 'Parent group' }));
+    await user.click(await screen.findByRole('option', { name: 'None (top level)' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toMatchObject({ parent_id: null, membership_mode: null });
   });
 });

@@ -119,12 +119,12 @@ export function useMonitoringGroupPreview(
   org: string,
   selector: string | null,
   groupId?: string,
-  place?: { parentId?: string; mode?: 'within_parent' | 'independent' },
+  place?: { parentId: string | null; mode?: 'within_parent' | 'independent' },
 ) {
-  const parentId = place?.parentId ?? '';
-  const mode = parentId ? (place?.mode ?? 'within_parent') : undefined;
+  const parentId = place?.parentId ?? null;
+  const mode = parentId ? (place?.mode ?? 'within_parent') : null;
   return useQuery({
-    queryKey: ['monitoring-group-preview', org, selector, groupId ?? '', parentId, mode ?? ''],
+    queryKey: ['monitoring-group-preview', org, selector, groupId ?? '', place ? (parentId ?? 'top') : 'saved', mode ?? ''],
     queryFn: () =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/monitoring-groups/preview', {
@@ -134,7 +134,9 @@ export function useMonitoringGroupPreview(
           body: {
             selector: selector!,
             ...(groupId ? { group_id: groupId } : {}),
-            ...(parentId ? { parent_id: parentId, membership_mode: mode } : {}),
+            // Absent, a saved group is previewed in its saved place (fix
+            // round 1, M-3); null previews it at the top level.
+            ...(place ? { parent_id: parentId, membership_mode: mode } : {}),
           },
         }),
       ),

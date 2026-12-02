@@ -196,6 +196,13 @@ function GroupDialog({ org, group, groups, onClose }: { org: string; group?: Mon
   const parents = validParents(groups, group);
   const parent = groups.find((p) => p.id === parentId);
   const underFolder = !!parent && isFolder(parent);
+  // The place goes into the request only when the group has a parent, had
+  // one, or it changed (fix round 1, M-4): a flat group's save then reads
+  // exactly as before nesting, which an older server still takes during a
+  // rolling upgrade. Omitted, the server keeps the stored place.
+  const savedParent = group?.parent_id ?? '';
+  const placeSaid = parentId !== '' || savedParent !== '';
+  const place = placeSaid ? { parent_id: parentId || null, membership_mode: parentId ? mode : null } : {};
 
   function pickParent(id: string) {
     setParentId(id);
@@ -213,10 +220,7 @@ function GroupDialog({ org, group, groups, onClose }: { org: string; group?: Mon
         name: name.trim(),
         selector: selector.trim(),
         priority: Number(priority),
-        // Always explicit (pre-review ruling 2): an omitted place would keep
-        // the stored one, so the top level is said with null.
-        parent_id: parentId || null,
-        membership_mode: parentId ? mode : null,
+        ...place,
       };
       if (group) await update.mutateAsync(body);
       else await create.mutateAsync(body);
@@ -282,7 +286,7 @@ function GroupDialog({ org, group, groups, onClose }: { org: string; group?: Mon
         <p id="mg-selector-hint" className="text-[11px] text-muted-foreground">
           {g.selectorHint}
         </p>
-        <SelectorPreview org={org} selector={selector} groupId={group?.id} place={parentId ? { parentId, mode } : undefined} />
+        <SelectorPreview org={org} selector={selector} groupId={group?.id} place={placeSaid ? { parentId: parentId || null, mode } : undefined} />
         {error && (
           <p role="alert" className="text-xs text-[var(--px-crit)]">
             {error}
@@ -326,8 +330,9 @@ function SelectorPreview({
   org: string;
   selector: string;
   groupId?: string;
-  /** The parent and mode the group would be saved with (backlog 4.1a). */
-  place?: { parentId: string; mode: Mode };
+  /** The parent (null: top level) and mode the group would be saved with
+   * (backlog 4.1a); absent, the saved place is previewed. */
+  place?: { parentId: string | null; mode: Mode };
 }) {
   const t = useT();
   const trimmed = selector.trim();
