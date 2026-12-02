@@ -1,5 +1,5 @@
 import type { Tone } from '../../ui/badge.tsx';
-import type { CheckPluginDescriptor, HostCheck, HostCheckValue, ItemDecision } from '../../api/types.ts';
+import type { CheckPluginDescriptor, HostCheck, HostCheckValue, ItemDecision, MetricAggregate } from '../../api/types.ts';
 import type { Messages } from '../../i18n/types.ts';
 
 /**
@@ -37,6 +37,9 @@ export function formatNumber(value: number): string {
 export interface MetricKinds {
   discreteMetrics: ReadonlySet<string>;
   labelOnlyPlugins: ReadonlySet<string>;
+  /** Backlog 3.164: each metric's default all-items fold, for the metrics
+   * that have an all-items chart at all. */
+  aggregates: ReadonlyMap<string, MetricAggregate>;
 }
 
 /** missingSecretText says where a check's missing secret belongs, by
@@ -62,11 +65,15 @@ export function missingSecretText(
 export function metricKinds(plugins: readonly CheckPluginDescriptor[] | undefined): MetricKinds {
   const discreteMetrics = new Set<string>();
   const labelOnlyPlugins = new Set<string>();
+  const aggregates = new Map<string, MetricAggregate>();
   for (const p of plugins ?? []) {
-    for (const m of p.metrics) if (m.kind === 'discrete') discreteMetrics.add(m.name);
+    for (const m of p.metrics) {
+      if (m.kind === 'discrete') discreteMetrics.add(m.name);
+      if (m.aggregate) aggregates.set(m.name, m.aggregate);
+    }
     if (p.metrics.length > 0 && p.metrics.every((m) => m.kind === 'discrete')) labelOnlyPlugins.add(p.name);
   }
-  return { discreteMetrics, labelOnlyPlugins };
+  return { discreteMetrics, labelOnlyPlugins, aggregates };
 }
 
 /**

@@ -111,6 +111,9 @@ export const enUi = {
     },
     label: (what: string, range: string, samples: number) => `${what} ${range}, ${samples === 1 ? '1 sample' : `${samples} samples`}`,
     empty: 'No samples in this range.',
+    multiLabel: (what: string, range: string, lines: number) => `${what} ${range}, ${lines === 1 ? '1 line' : `${lines} lines`}`,
+    legend: 'Lines',
+    toggle: (name: string, shown: boolean) => (shown ? `Hide ${name}` : `Show ${name}`),
   },
   codeEditor: {
     keyboardHint: 'Tab indents. To leave the editor with the keyboard, press Escape, then Tab.',

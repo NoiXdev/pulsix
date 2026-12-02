@@ -103,6 +103,9 @@ export const deUi: Messages['ui'] = {
     },
     label: (what: string, range: string, samples: number) => `${what}, ${range}, ${samples === 1 ? '1 Messwert' : `${samples} Messwerte`}`,
     empty: 'Keine Messwerte in diesem Zeitraum.',
+    multiLabel: (what: string, range: string, lines: number) => `${what}, ${range}, ${lines === 1 ? '1 Linie' : `${lines} Linien`}`,
+    legend: 'Linien',
+    toggle: (name: string, shown: boolean) => (shown ? `${name} ausblenden` : `${name} einblenden`),
   },
   codeEditor: {
     keyboardHint: 'Tab rückt ein. Um den Editor mit der Tastatur zu verlassen, drück Escape und dann Tab.',

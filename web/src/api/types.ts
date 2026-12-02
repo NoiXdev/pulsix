@@ -207,6 +207,11 @@ export type HostChecks = components['schemas']['HostChecksOutputBody'];
 export type HostCheck = components['schemas']['HostCheckDTO'];
 export type HostCheckValue = components['schemas']['HostCheckValueDTO'];
 export type MetricPoint = components['schemas']['MetricPointDTO'];
+/** Backlog 3.164: one metric across a check's items (GET /hosts/{id}/metrics/items). */
+export type MetricItems = components['schemas']['HostMetricItemsOutputBody'];
+export type MetricItemSeries = components['schemas']['MetricItemSeriesDTO'];
+export type MetricAggregate = 'sum' | 'avg' | 'min' | 'max';
+export type MetricItemsMode = 'overlay' | 'aggregate';
 
 export type EffectiveRule = components['schemas']['EffectiveRuleDTO'];
 export type GroupRuleRef = components['schemas']['GroupRuleRefDTO'];

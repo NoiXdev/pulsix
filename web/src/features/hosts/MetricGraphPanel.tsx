@@ -11,19 +11,10 @@ import { ErrorBoundary } from '../../ui/ErrorBoundary.tsx';
 import { useMonitoringSettings } from '../../api/hooks/useMonitoringSettings.ts';
 import { useHostMetric, type MetricSelection } from '../../api/hooks/useChecks.ts';
 import { importMetricChart } from './metricChartImport.ts';
-import type { MetricRange } from '../../api/types.ts';
+import { activeRange, offeredRanges } from './graphRanges.ts';
 import { useT } from '../../i18n/useT.ts';
 
 const MetricChart = lazy(() => importMetricChart().then((m) => ({ default: m.MetricChart })));
-
-const RANGES: MetricRange[] = ['1h', '24h', '7d'];
-
-/** The longer ranges (backlog 3.15) and the days of retention each needs:
- * a window beyond what the organization keeps would only show empty space. */
-const LONG_RANGES: Array<[MetricRange, number]> = [
-  ['30d', 30],
-  ['90d', 90],
-];
 
 /** The chart's own height, shared with the Suspense fallback so a cold
  * open does not shift the panel and everything under it by ~164 px while
@@ -52,10 +43,8 @@ export function MetricGraphPanel({
   // Read by every member; while it loads, or if it fails, only the
   // always-available ranges are offered.
   const retention = useMonitoringSettings(org).data?.settings.retention_effective_days ?? 0;
-  const ranges = [...RANGES, ...LONG_RANGES.filter(([, days]) => retention >= days).map(([range]) => range)];
-  // A long range stops being offered when the retention falls below it; the
-  // panel then shows (and asks for) 7 d rather than a window no button names.
-  const active: MetricSelection = ranges.includes(selection.range) ? selection : { ...selection, range: '7d' };
+  const ranges = offeredRanges(retention);
+  const active: MetricSelection = { ...selection, range: activeRange(selection.range, ranges) };
   const series = useHostMetric(org, hostId, active);
 
   return (

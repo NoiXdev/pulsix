@@ -43,6 +43,21 @@
 }
 
 /*
+ * Categorical line colours for charts with several series (backlog 3.164,
+ * the all-items overlay): five hues validated together on the dark surface
+ * (lightness band, colour-vision separation, 3:1 contrast), kept clear of
+ * the state colours. Lines six to ten reuse them dashed; the chart's legend
+ * names every line, so colour is never the only key.
+ */
+:root {
+  --px-chart-1: #00A8C6;
+  --px-chart-2: #e76624;
+  --px-chart-3: #9887ef;
+  --px-chart-4: #e24d8b;
+  --px-chart-5: #338ced;
+}
+
+/*
  * List density (backlog 3.97). DensityEffect sets `data-density` on <html>
  * from the person's preferences; only DataList rows read these. Standard is
  * today's look: the spacing (py-2.5) and the type size (text-xs, 12px) the

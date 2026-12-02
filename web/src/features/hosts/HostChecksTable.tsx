@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Pill, Tag, type Tone } from '../../ui/badge.tsx';
 import type { MetricSelection } from '../../api/hooks/useChecks.ts';
+import type { ItemsSelection } from '../../api/hooks/useMetricItems.ts';
 import type { CheckPluginDescriptor, EffectiveRule, GroupDefinitionRef, HostCheck, MonitoringGroup } from '../../api/types.ts';
 import { intervalLabel } from '../checks/interval.ts';
 import { checkStatus, isFailing, keyValue, orderChecks, type CheckStatus } from './checkSummary.ts';
@@ -47,7 +48,17 @@ export function HostChecksTable({ org, hostId, canWrite, frozen, monitored, chec
   // One graph and one rule disclosure open at a time across the table:
   // the graph reads the sample hypertable, and a second panel per value
   // would read as a scrolling problem.
-  const [open, setOpen] = useState<MetricSelection | null>(null);
+  const [open, setOpenOne] = useState<MetricSelection | null>(null);
+  // An all-items chart (backlog 3.164) counts as the one open graph too.
+  const [openAll, setOpenAllState] = useState<ItemsSelection | null>(null);
+  const setOpen = (s: MetricSelection | null) => {
+    setOpenOne(s);
+    if (s) setOpenAllState(null);
+  };
+  const setOpenAll = (s: ItemsSelection | null) => {
+    setOpenAllState(s);
+    if (s) setOpenOne(null);
+  };
   const [openRules, setOpenRules] = useState<TupleKey | null>(null);
   const toggle = (key: string) =>
     setExpanded((prev) => {
@@ -138,6 +149,8 @@ export function HostChecksTable({ org, hostId, canWrite, frozen, monitored, chec
                       kinds={kinds}
                       open={open}
                       onOpen={setOpen}
+                      openAll={openAll}
+                      onOpenAll={setOpenAll}
                       effective={effective}
                       groups={groups}
                       openRules={openRules}

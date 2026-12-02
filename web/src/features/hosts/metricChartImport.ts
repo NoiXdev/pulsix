@@ -13,3 +13,6 @@
  * that also exports a plain function breaks fast refresh.
  */
 export const importMetricChart = () => import('../../ui/MetricChart.tsx');
+
+/** The all-items overlay's chart (backlog 3.164), split the same way. */
+export const importMultiSeriesChart = () => import('../../ui/MultiSeriesChart.tsx');
