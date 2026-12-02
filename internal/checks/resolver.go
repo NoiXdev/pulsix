@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/checkplugins"
+	"github.com/noixdev/pulsix/internal/grouptree"
 )
 
 // Resolved is one check as it applies to a specific host, after
@@ -112,6 +113,11 @@ type resolveBundle struct {
 	// resolving many hosts in one ResolveOrg call sees one consistent
 	// answer to "does this group match this host" for all of them.
 	groupHosts map[uuid.UUID]map[uuid.UUID]struct{}
+	// membership is the tree's whole answer (backlog 4.1a): groupHosts is
+	// its members; direct and via serve the counts and the members list.
+	membership treeMembership
+	// tree is the groups' tree, for the precedence among nested groups.
+	tree grouptree.Tree
 }
 
 // loadResolveBundle fetches every definition and group for orgID and
@@ -162,9 +168,10 @@ func (s *Service) loadResolveBundle(ctx context.Context, orgID uuid.UUID) (*reso
 		}
 	}
 
-	if b.groupHosts, err = s.expandGroups(ctx, orgID, groups); err != nil {
+	if b.membership, err = s.expandGroups(ctx, orgID, groups); err != nil {
 		return nil, fmt.Errorf("resolve: %w", err)
 	}
+	b.groupHosts, b.tree = b.membership.members, treeOf(groups)
 	return b, nil
 }
 

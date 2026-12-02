@@ -47,10 +47,22 @@ const (
 	SourceExcluded MemberSource = "excluded"
 )
 
-// GroupHost is a host listed with a group and why.
+// SourceChild: the host is a member through a child group, not by
+// the group's own selector or entries (backlog 4.1a); Via names the
+// child.
+const SourceChild MemberSource = "child"
+
+// SourceFiltered: the host is added by hand, but the group's parent keeps
+// it out — a within_parent group's parent does not have it, or an
+// ancestor excludes it (backlog 4.1a) — so it is not a member.
+const SourceFiltered MemberSource = "filtered"
+
+// GroupHost is a host listed with a group and why. Via is the child group
+// a SourceChild host comes through, uuid.Nil otherwise.
 type GroupHost struct {
 	HostID uuid.UUID
 	Source MemberSource
+	Via    uuid.UUID
 }
 
 // listedHosts is the one membership rule (backlog 4.1): the hosts the
@@ -127,78 +139,147 @@ func (s *Service) entriesByGroup(ctx context.Context, orgID uuid.UUID) (map[uuid
 	return out, nil
 }
 
-// expandGroups is every group's member set, the one place a group's
-// selector and its entries are combined: loadResolveBundle (the resolver,
-// the 3.19 cache, GroupsForHost, ResolveForEvaluation) and GroupMembers
-// (probe vantages, the fleet filter) both read it. No group reads nothing.
-func (s *Service) expandGroups(ctx context.Context, orgID uuid.UUID, groups []Group) (map[uuid.UUID]map[uuid.UUID]struct{}, error) {
-	out := make(map[uuid.UUID]map[uuid.UUID]struct{}, len(groups))
+// expandGroups is the membership of groups along their tree (backlog 4.1a,
+// membershipOf), the one place a group's selector and entries are
+// combined: loadResolveBundle (the resolver, the 3.19 cache, GroupsForHost,
+// ResolveForEvaluation) and GroupMembers (probe vantages, the fleet
+// filter, status pages) both read it. groups must hold every ancestor of
+// each of its groups. No group reads nothing.
+func (s *Service) expandGroups(ctx context.Context, orgID uuid.UUID, groups []Group) (treeMembership, error) {
 	if len(groups) == 0 {
-		return out, nil
+		return membershipOf(nil, nil, nil), nil
 	}
 	entries, err := s.entriesByGroup(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return treeMembership{}, err
 	}
+	selected := make(map[uuid.UUID][]uuid.UUID, len(groups))
 	for _, g := range groups {
 		ids, err := s.selectorMatches(ctx, orgID, g.Selector)
 		if err != nil {
-			return nil, fmt.Errorf("expand group %s: %w", g.ID, err)
+			return treeMembership{}, fmt.Errorf("expand group %s: %w", g.ID, err)
 		}
-		out[g.ID] = memberSet(ids, entries[g.ID])
+		selected[g.ID] = ids
 	}
-	return out, nil
+	return membershipOf(groups, selected, entries), nil
+}
+
+// expandOne is the membership of the group id in groups (the
+// organization's), expanding only the groups it depends on: its ancestors
+// and its subtree. ErrNotFound when groups has no such group.
+func (s *Service) expandOne(ctx context.Context, orgID uuid.UUID, groups []Group, id uuid.UUID) (treeMembership, error) {
+	if !slices.ContainsFunc(groups, func(g Group) bool { return g.ID == id }) {
+		return treeMembership{}, ErrNotFound
+	}
+	return s.expandGroups(ctx, orgID, closureOf(groups, id))
 }
 
 // GroupMembers returns the hosts of the group identified by (orgID,
-// groupID) now: its selector's matches, plus its added hosts, minus its
-// excluded hosts — the membership the resolver, alert routing and muting
-// use. ErrNotFound when the organization has no such group. Order is not
-// significant.
+// groupID) now: its direct members — its selector's matches plus its added
+// hosts, filtered by its parent when within_parent, minus the hosts it or
+// an ancestor excludes — and every descendant group's members (backlog
+// 4.1a). This is the membership the resolver, alert routing and muting
+// use. ErrNotFound when the organization has no such group. Sorted by id.
 func (s *Service) GroupMembers(ctx context.Context, orgID, groupID uuid.UUID) ([]uuid.UUID, error) {
-	g, err := s.GetGroup(ctx, orgID, groupID)
+	groups, err := s.store.List(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	sets, err := s.expandGroups(ctx, orgID, []Group{g})
+	m, err := s.expandOne(ctx, orgID, groups, groupID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]uuid.UUID, 0, len(sets[g.ID]))
-	for id := range sets[g.ID] {
+	return sortedSet(m.members[groupID]), nil
+}
+
+func sortedSet(set hostSet) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(set))
+	for id := range set {
 		out = append(out, id)
 	}
 	slices.SortFunc(out, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
-	return out, nil
+	return out
 }
 
-// GroupHosts lists every host the group's stored selector matches or that
-// has an entry in it, each marked by why (the members list). An excluded
-// host is listed although it is not a member.
+// GroupHosts lists every host of the group, each marked by why (the
+// members list): its direct members by selector or entry, its descendants'
+// members as SourceChild with the child they come through, its excluded
+// hosts (listed although not members) and its added hosts its parent keeps
+// out (SourceFiltered).
 func (s *Service) GroupHosts(ctx context.Context, orgID, groupID uuid.UUID) ([]GroupHost, error) {
-	g, err := s.GetGroup(ctx, orgID, groupID)
+	groups, err := s.store.List(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}
-	return s.groupHosts(ctx, orgID, g.ID, g.Selector)
+	return s.listGroup(ctx, orgID, groups, groupID)
 }
 
 // PreviewGroup is GroupHosts for a selector being typed into a saved
 // group's editor: the typed text, held to selector.Parse (empty allowed),
-// with the group's saved entries applied.
+// in the group's saved place in the tree, with its saved entries applied.
 func (s *Service) PreviewGroup(ctx context.Context, orgID, groupID uuid.UUID, sel string) ([]GroupHost, error) {
-	sel = strings.TrimSpace(sel)
+	g, err := s.GetGroup(ctx, orgID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	return s.PreviewPlaced(ctx, orgID, PlacedPreview{GroupID: &groupID, Selector: sel, ParentID: g.ParentID, Mode: g.Mode})
+}
+
+// PlacedPreview is a group as its editor holds it before saving (backlog
+// 4.1a, plan R15): a saved group (GroupID) or a new one, the typed
+// selector, and the parent and mode it would be saved with.
+type PlacedPreview struct {
+	GroupID  *uuid.UUID
+	Selector string
+	ParentID *uuid.UUID
+	Mode     MembershipMode
+}
+
+// PreviewPlaced lists the hosts the group would have if saved as in: the
+// selector held to selector.Parse, the place held to the same rules a save
+// applies (a cycle or a depth over five is ErrInvalidInput), a saved
+// group's entries and children applied. ErrNotFound for an unknown group.
+func (s *Service) PreviewPlaced(ctx context.Context, orgID uuid.UUID, in PlacedPreview) ([]GroupHost, error) {
+	sel := strings.TrimSpace(in.Selector)
 	if err := validateSelector(sel); err != nil {
 		return nil, err
 	}
-	if _, err := s.GetGroup(ctx, orgID, groupID); err != nil {
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
 		return nil, err
 	}
-	return s.groupHosts(ctx, orgID, groupID, sel)
+	self := uuid.Nil
+	g := Group{OrgID: orgID}
+	if in.GroupID != nil {
+		i := slices.IndexFunc(groups, func(x Group) bool { return x.ID == *in.GroupID })
+		if i < 0 {
+			return nil, ErrNotFound
+		}
+		self, g = *in.GroupID, groups[i]
+		groups = slices.Delete(slices.Clone(groups), i, i+1)
+	}
+	mode, err := normalizePlace(append(slices.Clone(groups), g), self, in.ParentID, in.Mode)
+	if err != nil {
+		return nil, err
+	}
+	if self == uuid.Nil {
+		g.ID = s.newID()
+	}
+	g.Selector, g.ParentID, g.Mode = sel, in.ParentID, mode
+	return s.listGroup(ctx, orgID, append(groups, g), g.ID)
 }
 
-func (s *Service) groupHosts(ctx context.Context, orgID, groupID uuid.UUID, sel string) ([]GroupHost, error) {
-	ids, err := s.selectorMatches(ctx, orgID, sel)
+// listGroup is GroupHosts' listing of id among groups.
+func (s *Service) listGroup(ctx context.Context, orgID uuid.UUID, groups []Group, id uuid.UUID) ([]GroupHost, error) {
+	i := slices.IndexFunc(groups, func(g Group) bool { return g.ID == id })
+	if i < 0 {
+		return nil, ErrNotFound
+	}
+	m, err := s.expandOne(ctx, orgID, groups, id)
+	if err != nil {
+		return nil, err
+	}
+	sel, err := s.selectorMatches(ctx, orgID, groups[i].Selector)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +287,27 @@ func (s *Service) groupHosts(ctx context.Context, orgID, groupID uuid.UUID, sel 
 	if err != nil {
 		return nil, err
 	}
-	return listedHosts(ids, entries[groupID]), nil
+	out := []GroupHost{}
+	seen := hostSet{}
+	for _, h := range listedHosts(sel, entries[id]) {
+		seen[h.HostID] = struct{}{}
+		_, direct := m.direct[id][h.HostID]
+		_, member := m.members[id][h.HostID]
+		switch {
+		case h.Source == SourceExcluded, direct:
+			out = append(out, h)
+		case member:
+			out = append(out, GroupHost{HostID: h.HostID, Source: SourceChild, Via: m.via[id][h.HostID]})
+		case h.Source == SourceAdded:
+			out = append(out, GroupHost{HostID: h.HostID, Source: SourceFiltered})
+		}
+	}
+	for _, h := range sortedSet(m.members[id]) {
+		if _, done := seen[h]; !done {
+			out = append(out, GroupHost{HostID: h, Source: SourceChild, Via: m.via[id][h]})
+		}
+	}
+	return out, nil
 }
 
 // validateSelector holds a selector a person writes to selector.Parse; an

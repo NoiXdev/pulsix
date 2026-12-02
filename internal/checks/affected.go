@@ -9,6 +9,7 @@ package checks
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 )
@@ -124,46 +125,37 @@ func (s *Service) AffectedHosts(ctx context.Context, orgID uuid.UUID, bindings .
 }
 
 // AffectedHostsForGroup reports which hosts a write to the monitoring
-// group identified by groupID reaches. selectors is the group's selector
-// text on either side of the write (its current text, and the text
-// replacing it — the same text, once, for a delete), since a host that
-// stops matching loses the group's checks exactly as much as one that
-// starts matching gains them.
+// group identified by groupID reaches: the group's members now (its
+// descendants' included, backlog 4.1a), plus whatever hosts the given
+// selector texts match — the text a write is about to replace and the one
+// replacing it, expanded with ExpandStored (the stored one may predate the
+// host. reservation, backlog 3.59). A caller that changes the group's
+// place in the tree asks again after the write and joins both answers.
 //
-// The answer is empty unless some check definition binds to that group: a
-// group carries no configuration of its own, so while nothing is bound to
-// it neither its selector nor its priority can change what any host
-// resolves to. That rule lives here rather than in a caller because it is
-// a statement about how this package resolves, and because a caller that
-// got it wrong would either push every host in the organization on a
-// rename or — worse — push none after a real change.
-//
-// No selector is expanded at all when nothing binds, which is what keeps
-// renaming a group that matches a large fleet from costing a selector
-// query per edit.
-//
-// Every text is expanded with ExpandStored, the stored text and the
-// replacing one alike: the stored one may predate the host. reservation
-// (backlog 3.59), and the replacing one is held to selector.Parse by the
-// write itself, whose refusal discards this answer.
-//
-// The group's added hosts (backlog 4.1) are affected too: a delete takes
-// the group's checks from them, and an edit of the group's priority can
-// change which group's definition wins on them.
+// The answer is empty unless some check definition binds to the group, one
+// of its ancestors or one of its descendants: a group carries no
+// configuration of its own, and a host entering or leaving it gains or
+// loses exactly those groups' definitions. No selector is expanded at all
+// when nothing binds, which is what keeps renaming a group that matches a
+// large fleet from costing a selector query per edit.
 func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid.UUID, selectors ...string) (Affected, error) {
-	bound, err := s.groupBound(ctx, orgID, groupID)
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
+		return Affected{}, fmt.Errorf("affected hosts: list groups: %w", err)
+	}
+	bound, err := s.treeBound(ctx, orgID, groups, groupID)
 	if err != nil || !bound {
 		return Affected{}, err
 	}
 
 	seen := map[uuid.UUID]struct{}{}
-	entries, err := s.entriesByGroup(ctx, orgID)
-	if err != nil {
-		return Affected{}, fmt.Errorf("affected hosts: %w", err)
-	}
-	for _, e := range entries[groupID] {
-		if e.Mode == MemberAdded {
-			seen[e.HostID] = struct{}{}
+	if slices.ContainsFunc(groups, func(g Group) bool { return g.ID == groupID }) {
+		m, err := s.expandOne(ctx, orgID, groups, groupID)
+		if err != nil {
+			return Affected{}, fmt.Errorf("affected hosts: expand group %s: %w", groupID, err)
+		}
+		for id := range m.members[groupID] {
+			seen[id] = struct{}{}
 		}
 	}
 	for _, sel := range selectors {
@@ -184,24 +176,40 @@ func (s *Service) AffectedHostsForGroup(ctx context.Context, orgID, groupID uuid
 
 // AffectedHostsForGroupHost reports which hosts a change of hostID's manual
 // entry in the group reaches (backlog 4.1): hostID alone when some check
-// definition binds to the group, nothing otherwise — the same rule
-// AffectedHostsForGroup applies.
+// definition binds to the group, an ancestor or a descendant, nothing
+// otherwise — the same rule AffectedHostsForGroup applies.
 func (s *Service) AffectedHostsForGroupHost(ctx context.Context, orgID, groupID, hostID uuid.UUID) (Affected, error) {
-	bound, err := s.groupBound(ctx, orgID, groupID)
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
+		return Affected{}, fmt.Errorf("affected hosts: list groups: %w", err)
+	}
+	bound, err := s.treeBound(ctx, orgID, groups, groupID)
 	if err != nil || !bound {
 		return Affected{}, err
 	}
 	return Affected{Hosts: []uuid.UUID{hostID}}, nil
 }
 
-// groupBound reports whether a check definition of orgID binds to groupID.
-func (s *Service) groupBound(ctx context.Context, orgID, groupID uuid.UUID) (bool, error) {
+// treeBound reports whether a check definition of orgID binds to groupID,
+// one of its ancestors or one of its descendants (backlog 4.1a): a host
+// entering or leaving the group gains or loses all of them.
+func (s *Service) treeBound(ctx context.Context, orgID uuid.UUID, groups []Group, groupID uuid.UUID) (bool, error) {
+	tree := treeOf(groups)
+	related := map[uuid.UUID]bool{groupID: true}
+	for _, a := range tree.Ancestors(groupID) {
+		related[a] = true
+	}
+	if tree.Has(groupID) {
+		for _, d := range tree.Subtree(groupID) {
+			related[d] = true
+		}
+	}
 	defs, err := s.store.ListDefinitions(ctx, orgID)
 	if err != nil {
 		return false, fmt.Errorf("affected hosts: list definitions: %w", err)
 	}
 	for _, d := range defs {
-		if d.BindingKind == BindingGroup && d.GroupID != nil && *d.GroupID == groupID {
+		if d.BindingKind == BindingGroup && d.GroupID != nil && related[*d.GroupID] {
 			return true, nil
 		}
 	}
