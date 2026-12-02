@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"math"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/checkplugins"
 	"github.com/noixdev/pulsix/internal/checks"
@@ -210,5 +213,107 @@ func TestItemsQueryRejectsBadInput(t *testing.T) {
 	}
 	if got, err := svc.ItemsAggregateForHost(context.Background(), uuid.New(), uuid.New(), good); err != nil || len(got.Points) != 0 {
 		t.Errorf("aggregate = %+v, %v", got, err)
+	}
+}
+
+// generatedStatement reads one sqlc statement out of the generated code, so
+// a plan test EXPLAINs exactly what the store runs rather than a copy.
+func generatedStatement(t *testing.T, name string) string {
+	t.Helper()
+	src, err := os.ReadFile("../db/gen/checks.sql.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(src)
+	marker := "const " + name + " = `"
+	start := strings.Index(text, marker)
+	if start < 0 {
+		t.Fatalf("generated %s const not found", name)
+	}
+	stmt, _, ok := strings.Cut(text[start+len(marker):], "`")
+	if !ok {
+		t.Fatalf("generated %s const is not closed", name)
+	}
+	return stmt
+}
+
+// TestItemsSeriesNinetyDays pins what the all-items chart's long ranges
+// rely on (backlog 3.164 review): over 90 days of dense samples on a dozen
+// items, both statements answer on the 168-bucket grid, and both read
+// check_samples through check_samples_lookup_idx — without an item in the
+// predicate that takes the index's skip scan — never a sequential scan.
+// The EXPLAINs run the generated statements themselves.
+func TestItemsSeriesNinetyDays(t *testing.T) {
+	d := testdb.Open(t)
+	org := seedOrg(t, d, "items-ninety")
+	host := seedHost(t, d, org, "items-ninety-host")
+	other := seedHost(t, d, org, "items-ninety-other")
+	scoped := db.WithOrgScope(context.Background(), org)
+
+	to := time.Now().UTC().Truncate(time.Hour)
+	from := to.Add(-90 * 24 * time.Hour)
+	err := d.WithOrg(context.Background(), org, func(tx pgx.Tx) error {
+		// Twelve interfaces every 30 minutes, another metric of the same
+		// check, and the same metric on another host: only the first is read.
+		_, err := tx.Exec(context.Background(), `
+			INSERT INTO check_samples (at, org_id, host_id, check_key, item, metric, value)
+			SELECT g, $1, h, 'network', 'eth' || i, m, i
+			FROM generate_series($4::timestamptz, $5::timestamptz - interval '1 minute', interval '30 minutes') g,
+			     generate_series(1, 12) i,
+			     unnest(ARRAY[$2::uuid, $3::uuid]) h,
+			     unnest(ARRAY['net.rx_bytes_per_s', 'net.tx_bytes_per_s']) m`,
+			org, host, other, from, to)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := checks.NewService(checks.NewSQLStore(d), fixedClock(to))
+	q := checks.ItemsQuery{CheckKey: "network", Metric: "net.rx_bytes_per_s", From: from, To: to, Buckets: 168, Limit: 10, Agg: checkplugins.AggSum}
+	over, err := svc.ItemsOverlayForHost(scoped, org, host, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if over.TotalItems != 12 || len(over.Series) != 10 || over.Series[0].Item != "eth12" {
+		t.Fatalf("overlay = %d items, %d series, first %q; want 12, 10, eth12", over.TotalItems, len(over.Series), over.Series[0].Item)
+	}
+	for _, s := range over.Series {
+		if n := len(s.Points); n < 168 || n > 169 {
+			t.Fatalf("%s: %d points, want 168 buckets (+1 at the edge)", s.Item, n)
+		}
+	}
+	agg, err := svc.ItemsAggregateForHost(scoped, org, host, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(agg.Points); n < 168 || n > 169 || agg.Points[1].Value != 78 {
+		t.Fatalf("aggregate = %d points, second %v; want 168 buckets summing 1..12 = 78", n, agg.Points[1].Value)
+	}
+
+	width := float64(90*24*3600) / 168
+	plans := []struct {
+		name string
+		args []any
+	}{
+		{"itemsOverlayForHost", []any{width, org, host, "network", "net.rx_bytes_per_s", from, to, int32(10)}},
+		{"itemsAggregateForHost", []any{"sum", width, org, host, "network", "net.rx_bytes_per_s", from, to}},
+	}
+	for _, p := range plans {
+		err = d.WithOrg(context.Background(), org, func(tx pgx.Tx) error {
+			var raw []byte
+			if err := tx.QueryRow(context.Background(), "EXPLAIN (FORMAT JSON)\n"+generatedStatement(t, p.name), p.args...).Scan(&raw); err != nil {
+				return err
+			}
+			if strings.Contains(string(raw), "Seq Scan") {
+				t.Errorf("%s: 90-day plan scans a chunk sequentially:\n%s", p.name, raw)
+			}
+			if !strings.Contains(string(raw), "check_samples_lookup_idx") {
+				t.Errorf("%s: 90-day plan does not use check_samples_lookup_idx:\n%s", p.name, raw)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
