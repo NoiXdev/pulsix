@@ -85,10 +85,28 @@ RUN apt-get update \
 #   4. Run `PULSIX_E2E_WORKER_IMAGE=<image> go test ./internal/e2e -run
 #      TestPlaybookUIDBoundary -count=1 -timeout 1200s`; the docker CI job
 #      runs the same against every image it builds.
+#
+# The build checks the pins itself: what pip installed (`pip freeze`) must
+# equal constraints.txt plus the two direct pins, names and versions, or
+# the build fails and names the difference. `-c` only constrains packages
+# that get installed, so a dependency a new release adds would otherwise
+# float unpinned, and one it drops would leave a dead pin behind. In the
+# Dockerfile rather than a CI step so every build checks it — CI's docker
+# job, the release workflow and a local build alike. `pip check` then
+# confirms the pinned set satisfies its own requirements.
 COPY deploy/worker/constraints.txt /tmp/pulsix-constraints.txt
-RUN pip install --no-cache-dir -c /tmp/pulsix-constraints.txt \
-		"ansible-core==2.21.4" "ansible-runner==2.4.3" \
-	&& rm /tmp/pulsix-constraints.txt
+RUN set -eu; \
+	direct='ansible-core==2.21.4 ansible-runner==2.4.3'; \
+	pip install --no-cache-dir -c /tmp/pulsix-constraints.txt $direct; \
+	{ printf '%s\n' $direct; grep -Ev '^[[:space:]]*(#|$)' /tmp/pulsix-constraints.txt; } \
+		| tr 'A-Z_' 'a-z-' | sort > /tmp/pulsix-want; \
+	pip freeze | tr 'A-Z_' 'a-z-' | sort > /tmp/pulsix-have; \
+	if ! diff -u /tmp/pulsix-want /tmp/pulsix-have; then \
+		echo 'installed Python packages differ from deploy/worker/constraints.txt plus the direct pins (+ installed but unpinned, - pinned but not installed)' >&2; \
+		exit 1; \
+	fi; \
+	pip check; \
+	rm /tmp/pulsix-constraints.txt /tmp/pulsix-want /tmp/pulsix-have
 
 COPY --from=build /out/pulsix-worker /pulsix-worker
 
