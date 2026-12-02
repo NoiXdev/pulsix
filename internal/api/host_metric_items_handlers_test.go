@@ -101,11 +101,16 @@ func TestHostMetricItems(t *testing.T) {
 		if out.Agg != "max" || len(out.Points) != 1 || out.Points[0].Value != 700 {
 			t.Fatalf("replica lag = %+v, want the descriptor's max, 700", out)
 		}
-		// A count has no default fold; the caller must name one.
-		f.metricItems(t, f.viewerC, f.web, "check=docker&metric=docker.restart_count&range=1h&mode=aggregate", http.StatusBadRequest)
-		out = f.metricItems(t, f.viewerC, f.web, "check=docker&metric=docker.restart_count&range=1h&mode=aggregate&agg=min", http.StatusOK)
-		if len(out.Points) != 1 || out.Points[0].Value != 1 {
-			t.Fatalf("min restart count = %+v, want 1", out)
+	})
+
+	// A metric whose descriptor says none has no all-items chart at all,
+	// in either mode and whatever fold the caller names (re-review N2).
+	t.Run("a metric without an all-items chart is refused", func(t *testing.T) {
+		for _, q := range []string{"", "&mode=overlay", "&mode=aggregate", "&mode=aggregate&agg=min"} {
+			resp := requestJSON(t, f.viewerC, http.MethodGet, f.hostURL(f.web)+"/metrics/items?check=docker&metric=docker.restart_count&range=1h"+q, nil)
+			if body := mustReadBody(t, resp); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "docker.restart_count") {
+				t.Fatalf("restart count%s = %d %s, want 400 naming the metric", q, resp.StatusCode, body)
+			}
 		}
 	})
 
@@ -116,6 +121,8 @@ func TestHostMetricItems(t *testing.T) {
 			"check=network&metric=net.rx_bytes_per_s&range=2h",
 			base + "&mode=stacked",
 			base + "&mode=aggregate&agg=median",
+			// A metric no descriptor declares has no default fold.
+			"check=network&metric=custom.value&range=1h&mode=aggregate",
 			base + "&limit=51",
 			base + "&limit=-1",
 		} {

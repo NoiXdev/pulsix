@@ -23,7 +23,7 @@ type hostMetricItemsInput struct {
 	Metric string `query:"metric" doc:"A numeric metric the check reports for several items"`
 	Range  string `query:"range" doc:"One of 1h, 24h, 7d, 30d, 90d"`
 	Mode   string `query:"mode" doc:"overlay (default): one series per item, the items with the highest peak first; aggregate: one series folded across the items"`
-	Agg    string `query:"agg" doc:"aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric whose aggregate is none"`
+	Agg    string `query:"agg" doc:"aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric the descriptors do not declare; a metric whose aggregate is none has no all-items chart (400)"`
 	Limit  int    `query:"limit" doc:"overlay only: how many items to return, 1 to 50; 0 or absent means 10"`
 }
 
@@ -117,6 +117,14 @@ func parseMetricItems(in *hostMetricItemsInput) (checks.ItemsQuery, metricRangeS
 		return q, spec, huma.Error400BadRequest("range must be one of " + strings.Join(metricRangeNames, ", "))
 	}
 	q.Buckets = spec.buckets
+	// The descriptors are the one source of the fold (a plugin overrides
+	// what the name suggests). A metric they mark none — a count, a
+	// threshold, a fixed size — has no all-items chart in either mode; one
+	// they do not declare is left to the checks below.
+	fold, declared := checkplugins.AggregateOf(q.Metric)
+	if declared && fold == checkplugins.AggNone {
+		return q, spec, huma.Error400BadRequest(fmt.Sprintf("metric %q has no all-items chart", q.Metric))
+	}
 	switch in.Mode {
 	case "", "overlay":
 		q.Limit = in.Limit
@@ -128,9 +136,8 @@ func parseMetricItems(in *hostMetricItemsInput) (checks.ItemsQuery, metricRangeS
 		}
 	case "aggregate":
 		if in.Agg == "" {
-			// The descriptors are the one source of the default (a plugin
-			// overrides what the name suggests); none means no default.
-			if q.Agg, _ = checkplugins.AggregateOf(q.Metric); q.Agg == checkplugins.AggNone {
+			// An undeclared metric has no default; the caller names one.
+			if q.Agg = fold; q.Agg == checkplugins.AggNone {
 				return q, spec, huma.Error400BadRequest(fmt.Sprintf("metric %q has no default aggregate; name one in agg (sum, avg, min or max)", q.Metric))
 			}
 		} else if q.Agg, ok = checkplugins.ParseAggregate(in.Agg); !ok {
