@@ -68,7 +68,10 @@ RUN apt-get update \
 # fleet's playbooks in visible ways). Every package they pull in is pinned
 # too, in constraints.txt: without it a dependency release changed the
 # shipped image with no commit at all — cryptography 51.0.0 put a
-# deprecation warning into every run (backlog 2.155).
+# deprecation warning into every run (backlog 2.155). The worker also runs
+# every play and galaxy install with PYTHONWARNINGS=ignore; that also
+# reaches Python a play starts on the worker itself (localhost tasks,
+# scripts they run), while modules on managed hosts are unaffected.
 #
 # Bumping (ansible-core, ansible-runner, or only their dependencies):
 #   1. Resolve the new set in the run stage's own base image, unconstrained:

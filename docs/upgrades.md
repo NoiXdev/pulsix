@@ -3308,7 +3308,9 @@ file turned the page on.
   with `PYTHONWARNINGS=ignore`, overriding a `PYTHONWARNINGS` set on the worker, so a Python
   warning (cryptography 51.0.0's DSA deprecation printed one on every run) no longer appears
   as a "skipping malformed runner event" line in the worker log. Ansible's own `[WARNING]`
-  and deprecation output is unaffected. The worker image now installs every Python package of
+  and deprecation output is unaffected. `PYTHONWARNINGS=ignore` also reaches Python that a play
+  starts on the worker itself (a `localhost` or `connection: local` task, a script a `command`
+  task runs there), while modules on managed hosts are unaffected. The worker image now installs every Python package of
   its Ansible runtime at an exact version (`deploy/worker/constraints.txt`, cryptography at
   50.0.2). A derived image that pip-installs more packages can still move them; install with
   `-c` against the same file to keep them.

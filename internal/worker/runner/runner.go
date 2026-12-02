@@ -496,6 +496,8 @@ func (r *Runner) subprocessEnv(env worker.RunEnv, ansibleBin string) []string {
 // a UserWarning, and a module-qualified category makes Python print
 // "Invalid -W option ignored" wherever that module is missing. Ansible's
 // own warnings go through its Display, not Python's, and are unaffected.
+// It also reaches Python a play starts on the worker itself (localhost
+// tasks, scripts they run); modules on managed hosts are unaffected.
 // Appended after the inherited environment, so it wins over an operator's.
 const pythonWarningsOff = "PYTHONWARNINGS=ignore"
 
