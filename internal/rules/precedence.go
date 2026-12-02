@@ -19,8 +19,12 @@ func treeOfRanks(groups []GroupRank) grouptree.Tree {
 }
 
 // ruleValue is what two group rules are compared by for a conflict (plan
-// R9): the rule as written and how long it must hold.
-func ruleValue(r Rule) string { return r.Source + "\x00" + r.For.String() }
+// R9, fix round 1 I-3): the rule as it judges — its trigger and its clear
+// condition, formatted from the parsed trees so spelling does not count,
+// and how long it must hold. Format of the zero Node is "".
+func ruleValue(r Rule) string {
+	return Format(r.Trigger) + "\x00" + Format(r.Clear) + "\x00" + r.For.String()
+}
 
 // decidePrecedence is one (tuple, severity)'s outcome. Enabled item and host rules
 // beat every group as always; otherwise the group layer is decided by

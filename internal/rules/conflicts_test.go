@@ -38,7 +38,7 @@ func TestConflictsListsTiedHosts(t *testing.T) {
 	}
 	mk := func(scope rules.Scope, src string) rules.Rule {
 		r := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
-		r.OrgID, r.Scope, r.Source = org, scope, src
+		r.OrgID, r.Scope, r.Source, r.Trigger = org, scope, src, mustParse(src)
 		return r
 	}
 	ra := mk(rules.ScopeGroup, "cpu.used_pct > 80")

@@ -39,6 +39,7 @@ func sharedCaseInput(c grouptreetest.Case) ([]rules.Rule, rules.HostContext, map
 		r := baseRule(tuple.CheckKey, tuple.Metric, rules.SeverityWarn)
 		r.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(c.Name+"/org"))
 		r.Source = tuple.Metric + " > " + c.Org
+		r.Trigger = mustParse(r.Source)
 		r.PerVantage = c.HasVantage()
 		all = append(all, r)
 	}
@@ -47,6 +48,7 @@ func sharedCaseInput(c grouptreetest.Case) ([]rules.Rule, rules.HostContext, map
 		gid := ids[e.Group]
 		r.Scope, r.GroupID, r.Enabled = rules.ScopeGroup, &gid, !e.Off
 		r.Source = tuple.Metric + " > " + e.Value
+		r.Trigger = mustParse(r.Source)
 		r.CreatedAt = fixedTime(i)
 		if c.HasVantage() {
 			r.PerVantage = true
@@ -57,6 +59,15 @@ func sharedCaseInput(c grouptreetest.Case) ([]rules.Rule, rules.HostContext, map
 		all = append(all, r)
 	}
 	return all, host, names
+}
+
+// mustParse parses a rule expression a test builds itself.
+func mustParse(src string) rules.Node {
+	n, err := rules.Parse(src)
+	if err != nil {
+		panic(err) //nolint:forbidigo // a test's own fixed expression
+	}
+	return n
 }
 
 func groupNames(rs []rules.Rule, names map[uuid.UUID]string) []string {
@@ -297,5 +308,41 @@ func TestResolveNamesOnlyWhatWasDisplaced(t *testing.T) {
 	view = rules.ResolveView([]rules.Rule{groupRule(a, false), child}, host)
 	if len(view.Effective) != 1 || view.Effective[0].Winner.ID != child.ID || len(view.Effective[0].Overrides) != 0 {
 		t.Fatalf("effective = %+v, want B overriding nothing", view.Effective)
+	}
+}
+
+// TestResolveConflictComparesTheParsedRule (fix round 1, I-3): a conflict
+// compares the rule as it judges — trigger, clear condition and duration —
+// so two rules that differ only in their clear condition conflict, and
+// two that differ only in spelling do not.
+func TestResolveConflictComparesTheParsedRule(t *testing.T) {
+	a, b := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	tuple := rules.Tuple{CheckKey: "cpu", Metric: "cpu.used_pct"}
+	host := rules.HostContext{HostID: uuid.Must(uuid.NewV7()), Tuples: []rules.Tuple{tuple}, Groups: []rules.GroupRank{
+		{ID: a, CreatedAt: fixedTime(1)}, {ID: b, CreatedAt: fixedTime(2)},
+	}}
+	parse := func(src string) rules.Node {
+		t.Helper()
+		n, err := rules.Parse(src)
+		if err != nil {
+			t.Fatalf("parse %q: %v", src, err)
+		}
+		return n
+	}
+	rule := func(g uuid.UUID, src, clear string) rules.Rule {
+		r := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
+		r.Scope, r.GroupID, r.Source, r.Trigger = rules.ScopeGroup, &g, src, parse(src)
+		if clear != "" {
+			r.Clear = parse(clear)
+		}
+		return r
+	}
+	got := rules.Resolve([]rules.Rule{rule(a, "cpu.used_pct > 80", "cpu.used_pct < 70"), rule(b, "cpu.used_pct > 80", "cpu.used_pct < 50")}, host)
+	if len(got) != 1 || len(got[0].Conflict) != 2 {
+		t.Fatalf("differing clear = %+v, want a conflict", got)
+	}
+	got = rules.Resolve([]rules.Rule{rule(a, "cpu.used_pct > 80", ""), rule(b, "cpu.used_pct>80", "")}, host)
+	if len(got) != 1 || len(got[0].Conflict) != 0 {
+		t.Fatalf("differing spelling = %+v, want no conflict", got)
 	}
 }
