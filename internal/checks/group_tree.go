@@ -62,10 +62,16 @@ func PlaceGroups(groups []Group) map[uuid.UUID]GroupPlace {
 //
 // via names, for each member that is not direct, the first child (in the
 // groups' order, by name) whose members hold it.
+//
+// selected and entries are what the membership was computed from — each
+// group's selector matches and manual entries — kept so the members list
+// can say why a host is listed without reading them again.
 type treeMembership struct {
-	direct  map[uuid.UUID]hostSet
-	members map[uuid.UUID]hostSet
-	via     map[uuid.UUID]map[uuid.UUID]uuid.UUID
+	direct   map[uuid.UUID]hostSet
+	members  map[uuid.UUID]hostSet
+	via      map[uuid.UUID]map[uuid.UUID]uuid.UUID
+	selected map[uuid.UUID][]uuid.UUID
+	entries  map[uuid.UUID][]GroupMember
 }
 
 // membershipOf computes treeMembership for groups (a closed set: every
@@ -79,9 +85,11 @@ func membershipOf(groups []Group, selected map[uuid.UUID][]uuid.UUID, entries ma
 		byID[g.ID] = g
 	}
 	m := treeMembership{
-		direct:  make(map[uuid.UUID]hostSet, len(groups)),
-		members: make(map[uuid.UUID]hostSet, len(groups)),
-		via:     make(map[uuid.UUID]map[uuid.UUID]uuid.UUID, len(groups)),
+		direct:   make(map[uuid.UUID]hostSet, len(groups)),
+		members:  make(map[uuid.UUID]hostSet, len(groups)),
+		via:      make(map[uuid.UUID]map[uuid.UUID]uuid.UUID, len(groups)),
+		selected: selected,
+		entries:  entries,
 	}
 	excludedAbove := map[uuid.UUID]hostSet{}
 	var down func(id uuid.UUID)

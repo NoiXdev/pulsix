@@ -9,18 +9,23 @@ import (
 	"github.com/noixdev/pulsix/internal/rules"
 )
 
-// fakeGroupHosts answers the conflict port from fixed maps.
+// fakeGroupHosts answers the conflict port from fixed maps and counts the
+// calls: the answer must come from one read (fix round 1, M-1).
 type fakeGroupHosts struct {
 	members map[uuid.UUID][]uuid.UUID
 	ranks   map[uuid.UUID][]rules.GroupRank
+	calls   *int
 }
 
-func (f fakeGroupHosts) GroupMembers(_ context.Context, _, group uuid.UUID) ([]uuid.UUID, error) {
-	return f.members[group], nil
-}
-
-func (f fakeGroupHosts) GroupRanksForHost(_ context.Context, _, host uuid.UUID) ([]rules.GroupRank, error) {
-	return f.ranks[host], nil
+func (f fakeGroupHosts) MemberGroupRanks(_ context.Context, _, group uuid.UUID) (map[uuid.UUID][]rules.GroupRank, error) {
+	if f.calls != nil {
+		*f.calls++
+	}
+	out := map[uuid.UUID][]rules.GroupRank{}
+	for _, h := range f.members[group] {
+		out[h] = f.ranks[h]
+	}
+	return out, nil
 }
 
 // TestConflictsListsTiedHosts (plan R18): the hosts where a group rule
@@ -32,9 +37,11 @@ func TestConflictsListsTiedHosts(t *testing.T) {
 	a, b := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	h1, h2, h3 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	rankA, rankB := rules.GroupRank{ID: a, CreatedAt: fixedTime(1)}, rules.GroupRank{ID: b, CreatedAt: fixedTime(2)}
+	calls := 0
 	ports := fakeGroupHosts{
 		members: map[uuid.UUID][]uuid.UUID{a: {h1, h2, h3}},
 		ranks:   map[uuid.UUID][]rules.GroupRank{h1: {rankA, rankB}, h2: {rankA}, h3: {rankA, rankB}},
+		calls:   &calls,
 	}
 	mk := func(scope rules.Scope, src string) rules.Rule {
 		r := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
@@ -59,6 +66,9 @@ func TestConflictsListsTiedHosts(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].HostID != h1 || len(got[0].With) != 2 || got[0].With[0].ID != ra.ID || got[0].With[1].ID != rb.ID {
 		t.Fatalf("conflicts = %+v, want h1 with both rules", got)
+	}
+	if calls != 1 {
+		t.Fatalf("membership read %d times, want once for all hosts", calls)
 	}
 }
 

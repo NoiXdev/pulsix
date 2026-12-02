@@ -419,3 +419,36 @@ func TestPreviewPlacedKeepsAnOmittedPlace(t *testing.T) {
 		t.Fatalf("top level = %+v, %v, want hosts 0 and 1", got, err)
 	}
 }
+
+// TestGroupMembershipReadsTheCachedBundle (fix round 1, M-2): with the
+// resolve cache, GroupMembers, GroupHosts and MemberGroups answer from the
+// cached bundle — each group's selector is expanded once per generation,
+// not again per call (the probe runner asks per vantage group per tick).
+func TestGroupMembershipReadsTheCachedBundle(t *testing.T) {
+	f := newTreeFixture()
+	p := f.put("p", nil, "", 0)
+	c := f.put("c", &p, checks.ModeIndependent, 1)
+	f.put("other", nil, "", 2)
+	gens := &fakeGenerations{gen: map[uuid.UUID]uuid.UUID{f.org: uuid.Must(uuid.NewV7())}}
+	svc := f.svc(checks.WithResolveCache(gens, time.Minute))
+	for range 3 {
+		if got, err := svc.GroupMembers(ctx, f.org, p.ID); err != nil || len(got) != 2 {
+			t.Fatalf("members = %v, %v", got, err)
+		}
+		hosts, err := svc.GroupHosts(ctx, f.org, p.ID)
+		if err != nil || len(hosts) != 2 {
+			t.Fatalf("hosts = %+v, %v", hosts, err)
+		}
+		byHost, err := svc.MemberGroups(ctx, f.org, p.ID)
+		if err != nil || len(byHost) != 2 || len(byHost[f.h[1]]) != 2 {
+			t.Fatalf("member groups = %+v, %v, want hosts 0 and 1, host 1 in p and c", byHost, err)
+		}
+	}
+	if want := 3; f.matcher.calls != want {
+		t.Fatalf("selector expansions = %d, want %d (one per group, once)", f.matcher.calls, want)
+	}
+	if _, err := svc.GroupMembers(ctx, f.org, uuid.Must(uuid.NewV7())); !errors.Is(err, checks.ErrNotFound) {
+		t.Fatalf("unknown group = %v, want ErrNotFound", err)
+	}
+	_ = c
+}

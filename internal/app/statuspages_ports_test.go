@@ -191,11 +191,12 @@ func TestStatusMaintenanceIsOneStatement(t *testing.T) {
 		t.Fatalf("under an organization window: %d covered, %v", len(got), err)
 	}
 	// One window read; the group expansion reads the groups and their
-	// entries once, whatever the number of hosts (the org scope's begin,
-	// set_config and commit aside).
+	// entries once, whatever the number of hosts — since backlog 4.1 fix
+	// round 1 (M-2) from the cached resolve bundle, one generation read
+	// (the org scope's begin, set_config and commit aside, in either case).
 	work := 0
 	for name, n := range counts {
-		if name != "begin" && name != "commit" && !strings.HasPrefix(name, "SELECT set_config") {
+		if !strings.EqualFold(name, "begin") && !strings.EqualFold(name, "commit") && !strings.HasPrefix(name, "SELECT set_config") {
 			work += n
 		}
 	}

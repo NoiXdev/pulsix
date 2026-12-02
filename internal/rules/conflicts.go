@@ -10,11 +10,12 @@ import (
 )
 
 // GroupHosts is the membership port the conflict answer needs (backlog
-// 4.1b, plan R18): a group's hosts (its descendants' included) and the
-// groups one host is in, ranked. internal/app adapts checks.Service.
+// 4.1b, plan R18): every host of a group (its descendants' included) with
+// the groups that host is in, ranked — one read for all of them, from the
+// cached resolve bundle (fix round 1, M-1). internal/app adapts
+// checks.Service.MemberGroups.
 type GroupHosts interface {
-	GroupMembers(ctx context.Context, orgID, groupID uuid.UUID) ([]uuid.UUID, error)
-	GroupRanksForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]GroupRank, error)
+	MemberGroupRanks(ctx context.Context, orgID, groupID uuid.UUID) (map[uuid.UUID][]GroupRank, error)
 }
 
 // WithGroupHosts wires the port Conflicts reads; without it Conflicts
@@ -47,14 +48,26 @@ func (s *Service) Conflicts(ctx context.Context, orgID, ruleID uuid.UUID) ([]Hos
 	if rule.Scope != ScopeGroup || rule.GroupID == nil {
 		return out, nil
 	}
-	all, err := s.store.List(ctx, orgID, Filter{})
+	listed, err := s.store.List(ctx, orgID, Filter{})
 	if err != nil {
 		return nil, fmt.Errorf("conflicts: list rules: %w", err)
 	}
-	hosts, err := s.groupHosts.GroupMembers(ctx, orgID, *rule.GroupID)
+	// Only the rules that compete with this one: its metric and severity.
+	var all []Rule
+	for _, r := range listed {
+		if r.Metric == rule.Metric && r.Severity == rule.Severity {
+			all = append(all, r)
+		}
+	}
+	byHost, err := s.groupHosts.MemberGroupRanks(ctx, orgID, *rule.GroupID)
 	if err != nil {
 		return nil, fmt.Errorf("conflicts: group members: %w", err)
 	}
+	hosts := make([]uuid.UUID, 0, len(byHost))
+	for h := range byHost {
+		hosts = append(hosts, h)
+	}
+	slices.SortFunc(hosts, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
 	tuple := Tuple{CheckKey: rule.CheckKey, Metric: rule.Metric}
 	if rule.PerVantage {
 		// One vantage tuple stands for all of them: the rule's own, or one
@@ -65,11 +78,7 @@ func (s *Service) Conflicts(ctx context.Context, orgID, ruleID uuid.UUID) ([]Hos
 		}
 	}
 	for _, h := range hosts {
-		ranks, err := s.groupHosts.GroupRanksForHost(ctx, orgID, h)
-		if err != nil {
-			return nil, fmt.Errorf("conflicts: groups of host %s: %w", h, err)
-		}
-		for _, e := range Resolve(all, HostContext{HostID: h, Groups: ranks, Tuples: []Tuple{tuple}}) {
+		for _, e := range Resolve(all, HostContext{HostID: h, Groups: byHost[h], Tuples: []Tuple{tuple}}) {
 			if e.Severity == rule.Severity && slices.ContainsFunc(e.Conflict, func(r Rule) bool { return r.ID == rule.ID }) {
 				out = append(out, HostConflict{HostID: h, With: e.Conflict})
 			}
