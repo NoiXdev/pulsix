@@ -1,0 +1,61 @@
+# Files allowed under the 80 % per-file statement coverage floor
+# (backlog 7.126): "<percent><TAB><file>", the value the file may not drop
+# below. The list only shrinks. A file that reaches 80 % must leave it (CI
+# fails until it does), a new file never belongs here, and adding or
+# lowering an entry is a manual, reviewed edit. Checked and regenerated as
+# described in scripts/coverage-gate.sh (Go) and scripts/coverage-spa.sh
+# (SPA).
+72.7	src/api/hooks/useOncall.ts
+53.8	src/api/hooks/usePasskeys.ts
+68.7	src/features/account/personalTokenColumns.tsx
+70.5	src/features/agents/agentColumns.tsx
+72.7	src/features/agents/agentTokenColumns.tsx
+75.0	src/features/checks/checkColumns.tsx
+64.2	src/features/checks/decisionColumns.tsx
+64.2	src/features/checks/ruleColumns.tsx
+66.6	src/features/credentials/bastionColumns.tsx
+69.2	src/features/credentials/credentialColumns.tsx
+72.2	src/features/hosts/HostAgentCard.tsx
+78.9	src/features/hosts/HostSshDialog.tsx
+70.5	src/features/hosts/hostColumns.tsx
+64.2	src/features/hosts/useHostActions.tsx
+69.2	src/features/instance/backupColumns.tsx
+70.0	src/features/instance/shared/sharedRepoColumns.tsx
+72.7	src/features/instance/shared/sharedTemplateColumns.tsx
+76.9	src/features/inventory/groupColumns.tsx
+78.1	src/features/inventory/sections/AssignHostDialog.tsx
+30.7	src/features/lock/useLockAction.tsx
+76.9	src/features/lock/useLockNow.ts
+76.1	src/features/maintenance/windowColumns.tsx
+70.0	src/features/members/inviteColumns.tsx
+70.0	src/features/notifications/DeliveryWindowFields.tsx
+77.7	src/features/notifications/RotationDialog.tsx
+75.2	src/features/notifications/RotationsPage.tsx
+77.7	src/features/notifications/StepsEditor.tsx
+78.5	src/features/notifications/useRotationListActions.tsx
+77.4	src/features/playbooks/PlaybookRunsTab.tsx
+76.9	src/features/playbooks/playbookColumns.tsx
+78.8	src/features/push/PushCard.tsx
+64.2	src/features/repos/repoColumns.tsx
+76.3	src/features/repos/validate.ts
+66.6	src/features/runs/runRequestColumns.tsx
+64.7	src/features/schedules/scheduleColumns.tsx
+48.2	src/features/statuspages/ComponentDialog.tsx
+56.6	src/features/statuspages/SectionsCard.tsx
+73.7	src/features/statuspages/StatusPageEditor.tsx
+65.5	src/features/statuspages/incidents/IncidentPage.tsx
+75.0	src/features/templates/templateColumns.tsx
+76.1	src/features/templates/variables/SourcePanel.tsx
+78.5	src/features/tokens/tokenColumns.tsx
+27.2	src/features/triggers/RunGroupLink.tsx
+75.0	src/features/triggers/SecretBox.tsx
+75.0	src/features/triggers/TriggerSecretDialog.tsx
+70.0	src/features/users/userColumns.tsx
+70.0	src/features/workers/workerColumns.tsx
+50.0	src/i18n/en/common.ts
+75.0	src/i18n/en/fleet.ts
+63.1	src/i18n/en/inbox.ts
+66.6	src/i18n/en/incidents.ts
+79.5	src/i18n/en/notifications.ts
+73.6	src/ui/code-editor.tsx
+60.8	src/ui/shell.tsx
