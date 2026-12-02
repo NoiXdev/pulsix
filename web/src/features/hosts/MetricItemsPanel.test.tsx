@@ -63,7 +63,7 @@ describe('MetricItemsPanel', () => {
     const legend = screen.getByRole('list', { name: 'Lines' });
     // Ordered by name, not by peak, so a line keeps its colour.
     expect(legend.textContent).toBe('eth0eth1');
-    expect(screen.getByText('Showing the 2 items with the highest peak, and 10 more.')).toBeInTheDocument();
+    expect(screen.getByText('Showing the 2 items with the highest peak; 10 more items not shown.')).toBeInTheDocument();
     expect(asked[0].get('mode')).toBe('overlay');
     expect(asked[0].has('agg')).toBe(false);
     // The retention offers 30 d, not 90 d.

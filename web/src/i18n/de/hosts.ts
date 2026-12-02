@@ -555,7 +555,7 @@ export const deHosts: Messages['hosts'] = {
     overlayLabel: (key: string, metric: string) => `${key} ${metric}, alle Elemente`,
     aggregateLabel: (key: string, metric: string, agg: 'sum' | 'avg' | 'min' | 'max', items: number) =>
       `${key} ${metric}, ${{ sum: 'Summe', avg: 'Mittelwert', min: 'Minimum', max: 'Maximum' }[agg]} aus ${items === 1 ? '1 Element' : `${items} Elementen`}`,
-    more: (shown: number, more: number) => `Gezeigt werden die ${shown} Elemente mit dem höchsten Spitzenwert, und ${more} weitere.`,
+    more: (shown: number, more: number) => `Gezeigt werden die ${shown} Elemente mit dem höchsten Spitzenwert; ${more} ${more === 1 ? 'weiteres Element wird' : 'weitere Elemente werden'} nicht gezeigt.`,
   },
   zone: {
     title: 'Zone hinzufügen',

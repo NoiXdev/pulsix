@@ -567,7 +567,7 @@ export const enHosts = {
     overlayLabel: (key: string, metric: string) => `${key} ${metric}, all items`,
     aggregateLabel: (key: string, metric: string, agg: 'sum' | 'avg' | 'min' | 'max', items: number) =>
       `${key} ${metric}, ${{ sum: 'sum', avg: 'average', min: 'minimum', max: 'maximum' }[agg]} of ${items === 1 ? '1 item' : `${items} items`}`,
-    more: (shown: number, more: number) => `Showing the ${shown} items with the highest peak, and ${more} more.`,
+    more: (shown: number, more: number) => `Showing the ${shown} items with the highest peak; ${more} more ${more === 1 ? 'item' : 'items'} not shown.`,
   },
   zone: {
     title: 'Add zone',
