@@ -15,7 +15,8 @@ const SEARCH = 'h-8 w-full rounded-md border border-border bg-background px-2 te
 /**
  * GroupMembersDialog lists a monitoring group's hosts and why each is
  * listed — the selector matches it, it was added by hand, or it was
- * excluded by hand (backlog 4.1) — and lets a writer add or exclude a
+ * excluded by hand (backlog 4.1), or it comes through a child group, named
+ * (backlog 4.1a) — and lets a writer add or exclude a
  * host or remove its entry. Each change is saved at once: there is no form
  * to submit, unlike the group's own editor. Monitoring groups have no page
  * of their own, so the group's Status pages card (backlog 5.4) sits here,
@@ -102,18 +103,22 @@ function MemberRow({
 }) {
   const t = useT();
   const m = t.checks.groups.members;
+  // A filtered host is an added entry the parent group keeps out (backlog
+  // 4.1a): not a member, so struck through like an excluded one, and its
+  // entry can be removed like any added one.
   const excluded = host.source === 'excluded';
+  const struck = excluded || host.source === 'filtered';
   return (
     <li data-source={host.source} className="flex items-center gap-2 px-2 py-1.5 text-xs">
-      <span className={excluded ? 'min-w-0 flex-1 truncate text-muted-foreground line-through' : 'min-w-0 flex-1 truncate'}>{host.name}</span>
+      <span className={struck ? 'min-w-0 flex-1 truncate text-muted-foreground line-through' : 'min-w-0 flex-1 truncate'}>{host.name}</span>
       {!host.monitored && <span className="text-[11px] text-muted-foreground">{m.notMonitored}</span>}
-      <Tag>{m.source[host.source]}</Tag>
+      <Tag>{host.source === 'child' && host.via ? m.via(host.via.name) : m.source[host.source]}</Tag>
       {canWrite && host.source === 'selector' && (
         <Button type="button" variant="ghost" disabled={busy} onClick={() => onSet(host.id, 'excluded')} aria-label={`${m.exclude} ${host.name}`}>
           {m.exclude}
         </Button>
       )}
-      {canWrite && host.source === 'added' && (
+      {canWrite && (host.source === 'added' || host.source === 'filtered') && (
         <Button type="button" variant="ghost" disabled={busy} onClick={() => onRemove(host.id)} aria-label={`${m.remove} ${host.name}`}>
           {m.remove}
         </Button>

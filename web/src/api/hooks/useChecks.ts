@@ -25,6 +25,8 @@ function useInvalidate(org: string) {
     void qc.invalidateQueries({ queryKey: ['checks', org] });
     void qc.invalidateQueries({ queryKey: ['monitoring-groups', org] });
     void qc.invalidateQueries({ queryKey: ['secrets', org] });
+    // A group's place in the tree changes which groups a host is in.
+    void qc.invalidateQueries({ queryKey: ['host-monitoring-groups', org] });
   };
 }
 
@@ -113,18 +115,59 @@ export function useDeleteMonitoringGroup(org: string) {
  * parser's own message about where the expression went wrong — retrying
  * it three times only delays showing the operator what is wrong.
  */
-export function useMonitoringGroupPreview(org: string, selector: string | null, groupId?: string) {
+export function useMonitoringGroupPreview(
+  org: string,
+  selector: string | null,
+  groupId?: string,
+  place?: { parentId: string | null; mode?: 'within_parent' | 'independent' },
+) {
+  const parentId = place?.parentId ?? null;
+  const mode = parentId ? (place?.mode ?? 'within_parent') : null;
   return useQuery({
-    queryKey: ['monitoring-group-preview', org, selector, groupId ?? ''],
+    queryKey: ['monitoring-group-preview', org, selector, groupId ?? '', place ? (parentId ?? 'top') : 'saved', mode ?? ''],
     queryFn: () =>
       unwrap(
         api.POST('/api/v1/orgs/{org}/monitoring-groups/preview', {
           params: { path: { org } },
-          body: groupId ? { selector: selector!, group_id: groupId } : { selector: selector! },
+          // The place in the tree (backlog 4.1a): a within_parent child's
+          // count is filtered by its parent.
+          body: {
+            selector: selector!,
+            ...(groupId ? { group_id: groupId } : {}),
+            // Absent, a saved group is previewed in its saved place (fix
+            // round 1, M-3); null previews it at the top level.
+            ...(place ? { parent_id: parentId, membership_mode: mode } : {}),
+          },
         }),
       ),
     enabled: !!org && selector !== null,
     retry: false,
+  });
+}
+
+/**
+ * useHostMonitoringGroups lists the monitoring groups a host is in, its
+ * groups' ancestors included, with their paths (backlog 4.1a).
+ */
+export function useHostMonitoringGroups(org: string, hostId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['host-monitoring-groups', org, hostId],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/hosts/{id}/monitoring-groups', { params: { path: { org, id: hostId } } })),
+    enabled: enabled && !!org && !!hostId,
+  });
+}
+
+/**
+ * useRuleConflicts asks, on demand, on which hosts a group rule ties with
+ * a different rule of a group of equal priority (backlog 4.1b): the route
+ * resolves the rule on every host of its group, so only the rule dialog
+ * asks, never the rule list.
+ */
+export function useRuleConflicts(org: string, ruleId: string, enabled = true) {
+  return useQuery({
+    queryKey: ['rule-conflicts', org, ruleId],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/rules/{id}/conflicts', { params: { path: { org, id: ruleId } } })),
+    enabled: enabled && !!org && !!ruleId,
   });
 }
 
@@ -158,7 +201,7 @@ export function useMonitoringGroupMemberWrites(org: string, groupId: string) {
     void qc.invalidateQueries({ queryKey: ['monitoring-group-preview', org] });
     // Every other view of the membership: the fleet's group filter, and a
     // host's effective checks, effective rules and alert routes.
-    for (const key of ['fleet', 'host-checks', 'host-effective-rules', 'host-alert-routes']) {
+    for (const key of ['fleet', 'host-checks', 'host-effective-rules', 'host-alert-routes', 'host-monitoring-groups']) {
       void qc.invalidateQueries({ queryKey: [key, org] });
     }
   };

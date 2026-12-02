@@ -788,7 +788,7 @@ func New(t *testing.T, opts ...Option) *Server {
 	// below, alongside checksSvc's own, exactly like production wiring
 	// (internal/app/app.go) — rulesSvc needs no host ports of its own,
 	// since SeedForOrg only ever writes org-scoped rows.
-	s.Rules = rules.NewService(rules.NewSQLStore(d), rules.WithVantageHosts(app.NewRulesVantageHosts(hostsSvc)))
+	s.Rules = rules.NewService(rules.NewSQLStore(d), rules.WithVantageHosts(app.NewRulesVantageHosts(hostsSvc)), rules.WithGroupHosts(app.NewRulesGroupHosts(ac.Checks)))
 	// The API's read-only side onto the evaluator's own tables (v0.3b-2
 	// Task 11), wired exactly like production (internal/app.Build): a
 	// second, separately built *rules.SQLStore, since rules.StateStore is

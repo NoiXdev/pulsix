@@ -4,6 +4,7 @@ import { may } from '../../lib/roles.ts';
 import { useT } from '../../i18n/useT.ts';
 import { EffectiveRulesPanel } from './EffectiveRulesPanel.tsx';
 import { HostChecksCard, ManageChecksLink } from './HostChecksCard.tsx';
+import { HostGroupsCard } from './HostGroupsCard.tsx';
 import { MonitoringOffHint } from './hostHints.tsx';
 import type { HostActions } from './useHostActions.tsx';
 
@@ -32,6 +33,7 @@ export function HostChecksTab({ org, host, role, actions, openAlerts, frozen }: 
     <Section id="checks" title={t.hosts.detail.section.checks} actions={<ManageChecksLink org={org} canWrite={canWrite} />}>
       <HostChecksCard org={org} hostId={host.id} canRead={canRead} canWrite={canWrite} frozen={frozen} />
       <EffectiveRulesPanel org={org} hostId={host.id} canRead={canRead} />
+      <HostGroupsCard org={org} hostId={host.id} canRead={canRead} />
     </Section>
   );
 }

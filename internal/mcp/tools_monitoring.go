@@ -113,15 +113,15 @@ func monitoringTools() []toolDef {
 				setIf(q, "vantage", in.Vantage)
 				return passGet(ctx, c, q, "/hosts/%s/metrics", in.HostID)
 			}),
-		define("list_monitoring_groups", "List monitoring groups", "The monitoring groups: sets of hosts that checks, rules, alert routes and maintenance windows can be bound to. A group's hosts are the hosts its selector matches, plus hosts added by hand, minus hosts excluded by hand; list_monitoring_group_members lists them.",
+		define("list_monitoring_groups", "List monitoring groups", "The monitoring groups: sets of hosts that checks, rules, alert routes and maintenance windows can be bound to. A group's hosts are the hosts its selector matches, plus hosts added by hand, minus hosts excluded by hand; list_monitoring_group_members lists them. Groups nest up to 5 levels: parent_id names a group's parent, path its ancestors' names (root first) and depth its level. A child's membership_mode is within_parent (its selector and added hosts count only for hosts directly in the parent) or independent. A member of a child is a member of every ancestor, so whatever is bound to a parent (checks, rules, windows, routes) reaches it; a child's own check or rule overrides its ancestors'. member_count includes the child groups' members, direct_count does not.",
 			read, readTool, func(ctx context.Context, c *caller, _ noInput) (any, error) {
 				return passGet(ctx, c, nil, "/monitoring-groups")
 			}),
-		define("get_monitoring_group", "Get monitoring group", "One monitoring group with its selector. The selector alone is not its hosts: hosts added by hand belong to it too and hosts excluded by hand do not; list_monitoring_group_members lists them.",
+		define("get_monitoring_group", "Get monitoring group", "One monitoring group with its selector, its parent (parent_id), its path of ancestor names and its membership mode. The selector alone is not its hosts: hosts added by hand belong to it too, hosts excluded by hand do not, and its child groups' members belong to it as well; list_monitoring_group_members lists them.",
 			read, readTool, func(ctx context.Context, c *caller, in monitoringGroupInput) (any, error) {
 				return passGet(ctx, c, nil, "/monitoring-groups/%s", in.MonitoringGroupID)
 			}),
-		define("list_monitoring_group_members", "List monitoring group hosts", "A monitoring group's hosts now, each with why it is listed: source selector (the selector matches it), added (added by hand) or excluded (excluded by hand, so not a member). count is the members.",
+		define("list_monitoring_group_members", "List monitoring group hosts", "A monitoring group's hosts now, each with why it is listed: source selector (the selector matches it), added (added by hand), child (a member through a child group, named by via), excluded (excluded by hand, so not a member) or filtered (added by hand, but the parent group does not have it, so not a member). count is the members.",
 			read, readTool, func(ctx context.Context, c *caller, in monitoringGroupInput) (any, error) {
 				return passGet(ctx, c, nil, "/monitoring-groups/%s/members", in.MonitoringGroupID)
 			}),
@@ -137,7 +137,7 @@ func monitoringTools() []toolDef {
 			read, readTool, func(ctx context.Context, c *caller, in alertRuleInput) (any, error) {
 				return passGet(ctx, c, nil, "/rules/%s", in.RuleID)
 			}),
-		define("get_host_effective_rules", "Get host effective rules", "The alert rules that apply to a host after scope overrides.",
+		define("get_host_effective_rules", "Get host effective rules", "The alert rules that apply to a host after scope overrides. For a monitoring-group rule, origin_path is the group's path, overrides the ancestor groups' rules it overrode, and conflict the rules of groups of equal priority that hold a different rule (the older group wins). switched_off lists what a disabled rule of a child group turned off.",
 			read, readTool, func(ctx context.Context, c *caller, in hostInput) (any, error) {
 				return passGet(ctx, c, nil, "/hosts/%s/effective-rules", in.HostID)
 			}),

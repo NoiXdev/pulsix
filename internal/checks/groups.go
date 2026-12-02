@@ -79,20 +79,55 @@ func (e *GroupInUseError) Unwrap() error { return ErrConflict }
 // windows use for theirs.
 const maxGroupNameRunes = 100
 
-// Group is a named, saved host-tag selector with a priority.
+// Group is a named, saved host-tag selector with a priority. ParentID and
+// Mode place it in its organization's tree (backlog 4.1a): a group with a
+// parent has a Mode, a top-level group has neither.
 type Group struct {
 	ID, OrgID            uuid.UUID
 	Name, Selector       string
 	Priority             int
+	ParentID             *uuid.UUID
+	Mode                 MembershipMode
 	CreatedAt, UpdatedAt time.Time
 }
 
-// GroupInput is the caller-supplied shape for creating or fully replacing
-// a group.
+// Parent is the group's parent id, uuid.Nil at the top level.
+func (g Group) Parent() uuid.UUID {
+	if g.ParentID == nil {
+		return uuid.Nil
+	}
+	return *g.ParentID
+}
+
+// MembershipMode is how a child group's own selector and added hosts relate
+// to its parent's (backlog 4.1a).
+type MembershipMode string
+
+const (
+	// ModeNone is a top-level group's: it has no parent.
+	ModeNone MembershipMode = ""
+	// ModeWithinParent filters the child's selector and added hosts to its
+	// parent's direct members (the default for a group with a parent).
+	ModeWithinParent MembershipMode = "within_parent"
+	// ModeIndependent lets the child's selector and added hosts decide on
+	// their own.
+	ModeIndependent MembershipMode = "independent"
+)
+
+// GroupInput is the caller-supplied shape for creating or replacing a
+// group. ParentID nil makes it top level; Mode is only valid with a parent
+// and defaults to ModeWithinParent there. On an update, KeepParent and
+// KeepMode keep the stored parent and mode instead (a request that left
+// them out, pre-review ruling 2); a kept mode is cleared at the top level.
+// A create ignores both.
 type GroupInput struct {
-	Name     string
-	Selector string
-	Priority int
+	Name       string
+	Selector   string
+	Priority   int
+	ParentID   *uuid.UUID
+	Mode       MembershipMode
+	KeepParent bool
+	KeepMode   bool
 }
 
 // HostMatcher resolves a selector expression to the ids of the hosts in
@@ -317,24 +352,61 @@ func normalize(in GroupInput) (Group, error) {
 	return g, nil
 }
 
-// CreateGroup validates in and stores a new monitoring group.
+// CreateGroup validates in and stores a new monitoring group. A parent
+// must be a group of the organization; the new group may not make the
+// tree deeper than MaxGroupDepth (backlog 4.1a).
 func (s *Service) CreateGroup(ctx context.Context, orgID uuid.UUID, in GroupInput) (Group, error) {
-	g, err := normalize(in)
-	if err != nil {
-		return Group{}, err
-	}
-	g.ID, g.OrgID = s.newID(), orgID
-	return s.store.Create(ctx, g)
+	return s.writeGroup(ctx, orgID, uuid.Nil, in)
 }
 
 // UpdateGroup validates in and replaces the group identified by
-// (orgID, id).
+// (orgID, id), its place in the tree included: a cycle or a depth over
+// MaxGroupDepth is ErrInvalidInput.
 func (s *Service) UpdateGroup(ctx context.Context, orgID, id uuid.UUID, in GroupInput) (Group, error) {
+	return s.writeGroup(ctx, orgID, id, in)
+}
+
+// writeGroup is CreateGroup (id uuid.Nil) and UpdateGroup. The place is
+// checked against the organization's groups for a readable refusal;
+// migration 00168's tree guard checks it again under a per-organization
+// lock in the writing transaction, which is what holds against a race.
+func (s *Service) writeGroup(ctx context.Context, orgID, id uuid.UUID, in GroupInput) (Group, error) {
 	g, err := normalize(in)
 	if err != nil {
 		return Group{}, err
 	}
-	g.ID, g.OrgID = id, orgID
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
+		return Group{}, err
+	}
+	if id != uuid.Nil && (in.KeepParent || in.KeepMode) {
+		i := slices.IndexFunc(groups, func(x Group) bool { return x.ID == id })
+		if i < 0 {
+			return Group{}, ErrNotFound
+		}
+		if in.KeepParent {
+			in.ParentID = groups[i].ParentID
+		}
+		if in.KeepMode {
+			in.Mode = groups[i].Mode
+			if in.ParentID == nil {
+				in.Mode = ModeNone
+			}
+		}
+	}
+	if g.Mode, err = normalizePlace(groups, id, in.ParentID, in.Mode); err != nil {
+		return Group{}, err
+	}
+	g.OrgID = orgID
+	if in.ParentID != nil {
+		parent := *in.ParentID
+		g.ParentID = &parent
+	}
+	if id == uuid.Nil {
+		g.ID = s.newID()
+		return s.store.Create(ctx, g)
+	}
+	g.ID = id
 	return s.store.Update(ctx, g)
 }
 
@@ -436,25 +508,50 @@ func (s *Service) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, err
 // reads (host tags, hosts, the groups themselves, their manual entries).
 // Membership is the selector's matches plus the added hosts minus the
 // excluded ones (backlog 4.1, expandGroups), unmonitored hosts included.
+//
+// A host in a child group is in every ancestor too (backlog 4.1a), so the
+// answer holds every ancestor of each group in it.
 func (s *Service) GroupsForHost(ctx context.Context, orgID, hostID uuid.UUID) ([]Group, error) {
-	var bundle *resolveBundle
-	if s.resolveCache != nil {
-		in, err := s.cachedResolveInputs(ctx, orgID)
-		if err != nil {
-			return nil, err
-		}
-		bundle = in.bundle
-	} else {
-		var err error
-		if bundle, err = s.loadResolveBundle(ctx, orgID); err != nil {
-			return nil, err
-		}
+	bundle, err := s.bundle(ctx, orgID)
+	if err != nil {
+		return nil, err
 	}
 	var out []Group
 	for _, g := range bundle.groups {
 		if _, matched := bundle.groupHosts[g.ID][hostID]; matched {
 			out = append(out, g)
 		}
+	}
+	return out, nil
+}
+
+// bundle is orgID's resolve bundle: the cached one with WithResolveCache,
+// a fresh load otherwise.
+func (s *Service) bundle(ctx context.Context, orgID uuid.UUID) (*resolveBundle, error) {
+	if s.resolveCache != nil {
+		in, err := s.cachedResolveInputs(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		return in.bundle, nil
+	}
+	return s.loadResolveBundle(ctx, orgID)
+}
+
+// GroupCount is a group's member count with its descendants' members
+// (Members) and without them (Direct).
+type GroupCount struct{ Members, Direct int }
+
+// GroupCounts counts every group's members (backlog 4.1a, plan R17), from
+// the same bundle GroupsForHost reads.
+func (s *Service) GroupCounts(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]GroupCount, error) {
+	b, err := s.bundle(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]GroupCount, len(b.groups))
+	for _, g := range b.groups {
+		out[g.ID] = GroupCount{Members: len(b.membership.members[g.ID]), Direct: len(b.membership.direct[g.ID])}
 	}
 	return out, nil
 }

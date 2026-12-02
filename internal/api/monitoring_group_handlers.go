@@ -4,10 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"time"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -18,69 +17,6 @@ import (
 // definitions to a set of hosts at once. Same permissions as the
 // definitions themselves (check_handlers.go): a viewer reads, an operator
 // writes.
-
-type monitoringGroupDTO struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Selector  string    `json:"selector"`
-	Priority  int       `json:"priority" doc:"Higher wins when two groups bind the same check key to one host; an older group breaks a tie"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-// monitoringGroupBody carries no constraints of its own for the same
-// reason checkDefinitionBody does not: internal/checks validates the name,
-// the priority range and the selector (by parsing it), and its message is
-// the one an operator can act on.
-type monitoringGroupBody struct {
-	Name     string `json:"name"`
-	Selector string `json:"selector" doc:"A host-tag selector expression, e.g. role = web and env != dev; empty for a group of added hosts only"`
-	Priority int    `json:"priority,omitempty"`
-}
-
-type monitoringGroupCreateInput struct {
-	Org  string `path:"org"`
-	Body monitoringGroupBody
-}
-
-type monitoringGroupUpdateInput struct {
-	Org  string `path:"org"`
-	ID   string `path:"id"`
-	Body monitoringGroupBody
-}
-
-type monitoringGroupListOutput struct {
-	Body struct {
-		Groups []monitoringGroupDTO `json:"groups"`
-	}
-}
-
-type monitoringGroupOutput struct {
-	Body struct {
-		Group monitoringGroupDTO `json:"group"`
-	}
-}
-
-type monitoringGroupPreviewInput struct {
-	Org  string `path:"org"`
-	Body struct {
-		Selector string `json:"selector" doc:"The selector to resolve; nothing is saved. Empty matches no host"`
-		GroupID  string `json:"group_id,omitempty" doc:"A saved group whose added and excluded hosts are applied to the selector (its editor's preview)"`
-	}
-}
-
-// The preview's hosts are groupHostDTO (monitoring_group_member_handlers.go),
-// deliberately narrower than hostDTO: the group editor needs to recognise
-// what it matched (and notice a host that is not monitored, whose checks
-// would never actually run), not render the host list a second time.
-type monitoringGroupPreviewOutput = groupMembersOutput
-
-func toMonitoringGroupDTO(g checks.Group) monitoringGroupDTO {
-	return monitoringGroupDTO{
-		ID: g.ID.String(), Name: g.Name, Selector: g.Selector, Priority: g.Priority,
-		CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt,
-	}
-}
 
 // registerMonitoringGroupRoutes wires the monitoring group surface,
 // including the editor's live preview.
@@ -94,10 +30,14 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
+		view, err := loadGroupTreeView(ctx, deps, scope.OrgID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
 		out := &monitoringGroupListOutput{}
 		out.Body.Groups = make([]monitoringGroupDTO, len(list))
 		for i, g := range list {
-			out.Body.Groups[i] = toMonitoringGroupDTO(g)
+			out.Body.Groups[i] = toMonitoringGroupDTO(g, view)
 		}
 		return out, nil
 	})
@@ -115,9 +55,7 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		out := &monitoringGroupOutput{}
-		out.Body.Group = toMonitoringGroupDTO(g)
-		return out, nil
+		return monitoringGroupAnswer(ctx, deps, g)
 	})
 
 	huma.Post(hapi, "/api/v1/orgs/{org}/monitoring-groups", func(ctx context.Context, in *monitoringGroupCreateInput) (*monitoringGroupOutput, error) {
@@ -125,21 +63,23 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		g, err := deps.Checks.CreateGroup(ctx, scope.OrgID, checks.GroupInput{
-			Name: in.Body.Name, Selector: in.Body.Selector, Priority: in.Body.Priority,
-		})
+		input, err := in.Body.groupInput(false)
+		if err != nil {
+			return nil, err
+		}
+		g, err := deps.Checks.CreateGroup(ctx, scope.OrgID, input)
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("created monitoring group %q (%s)", g.Name, auditSelector(g.Selector)))
+		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("created monitoring group %q (%s)%s", g.Name, auditSelector(g.Selector), placeSummary(ctx, deps, g)))
 		// No push: a group nothing is bound to yet cannot change any
 		// host's resolved set, whatever its selector matches. The write
 		// that binds a definition to it is what pushes — the same rule
 		// checks.Service.AffectedHostsForGroup applies for update and
-		// delete, stated there rather than here.
-		out := &monitoringGroupOutput{}
-		out.Body.Group = toMonitoringGroupDTO(g)
-		return out, nil
+		// delete, stated there rather than here. Nor does a new child
+		// group: it brings no definition, and the hosts it adds to its
+		// ancestors are pushed when one binds there.
+		return monitoringGroupAnswer(ctx, deps, g)
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusCreated }, withAudit("createMonitoringGroup", "monitoring_group"))
 
 	huma.Put(hapi, "/api/v1/orgs/{org}/monitoring-groups/{id}", func(ctx context.Context, in *monitoringGroupUpdateInput) (*monitoringGroupOutput, error) {
@@ -164,17 +104,20 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		// only trims it). An unparseable new selector simply contributes
 		// no hosts — the write below is what refuses it.
 		affected := affectedByGroup(ctx, deps, scope.OrgID, id, before.Selector, in.Body.Selector)
-		g, err := deps.Checks.UpdateGroup(ctx, scope.OrgID, id, checks.GroupInput{
-			Name: in.Body.Name, Selector: in.Body.Selector, Priority: in.Body.Priority,
-		})
+		input, err := in.Body.groupInput(true)
+		if err != nil {
+			return nil, err
+		}
+		g, err := deps.Checks.UpdateGroup(ctx, scope.OrgID, id, input)
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("updated monitoring group %q (%s, priority %d)", g.Name, auditSelector(g.Selector), g.Priority))
-		pushAffected(ctx, deps, scope.OrgID, affected)
-		out := &monitoringGroupOutput{}
-		out.Body.Group = toMonitoringGroupDTO(g)
-		return out, nil
+		setAuditObject(ctx, g.ID.String(), fmt.Sprintf("updated monitoring group %q (%s, priority %d)%s", g.Name, auditSelector(g.Selector), g.Priority, placeSummary(ctx, deps, g)))
+		// A new place in the tree changes the members (a within_parent
+		// group follows its new parent), so the hosts after the write
+		// are asked too (plan R16).
+		pushAffected(ctx, deps, scope.OrgID, affected.Join(affectedByGroup(ctx, deps, scope.OrgID, id)))
+		return monitoringGroupAnswer(ctx, deps, g)
 	}, withAudit("updateMonitoringGroup", "monitoring_group"))
 
 	huma.Delete(hapi, "/api/v1/orgs/{org}/monitoring-groups/{id}", func(ctx context.Context, in *checkIDInput) (*okOutput, error) {
@@ -196,10 +139,23 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		// DELETE CASCADE), after which nothing names the hosts that just
 		// lost them.
 		affected := affectedByGroup(ctx, deps, scope.OrgID, id, before.Selector)
+		children, err := deps.Checks.ChildGroups(ctx, scope.OrgID, id)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
 		if err := deps.Checks.DeleteGroup(ctx, scope.OrgID, id); err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
-		setAuditObject(ctx, id.String(), fmt.Sprintf("deleted monitoring group %q and the checks bound to it", before.Name))
+		summary := fmt.Sprintf("deleted monitoring group %q and the checks bound to it", before.Name)
+		if len(children) > 0 {
+			summary += fmt.Sprintf("; its %d child groups moved up a level", len(children))
+		}
+		setAuditObject(ctx, id.String(), summary)
+		// The database moved the children up (migration 00168); a
+		// within_parent child now follows its new parent, or no parent.
+		for _, c := range children {
+			affected = affected.Join(affectedByGroup(ctx, deps, scope.OrgID, c))
+		}
 		pushAffected(ctx, deps, scope.OrgID, affected)
 		return &okOutput{}, nil
 	}, withAudit("deleteMonitoringGroup", "monitoring_group"))
@@ -214,12 +170,31 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 			return nil, err
 		}
 		var listed []checks.GroupHost
-		if in.Body.GroupID != "" {
-			groupID, err := parseUUID(in.Body.GroupID, "monitoring group id")
-			if err != nil {
-				return nil, err
+		hasParent := in.Body.ParentID.Sent && !in.Body.ParentID.Null && in.Body.ParentID.Value != ""
+		if in.Body.GroupID != "" || hasParent {
+			// An omitted parent or mode keeps the saved one, as an update
+			// does (fix round 1, M-3).
+			placed := checks.PlacedPreview{
+				Selector: in.Body.Selector, KeepParent: !in.Body.ParentID.Sent, KeepMode: !in.Body.MembershipMode.Sent,
 			}
-			listed, err = deps.Checks.PreviewGroup(ctx, scope.OrgID, groupID, in.Body.Selector)
+			if in.Body.MembershipMode.Sent && !in.Body.MembershipMode.Null {
+				placed.Mode = checks.MembershipMode(in.Body.MembershipMode.Value)
+			}
+			if in.Body.GroupID != "" {
+				groupID, err := parseUUID(in.Body.GroupID, "monitoring group id")
+				if err != nil {
+					return nil, err
+				}
+				placed.GroupID = &groupID
+			}
+			if hasParent {
+				parentID, err := parseUUID(in.Body.ParentID.Value, "parent group id")
+				if err != nil {
+					return nil, err
+				}
+				placed.ParentID = &parentID
+			}
+			listed, err = deps.Checks.PreviewPlaced(ctx, scope.OrgID, placed)
 			if err != nil {
 				return nil, mapChecksErr(ctx, err)
 			}
@@ -242,42 +217,49 @@ func registerMonitoringGroupRoutes(hapi huma.API, deps Deps) {
 		}
 		// The host list and the match were read separately; a host deleted
 		// in between is simply no longer listed.
+		names, err := groupNamesByID(ctx, deps, scope.OrgID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
 		out := &monitoringGroupPreviewOutput{}
-		out.Body.Hosts, out.Body.Count = toGroupHostDTOs(listed, byID)
+		out.Body.Hosts, out.Body.Count = toGroupHostDTOs(listed, byID, names)
 		return out, nil
 	}) // no withAudit: this is a read (a POST only because the selector is
 	// a request body, not a query param) — see auditAllowlist's entry for
 	// this exact route (audit_coverage_test.go).
 
+	// The host page's "Monitoring groups" card (backlog 4.1a): every group
+	// the host is in, ancestors included, in tree order.
+	huma.Get(hapi, "/api/v1/orgs/{org}/hosts/{id}/monitoring-groups", func(ctx context.Context, in *checkIDInput) (*monitoringGroupListOutput, error) {
+		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermChecksRead)
+		if err != nil {
+			return nil, err
+		}
+		hostID, err := parseUUID(in.ID, "host id")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := deps.Hosts.GetHost(ctx, scope.OrgID, hostID); err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
+		groups, err := deps.Checks.GroupsForHost(ctx, scope.OrgID, hostID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
+		view, err := loadGroupTreeView(ctx, deps, scope.OrgID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
+		out := &monitoringGroupListOutput{}
+		out.Body.Groups = make([]monitoringGroupDTO, len(groups))
+		for i, g := range groups {
+			out.Body.Groups[i] = toMonitoringGroupDTO(g, view)
+		}
+		slices.SortFunc(out.Body.Groups, func(a, b monitoringGroupDTO) int {
+			return slices.Compare(append(slices.Clone(a.Path), a.Name), append(slices.Clone(b.Path), b.Name))
+		})
+		return out, nil
+	})
+
 	registerMonitoringGroupMemberRoutes(hapi, deps) // .../monitoring-groups/{id}/members... (backlog 4.1)
-}
-
-// hostsByID indexes the organization's hosts for the preview's own
-// rendering. One list read, not one lookup per match.
-func hostsByID(ctx context.Context, deps Deps, orgID uuid.UUID) (map[uuid.UUID]hostSummary, error) {
-	all, err := deps.Hosts.ListAllHosts(ctx, orgID)
-	if err != nil {
-		return nil, fmt.Errorf("list hosts: %w", err)
-	}
-	byID := make(map[uuid.UUID]hostSummary, len(all))
-	for _, h := range all {
-		byID[h.ID] = hostSummary{Name: h.Name, Monitored: h.Monitored}
-	}
-	return byID, nil
-}
-
-// hostSummary is the slice of a host the check routes need: its name, and
-// whether checks run on it at all.
-type hostSummary struct {
-	Name      string
-	Monitored bool
-}
-
-// auditSelector is a group's selector as an audit summary names it: an
-// empty one is a group of manually added hosts only (backlog 4.1).
-func auditSelector(sel string) string {
-	if sel == "" {
-		return "manual members only"
-	}
-	return sel
 }

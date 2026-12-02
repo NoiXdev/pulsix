@@ -438,3 +438,83 @@ func TestResolveGenerationIgnoresAnUnchangedGroupMember(t *testing.T) {
 		t.Fatal("re-setting an unchanged entry moved the resolve generation")
 	}
 }
+
+// TestResolveGenerationMovesOnTreeWrites (backlog 4.1a, R5): setting a
+// group's parent, changing its mode and deleting a group with children
+// (whose re-parenting is an UPDATE of its own) each replace the
+// organization's resolve generation — 00143's row triggers cover the new
+// columns.
+func TestResolveGenerationMovesOnTreeWrites(t *testing.T) {
+	d := testdb.Open(t)
+	child := func(t *testing.T, w *resolveWorld) checks.Group {
+		t.Helper()
+		g, err := w.st.Create(w.scoped, checks.Group{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Name: "child", Selector: "role=web"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	cases := []struct {
+		name  string
+		write func(t *testing.T, w *resolveWorld)
+	}{
+		{"parent set", func(t *testing.T, w *resolveWorld) {
+			g := child(t, w)
+			before := w.generation(t, w.org)
+			g.ParentID, g.Mode = &w.group, checks.ModeWithinParent
+			if _, err := w.st.Update(w.scoped, g); err != nil {
+				t.Fatal(err)
+			}
+			if w.generation(t, w.org) == before {
+				t.Fatal("setting the parent left the generation")
+			}
+		}},
+		{"mode changed", func(t *testing.T, w *resolveWorld) {
+			g := child(t, w)
+			g.ParentID, g.Mode = &w.group, checks.ModeWithinParent
+			if _, err := w.st.Update(w.scoped, g); err != nil {
+				t.Fatal(err)
+			}
+			before := w.generation(t, w.org)
+			g.Mode = checks.ModeIndependent
+			if _, err := w.st.Update(w.scoped, g); err != nil {
+				t.Fatal(err)
+			}
+			if w.generation(t, w.org) == before {
+				t.Fatal("changing the mode left the generation")
+			}
+		}},
+		{"group with children deleted", func(t *testing.T, w *resolveWorld) {
+			parent := child(t, w)
+			g, err := w.st.Create(w.scoped, checks.Group{ID: uuid.Must(uuid.NewV7()), OrgID: w.org, Name: "grandchild", ParentID: &parent.ID, Mode: checks.ModeIndependent})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.st.Delete(w.scoped, w.org, parent.ID); err != nil {
+				t.Fatal(err)
+			}
+			moved, err := w.st.List(w.scoped, w.org)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range moved {
+				if m.ID == g.ID && m.ParentID != nil {
+					t.Fatalf("grandchild still has a parent: %+v", m)
+				}
+			}
+		}},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newResolveWorld(t, d, "gen-tree-"+string(rune('a'+i)))
+			before, other := w.generation(t, w.org), w.generation(t, w.otherOrg)
+			tc.write(t, w)
+			if w.generation(t, w.org) == before {
+				t.Fatalf("%s left the organization's resolve generation unchanged", tc.name)
+			}
+			if w.generation(t, w.otherOrg) != other {
+				t.Fatalf("%s moved another organization's resolve generation", tc.name)
+			}
+		})
+	}
+}

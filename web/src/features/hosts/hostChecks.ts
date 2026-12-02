@@ -246,7 +246,8 @@ export function decisionOriginLabel(decision: ItemDecision, t: Messages, checkKe
 export function sourceLabel(c: HostCheck, t: Messages): string {
   if (c.source === 'local') return t.hosts.scope.definedOnHost;
   if (c.source === 'host') return t.hosts.scope.thisHost;
-  if (c.source === 'group') return c.source_name ?? t.hosts.scope.monitoringGroup;
+  // A nested group is named by its path, "Linux / Build" (backlog 4.1b).
+  if (c.source === 'group') return c.source_path && c.source_path.length > 0 ? c.source_path.join(' / ') : (c.source_name ?? t.hosts.scope.monitoringGroup);
   return t.hosts.scope.organization;
 }
 

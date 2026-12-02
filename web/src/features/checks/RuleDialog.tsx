@@ -13,6 +13,8 @@ import { RuleCheckPicker, RuleHostPicker, RuleItemPicker } from './RulePickers.t
 import { defaultOpFor, lines } from './ruleDialogText.ts';
 import { RuleExpression } from './RuleExpression.tsx';
 import { RuleVantageFields } from './RuleVantageFields.tsx';
+import { RuleConflicts } from './RuleConflicts.tsx';
+import { pathLabel } from './groupTree.ts';
 import { vantageBody, vantageModeOf, type VantageMode } from './ruleVantage.ts';
 import type { MonitoringGroup, Rule, RuleFormValue, RuleInput, RuleMetric, RuleScope } from '../../api/types.ts';
 import { useConfirm } from '../../ui/confirmContext.ts';
@@ -297,9 +299,11 @@ export function RuleDialog({ org, rule, metrics, groups, onClose }: RuleDialogPr
                 // fall back to "<id> (unavailable)" (the same review finding
                 // CheckDialog's own group select fixed).
                 ...(currentGroupMissing ? [{ value: groupId, label: t.checks.groupCurrent(groupId) }] : []),
-                ...groups.map((g) => ({ value: g.id, label: g.name })),
+                ...groups.map((g) => ({ value: g.id, label: g.path ? pathLabel(g) : g.name })),
               ]}
             />
+            {/* Backlog 4.1b: where this saved group rule is in a conflict. */}
+            {rule && rule.scope === 'group' && rule.group_id === groupId && <RuleConflicts org={org} ruleId={rule.id} />}
           </div>
         )}
         {(scope === 'host' || scope === 'item') && <RuleHostPicker org={org} value={hostId} onChange={onHostChange} />}

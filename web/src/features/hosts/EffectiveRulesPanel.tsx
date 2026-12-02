@@ -2,7 +2,8 @@ import { Card } from '../../ui/table.tsx';
 import { Pill, Tag } from '../../ui/badge.tsx';
 import { useHostEffectiveRules, useMonitoringGroups } from '../../api/hooks/useChecks.ts';
 import { useHostItems } from '../../api/hooks/useItems.ts';
-import type { EffectiveRule, Item, MonitoringGroup, Rule } from '../../api/types.ts';
+import type { EffectiveRule, GroupRuleRef, Item, MonitoringGroup, Rule, SwitchedOffRule } from '../../api/types.ts';
+import { pathLabel } from '../checks/groupTree.ts';
 import type { Messages } from '../../i18n/types.ts';
 import { useFormat } from '../../i18n/format.ts';
 import { useT } from '../../i18n/useT.ts';
@@ -55,6 +56,9 @@ export function EffectiveRulesPanel({ org, hostId, canRead }: EffectiveRulesPane
   // Observed entries are HostChecksCard's own disclosure's job — see the
   // module doc above. Only the remainder belongs on this page twice.
   const notObserved = (query.data?.effective ?? []).filter((e) => !e.observed);
+  // Backlog 4.1b: a tuple a child group's disabled rule switched off, with
+  // no other rule deciding it, has no row of its own anywhere else.
+  const switchedOff = query.data?.switched_off ?? [];
 
   return (
     <Card className="p-4">
@@ -67,12 +71,13 @@ export function EffectiveRulesPanel({ org, hostId, canRead }: EffectiveRulesPane
         </p>
       )}
       {canRead && !query.data && !query.isError && <p className="text-xs text-muted-foreground">{t.common.loading}</p>}
-      {canRead && query.data && notObserved.length === 0 && (
+      {canRead && query.data && notObserved.length === 0 && switchedOff.length === 0 && (
         <p className="text-xs text-muted-foreground">{t.hosts.rules.none}</p>
       )}
       {canRead && query.data && notObserved.length > 0 && (
         <EffectiveRuleEntries entries={notObserved} groups={groupList} items={itemList} />
       )}
+      {canRead && switchedOff.length > 0 && <SwitchedOffList entries={switchedOff} />}
     </Card>
   );
 }
@@ -89,12 +94,13 @@ function tupleLabel(e: EffectiveRule): string {
 }
 
 /** originChip renders a rule's scope as the provenance the spec asks for
- * (Org / Group *name* / Host / Item) — never the raw id the DTO carries,
- * mirroring RulesPage's own RuleTarget. */
+ * (Org / Group *path* / Host / Item) — never the raw id the DTO carries,
+ * mirroring RulesPage's own RuleTarget. A nested group is named by its
+ * path, "Linux / Build" (backlog 4.1b). */
 function originChip(rule: Rule, groups: MonitoringGroup[], t: Messages): string {
   if (rule.scope === 'group') {
     const group = groups.find((g) => g.id === rule.group_id);
-    return t.hosts.rules.originGroup(group?.name ?? rule.group_id?.slice(0, 8) ?? '?');
+    return t.hosts.rules.originGroup(group ? pathLabel(group) : (rule.group_id?.slice(0, 8) ?? '?'));
   }
   if (rule.scope === 'host') return t.hosts.rules.originHost;
   if (rule.scope === 'item') return t.hosts.rules.originItem;
@@ -180,6 +186,7 @@ function EffectiveRuleRow({
         {!entry.observed && <Pill tone="unknown">{notObservedLabel(itemInfo, t, (d) => fmt.date(d))}</Pill>}
       </div>
       <p className="mt-1 font-mono text-[11px] text-muted-foreground">{entry.winner.source}</p>
+      <GroupOrigin entry={entry} />
       {shadowed.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[11px] text-muted-foreground">
@@ -197,5 +204,56 @@ function EffectiveRuleRow({
         </details>
       )}
     </li>
+  );
+}
+
+/** refPaths names group rules by their groups' paths, once each. */
+function refPaths(refs: GroupRuleRef[] | null | undefined): string {
+  return [...new Set((refs ?? []).map((r) => (r.group_path ?? []).join(' / ')))].join(', ');
+}
+
+/**
+ * GroupOrigin says what nesting did to an entry (backlog 4.1b): the
+ * ancestor groups' rules its group overrode, the child group rules that
+ * switched the group layer off, and a conflict between groups of equal
+ * priority holding different rules, naming each of them.
+ */
+function GroupOrigin({ entry }: { entry: EffectiveRule }) {
+  const t = useT();
+  const r = t.hosts.rules;
+  const overrides = entry.overrides ?? [];
+  const conflict = entry.conflict ?? [];
+  const off = entry.switched_off_by ?? [];
+  if (overrides.length === 0 && conflict.length === 0 && off.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-col gap-1 text-[11px] text-muted-foreground">
+      {overrides.length > 0 && off.length === 0 && <span>{r.overrides(refPaths(overrides))}</span>}
+      {off.length > 0 && <span>{r.switchedOffBy(refPaths(off))}</span>}
+      {conflict.length > 1 && (
+        <span className="flex flex-wrap items-center gap-1.5" data-conflict>
+          <span title={r.conflictHint}>
+            <Pill tone="warn">{r.conflict}</Pill>
+          </span>
+          <span>{r.tiedWith(conflict.slice(1).map((c) => `${(c.group_path ?? []).join(' / ')} (${c.expression})`).join(', '))}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** SwitchedOffList names the tuples a child group's disabled rule switched
+ * off, with no other rule deciding them (backlog 4.1b). */
+function SwitchedOffList({ entries }: { entries: SwitchedOffRule[] }) {
+  const t = useT();
+  return (
+    <div className="mt-3">
+      <h4 className="mb-1.5 text-[12px] font-semibold">{t.hosts.rules.switchedOffTitle}</h4>
+      <ul className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+        {entries.map((o) => {
+          const tuple = `${o.item ? `${o.item} ${o.metric}` : o.metric} ${o.severity}`;
+          return <li key={`${o.check_key}:${o.item ?? ''}:${o.metric}:${o.severity}`}>{t.hosts.rules.switchedOffEntry(tuple, refPaths(o.by))}</li>;
+        })}
+      </ul>
+    </div>
   );
 }
