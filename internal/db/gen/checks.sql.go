@@ -629,6 +629,166 @@ func (q *Queries) ItemNewest(ctx context.Context, arg ItemNewestParams) (ItemNew
 	return i, err
 }
 
+const itemsAggregateForHost = `-- name: ItemsAggregateForHost :many
+WITH per_item AS (
+  SELECT time_bucket(make_interval(secs => $2::double precision), at)::timestamptz AS bucket,
+         item, avg(value)::double precision AS value
+  FROM check_samples
+  WHERE org_id = $3 AND host_id = $4 AND check_key = $5
+    AND metric = $6 AND item <> ''
+    AND at >= $7 AND at < $8
+    AND value IS NOT NULL
+    AND value BETWEEN -1e100 AND 1e100
+  GROUP BY bucket, item
+)
+SELECT per_item.bucket::timestamptz AS bucket,
+       (CASE $1::text
+          WHEN 'sum' THEN sum(per_item.value)
+          WHEN 'min' THEN min(per_item.value)
+          WHEN 'max' THEN max(per_item.value)
+          ELSE avg(per_item.value)
+        END)::double precision AS value,
+       (SELECT count(DISTINCT p.item) FROM per_item p)::int AS total_items
+FROM per_item
+GROUP BY per_item.bucket
+ORDER BY per_item.bucket
+`
+
+type ItemsAggregateForHostParams struct {
+	Agg           string    `json:"agg"`
+	BucketSeconds float64   `json:"bucket_seconds"`
+	OrgID         uuid.UUID `json:"org_id"`
+	HostID        uuid.UUID `json:"host_id"`
+	CheckKey      string    `json:"check_key"`
+	Metric        string    `json:"metric"`
+	FromAt        time.Time `json:"from_at"`
+	ToAt          time.Time `json:"to_at"`
+}
+
+type ItemsAggregateForHostRow struct {
+	Bucket     time.Time `json:"bucket"`
+	Value      float64   `json:"value"`
+	TotalItems int32     `json:"total_items"`
+}
+
+// One metric folded across its named items per bucket (backlog 3.164's
+// all-items aggregate): each item is averaged within the bucket first, and
+// agg (sum, avg, min or max) then runs across the items present in that
+// bucket, so an item that reports more often does not weigh more. Same
+// grid, filters and whole-host exclusion as ItemsOverlayForHost.
+func (q *Queries) ItemsAggregateForHost(ctx context.Context, arg ItemsAggregateForHostParams) ([]ItemsAggregateForHostRow, error) {
+	rows, err := q.db.Query(ctx, itemsAggregateForHost,
+		arg.Agg,
+		arg.BucketSeconds,
+		arg.OrgID,
+		arg.HostID,
+		arg.CheckKey,
+		arg.Metric,
+		arg.FromAt,
+		arg.ToAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemsAggregateForHostRow
+	for rows.Next() {
+		var i ItemsAggregateForHostRow
+		if err := rows.Scan(&i.Bucket, &i.Value, &i.TotalItems); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const itemsOverlayForHost = `-- name: ItemsOverlayForHost :many
+WITH per_item AS (
+  SELECT time_bucket(make_interval(secs => $1::double precision), at)::timestamptz AS bucket,
+         item, avg(value)::double precision AS value
+  FROM check_samples
+  WHERE org_id = $2 AND host_id = $3 AND check_key = $4
+    AND metric = $5 AND item <> ''
+    AND at >= $6 AND at < $7
+    AND value IS NOT NULL
+    AND value BETWEEN -1e100 AND 1e100
+  GROUP BY bucket, item
+), peaks AS (
+  SELECT per_item.item, max(per_item.value) AS peak FROM per_item GROUP BY per_item.item
+), top_items AS (
+  SELECT peaks.item, peaks.peak FROM peaks ORDER BY peaks.peak DESC, peaks.item LIMIT $8::int
+)
+SELECT per_item.bucket::timestamptz AS bucket, per_item.item::text AS item, per_item.value::double precision AS value,
+       top_items.peak::double precision AS peak,
+       (SELECT count(*) FROM peaks)::int AS total_items
+FROM per_item JOIN top_items ON top_items.item = per_item.item
+ORDER BY top_items.peak DESC, per_item.item, per_item.bucket
+`
+
+type ItemsOverlayForHostParams struct {
+	BucketSeconds float64   `json:"bucket_seconds"`
+	OrgID         uuid.UUID `json:"org_id"`
+	HostID        uuid.UUID `json:"host_id"`
+	CheckKey      string    `json:"check_key"`
+	Metric        string    `json:"metric"`
+	FromAt        time.Time `json:"from_at"`
+	ToAt          time.Time `json:"to_at"`
+	MaxItems      int32     `json:"max_items"`
+}
+
+type ItemsOverlayForHostRow struct {
+	Bucket     time.Time `json:"bucket"`
+	Item       string    `json:"item"`
+	Value      float64   `json:"value"`
+	Peak       float64   `json:"peak"`
+	TotalItems int32     `json:"total_items"`
+}
+
+// Every named item's samples of one metric (backlog 3.164's all-items
+// overlay), on SeriesForHost's bucket grid with its NULL filter and value
+// bounds: one average per (bucket, item). Only the max_items items with
+// the highest peak — the highest bucket average in the window, ties by
+// name — come back, each row carrying the item's peak and how many items
+// had data in the window. The whole-host item (the empty one) is left out:
+// next to a plugin's named items it is their summary, not one of them.
+func (q *Queries) ItemsOverlayForHost(ctx context.Context, arg ItemsOverlayForHostParams) ([]ItemsOverlayForHostRow, error) {
+	rows, err := q.db.Query(ctx, itemsOverlayForHost,
+		arg.BucketSeconds,
+		arg.OrgID,
+		arg.HostID,
+		arg.CheckKey,
+		arg.Metric,
+		arg.FromAt,
+		arg.ToAt,
+		arg.MaxItems,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ItemsOverlayForHostRow
+	for rows.Next() {
+		var i ItemsOverlayForHostRow
+		if err := rows.Scan(
+			&i.Bucket,
+			&i.Item,
+			&i.Value,
+			&i.Peak,
+			&i.TotalItems,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCheckCurrent = `-- name: ListCheckCurrent :many
 SELECT org_id, host_id, check_key, item, metric, value, label, at, error FROM check_current WHERE org_id = $1 AND host_id = $2
 ORDER BY check_key, item, metric

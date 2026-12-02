@@ -221,6 +221,11 @@ type Store interface {
 	// SeriesForHost returns metric's samples for hostID's (checkKey, item)
 	// in [from, to), downsampled server-side into at most buckets points.
 	SeriesForHost(ctx context.Context, orgID, hostID uuid.UUID, checkKey, item, metric string, from, to time.Time, buckets int) (Series, error)
+	// ItemsOverlayForHost and ItemsAggregateForHost (backlog 3.164,
+	// item_series.go) read one metric across every named item of a check,
+	// on SeriesForHost's grid.
+	ItemsOverlayForHost(ctx context.Context, orgID, hostID uuid.UUID, q ItemsQuery) (ItemsOverlay, error)
+	ItemsAggregateForHost(ctx context.Context, orgID, hostID uuid.UUID, q ItemsQuery) (ItemsAggregate, error)
 
 	// ForgetItem (backlog 3.12b, forget.go) forgets ref in one transaction
 	// of its own: it takes the host's evaluation lock, asks steps.Proceed

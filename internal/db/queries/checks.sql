@@ -151,6 +151,64 @@ WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = 
 GROUP BY bucket
 ORDER BY bucket;
 
+-- name: ItemsOverlayForHost :many
+-- Every named item's samples of one metric (backlog 3.164's all-items
+-- overlay), on SeriesForHost's bucket grid with its NULL filter and value
+-- bounds: one average per (bucket, item). Only the max_items items with
+-- the highest peak — the highest bucket average in the window, ties by
+-- name — come back, each row carrying the item's peak and how many items
+-- had data in the window. The whole-host item (the empty one) is left out:
+-- next to a plugin's named items it is their summary, not one of them.
+WITH per_item AS (
+  SELECT time_bucket(make_interval(secs => sqlc.arg(bucket_seconds)::double precision), at)::timestamptz AS bucket,
+         item, avg(value)::double precision AS value
+  FROM check_samples
+  WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = sqlc.arg(check_key)
+    AND metric = sqlc.arg(metric) AND item <> ''
+    AND at >= sqlc.arg(from_at) AND at < sqlc.arg(to_at)
+    AND value IS NOT NULL
+    AND value BETWEEN -1e100 AND 1e100
+  GROUP BY bucket, item
+), peaks AS (
+  SELECT per_item.item, max(per_item.value) AS peak FROM per_item GROUP BY per_item.item
+), top_items AS (
+  SELECT peaks.item, peaks.peak FROM peaks ORDER BY peaks.peak DESC, peaks.item LIMIT sqlc.arg(max_items)::int
+)
+SELECT per_item.bucket::timestamptz AS bucket, per_item.item::text AS item, per_item.value::double precision AS value,
+       top_items.peak::double precision AS peak,
+       (SELECT count(*) FROM peaks)::int AS total_items
+FROM per_item JOIN top_items ON top_items.item = per_item.item
+ORDER BY top_items.peak DESC, per_item.item, per_item.bucket;
+
+-- name: ItemsAggregateForHost :many
+-- One metric folded across its named items per bucket (backlog 3.164's
+-- all-items aggregate): each item is averaged within the bucket first, and
+-- agg (sum, avg, min or max) then runs across the items present in that
+-- bucket, so an item that reports more often does not weigh more. Same
+-- grid, filters and whole-host exclusion as ItemsOverlayForHost.
+WITH per_item AS (
+  SELECT time_bucket(make_interval(secs => sqlc.arg(bucket_seconds)::double precision), at)::timestamptz AS bucket,
+         item, avg(value)::double precision AS value
+  FROM check_samples
+  WHERE org_id = sqlc.arg(org_id) AND host_id = sqlc.arg(host_id) AND check_key = sqlc.arg(check_key)
+    AND metric = sqlc.arg(metric) AND item <> ''
+    AND at >= sqlc.arg(from_at) AND at < sqlc.arg(to_at)
+    AND value IS NOT NULL
+    AND value BETWEEN -1e100 AND 1e100
+  GROUP BY bucket, item
+)
+SELECT per_item.bucket::timestamptz AS bucket,
+       (CASE sqlc.arg(agg)::text
+          WHEN 'sum' THEN sum(per_item.value)
+          WHEN 'min' THEN min(per_item.value)
+          WHEN 'max' THEN max(per_item.value)
+          ELSE avg(per_item.value)
+        END)::double precision AS value,
+       (SELECT count(DISTINCT p.item) FROM per_item p)::int AS total_items
+FROM per_item
+GROUP BY per_item.bucket
+ORDER BY per_item.bucket;
+
 -- name: LockHostEvalCursor :execrows
 -- Forgetting an item (backlog 3.12b) starts here: it takes the row lock
 -- on the host's evaluation cursor that the rule evaluator holds for the

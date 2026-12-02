@@ -70,6 +70,14 @@ func (f *fakeStore) SeriesForHost(_ context.Context, _, _ uuid.UUID, _, _, _ str
 	return checks.Series{}, nil
 }
 
+func (f *fakeStore) ItemsOverlayForHost(context.Context, uuid.UUID, uuid.UUID, checks.ItemsQuery) (checks.ItemsOverlay, error) {
+	return checks.ItemsOverlay{}, f.err
+}
+
+func (f *fakeStore) ItemsAggregateForHost(context.Context, uuid.UUID, uuid.UUID, checks.ItemsQuery) (checks.ItemsAggregate, error) {
+	return checks.ItemsAggregate{}, f.err
+}
+
 // TestClockOffsetMeasuredAtIngest: the manager holds an agent's own
 // timestamps next to its own clock exactly once — when a batch arrives —
 // and nothing persists that comparison. Without it the host page cannot
