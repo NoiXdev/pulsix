@@ -478,6 +478,28 @@ export const enHosts = {
     notReportedSince: (date: string) => `not reported since ${date}`,
     noLongerObserved: 'no longer observed',
     shadowed: (n: number) => `${n} shadowed rule${n === 1 ? '' : 's'}`,
+    // Nested monitoring groups (backlog 4.1b).
+    overrides: (groups: string) => `overrides ${groups}`,
+    conflict: 'Conflict',
+    conflictHint: 'Groups of equal priority hold different rules here; the older group wins. Give one of them a higher priority, or move the rule to a common child group.',
+    tiedWith: (rules: string) => `tied with ${rules}`,
+    switchedOffBy: (groups: string) => `the parent groups’ rules are switched off by ${groups}`,
+    switchedOffTitle: 'Rules switched off by a group',
+    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: switched off by ${groups}, so no rule judges it here`,
+  },
+  /** The host page's monitoring groups card (backlog 4.1a). */
+  groupsCard: {
+    title: 'Monitoring groups',
+    noAccess: 'Monitoring groups are visible to members of this organization.',
+    readFailed: 'Could not read this host’s monitoring groups.',
+    none: 'This host is in no monitoring group.',
+    hint: 'A host in a group is in every group above it too.',
+  },
+  /** Where a group's check comes from on the host's checks (backlog 4.1b). */
+  checkOrigin: {
+    overrides: (groups: string) => `overrides ${groups}`,
+    conflict: 'Conflict',
+    tiedWith: (groups: string) => `tied with ${groups}; the older group wins`,
   },
   decision: {
     ignore: 'Ignore',

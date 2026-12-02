@@ -483,8 +483,23 @@ func (r *Runner) subprocessEnv(env worker.RunEnv, ansibleBin string) []string {
 		"ANSIBLE_CONFIG="+filepath.Join(env.WorkDir, ansibleCfgName),
 		"ANSIBLE_LOCAL_TEMP="+filepath.Join(env.WorkDir, localTmpName),
 		"HOME="+filepath.Join(env.WorkDir, homeDirName),
+		pythonWarningsOff,
 	)
 }
+
+// pythonWarningsOff silences Python's own warnings in every Ansible process
+// the worker starts (backlog 2.155). ansible-runner runs the play in a pty,
+// so a Python warning on stderr reaches the stdout the worker parses as
+// events and is logged as a malformed one; cryptography 51.0.0's DSA
+// deprecation, raised by ansible-core's own imports, did that on every run.
+// Plain `ignore`, not a category filter: CryptographyDeprecationWarning is
+// a UserWarning, and a module-qualified category makes Python print
+// "Invalid -W option ignored" wherever that module is missing. Ansible's
+// own warnings go through its Display, not Python's, and are unaffected.
+// It also reaches Python a play starts on the worker itself (localhost
+// tasks, scripts they run); modules on managed hosts are unaffected.
+// Appended after the inherited environment, so it wins over an operator's.
+const pythonWarningsOff = "PYTHONWARNINGS=ignore"
 
 // log returns the runner's logger, defaulting to slog's.
 // malformedPrefixLen bounds how much of a malformed runner line the

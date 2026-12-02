@@ -150,6 +150,7 @@ func TestGalaxyEnvironment(t *testing.T) {
 	t.Setenv("STRAY_SECRET", "1")
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("HTTPS_PROXY", "http://proxy:3128")
+	t.Setenv("PYTHONWARNINGS", "error")
 	// The non-secret variables a play gets that galaxy needs as well: the
 	// proxy, the CA bundles and the library and Python search paths.
 	passed := map[string]string{
@@ -191,6 +192,7 @@ func TestGalaxyEnvironment(t *testing.T) {
 		"GIT_CONFIG_GLOBAL":                 os.DevNull,
 		"PYTHONNOUSERSITE":                  "1",
 		"PYTHONDONTWRITEBYTECODE":           "1",
+		"PYTHONWARNINGS":                    "ignore",
 		"PATH":                              os.Getenv("PATH"),
 		"HTTPS_PROXY":                       "http://proxy:3128",
 	} {

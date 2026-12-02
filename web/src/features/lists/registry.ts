@@ -39,7 +39,7 @@ const LISTS = {
   'worker-enrollments': ['enrollment', 'expires'],
   fleet: ['host', 'state', 'zone', 'crit', 'warn', 'unknown', 'since'],
   checks: ['check', 'plugin', 'binds_to', 'interval', 'state'],
-  'monitoring-groups': ['group', 'selector', 'priority'],
+  'monitoring-groups': ['group', 'selector', 'members', 'priority'],
   rules: ['rule', 'metric', 'severity', 'applies_to', 'for', 'state'],
   'item-decisions': ['pattern', 'target', 'check', 'verdict', 'note', 'created'],
   maintenance: ['window', 'why', 'applies_to', 'when', 'visibility', 'status'],

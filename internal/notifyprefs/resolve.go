@@ -2,8 +2,11 @@ package notifyprefs
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/grouptree"
 )
 
 // Rule is one stored cell: a layer, the scope that layer needs (uuid.Nil
@@ -16,10 +19,12 @@ type Rule struct {
 }
 
 // GroupRef is a monitoring group a host is in, with the priority that
-// decides between groups (higher wins, as for the checks resolver).
+// decides between groups (higher wins, as for the checks resolver) and its
+// parent (uuid.Nil at the top level, backlog 4.1a).
 type GroupRef struct {
 	ID       uuid.UUID
 	Priority int
+	ParentID uuid.UUID
 }
 
 // Source is the layer an effective value came from; GroupID names the
@@ -129,15 +134,18 @@ func (p *Prefs) Effective(user, org uuid.UUID, groups []GroupRef, c Cell) (bool,
 	return Default(c), Source{Layer: LayerInstallation}
 }
 
-// group decides among the host's groups. The winning group reported is,
-// among the top-priority groups holding the winning value, the one with
-// the smallest id, so the answer does not depend on the order groups came
-// in.
+// group decides among the host's groups. Among the groups the person set
+// the cell for, a descendant's value overrides its ancestors' (backlog
+// 4.1b, grouptree's step 1); the rest decide by priority. The winning
+// group reported is, among the top-priority groups holding the winning
+// value, the one with the smallest id, so the answer does not depend on
+// the order groups came in.
 func (p *Prefs) group(user, org uuid.UUID, groups []GroupRef, c Cell) (bool, uuid.UUID, bool) {
 	byGroup := p.userGroup[userOrg{user, org}]
 	if len(byGroup) == 0 {
 		return false, uuid.Nil, false
 	}
+	groups = nearestSetting(groups, byGroup, c)
 	found, best := false, 0
 	for _, g := range groups {
 		if _, ok := byGroup[g.ID][c]; ok && (!found || g.Priority > best) {
@@ -164,4 +172,25 @@ func (p *Prefs) group(user, org uuid.UUID, groups []GroupRef, c Cell) (bool, uui
 		}
 	}
 	return value, winner, true
+}
+
+// nearestSetting keeps the groups that set c and have no descendant among
+// them that sets it too.
+func nearestSetting(groups []GroupRef, byGroup map[uuid.UUID]cells, c Cell) []GroupRef {
+	nodes := make([]grouptree.Node, len(groups))
+	var setting []uuid.UUID
+	for i, g := range groups {
+		nodes[i] = grouptree.Node{ID: g.ID, ParentID: g.ParentID}
+		if _, ok := byGroup[g.ID][c]; ok {
+			setting = append(setting, g.ID)
+		}
+	}
+	keep, _ := grouptree.New(nodes).DropAncestors(setting)
+	out := make([]GroupRef, 0, len(keep))
+	for _, g := range groups {
+		if slices.Contains(keep, g.ID) {
+			out = append(out, g)
+		}
+	}
+	return out
 }

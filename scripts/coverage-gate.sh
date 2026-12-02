@@ -22,9 +22,10 @@
 #
 # The test harnesses are excluded the same way (backlog 1.36):
 # internal/api/apitest, internal/db/testdb,
-# internal/worker/requirements/requirementstest, internal/probe/probetest
-# and, under internal/agent/checks/plugins/internal/, fastcgi/fastcgitest,
-# testpki and webcheck/webchecktest. They are infrastructure other
+# internal/worker/requirements/requirementstest, internal/probe/probetest,
+# internal/grouptree/grouptreetest (the shared precedence case table,
+# backlog 4.1b) and, under internal/agent/checks/plugins/internal/,
+# fastcgi/fastcgitest, testpki and webcheck/webchecktest. They are infrastructure other
 # packages' tests run on, measured through those tests; none has a
 # non-test importer (a harness that gains one belongs back under the
 # floor). The list lives in the harness_pkgs array below.
@@ -125,6 +126,7 @@ harness_pkgs=(
 	"$module/internal/db/testdb"
 	"$module/internal/worker/requirements/requirementstest"
 	"$module/internal/probe/probetest"
+	"$module/internal/grouptree/grouptreetest"
 	"$module/internal/agent/checks/plugins/internal/fastcgi/fastcgitest"
 	"$module/internal/agent/checks/plugins/internal/testpki"
 	"$module/internal/agent/checks/plugins/internal/webcheck/webchecktest"

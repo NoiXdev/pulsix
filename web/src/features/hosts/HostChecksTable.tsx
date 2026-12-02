@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Pill, Tag, type Tone } from '../../ui/badge.tsx';
 import type { MetricSelection } from '../../api/hooks/useChecks.ts';
-import type { CheckPluginDescriptor, EffectiveRule, HostCheck, MonitoringGroup } from '../../api/types.ts';
+import type { CheckPluginDescriptor, EffectiveRule, GroupDefinitionRef, HostCheck, MonitoringGroup } from '../../api/types.ts';
 import { intervalLabel } from '../checks/interval.ts';
 import { checkStatus, isFailing, keyValue, orderChecks, type CheckStatus } from './checkSummary.ts';
 import { HostCheckDetail } from './HostCheckDetail.tsx';
@@ -111,7 +111,10 @@ export function HostChecksTable({ org, hostId, canWrite, frozen, monitored, chec
                     </p>
                   )}
                 </td>
-                <td className="py-2 pr-3"><Tag>{sourceLabel(check, t)}</Tag></td>
+                <td className="py-2 pr-3">
+                  <Tag>{sourceLabel(check, t)}</Tag>
+                  <CheckGroupOrigin check={check} />
+                </td>
                 <td className="py-2 pr-3 text-muted-foreground">{t.hosts.checks.every(intervalLabel(check.interval_seconds, t))}</td>
                 <td className="py-2 pr-3">
                   {monitored && frozen ? (
@@ -147,6 +150,31 @@ export function HostChecksTable({ org, hostId, canWrite, frozen, monitored, chec
           );
         })}
       </table>
+    </div>
+  );
+}
+
+/** CheckGroupOrigin says what nesting did to a group's check (backlog
+ * 4.1b): the ancestor groups' definitions it overrode, and a conflict
+ * between groups of equal priority that define it differently. */
+function CheckGroupOrigin({ check }: { check: HostCheck }) {
+  const t = useT();
+  const o = t.hosts.checkOrigin;
+  const paths = (refs: GroupDefinitionRef[] | null | undefined) => [...new Set((refs ?? []).map((r) => (r.group_path ?? []).join(' / ')))].join(', ');
+  const overrides = check.overrides ?? [];
+  const conflict = check.conflict ?? [];
+  if (overrides.length === 0 && conflict.length < 2) return null;
+  return (
+    <div className="mt-1 flex flex-col gap-1 text-[11px] text-muted-foreground">
+      {overrides.length > 0 && <span>{o.overrides(paths(overrides))}</span>}
+      {conflict.length > 1 && (
+        // The tied groups as text beside the pill, reachable by keyboard,
+        // touch and screen reader alike (fix round 1, M-6).
+        <span className="flex flex-wrap items-center gap-1.5" data-conflict>
+          <Pill tone="warn">{o.conflict}</Pill>
+          <span>{o.tiedWith(paths(conflict.slice(1)))}</span>
+        </span>
+      )}
     </div>
   );
 }

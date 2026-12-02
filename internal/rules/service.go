@@ -49,6 +49,9 @@ type Service struct {
 	// vantageHosts checks that an agent vantage a rule names is a host of
 	// the rule's organization (backlog 3.77 fix round 1); nil skips it.
 	vantageHosts VantageHosts
+	// groupHosts answers Conflicts' membership questions (backlog 4.1b);
+	// nil refuses Conflicts.
+	groupHosts GroupHosts
 }
 
 // Option configures a Service.

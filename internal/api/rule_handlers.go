@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/checkplugins"
-	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
@@ -163,25 +162,6 @@ type ruleMetricDTO struct {
 type ruleMetricsOutput struct {
 	Body struct {
 		Metrics []ruleMetricDTO `json:"metrics"`
-	}
-}
-
-// effectiveRuleDTO is one (tuple, severity) decision of the effective view:
-// who won, who they shadowed, and whether the tuple is still one the host
-// actually reports.
-type effectiveRuleDTO struct {
-	CheckKey string    `json:"check_key" doc:"The key of the check that reports this tuple, which may differ from the winner's check_key (the plugin's)"`
-	Item     string    `json:"item,omitempty"`
-	Metric   string    `json:"metric"`
-	Severity string    `json:"severity" enum:"warn,crit"`
-	Winner   ruleDTO   `json:"winner"`
-	Shadowed []ruleDTO `json:"shadowed"`
-	Observed bool      `json:"observed" doc:"False when an item-scoped rule names a tuple (check key and item) the host does not report"`
-}
-
-type effectiveRulesOutput struct {
-	Body struct {
-		Effective []effectiveRuleDTO `json:"effective"`
 	}
 }
 
@@ -379,77 +359,6 @@ func toRuleFilter(in *ruleListInput) (rules.Filter, error) {
 		return rules.Filter{}, err
 	}
 	return rules.Filter{Scope: rules.Scope(in.Scope), CheckKey: in.Check, HostID: hostID}, nil
-}
-
-// toGroupRanks adapts checks.Service.GroupsForHost's result to what
-// rules.Resolve needs — the same three fields internal/app's own adapter
-// (rules_ports.go, NewRulesHostChecks) extracts for the evaluation ticker.
-// Mirrored here rather than shared: internal/api cannot import internal/app
-// (which itself imports internal/api's Deps-adjacent wiring types), and the
-// conversion is three fields wide.
-func toGroupRanks(groups []checks.Group) []rules.GroupRank {
-	out := make([]rules.GroupRank, len(groups))
-	for i, g := range groups {
-		out[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
-	}
-	return out
-}
-
-// toTuples adapts a host's current values to the tuples rules.Resolve
-// judges against, keeping only the ones whose check still resolves an
-// interval. checks.Current is already one row per (check_key, item,
-// metric) — the store's own primary key — so no deduplication is needed.
-//
-// The filter is the same one currentTupleStates applies to the host page's
-// states (host_check_handlers.go), from the same source, and for the same
-// reason: a check_current row outlives the definition that produced it
-// (backlog 3.28), and a tuple whose check was disabled or deleted is one
-// the evaluator stopped judging from that moment on. Listing a winner and
-// its shadowed rules for such a tuple here while the host page does not
-// show the tuple at all would be two reads of one host disagreeing about
-// which of its tuples exist.
-//
-// Items are filtered too (backlog 3.56): a mount taken off a disk check's
-// list is no longer judged since 3.55, so it is not listed here either. The
-// predicate is the evaluation's (internal/app asksFor): the whole-host item
-// "" is always asked, every other item by checks.Resolved.AsksForItem. So
-// are metrics (backlog 3.88): one the check's parameters no longer switch
-// on (http.body_match without body_contains) is not judged, so not listed,
-// on any item, "" included — checks.Resolved.AsksForMetric over
-// checks.CurrentLabels, the evaluation's own metric predicate. One the
-// item's current state holds (backlog 3.74, 3.9b ruling: an exported
-// pool's capacity, a sleeping disk's temperature; checks.Resolved.HeldOn)
-// is listed: its stored state stands on the rule that judged it, and the
-// host page shows it.
-func toTuples(current []checks.Current, resolved map[string]checks.Resolved) []rules.Tuple {
-	labels := checks.CurrentLabels(current)
-	out := make([]rules.Tuple, 0, len(current))
-	for _, c := range current {
-		r, ok := resolved[c.CheckKey]
-		if !ok {
-			continue
-		}
-		if c.Item != "" && !r.AsksForItem(c.Item) {
-			continue
-		}
-		itemLabels := labels.For(c)
-		if !r.AsksForMetric(itemLabels, c.Metric) && r.HeldOn(itemLabels, c.Metric) == "" {
-			continue
-		}
-		out = append(out, rules.Tuple{CheckKey: c.CheckKey, Item: c.Item, Metric: c.Metric})
-	}
-	return out
-}
-
-func toEffectiveDTO(e rules.Effective) effectiveRuleDTO {
-	shadowed := make([]ruleDTO, len(e.Shadowed))
-	for i, r := range e.Shadowed {
-		shadowed[i] = toRuleDTO(r)
-	}
-	return effectiveRuleDTO{
-		CheckKey: e.Tuple.CheckKey, Item: e.Tuple.Item, Metric: e.Tuple.Metric,
-		Severity: string(e.Severity), Winner: toRuleDTO(e.Winner), Shadowed: shadowed, Observed: e.Observed,
-	}
 }
 
 func metricKindString(k rules.MetricKind) string {
@@ -680,58 +589,7 @@ func registerRuleRoutes(hapi huma.API, deps Deps) {
 		return out, nil
 	})
 
-	huma.Get(hapi, "/api/v1/orgs/{org}/hosts/{id}/effective-rules", func(ctx context.Context, in *checkIDInput) (*effectiveRulesOutput, error) {
-		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermChecksRead)
-		if err != nil {
-			return nil, err
-		}
-		hostID, err := parseUUID(in.ID, "host id")
-		if err != nil {
-			return nil, err
-		}
-		// The host itself, first: an id from another organization must read
-		// as "no such host" rather than an empty effective set, exactly like
-		// GET /hosts/{id}/checks (host_check_handlers.go).
-		if _, err := deps.Hosts.GetHost(ctx, scope.OrgID, hostID); err != nil {
-			return nil, mapChecksErr(ctx, err)
-		}
-		all, err := deps.Rules.List(ctx, scope.OrgID, rules.Filter{})
-		if err != nil {
-			return nil, mapRulesErr(ctx, err, 0)
-		}
-		groups, err := deps.Checks.GroupsForHost(ctx, scope.OrgID, hostID)
-		if err != nil {
-			return nil, mapChecksErr(ctx, err)
-		}
-		current, err := deps.Checks.CurrentForHost(ctx, scope.OrgID, hostID)
-		if err != nil {
-			return nil, mapChecksErr(ctx, err)
-		}
-		set, err := deps.Checks.ResolveHostWithLocal(ctx, scope.OrgID, hostID)
-		if err != nil {
-			return nil, mapChecksErr(ctx, err)
-		}
-		resolved := map[string]checks.Resolved{}
-		for _, c := range set.All() {
-			resolved[c.Key] = c
-		}
-		host := rules.HostContext{HostID: hostID, Groups: toGroupRanks(groups), Tuples: toTuples(current, resolved)}
-		effective := rules.Resolve(all, host)
-		out := &effectiveRulesOutput{}
-		out.Body.Effective = make([]effectiveRuleDTO, 0, len(effective))
-		for _, e := range effective {
-			// The view is the combined values' rules (backlog 3.77, R10): a
-			// per-vantage item rule naming a vantage resolves onto that
-			// vantage's tuple, which is no combined value and not an item
-			// the host stopped reporting. Its verdict shows in the check's
-			// probing-point table instead.
-			if e.Tuple.Vantage != "" {
-				continue
-			}
-			out.Body.Effective = append(out.Body.Effective, toEffectiveDTO(e))
-		}
-		return out, nil
-	})
+	registerRuleEffectiveRoutes(hapi, deps)
 }
 
 // mapRulesErr maps a rules.Service error to its HTTP status.

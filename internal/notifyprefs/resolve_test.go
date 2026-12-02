@@ -1,6 +1,8 @@
 package notifyprefs
 
 import (
+	"bytes"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/google/uuid"
@@ -23,8 +25,8 @@ func TestEffective(t *testing.T) {
 	warn := Cell{EventAlertWarning, KindInApp}
 	mail := Cell{EventAlertCritical, KindEmail}
 	runs := Cell{EventRunFailed, KindInApp}
-	both := []GroupRef{{grpLo, 1}, {grpHi, 5}}
-	tied := []GroupRef{{grpHi, 5}, {grpH2, 5}}
+	both := []GroupRef{{ID: grpLo, Priority: 1}, {ID: grpHi, Priority: 5}}
+	tied := []GroupRef{{ID: grpHi, Priority: 5}, {ID: grpH2, Priority: 5}}
 	tests := []struct {
 		name       string
 		rules      []Rule
@@ -67,7 +69,7 @@ func TestEffective(t *testing.T) {
 			alice, orgA, tied, crit, true, Source{Layer: LayerUserGroup, GroupID: grpH2}},
 		{"a group the person said nothing about is silent",
 			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpLo, Cell: crit}, {Layer: LayerUserOrg, UserID: alice, OrgID: orgA, Cell: crit, Enabled: true}},
-			alice, orgA, []GroupRef{{grpHi, 5}}, crit, true, Source{Layer: LayerUserOrg}},
+			alice, orgA, []GroupRef{{ID: grpHi, Priority: 5}}, crit, true, Source{Layer: LayerUserOrg}},
 		{"a group cell of the wrong event is silent",
 			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: warn, Enabled: true}},
 			alice, orgA, both, crit, true, Source{Layer: LayerInstallation}},
@@ -132,6 +134,95 @@ func TestAllowed(t *testing.T) {
 	for _, tt := range tests {
 		if got := Allowed(tt.e, tt.role, tt.extras); got != tt.want {
 			t.Errorf("Allowed(%s, %s, %v) = %v, want %v", tt.e, tt.role, tt.extras, got, tt.want)
+		}
+	}
+}
+
+// TestEffectiveDescendantBeatsAncestor (backlog 4.1b, plan R12): among
+// the groups that set a cell, a descendant's value beats its ancestor's,
+// whatever the priorities; unrelated groups still decide by priority,
+// ties going to notify.
+func TestEffectiveDescendantBeatsAncestor(t *testing.T) {
+	crit := Cell{EventAlertCritical, KindInApp}
+	parent, child, other := grpHi, grpLo, grpH2
+	groups := []GroupRef{{ID: parent, Priority: 10}, {ID: child, Priority: 0, ParentID: parent}, {ID: other, Priority: 5}}
+	rules := []Rule{
+		{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: parent, Cell: crit, Enabled: true},
+		{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: child, Cell: crit},
+	}
+	got, src := NewPrefs(rules).Effective(alice, orgA, groups, crit)
+	if got || src.GroupID != child {
+		t.Fatalf("Effective = %v from %+v, want off from the child", got, src)
+	}
+	// The spec's non-transitive shape: the child (priority 0) beats its
+	// parent (10), and the unrelated group (5) beats the child.
+	rules = append(rules, Rule{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: other, Cell: crit, Enabled: true})
+	got, src = NewPrefs(rules).Effective(alice, orgA, groups, crit)
+	if !got || src.GroupID != other {
+		t.Fatalf("Effective = %v from %+v, want on from the unrelated group", got, src)
+	}
+}
+
+// legacyGroup is the person×group decision as it was before backlog 4.1b:
+// the top priority among the groups that set the cell, ties going to on,
+// the smallest id among the top-priority groups holding the value.
+func legacyGroup(rules []Rule, user, org uuid.UUID, groups []GroupRef, c Cell) (bool, uuid.UUID, bool) {
+	set := map[uuid.UUID]bool{}
+	for _, r := range rules {
+		if r.Layer == LayerUserGroup && r.UserID == user && r.OrgID == org && r.Cell == c {
+			set[r.GroupID] = r.Enabled
+		}
+	}
+	found, best := false, 0
+	for _, g := range groups {
+		if _, ok := set[g.ID]; ok && (!found || g.Priority > best) {
+			found, best = true, g.Priority
+		}
+	}
+	if !found {
+		return false, uuid.Nil, false
+	}
+	value := false
+	for _, g := range groups {
+		if v, ok := set[g.ID]; ok && g.Priority == best && v {
+			value = true
+		}
+	}
+	var winner uuid.UUID
+	for _, g := range groups {
+		if v, ok := set[g.ID]; ok && g.Priority == best && v == value && (winner == uuid.Nil || bytes.Compare(g.ID[:], winner[:]) < 0) {
+			winner = g.ID
+		}
+	}
+	return value, winner, true
+}
+
+// TestEffectiveFlatGroupsUnchanged (golden, fix round 1 M-9): without a
+// parent anywhere the person×group layer decides exactly as before nesting,
+// over random priorities, values and memberships.
+func TestEffectiveFlatGroupsUnchanged(t *testing.T) {
+	crit := Cell{EventAlertCritical, KindInApp}
+	r := rand.New(rand.NewPCG(9, 4))
+	for round := range 500 {
+		var groups []GroupRef
+		var rules []Rule
+		for range 1 + r.IntN(5) {
+			g := GroupRef{ID: uuid.New(), Priority: r.IntN(3)}
+			groups = append(groups, g)
+			if r.IntN(3) > 0 {
+				rules = append(rules, Rule{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: g.ID, Cell: crit, Enabled: r.IntN(2) == 0})
+			}
+		}
+		got, src := NewPrefs(rules).Effective(alice, orgA, groups, crit)
+		want, winner, ok := legacyGroup(rules, alice, orgA, groups, crit)
+		if !ok {
+			if src.Layer == LayerUserGroup {
+				t.Fatalf("round %d: group layer decided, want none", round)
+			}
+			continue
+		}
+		if got != want || src != (Source{Layer: LayerUserGroup, GroupID: winner}) {
+			t.Fatalf("round %d: got %v from %+v, want %v from %s", round, got, src, want, winner)
 		}
 	}
 }

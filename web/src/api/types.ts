@@ -209,6 +209,9 @@ export type HostCheckValue = components['schemas']['HostCheckValueDTO'];
 export type MetricPoint = components['schemas']['MetricPointDTO'];
 
 export type EffectiveRule = components['schemas']['EffectiveRuleDTO'];
+export type GroupRuleRef = components['schemas']['GroupRuleRefDTO'];
+export type SwitchedOffRule = components['schemas']['SwitchedOffDTO'];
+export type GroupDefinitionRef = components['schemas']['GroupDefinitionRefDTO'];
 
 export type FleetHost = components['schemas']['FleetHostDTO'];
 export type FleetTotals = components['schemas']['FleetTotalsDTO'];

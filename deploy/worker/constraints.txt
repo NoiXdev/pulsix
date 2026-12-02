@@ -1,0 +1,26 @@
+# Exact versions of every Python package the worker image's Ansible runtime
+# pulls in besides ansible-core and ansible-runner themselves (those two are
+# pinned on the Dockerfile's pip line). Installed with `pip install -c`, so a
+# dependency release can no longer change a shipped image without a commit
+# (backlog 2.155). Resolved 2026-12-02 for ansible-core 2.21.4 and
+# ansible-runner 2.4.3 on python:3.13-slim; the bump procedure is in the
+# Dockerfile's comment above the pip line.
+#
+# cryptography stays below 51.0.0: 51.0.0 deprecates DSA, and ansible-core
+# 2.21.4 imports the DSA module whenever ansible-playbook starts
+# (ansible/_internal/_ssh/_ssh_agent.py), so every run printed a
+# CryptographyDeprecationWarning. The worker also silences Python warnings
+# in its runs (PYTHONWARNINGS=ignore), so moving past 51.0.0 is a choice for
+# the next bump, not a breakage.
+cffi==2.1.1
+cryptography==50.0.2
+Jinja2==3.1.6
+lockfile==0.12.2
+MarkupSafe==3.0.4
+packaging==26.4
+pexpect==4.9.0
+ptyprocess==0.7.0
+pycparser==3.12
+python-daemon==3.1.2
+PyYAML==6.0.4
+resolvelib==1.2.1

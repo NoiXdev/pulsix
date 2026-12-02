@@ -30,7 +30,7 @@ func (p personalGroups) GroupsForHost(ctx context.Context, orgID, hostID uuid.UU
 	}
 	out := make([]notifyprefs.GroupRef, len(groups))
 	for i, g := range groups {
-		out[i] = notifyprefs.GroupRef{ID: g.ID, Priority: g.Priority}
+		out[i] = notifyprefs.GroupRef{ID: g.ID, Priority: g.Priority, ParentID: g.Parent()}
 	}
 	return out, nil
 }

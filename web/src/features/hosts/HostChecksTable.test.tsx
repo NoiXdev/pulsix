@@ -195,4 +195,29 @@ describe('HostChecksCard — compact table', () => {
     expect(screen.queryByRole('button', { name: 'cpu' })).not.toBeInTheDocument();
     expect(screen.getByText(/not being monitored/)).toBeInTheDocument();
   });
+
+  // Backlog 4.1b: a nested group's check names its path, what it overrode
+  // and a conflict between groups of equal priority.
+  it('names a nested group’s path, what it overrode and a conflict', async () => {
+    const ref = (id: string, path: string[]) => ({ definition_id: id, group_id: id, group_path: path, interval_seconds: 60, enabled: true, params: {} });
+    mock({
+      host_id: 'h1',
+      monitored: true,
+      checks: [
+        check({
+          key: 'disk', plugin: 'disk', source: 'group', source_name: 'Build', source_path: ['Linux', 'Build'],
+          overrides: [ref('p', ['Linux'])], conflict: [ref('b', ['Linux', 'Build']), ref('x', ['Other'])],
+          values: [value({ item: '/', metric: 'disk.used_pct', value: 40 })],
+        }),
+      ],
+    });
+    renderCard();
+    const [disk] = await bodies();
+    const source = within(disk).getAllByRole('cell')[1];
+    expect(source).toHaveTextContent('Linux / Build');
+    expect(source).toHaveTextContent('overrides Linux');
+    // The tied groups are visible text, not only a tooltip (fix round 1, M-6).
+    expect(within(source).getByText('Conflict')).toBeInTheDocument();
+    expect(within(source).getByText('tied with Other; the older group wins')).toBeVisible();
+  });
 });

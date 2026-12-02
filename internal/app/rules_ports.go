@@ -98,7 +98,7 @@ func checkContextOf(set checks.ResolvedSet, groups []checks.Group) rules.CheckCo
 	}
 	ranks := make([]rules.GroupRank, len(groups))
 	for i, g := range groups {
-		ranks[i] = rules.GroupRank{ID: g.ID, Priority: g.Priority, CreatedAt: g.CreatedAt}
+		ranks[i] = rules.GroupRank{ID: g.ID, ParentID: g.Parent(), Priority: g.Priority, CreatedAt: g.CreatedAt}
 	}
 	return rules.CheckContext{Intervals: intervals, Asks: asks, AsksMetric: asksMetric, Synthetic: synthetic, Groups: ranks}
 }
@@ -115,4 +115,30 @@ func asksFor(c checks.Resolved) func(item string) bool {
 	return func(item string) bool {
 		return item == "" || checkplugins.AsksForItem(c.Plugin, c.Params, item)
 	}
+}
+
+// rulesGroupHosts adapts checks.Service to rules.GroupHosts, the port the
+// rule dialog's conflict answer reads (backlog 4.1b).
+type rulesGroupHosts struct{ checks memberGroupReader }
+
+// memberGroupReader is the one checks.Service method the adapter reads.
+type memberGroupReader interface {
+	MemberGroups(ctx context.Context, orgID, groupID uuid.UUID) (map[uuid.UUID][]checks.Group, error)
+}
+
+// NewRulesGroupHosts wires the adapter.
+func NewRulesGroupHosts(svc *checks.Service) rules.GroupHosts { return rulesGroupHosts{checks: svc} }
+
+// MemberGroupRanks implements rules.GroupHosts from one read of the
+// (cached) resolve bundle.
+func (r rulesGroupHosts) MemberGroupRanks(ctx context.Context, orgID, groupID uuid.UUID) (map[uuid.UUID][]rules.GroupRank, error) {
+	byHost, err := r.checks.MemberGroups(ctx, orgID, groupID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID][]rules.GroupRank, len(byHost))
+	for h, groups := range byHost {
+		out[h] = checkContextOf(checks.ResolvedSet{}, groups).Groups
+	}
+	return out, nil
 }

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -180,6 +181,29 @@ func TestCatalogueAgreesWithAllowedFor(t *testing.T) {
 			}
 			if want := d.allowedFor(orgAreas, tc.role, tc.extras, false); (entry.Available && !entry.PersonalOnly) != want {
 				t.Errorf("%s as %q with %v: available %v personal-only %v, an organization token is offered it: %v", d.name, tc.role, tc.extras, entry.Available, entry.PersonalOnly, want)
+			}
+		}
+	}
+}
+
+// TestMonitoringGroupToolsDescribeNesting (backlog 4.1a, plan R22): the
+// read tools tell an assistant that groups nest, what a child's members
+// mean for its ancestors, and where an effective rule comes from.
+func TestMonitoringGroupToolsDescribeNesting(t *testing.T) {
+	_, by := catalogueByName(t, tenancy.RoleOwner, nil)
+	for name, words := range map[string][]string{
+		"list_monitoring_groups":        {"parent", "path", "within_parent", "independent"},
+		"get_monitoring_group":          {"parent", "path"},
+		"list_monitoring_group_members": {"child", "via", "filtered"},
+		"get_host_effective_rules":      {"overrides", "conflict", "switched_off"},
+		// Fix round 1, M-7: the entry tools under nesting.
+		"add_monitoring_group_host":     {"filtered", "parent group"},
+		"exclude_monitoring_group_host": {"child groups"},
+		"remove_monitoring_group_entry": {"filtered"},
+	} {
+		for _, w := range words {
+			if !strings.Contains(by[name].Description, w) {
+				t.Errorf("%s: description does not mention %q: %s", name, w, by[name].Description)
 			}
 		}
 	}

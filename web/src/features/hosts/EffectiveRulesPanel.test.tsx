@@ -260,4 +260,36 @@ describe('EffectiveRulesPanel', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('effective rules unavailable');
   });
+
+  // Backlog 4.1b: what nesting did to the rules.
+  it('lists the tuples a child group switched off, and names a conflict and what a rule overrode', async () => {
+    const ref = (id: string, path: string[], expression = 'cpu.used_pct > 80') => ({ rule_id: id, name: id, group_id: id, group_path: path, expression, for_seconds: 0, enabled: true });
+    mockApi({
+      'GET /api/v1/orgs/acme/hosts/h1/items': { items: [] },
+      'GET /api/v1/orgs/acme/monitoring-groups': {
+        groups: [{ id: 'g', name: 'Build', selector: '', priority: 0, created_at: '', updated_at: '', depth: 2, path: ['Linux'], member_count: 1, direct_count: 1 }],
+      },
+      'GET /api/v1/orgs/acme/hosts/h1/effective-rules': {
+        effective: [
+          {
+            check_key: 'disk', item: '/old', metric: 'disk.used_pct', severity: 'warn', observed: false,
+            winner: rule({ id: 'r9', name: 'Build disk', scope: 'group', group_id: 'g', check_key: 'disk', metric: 'disk.used_pct' }),
+            shadowed: [], origin_path: ['Linux', 'Build'],
+            overrides: [ref('p', ['Linux'])], conflict: [ref('r9', ['Linux', 'Build']), ref('o', ['Other'], 'disk.used_pct > 95')], switched_off_by: [],
+          },
+        ],
+        switched_off: [
+          { check_key: 'cpu', item: '', metric: 'cpu.used_pct', severity: 'warn', by: [ref('off', ['Linux', 'Build'])], blocked: [ref('p', ['Linux'])] },
+        ],
+      },
+    });
+    renderPanel();
+
+    expect(await screen.findByText('Group Linux / Build')).toBeInTheDocument();
+    expect(screen.getByText('overrides Linux')).toBeInTheDocument();
+    expect(screen.getByText('Conflict')).toBeInTheDocument();
+    expect(screen.getByText('tied with Other (disk.used_pct > 95)')).toBeInTheDocument();
+    expect(screen.getByText('Rules switched off by a group')).toBeInTheDocument();
+    expect(screen.getByText('cpu.used_pct warn: switched off by Linux / Build, so no rule judges it here')).toBeInTheDocument();
+  });
 });

@@ -37,8 +37,13 @@ type Tuple struct {
 // packages own different concerns and a dependency edge between them would
 // make either untestable in isolation); internal/app adapts
 // []checks.Group into []GroupRank at the wiring point.
+//
+// ParentID is the group's parent (uuid.Nil at the top level, backlog
+// 4.1a). A host in a group is in every ancestor of it too, so a host's
+// ranks always hold the ancestors precedence needs.
 type GroupRank struct {
 	ID        uuid.UUID
+	ParentID  uuid.UUID
 	Priority  int
 	CreatedAt time.Time
 }
@@ -91,6 +96,33 @@ type Effective struct {
 	// vanishing from the view — the same "survives its item" contract
 	// check_current gives a vanished mount.
 	Observed bool
+	// Overrides are the ancestors' group rules a descendant group's rule
+	// overrode or switched off (backlog 4.1b), in rank order.
+	Overrides []Rule
+	// Conflict is set when a group rule won only by the age/id fallback
+	// over groups of equal priority holding a different rule: every tied
+	// rule, the winner first.
+	Conflict []Rule
+	// SwitchedOffBy are disabled rules of nested groups that switched their
+	// ancestors' rules off while a rule of another branch still decides.
+	SwitchedOffBy []Rule
+}
+
+// SwitchedOff is a tuple's severity no rule decides because a disabled
+// rule of a group with a parent switched it off (backlog 4.1b, pre-review
+// ruling 1): By switched it off, Blocked are the rules it blocked — its
+// ancestors' group rules in rank order, then the organization's.
+type SwitchedOff struct {
+	Tuple    Tuple
+	Severity Severity
+	By       []Rule
+	Blocked  []Rule
+}
+
+// View is ResolveView's answer: what decides, and what was switched off.
+type View struct {
+	Effective   []Effective
+	SwitchedOff []SwitchedOff
 }
 
 // scopeRank orders Scope for the precedence table item > host > group >
@@ -186,6 +218,19 @@ type tupleSeverity struct {
 // metric no tuple reports yields no Effective at all, since it names no
 // single tuple that could survive on its own.
 func Resolve(rules []Rule, host HostContext) []Effective {
+	return ResolveView(rules, host).Effective
+}
+
+// ResolveView is Resolve with the tuples a switched-off descendant rule
+// left undecided, for the effective-rules view (plan R20). Among group
+// rules it decides by grouptree.Decide (backlog 4.1b): a rule naming a
+// vantage before one for every vantage (each class decided on its own),
+// then descendants override ancestors, a disabled descendant rule blocks
+// its ancestors' rules, and among unrelated groups the higher priority,
+// the older group, the smaller id — a tie on priority between different
+// rules flagged as a conflict. Without nesting this is exactly the order
+// Resolve always used.
+func ResolveView(rules []Rule, host HostContext) View {
 	groupByID := make(map[uuid.UUID]GroupRank, len(host.Groups))
 	for _, g := range host.Groups {
 		groupByID[g.ID] = g
@@ -232,7 +277,10 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 	}
 
 	for _, r := range rules {
-		if !r.Enabled {
+		// A disabled group rule stays a candidate: it blocks its
+		// ancestors' rules (backlog 4.1b). Every other disabled rule is
+		// dropped before precedence, as always.
+		if !r.Enabled && r.Scope != ScopeGroup {
 			continue
 		}
 		switch r.Scope {
@@ -264,24 +312,21 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 		}
 	}
 
-	out := make([]Effective, 0, len(candidates))
+	tree := treeOfRanks(host.Groups)
+	view := View{Effective: make([]Effective, 0, len(candidates))}
 	for k, cands := range candidates {
-		sort.Slice(cands, func(i, j int) bool { return cands[i].beats(cands[j]) })
-		var shadowed []Rule
-		if len(cands) > 1 {
-			shadowed = make([]Rule, 0, len(cands)-1)
-			for _, c := range cands[1:] {
-				shadowed = append(shadowed, c.rule)
+		e, off, ok := decidePrecedence(tree, cands)
+		if !ok {
+			if off != nil {
+				off.Tuple, off.Severity = k.tuple, k.severity
+				view.SwitchedOff = append(view.SwitchedOff, *off)
 			}
+			continue
 		}
-		out = append(out, Effective{
-			Tuple:    k.tuple,
-			Severity: k.severity,
-			Winner:   cands[0].rule,
-			Shadowed: shadowed,
-			Observed: observed[k.tuple],
-		})
+		e.Tuple, e.Severity, e.Observed = k.tuple, k.severity, observed[k.tuple]
+		view.Effective = append(view.Effective, e)
 	}
+	out := view.Effective
 
 	// The map above is built and ranged over in no promised order; sort the
 	// result into one fixed, deterministic order (by tuple, then severity)
@@ -303,5 +348,25 @@ func Resolve(rules []Rule, host HostContext) []Effective {
 		}
 		return out[i].Severity < out[j].Severity
 	})
-	return out
+	sort.Slice(view.SwitchedOff, func(i, j int) bool {
+		a, b := view.SwitchedOff[i], view.SwitchedOff[j]
+		if a.Tuple != b.Tuple {
+			return tupleLess(a.Tuple, b.Tuple)
+		}
+		return a.Severity < b.Severity
+	})
+	return view
+}
+
+func tupleLess(a, b Tuple) bool {
+	if a.CheckKey != b.CheckKey {
+		return a.CheckKey < b.CheckKey
+	}
+	if a.Item != b.Item {
+		return a.Item < b.Item
+	}
+	if a.Metric != b.Metric {
+		return a.Metric < b.Metric
+	}
+	return a.Vantage < b.Vantage
 }

@@ -21,15 +21,22 @@ import (
 
 // groupHostDTO is a host listed with a group, and why.
 type groupHostDTO struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Monitored bool   `json:"monitored"`
-	Source    string `json:"source" enum:"selector,added,excluded" doc:"selector: the selector matches it; added: added by hand; excluded: excluded by hand, so not a member"`
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	Monitored bool         `json:"monitored"`
+	Source    string       `json:"source" enum:"selector,added,excluded,child,filtered" doc:"selector: the selector matches it; added: added by hand; excluded: excluded by hand, so not a member; child: a member through a child group (via); filtered: added by hand, but the parent group does not have it or an ancestor excludes it, so not a member"`
+	Via       *groupRefDTO `json:"via,omitempty" doc:"The child group a host of source child comes through"`
+}
+
+// groupRefDTO names a monitoring group.
+type groupRefDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type groupMembersOutput struct {
 	Body struct {
-		Count int            `json:"count" doc:"The group's members: every listed host that is not excluded"`
+		Count int            `json:"count" doc:"The group's members: every listed host that is not excluded or filtered, its child groups' members included"`
 		Hosts []groupHostDTO `json:"hosts"`
 	}
 }
@@ -64,7 +71,7 @@ type groupMemberOutput struct {
 
 // toGroupHostDTOs names the listed hosts, sorted by name, and counts the
 // members. A host deleted between the two reads is left out.
-func toGroupHostDTOs(listed []checks.GroupHost, byID map[uuid.UUID]hostSummary) ([]groupHostDTO, int) {
+func toGroupHostDTOs(listed []checks.GroupHost, byID map[uuid.UUID]hostSummary, groupNames map[uuid.UUID]string) ([]groupHostDTO, int) {
 	out := make([]groupHostDTO, 0, len(listed))
 	count := 0
 	for _, h := range listed {
@@ -72,8 +79,12 @@ func toGroupHostDTOs(listed []checks.GroupHost, byID map[uuid.UUID]hostSummary) 
 		if !ok {
 			continue
 		}
-		out = append(out, groupHostDTO{ID: h.HostID.String(), Name: s.Name, Monitored: s.Monitored, Source: string(h.Source)})
-		if h.Source != checks.SourceExcluded {
+		dto := groupHostDTO{ID: h.HostID.String(), Name: s.Name, Monitored: s.Monitored, Source: string(h.Source)}
+		if h.Via != uuid.Nil {
+			dto.Via = &groupRefDTO{ID: h.Via.String(), Name: groupNames[h.Via]}
+		}
+		out = append(out, dto)
+		if h.Source != checks.SourceExcluded && h.Source != checks.SourceFiltered {
 			count++
 		}
 	}
@@ -106,8 +117,12 @@ func registerMonitoringGroupMemberRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}
+		names, err := groupNamesByID(ctx, deps, scope.OrgID)
+		if err != nil {
+			return nil, mapChecksErr(ctx, err)
+		}
 		out := &groupMembersOutput{}
-		out.Body.Hosts, out.Body.Count = toGroupHostDTOs(listed, byID)
+		out.Body.Hosts, out.Body.Count = toGroupHostDTOs(listed, byID, names)
 		return out, nil
 	})
 

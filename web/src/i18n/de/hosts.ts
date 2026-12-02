@@ -467,6 +467,28 @@ export const deHosts: Messages['hosts'] = {
     notReportedSince: (date: string) => `nicht gemeldet seit ${date}`,
     noLongerObserved: 'nicht mehr beobachtet',
     shadowed: (n: number) => (n === 1 ? '1 überdeckte Regel' : `${n} überdeckte Regeln`),
+    // Nested monitoring groups (backlog 4.1b).
+    overrides: (groups: string) => `überschreibt ${groups}`,
+    conflict: 'Konflikt',
+    conflictHint: 'Gruppen gleicher Priorität haben hier verschiedene Regeln; die ältere Gruppe gewinnt. Geben Sie einer davon eine höhere Priorität oder legen Sie die Regel in eine gemeinsame Untergruppe.',
+    tiedWith: (rules: string) => `gleichauf mit ${rules}`,
+    switchedOffBy: (groups: string) => `die Regeln der übergeordneten Gruppen sind abgeschaltet durch ${groups}`,
+    switchedOffTitle: 'Von einer Gruppe abgeschaltete Regeln',
+    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: abgeschaltet durch ${groups}, hier bewertet ihn also keine Regel`,
+  },
+  /** The host page's monitoring groups card (backlog 4.1a). */
+  groupsCard: {
+    title: 'Überwachungsgruppen',
+    noAccess: 'Überwachungsgruppen sind für Mitglieder dieser Organisation sichtbar.',
+    readFailed: 'Die Überwachungsgruppen dieses Hosts konnten nicht gelesen werden.',
+    none: 'Dieser Host ist in keiner Überwachungsgruppe.',
+    hint: 'Ein Host in einer Gruppe ist auch in jeder Gruppe darüber.',
+  },
+  /** Where a group's check comes from on the host's checks (backlog 4.1b). */
+  checkOrigin: {
+    overrides: (groups: string) => `überschreibt ${groups}`,
+    conflict: 'Konflikt',
+    tiedWith: (groups: string) => `gleichauf mit ${groups}; die ältere Gruppe gewinnt`,
   },
   decision: {
     ignore: 'Ignorieren',

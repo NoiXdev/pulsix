@@ -83,12 +83,14 @@ jobs:
       # not set it, so a broken install here would skip silently, hence the
       # version check below). pip installs into the setup-python
       # interpreter's own site-packages, not a user site, so the HOME the
-      # worker points galaxy at cannot hide it (see e2e-ansible).
+      # worker points galaxy at cannot hide it (see e2e-ansible). Its
+      # dependencies come from the worker image's own constraints file
+      # (backlog 2.155), so they move only when the image's do.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.13" }
       - name: Pin ansible-core
         run: |
-          python -m pip install --no-cache-dir "ansible-core==2.21.4"
+          python -m pip install --no-cache-dir -c deploy/worker/constraints.txt "ansible-core==2.21.4"
           ansible-playbook --version | head -n 1 | grep -F "core 2.21.4"
           ansible-galaxy --version | head -n 1 | grep -F "core 2.21.4"
       # The gate runs the race+coverage suite in the package groups
@@ -496,7 +498,9 @@ jobs:
       # The same runtime deploy/worker/Dockerfile builds: Python 3.13,
       # ansible-core 2.21.4 + ansible-runner 2.4.3 installed into the
       # interpreter's own site-packages, and sshpass next to the runner's
-      # git/openssh-client. Keep these pins in lockstep with the Dockerfile.
+      # git/openssh-client. Keep these pins in lockstep with the Dockerfile;
+      # their dependencies come from the image's constraints file (backlog
+      # 2.155).
       #
       # Not a `pip install --user` into the system Python (what a bare
       # `pip install` on the runner falls back to): the worker runs
@@ -510,7 +514,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends sshpass
-          python -m pip install --no-cache-dir "ansible-core==2.21.4" "ansible-runner==2.4.3"
+          python -m pip install --no-cache-dir -c deploy/worker/constraints.txt \
+            "ansible-core==2.21.4" "ansible-runner==2.4.3"
           ansible-runner --version
           ansible-playbook --version
       # -timeout 1800s on every pass, for the same reason the Makefile,
