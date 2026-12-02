@@ -35,6 +35,13 @@ func sharedCaseInput(c grouptreetest.Case) ([]rules.Rule, rules.HostContext, map
 	}
 	host.Tuples = []rules.Tuple{tuple}
 	var all []rules.Rule
+	if c.Org != "" {
+		r := baseRule(tuple.CheckKey, tuple.Metric, rules.SeverityWarn)
+		r.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(c.Name+"/org"))
+		r.Source = tuple.Metric + " > " + c.Org
+		r.PerVantage = c.HasVantage()
+		all = append(all, r)
+	}
 	for i, e := range c.Entries {
 		r := baseRule(tuple.CheckKey, tuple.Metric, rules.SeverityWarn)
 		gid := ids[e.Group]
@@ -73,11 +80,22 @@ func TestResolveSharedCases(t *testing.T) {
 			switch {
 			case len(view.Effective) == 1:
 				e := view.Effective[0]
-				got = grouptreetest.Outcome{Winner: names[*e.Winner.GroupID], Overridden: groupNames(e.Overrides, names),
+				got = grouptreetest.Outcome{Overridden: groupNames(e.Overrides, names),
 					Conflict: groupNames(e.Conflict, names), SwitchedOff: groupNames(e.SwitchedOffBy, names)}
+				if e.Winner.Scope == rules.ScopeOrg {
+					got.Winner = grouptreetest.OrgWinner
+				} else {
+					got.Winner = names[*e.Winner.GroupID]
+				}
 			case len(view.SwitchedOff) == 1:
 				o := view.SwitchedOff[0]
-				got = grouptreetest.Outcome{Overridden: groupNames(o.Blocked, names), SwitchedOff: groupNames(o.By, names)}
+				var blockedGroups []rules.Rule
+				for _, r := range o.Blocked {
+					if r.Scope == rules.ScopeGroup {
+						blockedGroups = append(blockedGroups, r)
+					}
+				}
+				got = grouptreetest.Outcome{Overridden: groupNames(blockedGroups, names), SwitchedOff: groupNames(o.By, names)}
 			default:
 				t.Fatalf("view = %+v, want one effective or one switched-off tuple", view)
 			}
@@ -90,11 +108,13 @@ func TestResolveSharedCases(t *testing.T) {
 	}
 }
 
-// TestResolveSwitchedOffLetsTheOrgRuleWin (R6): a switched-off descendant
-// blocks its ancestors' group rules, not the organization's rule, which
-// then wins as it would over a flat group's disabled rule — and the
-// effective entry names the rule that switched the group layer off.
-func TestResolveSwitchedOffLetsTheOrgRuleWin(t *testing.T) {
+// TestResolveSwitchedOffBlocksTheOrgRule (pre-review ruling 1): a
+// disabled rule in a group with a parent switches the tuple off for the
+// group's hosts — its ancestors' rules and the organization's rule alike —
+// and the view names what it blocked; Resolve, what the evaluation reads,
+// has no winner. A disabled rule in a top-level group still lets the
+// organization's rule decide.
+func TestResolveSwitchedOffBlocksTheOrgRule(t *testing.T) {
 	linux, build := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	tuple := rules.Tuple{CheckKey: "cpu", Metric: "cpu.used_pct"}
 	host := rules.HostContext{HostID: uuid.Must(uuid.NewV7()), Tuples: []rules.Tuple{tuple},
@@ -105,19 +125,33 @@ func TestResolveSwitchedOffLetsTheOrgRuleWin(t *testing.T) {
 	off := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
 	off.Scope, off.GroupID, off.Enabled = rules.ScopeGroup, &build, false
 	view := rules.ResolveView([]rules.Rule{org, parent, off}, host)
-	if len(view.Effective) != 1 || view.Effective[0].Winner.ID != org.ID {
-		t.Fatalf("effective = %+v, want the org rule", view.Effective)
+	if len(view.Effective) != 0 || len(view.SwitchedOff) != 1 {
+		t.Fatalf("view = %+v, want the tuple switched off", view)
 	}
-	e := view.Effective[0]
-	if len(e.SwitchedOffBy) != 1 || e.SwitchedOffBy[0].ID != off.ID || len(e.Overrides) != 1 || e.Overrides[0].ID != parent.ID {
-		t.Fatalf("switched off by %+v, overrides %+v", e.SwitchedOffBy, e.Overrides)
+	o := view.SwitchedOff[0]
+	blocked := map[uuid.UUID]bool{}
+	for _, r := range o.Blocked {
+		blocked[r.ID] = true
 	}
-	if len(view.SwitchedOff) != 0 {
-		t.Fatalf("switched-off list = %+v, want none while a rule decides", view.SwitchedOff)
+	if len(o.By) != 1 || o.By[0].ID != off.ID || !blocked[parent.ID] || !blocked[org.ID] || len(o.Blocked) != 2 {
+		t.Fatalf("switched off = %+v, want by the child, blocking the parent's and the org rule", o)
 	}
-	// Resolve itself, what the evaluation reads, is the effective list.
-	if got := rules.Resolve([]rules.Rule{parent, off}, host); len(got) != 0 {
+	if got := rules.Resolve([]rules.Rule{org, parent, off}, host); len(got) != 0 {
 		t.Fatalf("Resolve = %+v, want no winner", got)
+	}
+	// A host rule still beats every group, a switch-off included.
+	h := host.HostID
+	own := baseRule("cpu", "cpu.used_pct", rules.SeverityWarn)
+	own.Scope, own.HostID = rules.ScopeHost, &h
+	if got := rules.Resolve([]rules.Rule{org, parent, off, own}, host); len(got) != 1 || got[0].Winner.ID != own.ID {
+		t.Fatalf("Resolve with a host rule = %+v, want the host rule", got)
+	}
+	// Flat: a disabled top-level group rule has no effect.
+	flat := rules.HostContext{HostID: host.HostID, Tuples: host.Tuples, Groups: []rules.GroupRank{{ID: linux, CreatedAt: fixedTime(1)}}}
+	offFlat := off
+	offFlat.GroupID = &linux
+	if got := rules.Resolve([]rules.Rule{org, offFlat}, flat); len(got) != 1 || got[0].Winner.ID != org.ID {
+		t.Fatalf("flat Resolve = %+v, want the org rule", got)
 	}
 }
 

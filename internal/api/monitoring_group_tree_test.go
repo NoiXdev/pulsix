@@ -262,6 +262,8 @@ func TestEffectiveRulesConflictAndOverrides(t *testing.T) {
 	if !load1 {
 		t.Fatalf("no cpu.load1 entry in %+v", out.Effective)
 	}
+	// The child's disabled rule switches load5 off for its hosts — the
+	// parent's rule and any organization rule alike (pre-review ruling 1).
 	var off bool
 	for _, o := range out.SwitchedOff {
 		if o.Metric == "cpu.load5" && len(o.By) == 1 && o.By[0].RuleID == offRule.ID {
@@ -269,16 +271,12 @@ func TestEffectiveRulesConflictAndOverrides(t *testing.T) {
 		}
 	}
 	if !off {
-		// The seed set may carry an organization rule for load5; then the
-		// effective entry names the switch-off instead.
-		for _, e := range out.Effective {
-			if e.Metric == "cpu.load5" && e.Severity == "warn" && len(e.SwitchedOffBy) == 1 && e.SwitchedOffBy[0].RuleID == offRule.ID {
-				off = true
-			}
-		}
-	}
-	if !off {
 		t.Fatalf("load5 not switched off by the child's rule: %+v / %+v", out.Effective, out.SwitchedOff)
+	}
+	for _, e := range out.Effective {
+		if e.Metric == "cpu.load5" && e.Severity == "warn" {
+			t.Fatalf("load5 = %+v, want no rule deciding it", e)
+		}
 	}
 
 	// A conflict between two unrelated groups of equal priority.

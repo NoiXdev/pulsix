@@ -472,9 +472,9 @@ export const deHosts: Messages['hosts'] = {
     conflict: 'Konflikt',
     conflictHint: 'Gruppen gleicher Priorität haben hier verschiedene Regeln; die ältere Gruppe gewinnt. Geben Sie einer davon eine höhere Priorität oder legen Sie die Regel in eine gemeinsame Untergruppe.',
     tiedWith: (rules: string) => `gleichauf mit ${rules}`,
-    switchedOffBy: (groups: string) => `Gruppenregeln abgeschaltet durch ${groups}`,
-    switchedOffTitle: 'Von einer Untergruppe abgeschaltete Regeln',
-    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: abgeschaltet durch ${groups}`,
+    switchedOffBy: (groups: string) => `die Regeln der übergeordneten Gruppen sind abgeschaltet durch ${groups}`,
+    switchedOffTitle: 'Von einer Gruppe abgeschaltete Regeln',
+    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: abgeschaltet durch ${groups}, hier bewertet ihn also keine Regel`,
   },
   /** The host page's monitoring groups card (backlog 4.1a). */
   groupsCard: {

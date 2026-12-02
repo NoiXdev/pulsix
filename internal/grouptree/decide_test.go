@@ -71,12 +71,12 @@ func TestDecideSharedCases(t *testing.T) {
 		}
 		t.Run(c.Name, func(t *testing.T) {
 			tree, cands, names := buildCase(c, false)
-			if got := outcomeOf(tree.Decide(cands), cands, names); !sameOutcome(got, c.Want) {
-				t.Errorf("rules: got %+v, want %+v", got, c.Want)
+			if got := outcomeOf(tree.Decide(cands), cands, names); !sameOutcome(got, c.Want.GroupLayer()) {
+				t.Errorf("rules: got %+v, want %+v", got, c.Want.GroupLayer())
 			}
 			tree, cands, names = buildCase(c, true)
-			if got := outcomeOf(tree.Decide(cands), cands, names); !sameOutcome(got, c.ForChecks()) {
-				t.Errorf("checks: got %+v, want %+v", got, c.ForChecks())
+			if got := outcomeOf(tree.Decide(cands), cands, names); !sameOutcome(got, c.ForChecks().GroupLayer()) {
+				t.Errorf("checks: got %+v, want %+v", got, c.ForChecks().GroupLayer())
 			}
 		})
 	}

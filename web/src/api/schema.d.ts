@@ -6505,12 +6505,12 @@ export interface components {
             observed: boolean;
             /** @description For a group rule: the winning group's ancestors and the group itself, root first */
             origin_path?: string[] | null;
-            /** @description The ancestor groups' rules the winning group's rule overrode, or that a disabled descendant rule switched off */
+            /** @description The ancestor groups' rules the winning group's rule overrode, or that a disabled rule of a child group switched off */
             overrides: components["schemas"]["GroupRuleRefDTO"][] | null;
             /** @enum {string} */
             severity: "warn" | "crit";
             shadowed: components["schemas"]["RuleDTO"][] | null;
-            /** @description Disabled descendant group rules that switched the inherited group rules off, so the organization's rule decides */
+            /** @description Disabled rules of child groups that switched their parents' rules off while a rule of another group, not above or below them, still decides */
             switched_off_by: components["schemas"]["GroupRuleRefDTO"][] | null;
             winner: components["schemas"]["RuleDTO"];
         };
@@ -6522,7 +6522,7 @@ export interface components {
              */
             readonly $schema?: string;
             effective: components["schemas"]["EffectiveRuleDTO"][] | null;
-            /** @description Tuples a disabled rule of a descendant monitoring group switched off, with no other rule deciding them */
+            /** @description Tuples a disabled rule of a nested monitoring group switched off for this host: no group rule above it and no organization rule judges them. A disabled rule of a top-level group switches nothing off */
             switched_off: components["schemas"]["SwitchedOffDTO"][] | null;
         };
         EnrollHostDTO: {
@@ -11775,6 +11775,7 @@ export interface components {
             used_bytes: number;
         };
         SwitchedOffDTO: {
+            /** @description The rules it switched off: the parent groups' rules, then the organization's (group_id empty) */
             blocked: components["schemas"]["GroupRuleRefDTO"][] | null;
             by: components["schemas"]["GroupRuleRefDTO"][] | null;
             check_key: string;

@@ -24,10 +24,12 @@ func ruleValue(r Rule) string { return r.Source + "\x00" + r.For.String() }
 
 // decidePrecedence is one (tuple, severity)'s outcome. Enabled item and host rules
 // beat every group as always; otherwise the group layer is decided by
-// decideGroups, a vantage-naming class first (backlog 3.77, R2), and an
-// empty group layer — no group rule, or every one switched off — leaves
-// the organization's rule to decide. ok is false when nothing decides;
-// off then names the switch-off that blocked the group layer, if any.
+// decideGroups, a vantage-naming class first (backlog 3.77, R2). An empty
+// group layer leaves the organization's rule to decide — unless a
+// disabled rule of a nested group switched the tuple off (pre-review
+// ruling 1): then no rule decides, the organization's included, and off
+// names the switch-off and every rule it blocked. A disabled rule of a
+// top-level group switches nothing off, as before nesting.
 // Shadowed keeps Resolve's long-standing order (candidate.beats) over the
 // enabled losers.
 func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off *SwitchedOff, ok bool) {
@@ -64,6 +66,14 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 				break
 			}
 		}
+		if winner == nil && len(blockedBy) > 0 {
+			for _, c := range enabled {
+				if c.rule.Scope == ScopeOrg {
+					blocked = append(blocked, c.rule)
+				}
+			}
+			return Effective{}, &SwitchedOff{By: blockedBy, Blocked: blocked}, false
+		}
 		if winner == nil {
 			for i, c := range enabled {
 				if c.rule.Scope == ScopeOrg {
@@ -74,9 +84,6 @@ func decidePrecedence(tree grouptree.Tree, cands []candidate) (e Effective, off 
 		}
 	}
 	if winner == nil {
-		if len(blockedBy) > 0 {
-			return Effective{}, &SwitchedOff{By: blockedBy, Blocked: blocked}, false
-		}
 		return Effective{}, nil, false
 	}
 	e.Winner, e.Overrides, e.SwitchedOffBy = *winner, blocked, blockedBy

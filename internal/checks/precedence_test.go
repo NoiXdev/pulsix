@@ -38,6 +38,10 @@ func TestWinningDefinitionsSharedCases(t *testing.T) {
 				names[grp.ID] = g.Name
 			}
 			matcher.bySelector["all"] = []uuid.UUID{host}
+			if c.Org != "" {
+				putDef(store, checks.Definition{OrgID: org, Key: "cpu", Plugin: checks.PluginCPU, Interval: time.Minute, Enabled: true,
+					Params: map[string]any{"v": c.Org}, BindingKind: checks.BindingOrg})
+			}
 			for _, e := range c.Entries {
 				gid := ids[e.Group]
 				putDef(store, checks.Definition{OrgID: org, Key: "cpu", Plugin: checks.PluginCPU, Interval: time.Minute, Enabled: !e.Off,
@@ -59,7 +63,12 @@ func TestWinningDefinitionsSharedCases(t *testing.T) {
 				return out
 			}
 			want := c.ForChecks()
-			got := grouptreetest.Outcome{Winner: names[*eff[0].GroupID], Overridden: groupsOf(eff[0].Overrides), Conflict: groupsOf(eff[0].Conflict)}
+			got := grouptreetest.Outcome{Overridden: groupsOf(eff[0].Overrides), Conflict: groupsOf(eff[0].Conflict)}
+			if eff[0].BindingKind == checks.BindingOrg {
+				got.Winner = grouptreetest.OrgWinner
+			} else {
+				got.Winner = names[*eff[0].GroupID]
+			}
 			if got.Winner != want.Winner || !slices.Equal(got.Overridden, want.Overridden) || !slices.Equal(got.Conflict, want.Conflict) {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}

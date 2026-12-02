@@ -103,15 +103,15 @@ type Effective struct {
 	// over groups of equal priority holding a different rule: every tied
 	// rule, the winner first.
 	Conflict []Rule
-	// SwitchedOffBy are the disabled descendant rules that switched the
-	// group layer off, so a lower layer (the organization's rule) decides.
+	// SwitchedOffBy are disabled rules of nested groups that switched their
+	// ancestors' rules off while a rule of another branch still decides.
 	SwitchedOffBy []Rule
 }
 
 // SwitchedOff is a tuple's severity no rule decides because a disabled
-// rule of a descendant group blocked its ancestors' rules and nothing
-// else applies (backlog 4.1b): By switched them off, Blocked are the
-// rules it blocked, each in rank order.
+// rule of a group with a parent switched it off (backlog 4.1b, pre-review
+// ruling 1): By switched it off, Blocked are the rules it blocked — its
+// ancestors' group rules in rank order, then the organization's.
 type SwitchedOff struct {
 	Tuple    Tuple
 	Severity Severity

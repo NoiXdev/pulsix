@@ -289,7 +289,7 @@ describe('EffectiveRulesPanel', () => {
     expect(screen.getByText('overrides Linux')).toBeInTheDocument();
     expect(screen.getByText('Conflict')).toBeInTheDocument();
     expect(screen.getByText('tied with Other (disk.used_pct > 95)')).toBeInTheDocument();
-    expect(screen.getByText('Rules switched off by a child group')).toBeInTheDocument();
-    expect(screen.getByText('cpu.used_pct warn: switched off by Linux / Build')).toBeInTheDocument();
+    expect(screen.getByText('Rules switched off by a group')).toBeInTheDocument();
+    expect(screen.getByText('cpu.used_pct warn: switched off by Linux / Build, so no rule judges it here')).toBeInTheDocument();
   });
 });

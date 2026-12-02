@@ -181,9 +181,9 @@ type effectiveRuleDTO struct {
 	Observed bool      `json:"observed" doc:"False when an item-scoped rule names a tuple (check key and item) the host does not report"`
 	// Nested monitoring groups (backlog 4.1b).
 	OriginPath    []string          `json:"origin_path,omitempty" doc:"For a group rule: the winning group's ancestors and the group itself, root first"`
-	Overrides     []groupRuleRefDTO `json:"overrides" doc:"The ancestor groups' rules the winning group's rule overrode, or that a disabled descendant rule switched off"`
+	Overrides     []groupRuleRefDTO `json:"overrides" doc:"The ancestor groups' rules the winning group's rule overrode, or that a disabled rule of a child group switched off"`
 	Conflict      []groupRuleRefDTO `json:"conflict" doc:"Set when groups of equal priority hold different rules and the older group won only by that: every tied rule, the winner first"`
-	SwitchedOffBy []groupRuleRefDTO `json:"switched_off_by" doc:"Disabled descendant group rules that switched the inherited group rules off, so the organization's rule decides"`
+	SwitchedOffBy []groupRuleRefDTO `json:"switched_off_by" doc:"Disabled rules of child groups that switched their parents' rules off while a rule of another group, not above or below them, still decides"`
 }
 
 // groupRuleRefDTO is a group-scoped rule with its group's path.
@@ -197,21 +197,22 @@ type groupRuleRefDTO struct {
 	Enabled    bool     `json:"enabled"`
 }
 
-// switchedOffDTO is a tuple no rule judges because a disabled descendant
-// group rule switched the inherited ones off.
+// switchedOffDTO is a tuple no rule judges because a disabled rule of a
+// group with a parent switched it off, the inherited group rules and the
+// organization's rule included.
 type switchedOffDTO struct {
 	CheckKey string            `json:"check_key"`
 	Item     string            `json:"item,omitempty"`
 	Metric   string            `json:"metric"`
 	Severity string            `json:"severity" enum:"warn,crit"`
 	By       []groupRuleRefDTO `json:"by"`
-	Blocked  []groupRuleRefDTO `json:"blocked"`
+	Blocked  []groupRuleRefDTO `json:"blocked" doc:"The rules it switched off: the parent groups' rules, then the organization's (group_id empty)"`
 }
 
 type effectiveRulesOutput struct {
 	Body struct {
 		Effective   []effectiveRuleDTO `json:"effective"`
-		SwitchedOff []switchedOffDTO   `json:"switched_off" doc:"Tuples a disabled rule of a descendant monitoring group switched off, with no other rule deciding them"`
+		SwitchedOff []switchedOffDTO   `json:"switched_off" doc:"Tuples a disabled rule of a nested monitoring group switched off for this host: no group rule above it and no organization rule judges them. A disabled rule of a top-level group switches nothing off"`
 	}
 }
 

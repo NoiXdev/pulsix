@@ -3328,7 +3328,9 @@ file turned the page on.
   check or rule overrides its ancestors' whatever the priority; between other groups the higher
   priority, then the older group still wins, and a tie between different values is now marked as
   a conflict (the only visible change for an installation without nesting). A disabled rule in a
-  child switches the parent's rule off for the child's hosts. Deleting a group moves its children
+  group that has a parent switches that rule off for the group's hosts: the parent groups' rules
+  and the organization's rule no longer judge it (a disabled rule in a top-level group still has
+  no effect, as before). Deleting a group moves its children
   up instead of deleting them. **API:** `PUT /monitoring-groups/{id}` is a full replace, so a
   client that omits `parent_id` moves the group to the top level; group reads, the members answer
   (`source` `child` and `filtered`, `via`), the effective-rules answer (`origin_path`,

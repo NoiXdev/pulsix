@@ -29,8 +29,11 @@ type Decision struct {
 	// Overridden are the entries dropped because a descendant group among
 	// the candidates has an entry too, in rank order.
 	Overridden []int
-	// SwitchedOff are the switched-off survivors that blocked at least one
-	// overridden ancestor, in rank order.
+	// SwitchedOff are the switched-off survivors of groups that have a
+	// parent, in rank order (pre-review ruling 1): each blocks its
+	// ancestors' entries, and a caller lets it block the layer below the
+	// groups (the organization's) too. A switched-off entry of a top-level
+	// group blocks nothing and is not listed.
 	SwitchedOff []int
 	// Conflict is set when two or more enabled survivors share the top
 	// priority and their values differ: all of them, the winner first.
@@ -85,7 +88,7 @@ func (t Tree) Decide(cands []Candidate) Decision {
 		case overridden[i]:
 			d.Overridden = append(d.Overridden, i)
 		case cands[i].Off:
-			if t.blocksAny(cands, i, overridden) {
+			if _, nested := t.Parent(cands[i].Group); nested {
 				d.SwitchedOff = append(d.SwitchedOff, i)
 			}
 		default:
@@ -109,16 +112,6 @@ func (t Tree) Decide(cands []Candidate) Decision {
 		d.Conflict = tied
 	}
 	return d
-}
-
-// blocksAny reports whether the entry at i overrode some candidate.
-func (t Tree) blocksAny(cands []Candidate, i int, overridden []bool) bool {
-	for j := range cands {
-		if overridden[j] && t.IsAncestor(cands[j].Group, cands[i].Group) {
-			return true
-		}
-	}
-	return false
 }
 
 // DropAncestors is step 1 alone over plain group ids: keep holds the ids

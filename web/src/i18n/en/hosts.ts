@@ -483,9 +483,9 @@ export const enHosts = {
     conflict: 'Conflict',
     conflictHint: 'Groups of equal priority hold different rules here; the older group wins. Give one of them a higher priority, or move the rule to a common child group.',
     tiedWith: (rules: string) => `tied with ${rules}`,
-    switchedOffBy: (groups: string) => `group rules switched off by ${groups}`,
-    switchedOffTitle: 'Rules switched off by a child group',
-    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: switched off by ${groups}`,
+    switchedOffBy: (groups: string) => `the parent groups’ rules are switched off by ${groups}`,
+    switchedOffTitle: 'Rules switched off by a group',
+    switchedOffEntry: (tuple: string, groups: string) => `${tuple}: switched off by ${groups}, so no rule judges it here`,
   },
   /** The host page's monitoring groups card (backlog 4.1a). */
   groupsCard: {

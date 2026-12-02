@@ -41,13 +41,29 @@ type Outcome struct {
 
 // Case is one precedence case. WantChecks is set where check definitions
 // differ from rules (plan R10: a disabled definition competes as a value,
-// so it wins where a disabled rule would only block).
+// so it wins where a disabled rule would only block). Org is the value of
+// an organization-level entry for the same key or tuple ("" for none); an
+// outcome whose Winner is OrgWinner says that entry decides.
 type Case struct {
 	Name       string
 	Groups     []Group
+	Org        string
 	Entries    []Entry
 	Want       Outcome
 	WantChecks *Outcome
+}
+
+// OrgWinner is the Winner of an outcome the organization-level entry
+// decides.
+const OrgWinner = "(org)"
+
+// GroupLayer is the outcome of the group layer alone, what
+// grouptree.Decide answers: an organization winner is no group winner.
+func (o Outcome) GroupLayer() Outcome {
+	if o.Winner == OrgWinner {
+		o.Winner = ""
+	}
+	return o
 }
 
 // HasVantage reports whether the case names a vantage point, which only
@@ -139,6 +155,34 @@ var Cases = []Case{
 		Entries:    []Entry{{Group: "Linux", Value: "80"}, {Group: "Build", Value: "80", Off: true}},
 		Want:       Outcome{Overridden: []string{"Linux"}, SwitchedOff: []string{"Build"}},
 		WantChecks: &Outcome{Winner: "Build", Overridden: []string{"Linux"}},
+	},
+	{
+		// The owner's example (pre-review ruling 1): "Linux servers / Build"
+		// has no CPU warning at all, the organization's rule included.
+		Name:       "disabled child blocks its parent and the organization",
+		Groups:     []Group{{Name: "Linux"}, {Name: "Build", Parent: "Linux", Age: 1}},
+		Org:        "90",
+		Entries:    []Entry{{Group: "Linux", Value: "80"}, {Group: "Build", Value: "80", Off: true}},
+		Want:       Outcome{Overridden: []string{"Linux"}, SwitchedOff: []string{"Build"}},
+		WantChecks: &Outcome{Winner: "Build", Overridden: []string{"Linux"}},
+	},
+	{
+		Name:       "disabled child blocks the organization even when its parent has no entry",
+		Groups:     []Group{{Name: "Linux"}, {Name: "Build", Parent: "Linux", Age: 1}},
+		Org:        "90",
+		Entries:    []Entry{{Group: "Build", Value: "80", Off: true}},
+		Want:       Outcome{SwitchedOff: []string{"Build"}},
+		WantChecks: &Outcome{Winner: "Build"},
+	},
+	{
+		// Flat installations are unchanged: a disabled top-level group
+		// entry lets the organization's rule decide.
+		Name:       "disabled top-level group leaves the organization deciding",
+		Groups:     []Group{{Name: "A"}},
+		Org:        "90",
+		Entries:    []Entry{{Group: "A", Value: "80", Off: true}},
+		Want:       Outcome{Winner: OrgWinner},
+		WantChecks: &Outcome{Winner: "A"},
 	},
 	{
 		Name:       "disabled entry in an unrelated group has no effect",
