@@ -28,6 +28,10 @@ export function comparePaths(a: Pick<MonitoringGroup, 'name' | 'path'>, b: Pick<
   for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
     const c = collator.compare(pa[i], pb[i]);
     if (c !== 0) return c;
+    // Names the collator calls equal ("Web" and "web", "cafe" and "café")
+    // are still different groups: order them strictly, so each keeps its
+    // children right under it (re-review N-1).
+    if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
   }
   return pa.length - pb.length;
 }

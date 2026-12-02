@@ -60,4 +60,20 @@ describe('groupTree', () => {
     expect(sorted.map(pathLabel)).toEqual(['web', 'web / a', 'web / prod', 'web-api', 'webapp']);
     expect(validParents([webapp, prod, webApi, a, web]).map(pathLabel)).toEqual(['web', 'web / a', 'web / prod', 'web-api', 'webapp']);
   });
+
+  // Re-review N-1: names the collator calls equal ("Web" and "web",
+  // "cafe" and "café") are still different groups; each keeps its
+  // children right under it.
+  it('keeps the subtrees of names the collator calls equal apart', () => {
+    const upper = group('W', 'Web', null);
+    const lower = group('w', 'web', null);
+    const ua = group('ua', 'a', upper);
+    const lb = group('lb', 'b', lower);
+    expect([lb, ua, lower, upper].sort(comparePaths).map(pathLabel)).toEqual(['Web', 'Web / a', 'web', 'web / b']);
+    const plain = group('c1', 'cafe', null);
+    const accent = group('c2', 'café', null);
+    const px = group('px', 'x', plain);
+    const ay = group('ay', 'y', accent);
+    expect([ay, px, accent, plain].sort(comparePaths).map(pathLabel)).toEqual(['cafe', 'cafe / x', 'café', 'café / y']);
+  });
 });
