@@ -74,14 +74,16 @@ RUN apt-get update \
 #   1. Resolve the new set in the run stage's own base image, unconstrained:
 #        docker run --rm python:3.13-slim@sha256:<digest below> sh -c \
 #          'pip install -q "ansible-core==X" "ansible-runner==Y" && pip freeze'
-#   2. Copy every line except ansible-core and ansible-runner into
-#      constraints.txt (and the new X/Y onto the pip line below). Hold a
-#      package back only for a recorded reason, written next to it there.
-#   3. Check the runtime prints nothing of its own; an empty output is the
-#      pass (a warning here is what the run stream would carry):
-#        docker run --rm --entrypoint sh <image> -c \
-#          'ansible-playbook --version >/dev/null; ansible-runner --version >/dev/null;
-#           python -W error -c "import ansible._internal._ssh._ssh_agent"'
+#   2. Replace constraints.txt's pins (keep its header comment) with every
+#      line except ansible-core and ansible-runner, and put the new X/Y
+#      onto the pip line below. Hold a package back only for a recorded
+#      reason, written next to it there.
+#   3. Check the runtime's entry points start with every Python warning
+#      turned into an error; an empty output is the pass (a warning here is
+#      what the run stream would carry):
+#        docker run --rm --entrypoint sh <image> -c '
+#          python -W error "$(command -v ansible-playbook)" --version >/dev/null &&
+#          python -W error "$(command -v ansible-runner)" --version >/dev/null'
 #   4. Run `PULSIX_E2E_WORKER_IMAGE=<image> go test ./internal/e2e -run
 #      TestPlaybookUIDBoundary -count=1 -timeout 1200s`; the docker CI job
 #      runs the same against every image it builds.
