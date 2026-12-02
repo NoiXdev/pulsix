@@ -6195,6 +6195,11 @@ export interface components {
         };
         CheckPluginMetricDTO: {
             /**
+             * @description How the host page's all-items chart folds this metric's items into one line by default; absent when the metric has no all-items chart
+             * @enum {string}
+             */
+            aggregate?: "sum" | "avg" | "min" | "max";
+            /**
              * @description numeric metrics carry a number a threshold compares against, discrete ones a state label
              * @enum {string}
              */

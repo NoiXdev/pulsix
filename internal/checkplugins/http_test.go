@@ -139,7 +139,7 @@ func TestHTTPDescriptor(t *testing.T) {
 		{Name: "http.ttfb_ms", Kind: checkplugins.Numeric},
 		{Name: "http.transfer_ms", Kind: checkplugins.Numeric},
 		{Name: "http.redirects", Kind: checkplugins.Numeric},
-		{Name: "http.content_bytes", Kind: checkplugins.Numeric},
+		{Name: "http.content_bytes", Kind: checkplugins.Numeric, Aggregate: checkplugins.AggSum},
 		{Name: "http.cert_expiry_days", Kind: checkplugins.Numeric},
 		{Name: "http.cert_issuer", Kind: checkplugins.Discrete},
 		{Name: "http.body_match", Kind: checkplugins.Numeric},

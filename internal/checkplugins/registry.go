@@ -88,7 +88,7 @@ func (p plugin) descriptor() Descriptor {
 	if d.Params == nil {
 		d.Params = []ParamSpec{}
 	}
-	return d
+	return withAggregates(d)
 }
 
 // MetricOwners maps every metric name to the plugin that reports it. A metric

@@ -7,7 +7,8 @@
       "metrics": [
         {
           "name": "cpu.used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "cpu.load1",
@@ -30,15 +31,18 @@
       "metrics": [
         {
           "name": "mem.used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "mem.available_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "swap.used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         }
       ]
     },
@@ -56,15 +60,18 @@
       "metrics": [
         {
           "name": "disk.used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "disk.free_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "disk.inodes_used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         }
       ]
     },
@@ -102,27 +109,33 @@
       "metrics": [
         {
           "name": "net.rx_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "net.tx_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "net.rx_errors_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "net.tx_errors_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "net.rx_drops_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "net.tx_drops_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         }
       ]
     },
@@ -200,31 +213,38 @@
         },
         {
           "name": "docker.cpu_percent",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "docker.memory_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "docker.memory_percent",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "docker.net_rx_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "docker.net_tx_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "docker.block_read_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "docker.block_write_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "docker.containers_unsampled",
@@ -249,15 +269,18 @@
       "metrics": [
         {
           "name": "temp.celsius",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "max"
         },
         {
           "name": "temp.high_celsius",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "max"
         },
         {
           "name": "temp.critical_celsius",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "max"
         },
         {
           "name": "temp.sensors",
@@ -290,7 +313,8 @@
         },
         {
           "name": "smart.temperature_celsius",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "max"
         },
         {
           "name": "smart.power_on_hours",
@@ -314,7 +338,8 @@
         },
         {
           "name": "smart.nvme_available_spare_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "smart.nvme_media_errors",
@@ -359,7 +384,8 @@
         },
         {
           "name": "raid.sync_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "raid.arrays",
@@ -395,19 +421,23 @@
         },
         {
           "name": "zfs.capacity_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "zfs.size_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "zfs.free_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "zfs.fragmentation_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "zfs.errors_read",
@@ -435,7 +465,8 @@
         },
         {
           "name": "zfs.scan_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "zfs.scrub_age_days",
@@ -485,7 +516,8 @@
         },
         {
           "name": "pg.connections_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "pg.in_recovery",
@@ -497,7 +529,8 @@
         },
         {
           "name": "pg.replication_lag_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pg.oldest_xact_seconds",
@@ -505,7 +538,8 @@
         },
         {
           "name": "pg.database_size_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pg.databases_unreported",
@@ -517,7 +551,8 @@
         },
         {
           "name": "pg.replica_lag_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pg.replica_lag_seconds",
@@ -563,7 +598,8 @@
         },
         {
           "name": "mysql.connections_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "mysql.replication_state",
@@ -575,11 +611,13 @@
         },
         {
           "name": "mysql.slow_queries_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "mysql.schema_size_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "mysql.schemas_unreported",
@@ -607,15 +645,18 @@
         },
         {
           "name": "redis.memory_used_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "redis.memory_max_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "redis.memory_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "redis.clients",
@@ -635,7 +676,8 @@
         },
         {
           "name": "redis.evicted_keys_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "redis.rdb_last_bgsave_status",
@@ -722,15 +764,18 @@
         },
         {
           "name": "nginx.requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.connections_accepted_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.connections_dropped_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.api_up",
@@ -746,23 +791,28 @@
         },
         {
           "name": "nginx.zone_requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.zone_responses_4xx_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.zone_responses_5xx_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.zone_received_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.zone_sent_bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.upstream_peers",
@@ -782,15 +832,18 @@
         },
         {
           "name": "nginx.upstream_requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.upstream_responses_5xx_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "nginx.upstream_fails_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         }
       ]
     },
@@ -834,15 +887,18 @@
         },
         {
           "name": "apache.workers_busy_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "apache.requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "apache.bytes_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "apache.workers_max",
@@ -850,7 +906,8 @@
         },
         {
           "name": "apache.workers_busy_max_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         }
       ]
     },
@@ -897,11 +954,13 @@
         },
         {
           "name": "caddy.requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "caddy.errors_5xx_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "caddy.admin_up",
@@ -980,7 +1039,8 @@
         },
         {
           "name": "phpfpm.processes_busy_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "phpfpm.listen_queue",
@@ -988,15 +1048,18 @@
         },
         {
           "name": "phpfpm.requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "phpfpm.max_children_reached_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "phpfpm.slow_requests_per_s",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         }
       ]
     },
@@ -1088,11 +1151,13 @@
         },
         {
           "name": "pve.cpu_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "pve.memory_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "pve.load1",
@@ -1140,15 +1205,18 @@
         },
         {
           "name": "pve.used_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "pve.used_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pve.total_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pve.status",
@@ -1160,7 +1228,8 @@
         },
         {
           "name": "pve.memory_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "pve.uptime_seconds",
@@ -1242,7 +1311,8 @@
         },
         {
           "name": "icmp.loss_pct",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "avg"
         },
         {
           "name": "icmp.rtt_ms",
@@ -1512,7 +1582,8 @@
         },
         {
           "name": "http.content_bytes",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "http.cert_expiry_days",
@@ -1869,11 +1940,13 @@
         },
         {
           "name": "snmp.if.in_bps",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "snmp.if.out_bps",
-          "kind": "numeric"
+          "kind": "numeric",
+          "aggregate": "sum"
         },
         {
           "name": "snmp.if.errors",

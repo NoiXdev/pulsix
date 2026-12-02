@@ -98,6 +98,11 @@ type ParamSpec struct {
 type MetricSpec struct {
 	Name string     `json:"name"`
 	Kind MetricKind `json:"kind"`
+	// Aggregate is the default fold of the metric's items in the host
+	// page's all-items chart (backlog 3.164); "" means the metric has no
+	// such chart. A numeric metric that leaves it empty gets
+	// DefaultAggregate of its name when the descriptor is built.
+	Aggregate Aggregate `json:"aggregate,omitempty"`
 }
 
 // Descriptor is everything the manager and the SPA know about one plugin.

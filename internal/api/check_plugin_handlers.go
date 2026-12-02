@@ -57,6 +57,8 @@ func (checkPluginParamDTO) TransformSchema(_ huma.Registry, s *huma.Schema) *hum
 type checkPluginMetricDTO struct {
 	Name string `json:"name"`
 	Kind string `json:"kind" enum:"numeric,discrete" doc:"numeric metrics carry a number a threshold compares against, discrete ones a state label"`
+	// Aggregate is backlog 3.164's default for the host page's all-items chart.
+	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,min,max" doc:"How the host page's all-items chart folds this metric's items into one line by default; absent when the metric has no all-items chart"`
 }
 
 type checkPluginDTO struct {
@@ -79,7 +81,7 @@ func toCheckPluginDTO(d checkplugins.Descriptor) checkPluginDTO {
 	}
 	metrics := make([]checkPluginMetricDTO, len(d.Metrics))
 	for i, m := range d.Metrics {
-		metrics[i] = checkPluginMetricDTO{Name: m.Name, Kind: string(m.Kind)}
+		metrics[i] = checkPluginMetricDTO{Name: m.Name, Kind: string(m.Kind), Aggregate: string(m.Aggregate)}
 	}
 	return checkPluginDTO{
 		Name: checkPluginName(d.Name), Runs: string(d.Runs), Params: params,
