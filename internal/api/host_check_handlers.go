@@ -314,7 +314,7 @@ func registerHostCheckRoutes(hapi huma.API, deps Deps) {
 		for i, d := range detail {
 			effective[i] = d.Definition
 		}
-		paths, err := monitoringGroupPaths(ctx, deps, scope.OrgID)
+		paths, err := deps.Checks.GroupPaths(ctx, scope.OrgID)
 		if err != nil {
 			return nil, mapChecksErr(ctx, err)
 		}

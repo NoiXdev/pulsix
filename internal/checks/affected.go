@@ -59,6 +59,24 @@ type Affected struct {
 	Hosts []uuid.UUID
 }
 
+// Join is both answers' hosts, each once; WholeOrg absorbs any list. A
+// write that changes several things (a group's place before and after,
+// its former children after a delete) pushes their union.
+func (a Affected) Join(b Affected) Affected {
+	if a.WholeOrg || b.WholeOrg {
+		return Affected{WholeOrg: true}
+	}
+	seen := map[uuid.UUID]struct{}{}
+	out := Affected{}
+	for _, id := range append(slices.Clone(a.Hosts), b.Hosts...) {
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			out.Hosts = append(out.Hosts, id)
+		}
+	}
+	return out
+}
+
 // AffectedHosts reports which hosts a write at these bindings reaches —
 // several, because a write that moves a definition from one scope to
 // another affects both the hosts that lose it and the ones that gain it.

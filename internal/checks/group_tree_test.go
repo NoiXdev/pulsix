@@ -452,3 +452,35 @@ func TestGroupMembershipReadsTheCachedBundle(t *testing.T) {
 	}
 	_ = c
 }
+
+// TestGroupPathsAndChildren (fix round 1, M-8): the tree walks the
+// handlers used to do themselves — a group's full path, its children —
+// are the service's.
+func TestGroupPathsAndChildren(t *testing.T) {
+	f := newTreeFixture()
+	a := f.put("a", nil, "")
+	b := f.put("b", &a, checks.ModeIndependent)
+	c := f.put("c", &a, checks.ModeIndependent)
+	svc := f.svc()
+	paths, err := svc.GroupPaths(ctx, f.org)
+	if err != nil || !slices.Equal(paths[b.ID], []string{"a", "b"}) || !slices.Equal(paths[a.ID], []string{"a"}) {
+		t.Fatalf("paths = %v, %v", paths, err)
+	}
+	kids, err := svc.ChildGroups(ctx, f.org, a.ID)
+	if err != nil || !sameIDs(kids, []uuid.UUID{b.ID, c.ID}) {
+		t.Fatalf("children = %v, %v", kids, err)
+	}
+}
+
+// TestAffectedJoin: both answers' hosts once each; the whole organization
+// absorbs any list.
+func TestAffectedJoin(t *testing.T) {
+	x, y := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	got := checks.Affected{Hosts: []uuid.UUID{x}}.Join(checks.Affected{Hosts: []uuid.UUID{x, y}})
+	if !sameIDs(got.Hosts, []uuid.UUID{x, y}) || got.WholeOrg {
+		t.Fatalf("join = %+v", got)
+	}
+	if got := (checks.Affected{Hosts: []uuid.UUID{x}}).Join(checks.Affected{WholeOrg: true}); !got.WholeOrg || len(got.Hosts) != 0 {
+		t.Fatalf("join with whole org = %+v", got)
+	}
+}

@@ -1,7 +1,9 @@
 package checks
 
 import (
+	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -217,4 +219,30 @@ func normalizePlace(groups []Group, id uuid.UUID, parent *uuid.UUID, mode Member
 		return "", fmt.Errorf("%w: monitoring groups nest at most %d levels deep", ErrInvalidInput, MaxGroupDepth)
 	}
 	return mode, nil
+}
+
+// GroupPaths maps each of orgID's groups to its full path, root first and
+// ending with the group itself (plan R19): how effective answers name an
+// origin.
+func (s *Service) GroupPaths(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID][]string, error) {
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	places := PlaceGroups(groups)
+	out := make(map[uuid.UUID][]string, len(groups))
+	for _, g := range groups {
+		out[g.ID] = append(slices.Clone(places[g.ID].Path), g.Name)
+	}
+	return out, nil
+}
+
+// ChildGroups lists the ids of the group's children: the groups a delete
+// of it moves up a level (migration 00168).
+func (s *Service) ChildGroups(ctx context.Context, orgID, id uuid.UUID) ([]uuid.UUID, error) {
+	groups, err := s.store.List(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	return treeOf(groups).Children(id), nil
 }
