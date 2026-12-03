@@ -51,8 +51,7 @@
 76.4	internal/templates/follow_ups_store_sql.go
 56.7	internal/templates/varsource_store_sql.go
 77.4	internal/varsource/vault_walk.go
-76.6	internal/webpush/encrypt.go
-0.0	internal/webpush/notification.go
+75.0	internal/webpush/notification.go
 72.7	internal/worker/client.go
 78.0	internal/worker/gitssh.go
 73.3	internal/worker/reload.go
