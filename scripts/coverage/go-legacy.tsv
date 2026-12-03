@@ -13,7 +13,6 @@
 72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go
 61.5	internal/api/openapi_doc.go
-54.5	internal/statusweb/keylimit.go
 78.5	internal/templates/autoapply.go
 76.4	internal/templates/follow_ups_store_sql.go
 56.7	internal/templates/varsource_store_sql.go
