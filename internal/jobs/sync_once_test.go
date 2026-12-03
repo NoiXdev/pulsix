@@ -263,3 +263,58 @@ func TestEnqueueSyncOnceWithReplaysItsGroupAndJoinsAQueuedSync(t *testing.T) {
 		t.Fatalf("a sync takes no overrides: %v", err)
 	}
 }
+
+// misbehavingWaiters is a jobs.SyncWaiters that panics, or that releases
+// the finish's savepoint itself before it answers.
+type misbehavingWaiters struct {
+	d       *db.DB
+	panics  bool
+	release bool
+	err     error
+}
+
+func (m *misbehavingWaiters) SyncFinished(ctx context.Context, _, _ uuid.UUID) error {
+	if m.panics {
+		panic("waiter bug")
+	}
+	if m.release {
+		if _, err := m.d.Exec(ctx, `RELEASE SAVEPOINT sync_waiters`); err != nil {
+			return err
+		}
+	}
+	return m.err
+}
+
+// TestSyncFinishSurvivesAPanickingWaiter: a waiter that panics is a failed
+// waiter, not a crashed finish: the sync still ends.
+func TestSyncFinishSurvivesAPanickingWaiter(t *testing.T) {
+	f := newVarSourcesFixture(t, "jobs-sync-waiters-panic-org")
+	f.queue.SetSyncWaiters(&misbehavingWaiters{panics: true})
+	done := f.runningJob(t, jobs.KindSyncRepo)
+	if err := f.queue.Finish(ctx, done.ID, jobs.StatusSucceeded, nil, ""); err != nil {
+		t.Fatalf("finish with a panicking waiter = %v, want it to finish", err)
+	}
+	var status string
+	if err := f.d.Pool().QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, done.ID).Scan(&status); err != nil || status != "succeeded" {
+		t.Fatalf("job after a panicking waiter = %q %v", status, err)
+	}
+}
+
+// TestSyncFinishFailsWhenAWaiterBreaksItsSavepoint: a waiter that takes
+// the savepoint away leaves the finish's transaction unusable, whether it
+// answers success or failure; the finish then fails as a whole and the
+// job stays running, rather than committing half a terminal transition.
+func TestSyncFinishFailsWhenAWaiterBreaksItsSavepoint(t *testing.T) {
+	f := newVarSourcesFixture(t, "jobs-sync-waiters-savepoint-org")
+	for _, werr := range []error{nil, errors.New("boom")} {
+		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, release: true, err: werr})
+		j := f.runningJob(t, jobs.KindSyncRepo)
+		if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err == nil {
+			t.Fatalf("finish after the waiter (answering %v) released the savepoint = nil, want an error", werr)
+		}
+		var status string
+		if err := f.d.Pool().QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, j.ID).Scan(&status); err != nil || status != "running" {
+			t.Fatalf("job after the failed finish = %q %v, want running", status, err)
+		}
+	}
+}
