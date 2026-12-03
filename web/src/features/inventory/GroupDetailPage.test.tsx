@@ -411,6 +411,27 @@ describe('GroupDetailPage', () => {
     expect(put?.headers.get('If-Match')).toBe('"7"');
   });
 
+  it.each([
+    [412, { status: 412, detail: 'changed' }, 'These values changed since you opened them. Close the dialog, reload and try again.'],
+    [422, { status: 422, errors: [{ location: 'body.vars.domain', message: 'must be a domain name' }] }, 'must be a domain name'],
+    [500, { status: 500, detail: 'internal error' }, 'internal error'],
+  ])('keeps the member values dialog open on a %s and says why', async (status, body, text) => {
+    const user = userEvent.setup();
+    mockApi({
+      ...base,
+      'GET /api/v1/orgs/acme/inventory/groups/g1/members': { members: [{ ...MEMBER, problems: [{ path: 'domain', message: 'stored value is not a domain' }] }] },
+      'PUT /api/v1/orgs/acme/inventory/groups/g1/members/h1': () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+    });
+    renderAt('/o/acme/groups/g1?tab=members');
+    await memberAction(user, 'web-01', 'Edit values');
+    const dialog = await screen.findByRole('dialog', { name: 'Values of web-01' });
+    // The stored problems show when the dialog opens.
+    expect(within(dialog).getByText('stored value is not a domain')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save values' }));
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Values of web-01' })).toBeInTheDocument();
+  });
+
   it('reports a failed member removal instead of rejecting silently', async () => {
     const user = userEvent.setup();
     mockApi({
