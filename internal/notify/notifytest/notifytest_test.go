@@ -2,8 +2,10 @@ package notifytest_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -85,5 +87,63 @@ func TestWideFixturesAreFull(t *testing.T) {
 	}
 	if b := notifytest.WideBatch().Alerts; len(b.Items) != 50 || b.Count != 50 {
 		t.Fatalf("wide batch = %d items", len(b.Items))
+	}
+}
+
+// fatalTB records Golden's failures; Fatal ends the calling goroutine as
+// testing.T's does.
+type fatalTB struct {
+	testing.TB
+	msg string
+}
+
+func (f *fatalTB) Helper() {}
+
+func (f *fatalTB) Fatal(args ...any) {
+	f.msg = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.msg = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+func golden(path string, got []byte, update bool) string {
+	tb := &fatalTB{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		notifytest.Golden(tb, path, got, update)
+	}()
+	<-done
+	return tb.msg
+}
+
+// TestGoldenFailures: Golden fails, and says why, on a file it cannot
+// write, a file that is missing and a body that differs.
+func TestGoldenFailures(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, path, got string
+		update          bool
+		want            string
+	}{
+		{name: "directory under a file", path: filepath.Join(file, "sub", "x.json"), got: "{}", update: true, want: "not a directory"},
+		{name: "a directory where the file goes", path: dir, got: "{}", update: true, want: "is a directory"},
+		{name: "missing", path: filepath.Join(dir, "missing.json"), got: "{}", want: "read golden file (run with -update to create it)"},
+		{name: "differs", path: file, got: `{"a":1}`, want: file + " differs (run with -update to accept)"},
+		{name: "matches", path: file, got: `{}`, want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if msg := golden(tc.path, []byte(tc.got), tc.update); (tc.want == "") != (msg == "") || !strings.Contains(msg, tc.want) {
+				t.Fatalf("Golden failed with %q; want %q", msg, tc.want)
+			}
+		})
 	}
 }
