@@ -164,3 +164,109 @@ describe('PushCard', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('PushCard when something goes wrong', () => {
+  const failure = (status: number, detail: string) => () => new Response(JSON.stringify({ detail }), { status, headers: { 'Content-Type': 'application/json' } });
+  /** Replaces the browser's notification permission: what it holds now and
+   * what each request for it answers, in turn. */
+  function permission(now: NotificationPermission, ...answers: NotificationPermission[]) {
+    const n: { permission: NotificationPermission; requestPermission: () => Promise<NotificationPermission> } = Object.assign(function Notification() {}, {
+      permission: now,
+      requestPermission: vi.fn(async () => (n.permission = answers.shift() ?? n.permission)),
+    });
+    vi.stubGlobal('Notification', n);
+  }
+
+  it('says the browser did not allow notifications when the prompt is dismissed', async () => {
+    const user = userEvent.setup();
+    fakeBrowser(false);
+    permission('default', 'default');
+    const calls = setup(status({ browsers: [] }));
+    await user.click(await screen.findByRole('button', { name: 'Turn on for this browser' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The browser did not allow notifications.');
+    expect(calls.some((c) => c.path === '/api/v1/auth/me/push/browsers')).toBe(false);
+  });
+
+  it('explains how to unblock notifications when the browser blocks them', async () => {
+    const user = userEvent.setup();
+    fakeBrowser(false);
+    permission('default', 'denied');
+    setup(status({ browsers: [] }));
+    await user.click(await screen.findByRole('button', { name: 'Turn on for this browser' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Notifications are blocked for Pulsix in this browser.');
+  });
+
+  it.each([
+    [429, 'Too many attempts. Try again in a minute.'],
+    [500, 'Notifications could not be turned on for this browser.'],
+  ])('says why turning push on failed with a %s', async (code, text) => {
+    const user = userEvent.setup();
+    fakeBrowser(false);
+    setup(status({ browsers: [] }), { 'POST /api/v1/auth/me/push/browsers': failure(code, 'refused') });
+    await user.click(await screen.findByRole('button', { name: 'Turn on for this browser' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('gives up when the fresh subscription after a 409 is not allowed', async () => {
+    const user = userEvent.setup();
+    fakeBrowser(false);
+    // A one-time grant: the browser asks again for the fresh subscription,
+    // and the person dismisses it.
+    const answers: NotificationPermission[] = ['granted', 'default'];
+    vi.stubGlobal('Notification', Object.assign(function Notification() {}, { permission: 'default', requestPermission: vi.fn(async () => answers.shift()) }));
+    let posts = 0;
+    setup(status({ browsers: [] }), { 'POST /api/v1/auth/me/push/browsers': () => (posts++, failure(409, 'keys do not match')()) });
+    await user.click(await screen.findByRole('button', { name: 'Turn on for this browser' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Notifications could not be turned on for this browser.');
+    expect(posts).toBe(1);
+  });
+
+  it('offers to turn push on when this browser\'s subscription cannot be read', async () => {
+    const sub = fakeBrowser(true);
+    const reg = await navigator.serviceWorker.getRegistration('/push-worker/');
+    (reg as unknown as { pushManager: { getSubscription: ReturnType<typeof vi.fn> } }).pushManager.getSubscription.mockRejectedValue(new Error('no worker'));
+    setup(status());
+    expect(await screen.findByRole('button', { name: 'Turn on for this browser' })).toBeInTheDocument();
+    expect(screen.queryByText('On for this browser')).not.toBeInTheDocument();
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it('removing this browser forgets its subscription here too', async () => {
+    const user = userEvent.setup();
+    const sub = fakeBrowser(true);
+    setup(status(), { 'DELETE /api/v1/auth/me/push/browsers/b-1': status({ browsers: [] }) });
+    expect(await screen.findByText('On for this browser')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove Firefox on Linux' }));
+    await waitFor(() => expect(sub.unsubscribe).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: 'Turn on for this browser' })).toBeInTheDocument();
+  });
+
+  it('says when a browser could not be removed', async () => {
+    const user = userEvent.setup();
+    fakeBrowser(true);
+    setup(status(), { 'DELETE /api/v1/auth/me/push/browsers/b-2': failure(500, 'internal error') });
+    await user.click(await screen.findByRole('button', { name: 'Remove Unknown browser' }));
+    expect(await screen.findByText('The browser could not be removed')).toBeInTheDocument();
+  });
+
+  it('reports browsers a test notification removed or could not reach', async () => {
+    const user = userEvent.setup();
+    fakeBrowser(true);
+    setup(status(), { 'POST /api/v1/auth/me/push/test': { delivered: 0, removed: 1, failed: 1, unreachable: false } });
+    await user.click(await screen.findByRole('button', { name: 'Send a test notification' }));
+    expect(await screen.findByText('1 browser no longer takes notifications and was removed')).toBeInTheDocument();
+    expect(screen.getByText('The test notification could not be delivered')).toBeInTheDocument();
+    expect(screen.queryByText(/Test notification sent/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [429, 'Too many attempts. Try again in a minute.'],
+    [500, 'The test notification could not be delivered'],
+  ])('says why a test notification failed with a %s', async (code, text) => {
+    const user = userEvent.setup();
+    fakeBrowser(true);
+    setup(status(), { 'POST /api/v1/auth/me/push/test': failure(code, 'refused') });
+    await user.click(await screen.findByRole('button', { name: 'Send a test notification' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
