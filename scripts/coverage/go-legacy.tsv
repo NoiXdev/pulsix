@@ -62,12 +62,6 @@
 75.0	internal/notify/notifytest/golden.go
 76.4	internal/notify/presets/twilio/sms.go
 77.4	internal/oncall/store_sql.go
-72.7	internal/personalnotify/mail_sql.go
-79.1	internal/personalnotify/notifier.go
-76.0	internal/personalnotify/pass.go
-76.9	internal/personalnotify/push_log.go
-76.0	internal/personalnotify/push_sql.go
-74.3	internal/personalnotify/reaper.go
 76.9	internal/playbooks/store_sql.go
 77.7	internal/preferences/store_sql.go
 0.0	internal/probe/org.go
