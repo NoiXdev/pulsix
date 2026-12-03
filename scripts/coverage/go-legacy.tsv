@@ -59,7 +59,6 @@
 75.0	internal/mcp/tools_org.go
 75.0	internal/notify/notifytest/golden.go
 76.4	internal/notify/presets/twilio/sms.go
-77.4	internal/oncall/store_sql.go
 76.9	internal/playbooks/store_sql.go
 77.7	internal/preferences/store_sql.go
 0.0	internal/probe/org.go
