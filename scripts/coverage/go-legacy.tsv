@@ -74,8 +74,6 @@
 78.5	internal/templates/autoapply.go
 76.4	internal/templates/follow_ups_store_sql.go
 56.7	internal/templates/varsource_store_sql.go
-78.4	internal/triggers/settle_sql.go
-74.1	internal/triggers/settle_ticker.go
 77.4	internal/varsource/vault_walk.go
 76.6	internal/webpush/encrypt.go
 0.0	internal/webpush/notification.go
