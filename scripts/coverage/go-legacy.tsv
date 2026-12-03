@@ -30,15 +30,6 @@
 74.0	internal/api/org_settings_handlers.go
 78.5	internal/api/password_reset_handlers.go
 74.0	internal/api/wait.go
-79.0	internal/app/app.go
-76.5	internal/app/embedded_worker.go
-8.3	internal/app/enrollment_ports.go
-64.7	internal/app/incidents_ports.go
-73.9	internal/app/options.go
-65.7	internal/app/rollout_ports.go
-16.6	internal/app/rules_vantage_hosts.go
-71.8	internal/app/statuspages_ports.go
-75.0	internal/app/workerreplace.go
 75.9	internal/auth/session_password_only.go
 73.4	internal/backup/dump.go
 76.1	internal/backup/restore.go

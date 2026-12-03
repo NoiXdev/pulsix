@@ -95,6 +95,8 @@ type fakeReplaceRegistry struct {
 	revoked, deleted  []uuid.UUID
 	registerCalls     int
 	registerTakenOnce bool
+	// registerErr, listErr, revokeErr and deleteErr make the step fail.
+	registerErr, listErr, revokeErr, deleteErr error
 }
 
 func (f *fakeReplaceRegistry) Register(context.Context, uuid.UUID, string, uuid.UUID, *big.Int) error {
@@ -102,19 +104,25 @@ func (f *fakeReplaceRegistry) Register(context.Context, uuid.UUID, string, uuid.
 	if f.registerCalls == 1 && f.registerTakenOnce {
 		return fmt.Errorf("register worker: %w", workers.ErrNameTaken)
 	}
-	return nil
+	return f.registerErr
 }
 
 func (f *fakeReplaceRegistry) List(context.Context, uuid.UUID) ([]workers.Worker, error) {
-	return f.workers, nil
+	return f.workers, f.listErr
 }
 
 func (f *fakeReplaceRegistry) Revoke(_ context.Context, _, id uuid.UUID) (workers.Worker, workers.RevokeResult, error) {
+	if f.revokeErr != nil {
+		return workers.Worker{}, workers.RevokeResult{}, f.revokeErr
+	}
 	f.revoked = append(f.revoked, id)
 	return workers.Worker{}, workers.RevokeResult{}, nil
 }
 
 func (f *fakeReplaceRegistry) Delete(_ context.Context, _, id uuid.UUID) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
 	f.deleted = append(f.deleted, id)
 	return nil
 }
@@ -145,5 +153,48 @@ func TestReplacingRegisterLeavesARevokedWorkerAlone(t *testing.T) {
 	}
 	if len(f.revoked) != 1 || len(f.deleted) != 1 || f.registerCalls != 2 {
 		t.Errorf("revoked %v deleted %v registered %d times; want revoke, delete, register again", f.revoked, f.deleted, f.registerCalls)
+	}
+}
+
+// TestReplacingRegisterFailures: every step of --replace that fails stops
+// the enrollment with the step named, and a step that never ran leaves the
+// registry untouched.
+func TestReplacingRegisterFailures(t *testing.T) {
+	ctx := context.Background()
+	boom := errors.New("boom")
+	id := uuid.Must(uuid.NewV7())
+	active := []workers.Worker{{ID: id, Name: "worker-1", Status: workers.StatusActive}}
+	for _, tc := range []struct {
+		name        string
+		f           *fakeReplaceRegistry
+		wantErr     error
+		wantMsg     string
+		wantRevoked int
+		wantDeleted int
+	}{
+		{name: "register fails otherwise", f: &fakeReplaceRegistry{registerErr: boom}, wantErr: boom, wantMsg: "boom"},
+		{name: "list fails", f: &fakeReplaceRegistry{registerTakenOnce: true, listErr: boom}, wantErr: boom,
+			wantMsg: "find the worker to replace: "},
+		{name: "name taken by no listed worker", f: &fakeReplaceRegistry{registerTakenOnce: true,
+			workers: []workers.Worker{{ID: id, Name: "worker-2", Status: workers.StatusActive}}}, wantErr: workers.ErrNameTaken,
+			wantMsg: "register worker: "},
+		{name: "revoke fails", f: &fakeReplaceRegistry{registerTakenOnce: true, workers: active, revokeErr: boom}, wantErr: boom,
+			wantMsg: `revoke the worker "worker-1" being replaced: `},
+		{name: "delete fails", f: &fakeReplaceRegistry{registerTakenOnce: true, workers: active, deleteErr: boom}, wantErr: boom,
+			wantMsg: `delete the worker "worker-1" being replaced: `, wantRevoked: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			err := replacingRegister{reg: tc.f, registry: tc.f, stderr: &stderr}.Register(ctx, uuid.Nil, "worker-1", uuid.Nil, big.NewInt(1))
+			if !errors.Is(err, tc.wantErr) || !strings.HasPrefix(err.Error(), tc.wantMsg) {
+				t.Fatalf("err = %v, want %v with prefix %q", err, tc.wantErr, tc.wantMsg)
+			}
+			if len(tc.f.revoked) != tc.wantRevoked || len(tc.f.deleted) != tc.wantDeleted {
+				t.Errorf("revoked %v deleted %v", tc.f.revoked, tc.f.deleted)
+			}
+			if stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want nothing announced", stderr.String())
+			}
+		})
 	}
 }

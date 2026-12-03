@@ -6,11 +6,14 @@ import (
 	"errors"
 	"log/slog"
 	"math/big"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/ca"
+	"github.com/noixdev/pulsix/internal/crypto"
 	"github.com/noixdev/pulsix/internal/workers"
 )
 
@@ -79,6 +82,74 @@ func TestRegisterEmbedded(t *testing.T) {
 			}
 			if !tc.wantRun && (tc.store.created || tc.store.attached != 0) {
 				t.Fatal("a refused embedded worker must not record its certificate")
+			}
+		})
+	}
+}
+
+// memCAStore keeps the sealed CA in memory.
+type memCAStore struct{ sealed []byte }
+
+func (s *memCAStore) Load(context.Context) ([]byte, bool, error) {
+	return s.sealed, s.sealed != nil, nil
+}
+
+func (s *memCAStore) Save(_ context.Context, sealed []byte) error {
+	s.sealed = sealed
+	return nil
+}
+
+// TestRunEmbeddedLoopStopsWithTheStepNamed: the embedded worker gives up,
+// with a log line naming the step, when the CA cannot issue its
+// certificate yet or the registry refuses it (nothing is registered), and
+// when it has nowhere to put its key material or its configuration does
+// not load (the certificate is registered, nothing runs).
+func TestRunEmbeddedLoopStopsWithTheStepNamed(t *testing.T) {
+	zone := zoneRow{OrgID: uuid.Must(uuid.NewV7()), ID: uuid.Must(uuid.NewV7())}
+	newCA := func(t *testing.T, ensure bool) *ca.CA {
+		t.Helper()
+		c, err := ca.New(&memCAStore{}, crypto.NewBox([32]byte{'e', 'm', 'b'}), ca.Config{CommonName: "pulsix-manager", ListenHost: "manager"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ensure {
+			if err := c.Ensure(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return c
+	}
+	for _, tc := range []struct {
+		name         string
+		ensured      bool
+		storeErr     error
+		tmpDir       string
+		managerAddr  string
+		wantLog      string
+		wantRecorded bool
+	}{
+		{name: "CA not ready", managerAddr: "127.0.0.1:1", wantLog: "embedded worker: issue certificate"},
+		{name: "registry refuses", ensured: true, storeErr: errors.New("db down"), managerAddr: "127.0.0.1:1", wantLog: "embedded worker: register"},
+		{name: "no scratch directory", ensured: true, tmpDir: filepath.Join(t.TempDir(), "missing"), managerAddr: "127.0.0.1:1",
+			wantLog: "embedded worker: create scratch directory", wantRecorded: true},
+		{name: "configuration refused", ensured: true, managerAddr: "no-port-here", wantLog: "embedded worker: configuration", wantRecorded: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.tmpDir != "" {
+				t.Setenv("TMPDIR", tc.tmpDir)
+			}
+			var buf bytes.Buffer
+			store := &embeddedRowStore{getErr: tc.storeErr}
+			runEmbeddedLoop(t.Context(), newCA(t, tc.ensured), workers.NewService(store), zone, tc.managerAddr, "manager",
+				slog.New(slog.NewTextHandler(&buf, nil)))
+			if !strings.Contains(buf.String(), tc.wantLog) {
+				t.Fatalf("log %q must contain %q", buf.String(), tc.wantLog)
+			}
+			if store.created != tc.wantRecorded {
+				t.Fatalf("certificate recorded = %v, want %v", store.created, tc.wantRecorded)
+			}
+			if strings.Contains(buf.String(), "embedded worker running") {
+				t.Fatal("the worker must not run")
 			}
 		})
 	}
