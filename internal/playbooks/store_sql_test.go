@@ -1,7 +1,9 @@
 package playbooks_test
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -259,5 +261,97 @@ func TestSQLStoreListLeavesOutTheVarSource(t *testing.T) {
 	got, err := store.Get(scoped, org, editor.ID)
 	if err != nil || len(got.InlineSource) == 0 {
 		t.Fatalf("Get = %+v, %v; want the stored variable sources", got, err)
+	}
+}
+
+// TestSQLStoreListsARepositorysPlaybooks: ListByRepo names the
+// repository's playbooks, oldest first, and none of the editor's or of
+// another repository.
+func TestSQLStoreListsARepositorysPlaybooks(t *testing.T) {
+	d := testdb.Open(t)
+	store := playbooks.NewSQLStore(d)
+	org := seedOrg(t, gen.New(d.Pool()), "pb-by-repo")
+	scoped := db.WithOrgScope(ctx, org)
+	repoID, otherRepo := seedRepo(t, d, org, "infra"), seedRepo(t, d, org, "apps")
+	create := func(p playbooks.Playbook) playbooks.Playbook {
+		t.Helper()
+		p.ID, p.OrgID = uuid.Must(uuid.NewV7()), org
+		got, err := store.Create(scoped, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first := create(playbooks.Playbook{Source: playbooks.SourceRepo, RepoID: &repoID, Path: ptr("site.yml")})
+	second := create(playbooks.Playbook{Source: playbooks.SourceRepo, RepoID: &repoID, Path: ptr("db.yml")})
+	create(playbooks.Playbook{Source: playbooks.SourceRepo, RepoID: &otherRepo, Path: ptr("site.yml")})
+	create(playbooks.Playbook{Source: playbooks.SourceEditor, Inline: ptr("- hosts: all\n")})
+
+	got, err := store.ListByRepo(scoped, org, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != first.ID || got[1].ID != second.ID {
+		t.Fatalf("ListByRepo = %+v; want site.yml then db.yml", got)
+	}
+	for _, p := range got {
+		if p.Source != playbooks.SourceRepo || p.RepoID == nil || *p.RepoID != repoID || p.OrgID != org || p.Path == nil {
+			t.Fatalf("listed playbook = %+v", p)
+		}
+	}
+}
+
+// TestSQLStoreInTxIsOneTransaction: what fn writes commits with it, and
+// nothing of it stays when fn fails.
+func TestSQLStoreInTxIsOneTransaction(t *testing.T) {
+	d := testdb.Open(t)
+	store := playbooks.NewSQLStore(d)
+	org := seedOrg(t, gen.New(d.Pool()), "pb-in-tx")
+	scoped := db.WithOrgScope(ctx, org)
+	boom := errors.New("boom")
+	for _, fail := range []bool{false, true} {
+		id := uuid.Must(uuid.NewV7())
+		err := store.InTx(scoped, org, func(ctx context.Context) error {
+			if _, err := store.Create(ctx, playbooks.Playbook{ID: id, OrgID: org, Source: playbooks.SourceEditor, Inline: ptr("- hosts: all\n")}); err != nil {
+				return err
+			}
+			if fail {
+				return boom
+			}
+			return nil
+		})
+		if fail != errors.Is(err, boom) || (!fail && err != nil) {
+			t.Fatalf("InTx (fail %v) = %v", fail, err)
+		}
+		_, err = store.Get(scoped, org, id)
+		if fail != errors.Is(err, playbooks.ErrNotFound) {
+			t.Fatalf("after InTx (fail %v): Get = %v", fail, err)
+		}
+	}
+}
+
+// TestSQLStoreSurfacesDatabaseFailures: every read and the delete hand a
+// database failure back instead of an empty answer.
+func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
+	store := playbooks.NewSQLStore(testdb.Open(t))
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	tests := []struct {
+		name, wantMsg string // "" where the store hands the driver's error back as is (backlog 7.128)
+		call          func() error
+	}{
+		{"Get", "", func() error { _, err := store.Get(dead, org, id); return err }},
+		{"List", "list playbooks: ", func() error { _, err := store.List(dead, org); return err }},
+		{"ListByRepo", "list repository playbooks: ", func() error { _, err := store.ListByRepo(dead, org, id); return err }},
+		{"Delete", "delete playbook: ", func() error { return store.Delete(dead, org, id) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.call()
+			if !errors.Is(err, context.Canceled) || errors.Is(err, playbooks.ErrNotFound) || !strings.HasPrefix(err.Error(), tc.wantMsg) {
+				t.Fatalf("err = %v; want %q… wrapping context.Canceled", err, tc.wantMsg)
+			}
+		})
 	}
 }
