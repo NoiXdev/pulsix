@@ -29,3 +29,21 @@ func TestFileSourceCapsRead(t *testing.T) {
 		t.Fatalf("len=%d err=%v", len(b), err)
 	}
 }
+
+// TestFileSourceAnswers: the plugin reads /proc/mdstat, an ended check
+// reads nothing, and a path that opens but does not read (a directory)
+// names the file.
+func TestFileSourceAnswers(t *testing.T) {
+	if src, ok := newSource().(fileSource); !ok || src.path != "/proc/mdstat" {
+		t.Fatalf("newSource() = %#v; want /proc/mdstat", newSource())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := (fileSource{path: "/proc/mdstat"}).Read(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Read on an ended context = %v", err)
+	}
+	dir := t.TempDir()
+	if _, err := (fileSource{path: dir}).Read(context.Background()); err == nil || !strings.HasPrefix(err.Error(), "read "+dir+": ") {
+		t.Fatalf("Read of a directory = %v", err)
+	}
+}
