@@ -440,3 +440,27 @@ func TestMainDumpsNoSecondCore(t *testing.T) {
 		t.Error("the supervisor dumped core when re-raising the runner's SIGABRT; the runner's core is the only one wanted")
 	}
 }
+
+// TestRaiseReturnsForASignalThatEndsNothing: raise delivers the signal to
+// the calling thread with its default disposition and returns only when
+// that disposition does not end the process — SIGWINCH's is to ignore it.
+// (A signal that ends the process is the subprocess tests' job:
+// TestMainDiesOfTheRunnersSignal.)
+func TestRaiseReturnsForASignalThatEndsNothing(t *testing.T) {
+	done := make(chan error, 1)
+	go func() { done <- raise(syscall.SIGWINCH) }() // raise locks its thread; the goroutine ends with it
+	if err := <-done; err != nil {
+		t.Fatalf("raise(SIGWINCH) = %v", err)
+	}
+}
+
+// TestLinuxSystemRefusals: a program that does not exist is not started,
+// and a pid no process can have is not signalled.
+func TestLinuxSystemRefusals(t *testing.T) {
+	if pid, err := (linuxSystem{}).Start([]string{filepath.Join(t.TempDir(), "missing")}); err == nil || !strings.HasPrefix(err.Error(), "fork/exec: ") {
+		t.Fatalf("Start(missing) = %d, %v", pid, err)
+	}
+	if err := (linuxSystem{}).Signal(-1, syscall.SIGTERM); err == nil || !strings.HasPrefix(err.Error(), "pidfd_open: ") {
+		t.Fatalf("Signal(-1) = %v", err)
+	}
+}

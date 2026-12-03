@@ -9,4 +9,3 @@
 62.5	internal/agent/facts/machineuuid_linux.go
 75.0	internal/webpush/notification.go
 75.5	internal/worker/runner/galaxy_share.go
-63.8	internal/worker/supervisor/system_linux.go
