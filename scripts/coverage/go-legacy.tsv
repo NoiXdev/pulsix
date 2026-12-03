@@ -89,5 +89,3 @@
 75.5	internal/worker/runner/galaxy_share.go
 63.8	internal/worker/supervisor/system_linux.go
 71.4	internal/worker/sysjob.go
-75.0	internal/workers/options.go
-79.8	internal/workers/store_sql.go
