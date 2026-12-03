@@ -252,6 +252,52 @@ describe('ReposPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('name already in use');
   });
 
+  // The server names the checkout credential in "credential not found" and
+  // "the referenced credential must be …" (internal/repos/service.go
+  // validateGitCredential); a vault identity's credential always as "vault
+  // credential", which no single field here owns.
+  it.each([
+    'invalid input: credential not found',
+    'invalid input: the referenced credential must be a git_key or git_token credential',
+  ])('shows a refused checkout credential under the Credential picker: %s', async (detail) => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/repos': { repos: [] },
+      'POST /api/v1/orgs/acme/repos': () => new Response(JSON.stringify({ status: 400, detail }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
+      'GET /api/v1/orgs/acme/credentials': { credentials: [gitKey] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Add repository' }));
+    await user.type(screen.getByLabelText('Name'), 'infra');
+    await user.type(screen.getByLabelText('URL'), 'https://git.example/acme/infra.git');
+    await user.click(screen.getByRole('button', { name: 'Create repository' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(detail);
+    expect(within(alert.parentElement as HTMLElement).getByLabelText('Credential')).toBeInTheDocument();
+    expect(screen.getByLabelText('Subdirectory')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('shows a refused vault credential for the whole form, not under a field', async () => {
+    const user = userEvent.setup();
+    const detail = 'invalid input: vault credential not found';
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG,
+      'GET /api/v1/orgs/acme/repos': { repos: [] },
+      'POST /api/v1/orgs/acme/repos': () => new Response(JSON.stringify({ status: 400, detail }), { status: 400, headers: { 'Content-Type': 'application/json' } }),
+      'GET /api/v1/orgs/acme/credentials': { credentials: [gitKey] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Add repository' }));
+    await user.type(screen.getByLabelText('Name'), 'infra');
+    await user.type(screen.getByLabelText('URL'), 'https://git.example/acme/infra.git');
+    await user.click(screen.getByRole('button', { name: 'Create repository' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(detail);
+    expect(alert.tagName).toBe('P');
+    expect(screen.getByLabelText('Subdirectory')).not.toHaveAttribute('aria-invalid');
+  });
+
   it('syncs a repository and links to the run view', async () => {
     const user = userEvent.setup();
     mockApi({

@@ -56,14 +56,19 @@ describe('repoErrorsFromServer routes a refusal to the field it names', () => {
     ['invalid url: must not contain whitespace', 'url'],
     ['invalid branch: may contain letters', 'branch'],
     ['invalid subpath: may be empty', 'subpath'],
-    // No credential field in the routed set: it shows under Subpath, the
-    // field right above the Credential picker.
-    ['credential not found', 'subpath'],
+    ['invalid input: credential not found', 'credential'],
+    ['invalid input: the referenced credential must be a git_key or git_token credential', 'credential'],
   ])('%s → %s', (message, field) => {
     expect(repoErrorsFromServer(message)).toEqual({ [field]: message });
   });
 
-  it('routes nothing it cannot place, so the dialog shows it as a whole', () => {
-    expect(repoErrorsFromServer('internal error')).toEqual({});
+  it.each([
+    'internal error',
+    // A vault identity's credential: no single field owns it.
+    'invalid input: vault credential not found',
+    'invalid input: the referenced vault credential must be a vault_password credential',
+    "invalid input: vault_credential_id no longer accepts a write; configure the repository's vault password through vault_identities instead",
+  ])('routes nothing it cannot place, so the dialog shows it as a whole: %s', (message) => {
+    expect(repoErrorsFromServer(message)).toEqual({});
   });
 });
