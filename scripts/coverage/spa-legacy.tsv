@@ -5,5 +5,3 @@
 # lowering an entry is a manual, reviewed edit. Checked and regenerated as
 # described in scripts/coverage-gate.sh (Go) and scripts/coverage-spa.sh
 # (SPA).
-70.0	src/features/users/userColumns.tsx
-50.0	src/i18n/en/common.ts

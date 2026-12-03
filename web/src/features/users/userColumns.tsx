@@ -9,7 +9,8 @@ import { accountStateLabel, accountStateTone } from './accountState.ts';
  * userColumns is every column the instance admin's Users list offers (list
  * id `users`). The server sorts by e-mail (the default), name and last
  * sign-in (accounts that never signed in last); the derived state and the
- * organization count are not sortable.
+ * organization count are not sortable. The list is sorted on the server
+ * only, so no column carries a `sortValue`.
  */
 export function userColumns(t: Messages, fmt: Format): DataListColumn<AdminUser>[] {
   const c = t.users.columns;
@@ -19,7 +20,6 @@ export function userColumns(t: Messages, fmt: Format): DataListColumn<AdminUser>
       label: c.email,
       width: 'minmax(0, 1.4fr)',
       sortKey: 'email',
-      sortValue: (u) => u.email.toLowerCase(),
       required: true,
       defaultVisible: true,
       render: (u) => <span className="block truncate font-semibold">{u.email}</span>,
@@ -29,7 +29,6 @@ export function userColumns(t: Messages, fmt: Format): DataListColumn<AdminUser>
       label: c.name,
       width: 'minmax(0, 1fr)',
       sortKey: 'name',
-      sortValue: (u) => u.display_name.toLowerCase(),
       defaultVisible: true,
       render: (u) => (
         <span className="flex min-w-0 items-center gap-2">
@@ -61,7 +60,6 @@ export function userColumns(t: Messages, fmt: Format): DataListColumn<AdminUser>
       label: c.lastSignIn,
       width: '150px',
       sortKey: 'last_sign_in',
-      sortValue: (u) => u.last_sign_in_at,
       defaultVisible: true,
       render: (u) => (
         <span className={`text-muted-foreground ${CELL_MINOR}`}>{u.last_sign_in_at ? fmt.dateTime(u.last_sign_in_at) : t.users.never}</span>
