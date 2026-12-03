@@ -300,11 +300,14 @@ func TestSyncFinishSurvivesAPanickingWaiter(t *testing.T) {
 	}
 }
 
-// TestSyncFinishFailsWhenAWaiterBreaksItsSavepoint: a waiter that takes
-// the savepoint away leaves the finish's transaction unusable, whether it
-// answers success or failure; the finish then fails as a whole and the
-// job stays running, rather than committing half a terminal transition.
-func TestSyncFinishFailsWhenAWaiterBreaksItsSavepoint(t *testing.T) {
+// TestSyncFinishWithABrokenWaiterSavepointPinsABug pins current,
+// unintended behaviour (backlog 2.156): a waiter that takes the finish's
+// savepoint away leaves the finish's transaction unusable, whether it
+// answers success or failure, so the finish fails as a whole and the job
+// stays running. tellSyncWaiters' own comment (sync_waiters.go) says a
+// failing waiter must not keep the sync from finishing; the fix of 2.156
+// flips this test to expect a finished job.
+func TestSyncFinishWithABrokenWaiterSavepointPinsABug(t *testing.T) {
 	f := newVarSourcesFixture(t, "jobs-sync-waiters-savepoint-org")
 	for _, werr := range []error{nil, errors.New("boom")} {
 		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, release: true, err: werr})
