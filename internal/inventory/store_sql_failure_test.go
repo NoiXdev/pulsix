@@ -1,0 +1,67 @@
+package inventory_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db/testdb"
+	"github.com/noixdev/pulsix/internal/inventory"
+)
+
+// TestSQLStoreSurfacesDatabaseFailures: every read and write hands a
+// database failure back instead of an empty tree or a silent success.
+func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
+	s := inventory.NewSQLStore(testdb.Open(t))
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	g := inventory.Group{ID: id, OrgID: org, Name: "x"}
+	m := inventory.Membership{GroupID: id, HostID: id, OrgID: org}
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"WithTreeLock", func() error { return s.WithTreeLock(dead, org, func(inventory.Store) error { return nil }) }},
+		{"CreateGroup", func() error { _, err := s.CreateGroup(dead, g); return err }},
+		{"GetGroup", func() error { _, err := s.GetGroup(dead, org, id); return err }},
+		{"ListGroups", func() error { _, err := s.ListGroups(dead, org); return err }},
+		{"UpdateGroup", func() error { _, err := s.UpdateGroup(dead, g); return err }},
+		{"DeleteGroup", func() error { return s.DeleteGroup(dead, org, id) }},
+		{"MemberCounts", func() error { _, err := s.MemberCounts(dead, org); return err }},
+		{"PutMembership", func() error { _, _, err := s.PutMembership(dead, m); return err }},
+		{"UpdateMembership", func() error { _, err := s.UpdateMembership(dead, m); return err }},
+		{"GetMembership", func() error { _, err := s.GetMembership(dead, org, id, id); return err }},
+		{"GetMembershipForUpdate", func() error { _, err := s.GetMembershipForUpdate(dead, org, id, id); return err }},
+		{"DeleteMembership", func() error { return s.DeleteMembership(dead, org, id, id) }},
+		{"ListMemberships", func() error { _, err := s.ListMemberships(dead, org); return err }},
+		{"ListGroupMembers", func() error { _, err := s.ListGroupMembers(dead, org, id); return err }},
+		{"ListHostMemberships", func() error { _, err := s.ListHostMemberships(dead, org, id); return err }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.call(); !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			}
+		})
+	}
+}
+
+// TestSQLStoreRefusesUnencodableVars: vars that cannot be stored are
+// refused before the write.
+func TestSQLStoreRefusesUnencodableVars(t *testing.T) {
+	s := inventory.NewSQLStore(testdb.Open(t))
+	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	bad := map[string]any{"ch": make(chan int)}
+	if _, err := s.CreateGroup(ctx, inventory.Group{ID: id, OrgID: org, Name: "x", Vars: bad}); err == nil {
+		t.Fatal("CreateGroup() error = nil, want an encoding error")
+	}
+	if _, _, err := s.PutMembership(ctx, inventory.Membership{GroupID: id, HostID: id, OrgID: org, Vars: bad}); err == nil {
+		t.Fatal("PutMembership() error = nil, want an encoding error")
+	}
+	if _, err := s.UpdateMembership(ctx, inventory.Membership{GroupID: id, HostID: id, OrgID: org, Vars: bad}); err == nil {
+		t.Fatal("UpdateMembership() error = nil, want an encoding error")
+	}
+}

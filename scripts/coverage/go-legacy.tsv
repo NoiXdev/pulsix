@@ -53,7 +53,6 @@
 76.0	internal/grpcsrv/server.go
 78.3	internal/grpcsrv/testfakes.go
 76.1	internal/inventory/marks_accept.go
-79.3	internal/inventory/store_sql.go
 74.1	internal/jobs/covered_zone.go
 66.6	internal/jobs/sync_waiters.go
 75.0	internal/mcp/tools_org.go
