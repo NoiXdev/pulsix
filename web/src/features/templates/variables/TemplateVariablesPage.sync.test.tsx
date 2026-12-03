@@ -187,3 +187,25 @@ describe('TemplateVariablesPage — sync now', () => {
     expect(screen.getByText('Save or discard your changes before you sync with the playbook.')).toBeInTheDocument();
   });
 });
+
+describe('TemplateVariablesPage — sync the repository', () => {
+  it('starts a repository sync and links to its run', async () => {
+    const user = userEvent.setup();
+    let synced = '';
+    mockApi(routes({ 'POST /api/v1/orgs/acme/repos/r1/sync': (req: MockRequest) => ((synced = req.path), { job: { id: 'j9' } }) }));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Sync repository' }));
+    expect(await screen.findByText('Repository sync started')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Follow the sync' })).toHaveAttribute('href', '/o/acme/runs/j9');
+    expect(synced).toBe('/api/v1/orgs/acme/repos/r1/sync');
+  });
+
+  it('says why a repository sync could not start', async () => {
+    const user = userEvent.setup();
+    mockApi(routes({ 'POST /api/v1/orgs/acme/repos/r1/sync': () => status(409, { detail: 'a sync of this repository is already running' }) }));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Sync repository' }));
+    expect(await screen.findByText('a sync of this repository is already running')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Follow the sync' })).not.toBeInTheDocument();
+  });
+});
