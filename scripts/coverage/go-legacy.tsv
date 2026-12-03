@@ -31,10 +31,7 @@
 78.5	internal/api/password_reset_handlers.go
 74.0	internal/api/wait.go
 75.9	internal/auth/session_password_only.go
-73.4	internal/backup/dump.go
-76.1	internal/backup/restore.go
-66.6	internal/backup/restore_marker.go
-72.2	internal/backup/wipe.go
+77.7	internal/backup/wipe.go
 75.0	internal/chain/sink.go
 70.9	internal/chain/starter.go
 71.2	internal/chain/starter_sql.go
