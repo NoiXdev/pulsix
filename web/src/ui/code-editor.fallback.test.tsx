@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import { CodeEditor, type CodeEditorHandle } from './code-editor.tsx';
 
@@ -12,31 +12,38 @@ vi.mock('./codemirror/CodeMirrorEditor.tsx', () => {
 
 const VALUE = '- hosts: all\n  tasks:\n    - name: one\n    - name: two';
 
+/** Renders the editor and waits until its failed import has settled into
+ * the error boundary, then returns the stand-in textarea. */
+async function renderFailed(ref: React.Ref<CodeEditorHandle>): Promise<HTMLTextAreaElement> {
+  render(<CodeEditor ref={ref} label="Code" language="yaml" value={VALUE} onChange={() => {}} />);
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+  return (await screen.findByRole('textbox', { name: 'Code' })) as HTMLTextAreaElement;
+}
+
 describe('CodeEditor when the editor cannot load', () => {
-  it('keeps the plain textarea, which focus() focuses', async () => {
+  beforeEach(() => {
+    // The error boundary reports the failed import; that is expected here.
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const ref = createRef<CodeEditorHandle>();
-    render(<CodeEditor ref={ref} label="Code" language="yaml" value={VALUE} onChange={() => {}} />);
-    const area = await screen.findByRole('textbox', { name: 'Code' });
-    // Give the failed import time to settle into the error boundary.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(screen.getByRole('textbox', { name: 'Code' }).tagName).toBe('TEXTAREA');
-    expect(area).not.toHaveFocus();
-    act(() => ref.current?.focus());
-    expect(screen.getByRole('textbox', { name: 'Code' })).toHaveFocus();
+  });
+
+  afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('puts the caret at the start of a line on revealLine, clamped to the text', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('keeps the plain textarea, which focus() focuses', async () => {
     const ref = createRef<CodeEditorHandle>();
-    render(<CodeEditor ref={ref} label="Code" language="yaml" value={VALUE} onChange={() => {}} />);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    const area = screen.getByRole('textbox', { name: 'Code' }) as HTMLTextAreaElement;
+    const area = await renderFailed(ref);
+    expect(area.tagName).toBe('TEXTAREA');
+    expect(area).not.toHaveFocus();
+    act(() => ref.current?.focus());
+    expect(screen.getByRole('textbox', { name: 'Code' })).toHaveFocus();
+  });
+
+  it('puts the caret at the start of a line on revealLine, clamped to the text', async () => {
+    const ref = createRef<CodeEditorHandle>();
+    const area = await renderFailed(ref);
     expect(area.tagName).toBe('TEXTAREA');
     act(() => ref.current?.revealLine(3));
     expect(area).toHaveFocus();
@@ -46,6 +53,5 @@ describe('CodeEditor when the editor cannot load', () => {
     expect(area.selectionStart).toBe(VALUE.indexOf('    - name: two'));
     act(() => ref.current?.revealLine(0));
     expect(area.selectionStart).toBe(0);
-    vi.restoreAllMocks();
   });
 });
