@@ -13,12 +13,15 @@
 - Measure with `npx vitest run --coverage`, then `COVERAGE_GATE_RATCHET=enforce bash scripts/coverage-spa.sh`.
 
 ## Rulings
-- R1 The 24 `*Columns.tsx` files on the list miss only their `sortValue` callbacks; they are covered by one table-driven test per list page that opens the page sorted by each column (`?sort=<key>&order=asc`, the same URL a header click writes) and asserts the row order — that is the behaviour the callback exists for — cost if wrong: none; a header click and the URL take the same path through `clientRows`.
+- R1 The 24 `*Columns.tsx` files on the list miss only their `sortValue` callbacks; they are covered by one table-driven test per list page that presses each sortable column's header and asserts the row order — that is the behaviour the callback exists for. Fixtures put a missing value in each column where one is possible, so nulls-last is pinned too — cost if wrong: none.
 - R2 New test files sit next to the page they drive (`<Page>.edit.test.tsx` for write paths), extending an existing test file where one already covers that page's area — cost if wrong: none.
 - R3 Error paths use a real non-2xx `Response` with a `detail` body from the mock route, so the message shown is the one `unwrap` derives — cost if wrong: none.
 - R4 i18n files on the list (`src/i18n/en/*.ts`) are covered by rendering the component that uses the string; a string no component uses is reported, not tested on its own — cost if wrong: an unused string keeps its file under 80 % until it is deleted.
-- R5 The baseline is raised to the measured value truncated to 0.1, as covgate prints it; each file at 80 % or more leaves the list in the same commit as its tests — cost if wrong: CI fails "remove it" until the entry goes.
-- R6 One commit per SPA area (`test(web): …`); the list and baseline edits ride with the last commit of the area that moved them, the baseline with the final one — cost if wrong: none.
+- R5 The list is pruned and the baseline raised once, after the last test commit, from one full measurement; the baseline goes to 95.0, not the measured 95.6, because covgate caps it at the target and refuses a baseline above 95 (7.126 R7) — cost if wrong: the intermediate commits would fail the gate's "remove it" rule on their own; only the branch head is gated.
+- R6 One commit per SPA area (`test(web): …`), the list and baseline with the backlog note — cost if wrong: none.
+- R7 `src/features/users/userColumns.tsx` stays on the list: its three uncovered statements are `sortValue` callbacks of a list sorted on the server (`useListView` mode `server`), which no page calls; covering them needs a production change (drop the callbacks) — cost if wrong: one file stays listed at 70.0 %.
+- R8 `src/i18n/en/common.ts` stays on the list: its one uncovered statement is the `rowActions` string no component uses (the row menu's label comes from elsewhere); only deleting it moves the file — cost if wrong: one file stays listed at 50.0 %.
+- R9 `useHostActions`'s `open` is never called by any component either (the row menu uses `useHostListActions`); the file still reaches 92.9 % without it — cost if wrong: none.
 
 ## Review Focus
 - Sorting by every column orders rows by that column's value, nulls last: each `*.list.test.tsx` "sorts by every column".
