@@ -101,7 +101,6 @@
 78.4	internal/triggers/settle_sql.go
 74.1	internal/triggers/settle_ticker.go
 77.4	internal/varsource/vault_walk.go
-38.3	internal/virt/sweep.go
 76.6	internal/webpush/encrypt.go
 0.0	internal/webpush/notification.go
 72.7	internal/worker/client.go
