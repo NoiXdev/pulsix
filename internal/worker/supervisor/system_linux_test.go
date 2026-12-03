@@ -441,16 +441,48 @@ func TestMainDumpsNoSecondCore(t *testing.T) {
 	}
 }
 
-// TestRaiseReturnsForASignalThatEndsNothing: raise delivers the signal to
-// the calling thread with its default disposition and returns only when
-// that disposition does not end the process — SIGWINCH's is to ignore it.
-// (A signal that ends the process is the subprocess tests' job:
-// TestMainDiesOfTheRunnersSignal.)
+// raiseHelperEnv makes the test binary run raise(SIGWINCH) itself
+// (TestRaiseHelper): raise zeroes the process's core size limit, hard limit
+// included, which a process that is not root cannot undo, so it must not run
+// in the test binary the other tests share.
+const raiseHelperEnv = "PULSIX_SUPERVISOR_TEST_RAISE"
+
+// raiseHelperOK is the exit code TestRaiseHelper ends with when raise
+// returned nil and left the core size limit at zero.
+const raiseHelperOK = 7
+
+func TestRaiseHelper(t *testing.T) {
+	if os.Getenv(raiseHelperEnv) != "1" {
+		t.Skip("helper process for TestRaiseReturnsForASignalThatEndsNothing; runs only when re-executed")
+	}
+	if err := raise(syscall.SIGWINCH); err != nil {
+		_, _ = os.Stderr.WriteString("raise(SIGWINCH) = " + err.Error() + "\n")
+		os.Exit(1)
+	}
+	var lim unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_CORE, &lim); err != nil || lim.Cur != 0 || lim.Max != 0 {
+		_, _ = os.Stderr.WriteString("core limit after raise is not zero\n")
+		os.Exit(2)
+	}
+	os.Exit(raiseHelperOK)
+}
+
+// TestRaiseReturnsForASignalThatEndsNothing: raise delivers the signal with
+// its default disposition and returns only when that disposition does not
+// end the process — SIGWINCH's is to ignore it — after zeroing the core
+// size limit. It runs in a re-executed child (TestRaiseHelper), so the
+// limit dies with it. (A signal that ends the process is
+// TestMainDiesOfTheRunnersSignal's.)
 func TestRaiseReturnsForASignalThatEndsNothing(t *testing.T) {
-	done := make(chan error, 1)
-	go func() { done <- raise(syscall.SIGWINCH) }() // raise locks its thread; the goroutine ends with it
-	if err := <-done; err != nil {
-		t.Fatalf("raise(SIGWINCH) = %v", err)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRaiseHelper$")
+	cmd.Env = append(os.Environ(), raiseHelperEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		t.Fatalf("run helper: %v", err)
+	}
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || ws.Signaled() || ws.ExitStatus() != raiseHelperOK {
+		t.Fatalf("helper ended %v, want exit %d after raise returned: %s", cmd.ProcessState, raiseHelperOK, out)
 	}
 }
 
