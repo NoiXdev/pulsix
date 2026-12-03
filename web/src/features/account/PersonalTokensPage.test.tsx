@@ -335,6 +335,26 @@ describe('PersonalTokensPage', () => {
     await waitFor(() => expect(firstCells().slice(0, 3)).toEqual(['tok1', 'tok2', 'tok3']));
   });
 
+  it.each([
+    ['Kind', ['b', 'a', 'c']],
+    ['Organizations', ['c', 'a', 'b']],
+    ['Last used', ['c', 'a', 'b']],
+    ['Expires', ['b', 'c', 'a']],
+    ['Created', ['a', 'c', 'b']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      tokens: [
+        token('a', { kind: 'assistant', areas: [], grants: [grant('acme', 'viewer'), grant('beta', 'viewer')], last_used_at: '2026-03-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' }),
+        token('b', { grants: [grant('acme', 'viewer'), grant('beta', 'viewer'), grant('gamma', 'viewer')], expires_at: '2027-01-01T00:00:00Z', created_at: '2026-01-03T00:00:00Z' }),
+        token('c', { kind: 'assistant', areas: [], grants: [], last_used_at: '2026-02-01T00:00:00Z', expires_at: '2027-02-01T00:00:00Z', created_at: '2026-01-02T00:00:00Z' }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 tokens');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells().map((c) => c[0])).toEqual(order));
+  });
+
   it('speaks German', async () => {
     setup({ locale: 'de', tokens: [token('laptop', { grants: [grant('gamma', 'viewer', 'blocked')] })] });
     expect(await screen.findByText('1–1 von 1 Token')).toBeInTheDocument();

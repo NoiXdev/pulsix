@@ -14,7 +14,7 @@ import { AddCredentialDialog } from '../credentials/AddCredentialDialog.tsx';
 import { kindName } from '../credentials/labels.ts';
 import { useT } from '../../i18n/useT.ts';
 import { VaultIdentitiesField } from '../credentials/VaultIdentitiesField.tsx';
-import { repoErrorsFromServer, validateRepoInput, type RepoFormValues } from './validate.ts';
+import { repoErrorsFromServer, validateRepoInput, type RepoFormValues, type RepoServerErrorField } from './validate.ts';
 import { useDeleteRepoCommand } from './useDeleteRepoCommand.ts';
 
 export interface RepoDialogProps {
@@ -47,7 +47,7 @@ export interface RepoDialogProps {
  * picker, not owned by any one of them. */
 type AddingCredential = { field: 'credential'; name: string } | { field: 'vault-identity'; rowKey: string; name: string };
 
-type FieldErrors = Partial<Record<keyof RepoFormValues, string>>;
+type FieldErrors = Partial<Record<RepoServerErrorField, string>>;
 
 /** RepoDialog creates or edits one git repository. Its validation mirrors
  * the server (repos/validate.ts — the same messages) and a rejected save
@@ -175,6 +175,11 @@ export function RepoDialog({ org, repo, credentials, canCreateCredential, onClos
             }
           />
           <span className="text-[11px] text-muted-foreground">{t.repos.dialog.credentialHint}</span>
+          {errors.credential && (
+            <span role="alert" className="text-[11px] text-destructive">
+              {errors.credential}
+            </span>
+          )}
         </div>
         <VaultIdentitiesField
           rows={vaultRows}

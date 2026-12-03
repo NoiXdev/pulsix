@@ -42,6 +42,27 @@ function setup(opts: { locale?: 'de'; role?: string; decisions?: unknown[]; onDe
 const patterns = () => firstCells().map((c) => c.replace(/\(exact\)$/, '').trim());
 
 describe('ItemsPage list', () => {
+
+  it.each([
+    ['Target', ['c', 'b', 'a']],
+    ['Check', ['b', 'c', 'a']],
+    ['Verdict', ['a', 'c', 'b']],
+    ['Note', ['c', 'b', 'a']],
+    ['Created', ['b', 'a', 'c']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      decisions: [
+        decision('a', { check_key: 'mem', decision: 'ignore', note: 'zz', created_at: '2026-09-02T00:00:00Z' }),
+        decision('b', { scope: 'host', host_id: 'ffff0000-host', check_key: 'cpu', decision: 'watch', note: 'mm', created_at: '2026-09-01T00:00:00Z' }),
+        decision('c', { scope: 'host', host_id: '0000ffff-host', check_key: 'disk', decision: 'ignore', note: 'aa', created_at: '2026-09-03T00:00:00Z' }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 decisions');
+    await sortBy(user, column);
+    await waitFor(() => expect(patterns()).toEqual(order));
+  });
+
   it('sorts by pattern in the browser, p9 before p10', async () => {
     const user = userEvent.setup();
     const router = setup();

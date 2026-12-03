@@ -53,16 +53,23 @@ function urlError(url: string, t: Messages): string | undefined {
   return undefined;
 }
 
+/** RepoServerErrorField is a field a server refusal can name: the four
+ * text fields and the checkout credential picker. */
+export type RepoServerErrorField = keyof RepoFormValues | 'credential';
+
 /** repoErrorsFromServer routes a repos 400/409 onto the field the server
  * named in its detail ("invalid name: …"), the same paths the client-side
- * preview uses. */
-export function repoErrorsFromServer(message: string): Partial<Record<keyof RepoFormValues, string>> {
-  const errors: Partial<Record<keyof RepoFormValues, string>> = {};
+ * preview uses. A refused checkout credential ("credential not found", "the
+ * referenced credential must be …") goes to the Credential picker; a vault
+ * identity's ("vault credential …") names no single field and stays
+ * unrouted, so the dialog shows it for the whole form. */
+export function repoErrorsFromServer(message: string): Partial<Record<RepoServerErrorField, string>> {
+  const errors: Partial<Record<RepoServerErrorField, string>> = {};
   if (/invalid name|name already in use/.test(message)) errors.name = message;
   else if (/invalid url/.test(message)) errors.url = message;
   else if (/invalid branch/.test(message)) errors.branch = message;
   else if (/invalid subpath/.test(message)) errors.subpath = message;
-  else if (/credential/.test(message)) errors.subpath = message;
+  else if (/credential/.test(message) && !/vault/.test(message)) errors.credential = message;
   return errors;
 }
 

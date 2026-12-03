@@ -31,6 +31,23 @@ function setup(initial = '/o/acme/runs/requests', requests?: unknown[]) {
 }
 
 describe('RunRequestsPage list', () => {
+  it.each([
+    ['Status', ['a', 'c', 'b']],
+    ['Template', ['c', 'b', 'a']],
+    ['Kind', ['a', 'b', 'c']],
+    ['Requested', ['b', 'c', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup('/o/acme/runs/requests', [
+      request({ id: 'id-a', reason: 'a', status: 'approved', template_id: 'tpl1', kind: 'retry_failed', created_at: '2026-10-03T00:00:00Z' }),
+      request({ id: 'id-b', reason: 'b', status: 'pending', template_id: 'tpl2', kind: 'run', created_at: '2026-10-01T00:00:00Z' }),
+      request({ id: 'id-c', reason: 'c', status: 'failed', template_id: '', kind: 'schedule', created_at: '2026-10-02T00:00:00Z' }),
+    ]);
+    await screen.findByText('1–3 of 3 requests');
+    await user.click(within(screen.getByRole('columnheader', { name: column })).getByRole('button'));
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by reason in the browser, ask9 before ask10', async () => {
     const user = userEvent.setup();
     const router = setup();

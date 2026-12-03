@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ToastProvider } from '../../ui/toast.tsx';
 import { mockApi } from '../../test/mockApi.ts';
+import { acceptConfirm } from '../../test/confirmDialog.ts';
 import { HostAgentCard } from './HostAgentCard.tsx';
 import { ConfirmProvider } from '../../ui/confirm.tsx';
 
@@ -181,6 +182,38 @@ describe('HostAgentCard', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Enrol agent' }));
     expect(screen.getByText('Enrol an agent on web-1')).toBeInTheDocument();
+  });
+
+  it('closes the enrolment dialog on Cancel', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme/hosts/h1/agent': { status: 404, body: { title: 'Not Found', status: 404 } },
+      'GET /api/v1/orgs/acme/zones': { zones: [{ id: 'z1', org_id: 'o', slug: 'hel', name: 'Helsinki' }] },
+    });
+    renderCard();
+    await user.click(await screen.findByRole('button', { name: 'Enrol agent' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enrol an agent on web-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Enrol an agent on web-1' })).not.toBeInTheDocument();
+  });
+
+  it('revokes the agent after the confirmation and says so', async () => {
+    const user = userEvent.setup();
+    let revoked = '';
+    mockApi({
+      'GET /api/v1/orgs/acme/hosts/h1/agent': {
+        agent: {
+          host_id: 'h1', host_name: 'web-1', agent_name: 'web-1', status: 'online',
+          last_seen: new Date().toISOString(), version: 'v0.3a', cert_expires_at: inDays(60), created_at: '',
+        },
+      },
+      'POST /api/v1/orgs/acme/agents/h1/revoke': (req: { path: string }) => ((revoked = req.path), {}),
+    });
+    renderCard();
+    await user.click(await screen.findByRole('button', { name: 'Revoke agent on web-1' }));
+    expect(await acceptConfirm(user)).toContain('web-1');
+    expect(await screen.findByText('Agent revoked')).toBeInTheDocument();
+    expect(revoked).toBe('/api/v1/orgs/acme/agents/h1/revoke');
   });
 
   it('offers no Enrol agent to a viewer or on a host that has an agent', async () => {

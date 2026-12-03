@@ -383,6 +383,97 @@ describe('OrgLayout (Important 7 error handling + breadcrumbs)', () => {
     expect(await screen.findByRole('dialog', { name: 'New organization' })).toBeInTheDocument();
   });
 
+  it('switches to another organization from the switcher, and stays put on the current one', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG_OK,
+      'GET /api/v1/orgs/beta': { org: { ...ORG_OK.org, id: 'o2', slug: 'beta', name: 'Beta Ltd' } },
+      'GET /api/v1/auth/me': ME_OK,
+      'GET /api/v1/orgs': { orgs: [...ORGS_OK.orgs, { id: 'o2', slug: 'beta', name: 'Beta Ltd', role: 'owner', created_at: '2026-01-01T00:00:00Z' }] },
+    });
+    const { router } = renderAt('/o/acme/playbooks/new');
+    await screen.findByText('NEW PLAYBOOK PAGE');
+    await user.click(screen.getByRole('combobox', { name: 'Organization' }));
+    await user.click(screen.getByRole('option', { name: 'Acme Hosting' }));
+    expect(router.state.location.pathname).toBe('/o/acme/playbooks/new');
+    await user.click(screen.getByRole('combobox', { name: 'Organization' }));
+    await user.click(screen.getByRole('option', { name: 'Beta Ltd' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/beta/hosts'));
+  });
+
+  it('closes the new-organization dialog on Cancel', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme': ORG_OK,
+      'GET /api/v1/auth/me': { ...ME_OK, instance_admin: true },
+      'GET /api/v1/orgs': ORGS_OK,
+    });
+    renderAt('/o/acme/hosts');
+    await user.click(await screen.findByRole('combobox', { name: 'Organization' }));
+    await user.click(screen.getByRole('option', { name: 'New organization' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New organization' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New organization' })).not.toBeInTheDocument());
+  });
+
+  describe('the lock button', () => {
+    const failure = (status: number, detail: string) => new Response(JSON.stringify({ detail }), { status, headers: { 'Content-Type': 'application/json' } });
+    function lockApi(pinSet: boolean, lock: () => unknown, extra: Record<string, unknown> = {}) {
+      mockApi({
+        'GET /api/v1/orgs/acme': ORG_OK,
+        'GET /api/v1/auth/me': { ...ME_OK, lock_pin_set: pinSet },
+        'GET /api/v1/orgs': ORGS_OK,
+        'POST /api/v1/auth/lock': lock,
+        ...extra,
+      });
+    }
+
+    it('locks at once when a PIN is set', async () => {
+      const user = userEvent.setup();
+      let locks = 0;
+      lockApi(true, () => (locks++, { ok: true }));
+      renderAt('/o/acme/hosts');
+      await screen.findByText('HOSTS PAGE');
+      await user.click(screen.getByRole('button', { name: 'Lock session' }));
+      await waitFor(() => expect(locks).toBe(1));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('asks for a PIN first when none is set, then sets it and locks', async () => {
+      const user = userEvent.setup();
+      const calls: string[] = [];
+      lockApi(false, () => (calls.push('lock'), { ok: true }), { 'PUT /api/v1/auth/lock/pin': () => (calls.push('pin'), { ok: true }) });
+      renderAt('/o/acme/hosts');
+      await screen.findByText('HOSTS PAGE');
+      await user.click(screen.getByRole('button', { name: 'Lock session' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(calls).toEqual([]);
+      await user.type(within(dialog).getByLabelText('PIN'), '1234');
+      await user.type(within(dialog).getByLabelText('Repeat the PIN'), '1234');
+      await waitFor(() => expect(calls).toEqual(['pin', 'lock']));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('asks for a PIN when another tab removed it meanwhile', async () => {
+      const user = userEvent.setup();
+      lockApi(true, () => failure(409, 'lock_pin_missing'));
+      renderAt('/o/acme/hosts');
+      await screen.findByText('HOSTS PAGE');
+      await user.click(screen.getByRole('button', { name: 'Lock session' }));
+      expect(await screen.findByLabelText('Repeat the PIN')).toBeInTheDocument();
+    });
+
+    it('says so when the session could not be locked', async () => {
+      const user = userEvent.setup();
+      lockApi(true, () => failure(500, 'internal error'));
+      renderAt('/o/acme/hosts');
+      await screen.findByText('HOSTS PAGE');
+      await user.click(screen.getByRole('button', { name: 'Lock session' }));
+      expect(await screen.findByText('The session could not be locked. Try again.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
   it.each([
     [undefined, 'Owner'],
     ['de' as const, 'Inhaber'],

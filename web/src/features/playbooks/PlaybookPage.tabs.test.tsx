@@ -46,6 +46,49 @@ describe('PlaybookPage tabs and actions', () => {
     await waitFor(() => expect(asked.some((s) => s.has('page') && s.get('status') === 'failed' && s.get('playbook_id') === 'p1')).toBe(true));
   });
 
+  it('narrows the runs by trigger and template, and Reset clears every filter', async () => {
+    const asked: URLSearchParams[] = [];
+    mockApi(
+      routes('operator', {
+        'GET /api/v1/orgs/acme/job-templates': { templates: [template('t1', 'Deploy web', 'p1'), template('t2', 'Deploy api', 'p1')] },
+        'GET /api/v1/orgs/acme/jobs': (req: MockRequest) => {
+          asked.push(req.search);
+          return { jobs: [], next_cursor: '', total: 0 };
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderAt('/o/acme/playbooks/p1?tab=runs');
+    await screen.findByText('No template has run this playbook yet.');
+    await pickOption(screen, 'Filter by trigger', 'Schedule');
+    await pickOption(screen, 'Filter by template', 'Deploy api');
+    await waitFor(() => expect(asked.some((s) => s.get('trigger') === 'schedule' && s.get('template_id') === 't2' && s.get('playbook_id') === 'p1')).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Reset every filter' }));
+    await waitFor(() => expect(asked.at(-1)?.has('trigger')).toBe(false));
+    expect(asked.at(-1)?.has('template_id')).toBe(false);
+    expect(asked.at(-1)?.get('playbook_id')).toBe('p1');
+  });
+
+  it('opens a run from its row menu, and cancels a running one there', async () => {
+    const user = userEvent.setup();
+    let cancelled = '';
+    mockApi(
+      routes('operator', {
+        'GET /api/v1/orgs/acme/jobs': { jobs: [job('aaaaaaaa-0000-0000-0000-000000000001', { status: 'running' })], next_cursor: '', total: 1 },
+        'POST /api/v1/orgs/acme/jobs/aaaaaaaa-0000-0000-0000-000000000001/cancel': (req: MockRequest) => (
+          (cancelled = req.path), { job: job('aaaaaaaa-0000-0000-0000-000000000001', { status: 'cancelling' }) }
+        ),
+      }),
+    );
+    renderAt('/o/acme/playbooks/p1?tab=runs');
+    await screen.findByRole('table', { name: 'Runs of this playbook' });
+    await chooseRowAction(user, 'aaaaaaaa', 'Cancel run');
+    expect(await screen.findByText('Cancellation requested')).toBeInTheDocument();
+    expect(cancelled).toBe('/api/v1/orgs/acme/jobs/aaaaaaaa-0000-0000-0000-000000000001/cancel');
+    await chooseRowAction(user, 'aaaaaaaa', 'Open');
+    expect(await screen.findByText('RUN')).toBeInTheDocument();
+  });
+
   it('narrows the runs to the dry runs and marks them', async () => {
     const asked: URLSearchParams[] = [];
     mockApi(

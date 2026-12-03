@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { renderListPage } from '../../test/renderListPage.tsx';
@@ -43,6 +43,25 @@ function setup(role = 'operator', paused = false, posts: string[] = [], initial 
 }
 
 describe('SchedulesPage list', () => {
+  it.each([
+    ['Status', ['a', 'c', 'b']],
+    ['Template', ['b', 'c', 'a']],
+    ['Cron', ['c', 'a', 'b']],
+    ['Next', ['c', 'a', 'b']],
+    ['Notify', ['a', 'c', 'b']],
+    ['Last', ['b', 'c', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup('operator', false, [], '/o/acme/schedules', [
+      { ...schedule('a'), cron: '30 2 * * *', next_run_at: '2026-09-22T02:30:00Z' },
+      { ...schedule('b', true), template_id: '0aaaaaaa-gone', cron: '45 4 * * *', notify_on: ['failure', 'change'], last_run: { id: 'r1', due_at: '', decided_at: '', outcome: 'skipped_overlap' } },
+      { ...schedule('c'), template_id: 'faaaaaaa-gone', cron: '0 1 * * *', next_run_at: '2026-09-22T01:00:00Z', notify_on: ['failure'], last_run: { id: 'r2', due_at: '', decided_at: '', outcome: 'triggered' } },
+    ]);
+    await screen.findByText('1–3 of 3 schedules');
+    await user.click(within(screen.getByRole('columnheader', { name: column })).getByRole('button'));
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, plan9 before plan10', async () => {
     const user = userEvent.setup();
     const router = setup();

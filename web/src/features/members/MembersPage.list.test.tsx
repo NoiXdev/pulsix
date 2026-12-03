@@ -171,6 +171,26 @@ describe('PendingInvites list', () => {
     expect(router.state.location.search).toEqual({});
   });
 
+  it.each([
+    ['Role', ['b3@acme.io', 'b1@acme.io', 'b2@acme.io']],
+    ['Invited by', ['b1@acme.io', 'b3@acme.io', 'b2@acme.io']],
+    ['Expires', ['b2@acme.io', 'b3@acme.io', 'b1@acme.io']],
+  ])('sorts the invitations by %s', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      members: [member('a')],
+      invites: [
+        invite('b2@acme.io', { role: 'admin', invited_by_name: 'Zoe', expires_at: '2026-01-02T00:00:00Z' }),
+        invite('b1@acme.io', { role: 'operator', invited_by_name: 'Ann', expires_at: '2026-01-09T00:00:00Z' }),
+        invite('b3@acme.io', { invited_by_name: 'Max', expires_at: '2026-01-05T00:00:00Z' }),
+      ],
+    });
+    const section = await screen.findByRole('region', { name: 'Invitations' });
+    await within(section).findByText('1–3 of 3 invitations');
+    await user.click(within(within(section).getByRole('columnheader', { name: column })).getByRole('button'));
+    await waitFor(() => expect(names(section)).toEqual(order));
+  });
+
   it('revokes from the row menu with the same confirmation, no inline button', async () => {
     const user = userEvent.setup();
     let revoked = 0;

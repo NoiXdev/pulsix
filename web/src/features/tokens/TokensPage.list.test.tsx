@@ -128,6 +128,25 @@ describe('TokensPage filters', () => {
     token('stale', { expires_at: '2020-01-01T00:00:00Z' }),
   ];
 
+  it.each([
+    ['Owner', ['c', 'a', 'b']],
+    ['Role', ['b', 'c', 'a']],
+    ['Last used', ['a', 'c', 'b']],
+    ['Expires', ['c', 'a', 'b']],
+  ])('sorts organization and personal tokens together by %s', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      tokens: [
+        token('a', { role: 'admin', last_used_at: '2026-03-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z' }),
+        token('b'),
+      ],
+      entries: [entry('c', { last_used_at: '2026-04-01T00:00:00Z', expires_at: '2098-12-31T00:00:00Z' })],
+    });
+    await screen.findByText('1–3 of 3 tokens');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells().map((c) => c[0])).toEqual(order));
+  });
+
   it('reads the filters from the URL and narrows the rows', async () => {
     setup({ tokens, entries: [entry('laptop')], initial: '/o/acme/settings/tokens?kind=personal' });
     expect(await screen.findByText('1–1 of 1 token')).toBeInTheDocument();

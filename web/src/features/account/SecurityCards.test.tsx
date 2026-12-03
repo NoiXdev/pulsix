@@ -8,6 +8,7 @@ import { I18nProvider } from '../../i18n/I18nProvider.tsx';
 import { LockStateContext } from '../lock/lockState.ts';
 import { mockApi } from '../../test/mockApi.ts';
 import { AccountSecurityPage } from './AccountSecurityPage.tsx';
+import { bufferToBase64url } from '../auth/webauthnCodec.ts';
 import { acceptConfirm, declineConfirm, findConfirmDialog } from '../../test/confirmDialog.ts';
 
 const ME = {
@@ -261,6 +262,73 @@ describe('Security page cards', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(dialog.open).toBe(false));
     expect(screen.queryByText('JBSWY3DPEHPK3PXP')).not.toBeInTheDocument();
+  });
+
+  it('removes a passkey and says so', async () => {
+    const user = userEvent.setup();
+    let removed = '';
+    let list = PASSKEYS;
+    mockApi({
+      'GET /api/v1/auth/me': ME,
+      'GET /api/v1/auth/passkeys': () => list,
+      'DELETE /api/v1/auth/passkeys/pk1': (req: { path: string }) => {
+        removed = req.path;
+        list = { passkeys: PASSKEYS.passkeys.slice(1) };
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'remove MacBook Pro' }));
+    expect(await screen.findByText('Passkey MacBook Pro removed')).toBeInTheDocument();
+    expect(removed).toBe('/api/v1/auth/passkeys/pk1');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'remove MacBook Pro' })).not.toBeInTheDocument());
+  });
+
+  it('adds a passkey through the browser and lists it', async () => {
+    const user = userEvent.setup();
+    const bytes = (s: string) => new Uint8Array([...s].map((c) => c.charCodeAt(0)));
+    const credential = {
+      id: 'credential-id', rawId: bytes('raw-id').buffer, type: 'public-key',
+      response: { clientDataJSON: bytes('client-data').buffer, attestationObject: bytes('attestation').buffer },
+      getClientExtensionResults: () => ({}),
+    };
+    const create = vi.fn(async () => credential);
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } });
+    let finished: Record<string, unknown> | undefined;
+    let list = PASSKEYS;
+    mockApi({
+      'GET /api/v1/auth/me': ME,
+      'GET /api/v1/auth/passkeys': () => list,
+      'POST /api/v1/auth/passkeys/register/begin': {
+        ceremony_id: 'cer_1',
+        options: {
+          publicKey: {
+            challenge: bufferToBase64url(bytes('challenge')),
+            rp: { id: 'pulsix.example', name: 'Pulsix' },
+            user: { id: bufferToBase64url(bytes('user-id')), name: 'tim@acme.io', displayName: 'Tim R.' },
+            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+          },
+        },
+      },
+      'POST /api/v1/auth/passkeys/register/finish': (req: { body: unknown }) => {
+        finished = req.body as Record<string, unknown>;
+        list = { passkeys: [...PASSKEYS.passkeys, { id: 'pk3', name: 'Laptop', created_at: '2026-03-01T00:00:00Z' }] };
+        return { tokens_revoked: false };
+      },
+    });
+    try {
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Add passkey…' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add a passkey' });
+      await user.type(within(dialog).getByLabelText('Passkey name'), ' Laptop ');
+      await user.click(within(dialog).getByRole('button', { name: 'Register' }));
+      expect(await screen.findByText('Passkey added')).toBeInTheDocument();
+      expect(finished).toMatchObject({ ceremony_id: 'cer_1', name: 'Laptop' });
+      expect(create).toHaveBeenCalledOnce();
+      expect(await screen.findByRole('button', { name: 'remove Laptop' })).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(navigator, 'credentials');
+    }
   });
 
   it('leaves the password dialog with Cancel', async () => {

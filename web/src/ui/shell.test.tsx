@@ -70,7 +70,7 @@ function renderShellAt(initialPath: string, opts: { onLogout?: () => void; role?
   ]);
 
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [initialPath] }) });
-  return render(<RouterProvider router={router} />);
+  return Object.assign(render(<RouterProvider router={router} />), { router });
 }
 
 describe('AppShell', () => {
@@ -90,6 +90,33 @@ describe('AppShell', () => {
     renderShellAt('/o/acme/hosts', { onLockSession });
     await userEvent.click(await screen.findByRole('button', { name: 'Lock session' }));
     expect(onLockSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('searches the hosts from the top bar, and an empty search lists them all', async () => {
+    const user = userEvent.setup();
+    const { router } = renderShellAt('/o/acme/fleet');
+    const box = await screen.findByRole('textbox', { name: 'Search hosts' });
+    await user.type(box, 'web{Enter}');
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/hosts'));
+    expect(router.state.location.search).toEqual({ q: 'web' });
+    await user.clear(screen.getByRole('textbox', { name: 'Search hosts' }));
+    await user.type(screen.getByRole('textbox', { name: 'Search hosts' }), '{Enter}');
+    await vi.waitFor(() => expect(router.state.location.search).toEqual({}));
+  });
+
+  it('focuses the host search on Cmd+K and Ctrl+K', async () => {
+    const user = userEvent.setup();
+    renderShellAt('/o/acme/hosts');
+    const box = await screen.findByRole('textbox', { name: 'Search hosts' });
+    expect(box).not.toHaveFocus();
+    await user.keyboard('{Meta>}k{/Meta}');
+    expect(box).toHaveFocus();
+    box.blur();
+    await user.keyboard('{Control>}K{/Control}');
+    expect(box).toHaveFocus();
+    box.blur();
+    await user.keyboard('k');
+    expect(box).not.toHaveFocus();
   });
 
   it('shows no lock button when the page offers no way to lock', async () => {

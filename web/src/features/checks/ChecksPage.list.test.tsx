@@ -36,6 +36,25 @@ function setup(opts: { locale?: 'de'; role?: string; checks?: unknown[]; onDelet
 }
 
 describe('ChecksPage list', () => {
+
+  it.each([
+    ['Plugin', ['b', 'c', 'a']],
+    ['Binds to', ['c', 'b', 'a']],
+    ['State', ['a', 'b', 'c']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      checks: [
+        check({ id: 'a', key: 'a', plugin: 'ping', binding_kind: 'group', group_id: 'g1', enabled: false }),
+        check({ id: 'b', key: 'b', plugin: 'cpu', binding_kind: 'org' }),
+        check({ id: 'c', key: 'c', plugin: 'disk', binding_kind: 'host', host_id: 'h1', host_name: 'db-1' }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 checks');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells().map((c) => c.replace(/seed$/, ''))).toEqual(order));
+  });
+
   it('sorts by check in the browser, chk9 before chk10', async () => {
     const user = userEvent.setup();
     const router = setup();

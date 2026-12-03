@@ -8,7 +8,6 @@ export const enCommon = {
   copied: 'Copied',
   copyUnavailable: 'Copying is not available here. Select the text and press Ctrl+C (Cmd+C on a Mac).',
   cancel: 'Cancel',
-  rowActions: (name: string) => `Actions for ${name}`,
   sections: 'Sections',
   open: 'Open',
   close: 'Close',

@@ -31,6 +31,22 @@ describe('SharedReposPage list', () => {
     return renderListPage({ path: '/settings/shared/repos', component: SharedReposPage, initial: initial ?? '/o/acme/settings/shared/repos', locale, others, extraSearch: (q) => ({ ...validateSharedSearch(q) }) });
   }
 
+  it.each([
+    ['URL', ['b', 'c', 'a']],
+    ['Branch', ['c', 'a', 'b']],
+    ['Subpath', ['a', 'b', 'c']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup(undefined, [
+      repo('a', { url: 'https://git/zeta.git', branch: 'main', subpath: 'ansible' }),
+      repo('b', { url: 'https://git/alpha.git', branch: 'release', subpath: 'roles' }),
+      repo('c', { url: 'https://git/mid.git', branch: 'dev' }),
+    ]);
+    await screen.findByText('1–3 of 3 repository definitions');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, repo9 before repo10', async () => {
     const user = userEvent.setup();
     const router = setup();
@@ -96,6 +112,22 @@ describe('SharedTemplatesPage list', () => {
     );
     return renderListPage({ path: '/settings/shared/templates', component: SharedTemplatesPage, initial: initial ?? '/o/acme/settings/shared/templates', locale, others, extraSearch: (q) => ({ ...validateSharedSearch(q) }) });
   }
+
+  it.each([
+    ['Repository', ['b', 'a', 'c']],
+    ['Playbook path', ['c', 'b', 'a']],
+    ['Limit', ['a', 'c', 'b']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup(undefined, [
+      tpl('a', { playbook_path: 'web.yml', limit: 'db' }),
+      tpl('b', { shared_repo_id: 'a0000000-gone', playbook_path: 'site.yml' }),
+      tpl('c', { shared_repo_id: 'f0000000-gone', playbook_path: 'deploy.yml', limit: 'web' }),
+    ]);
+    await screen.findByText('1–3 of 3 job template definitions');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
 
   it('sorts by name in the browser, tpl9 before tpl10', async () => {
     const user = userEvent.setup();

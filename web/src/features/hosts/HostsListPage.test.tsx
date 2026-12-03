@@ -400,6 +400,36 @@ describe('hosts in tag-selector mode (paged in the browser)', () => {
     expect(pageRequests.length).toBe(before);
   });
 
+  it.each([
+    ['Zone', ['b', 'c', 'a']],
+    ['Managed · Ansible', ['a', 'b', 'c']],
+    ['Monitored', ['c', 'a', 'b']],
+    ['Active runs', ['c', 'a', 'b']],
+    ['Seen', ['b', 'a', 'c']],
+  ])('sorts the selector answer by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    const Z2 = '9a9a9a9a-0000-4000-8000-000000000000';
+    mockApi({
+      'GET /api/v1/auth/me/preferences': PREFS,
+      'GET /api/v1/orgs/acme/hosts': HOSTS,
+      'GET /api/v1/orgs/acme/zones': { zones: [...ZONES.zones, { id: Z2, slug: 'ber', name: 'Berlin' }] },
+      'POST /api/v1/orgs/acme/hosts/query': {
+        hosts: [
+          { ...WEB_04, id: 'ha', name: 'a', zone_id: 'unknown-zone', managed: false, monitored: true, active_runs: 2, last_seen_at: '2026-03-02T00:00:00Z' },
+          { ...WEB_04, id: 'hb', name: 'b', zone_id: Z2, managed: true, monitored: true, active_runs: 5, last_seen_at: '2026-03-01T00:00:00Z' },
+          { ...WEB_04, id: 'hc', name: 'c', zone_id: Z1, managed: true, monitored: false, active_runs: 0, last_seen_at: '2026-03-03T00:00:00Z' },
+        ],
+      },
+    });
+    renderPage(newClient());
+    await screen.findByRole('link', { name: 'web-04.fra' });
+    await user.type(screen.getByPlaceholderText('selector, e.g. role = db'), 'role = db');
+    await user.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByText('1–3 of 3 hosts')).toBeInTheDocument();
+    await user.click(within(screen.getByRole('columnheader', { name: column })).getByRole('button'));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^[abc]$/ }).map((a) => a.getAttribute('aria-label'))).toEqual(order));
+  });
+
   it('shows the active runs the selector answer carries', async () => {
     const user = userEvent.setup();
     mockApi({

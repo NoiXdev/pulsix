@@ -29,6 +29,29 @@ describe('itemText', () => {
   });
 });
 
+describe('itemText in English, every event', () => {
+  it.each([
+    ['alert_warning', { host: 'web-1', check: 'disk', item: '/' }, 'Warning: disk / on web-1'],
+    ['alert_unknown', { host: 'web-1', check: 'ping' }, 'Unreachable or unknown: ping on web-1'],
+    ['alert_resolved', { host: 'web-1', check: 'cpu' }, 'Resolved: cpu on web-1'],
+    ['alert_resolved', { host: 'web-1' }, 'Resolved: web-1'],
+    ['run_request_waiting', { request_kind: 'run' }, 'Run request waits for approval'],
+    ['run_failed', { template: 'deploy' }, 'Run failed: deploy'],
+  ] as const)('names a single %s', (event, subject, text) => {
+    expect(itemText(en.inbox, { ...single, event, subject })).toBe(text);
+  });
+
+  it.each([
+    ['alert_warning', '5 warnings'],
+    ['alert_unknown', '5 hosts or agents unreachable'],
+    ['alert_resolved', '5 alerts resolved'],
+    ['run_request_waiting', '5 run requests wait for approval'],
+    ['run_failed', '5 runs failed'],
+  ] as const)('counts a %s summary', (event, text) => {
+    expect(itemText(en.inbox, { summary: true, count: 5, event, subject: {} })).toBe(text);
+  });
+});
+
 describe('itemHref', () => {
   it('opens a link under the organization and refuses one that leaves it', () => {
     expect(itemHref('acme', 'alerts?host=h1')).toBe('/o/acme/alerts?host=h1');

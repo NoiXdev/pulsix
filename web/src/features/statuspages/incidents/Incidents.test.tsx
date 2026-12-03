@@ -143,6 +143,133 @@ describe('Incident page', () => {
   });
 });
 
+const failure = (status: number, detail: string) => new Response(JSON.stringify({ detail }), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('Incident page: edits', () => {
+  function operatorApi(extra: Record<string, unknown> = {}) {
+    return {
+      'GET /api/v1/orgs/acme': org('operator'),
+      'GET /api/v1/orgs/acme/incidents/i1': { incident: incident() },
+      'GET /api/v1/orgs/acme/status-pages': pages,
+      'GET /api/v1/orgs/acme/status-pages/p1/components': { components: [comp('c1', 'p1', 'Website')] },
+      ...extra,
+    };
+  }
+
+  it('says when the incident is on no page and affects no component, and marks an edited update', async () => {
+    mockApi({
+      ...operatorApi(),
+      'GET /api/v1/orgs/acme/incidents/i1': {
+        incident: incident({
+          pages: [], components: [],
+          updates: [{ id: 'u1', status: 'investigating', body: 'Looking', body_html: '<p>Looking</p>', created_at: '2026-12-01T10:00:00Z', edited_at: '2026-12-01T10:05:00Z', first: true }],
+        }),
+      },
+    });
+    renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    expect(await screen.findByRole('heading', { name: 'Website down' })).toBeInTheDocument();
+    expect(screen.getByText(/it is shown nowhere until you publish it on a page again/)).toBeInTheDocument();
+    expect(screen.getByText('None')).toBeInTheDocument();
+    expect(screen.getByText('(edited)')).toBeInTheDocument();
+  });
+
+  it('corrects an update\'s text, and keeps the dialog open with the reason when that fails', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    let refuse = true;
+    mockApi(operatorApi({
+      'PUT /api/v1/orgs/acme/incidents/i1/updates/u2': (req: MockRequest) => (bodies.push(req.body), refuse ? failure(400, 'body too long') : { incident: incident() }),
+    }));
+    renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    const updates = await screen.findByRole('region', { name: 'Updates' });
+    await user.click(within(updates).getAllByRole('button', { name: 'Edit' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit update' });
+    expect(within(dialog).getByText('For typo fixes: the update keeps its time and status.')).toBeInTheDocument();
+    const message = within(dialog).getByLabelText('Message');
+    expect(message).toHaveValue('Found **it**');
+    await user.clear(message);
+    await user.type(message, 'Found the cause');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('body too long');
+    refuse = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit update' })).not.toBeInTheDocument());
+    expect(bodies).toEqual([{ body: 'Found the cause' }, { body: 'Found the cause' }]);
+  });
+
+  it('closes the update editor on Cancel without saving', async () => {
+    const user = userEvent.setup();
+    mockApi(operatorApi());
+    renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    const updates = await screen.findByRole('region', { name: 'Updates' });
+    await user.click(within(updates).getAllByRole('button', { name: 'Edit' })[1]);
+    const dialog = await screen.findByRole('dialog', { name: 'Edit update' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit update' })).not.toBeInTheDocument());
+  });
+
+  it('shows why a posted update or a deleted one was refused', async () => {
+    const user = userEvent.setup();
+    mockApi(operatorApi({
+      'POST /api/v1/orgs/acme/incidents/i1/updates': () => failure(409, 'incident was resolved meanwhile'),
+      'DELETE /api/v1/orgs/acme/incidents/i1/updates/u2': () => failure(500, 'internal error'),
+    }));
+    renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    const form = await screen.findByRole('form', { name: 'Post update' });
+    await user.type(within(form).getByLabelText('Message'), 'Still on it.');
+    await user.click(within(form).getByRole('button', { name: 'Post update' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('incident was resolved meanwhile');
+    expect(within(form).getByLabelText('Message')).toHaveValue('Still on it.');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await acceptConfirm(user);
+    expect(await screen.findByText('internal error')).toBeInTheDocument();
+  });
+
+  it('edits the incident\'s settings and says it saved', async () => {
+    const user = userEvent.setup();
+    let put: unknown;
+    mockApi(operatorApi({
+      'PUT /api/v1/orgs/acme/incidents/i1': (req: MockRequest) => ((put = req.body), { incident: incident({ title: 'Website slow' }) }),
+    }));
+    renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    await user.click(await screen.findByRole('button', { name: /Edit incident/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit incident' });
+    await user.clear(within(dialog).getByLabelText('Title'));
+    await user.type(within(dialog).getByLabelText('Title'), 'Website slow');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Incident saved')).toBeInTheDocument();
+    expect(put).toMatchObject({ title: 'Website slow' });
+  });
+
+  it('deletes the incident after confirming and returns to the incidents tab', async () => {
+    const user = userEvent.setup();
+    let deleted = false;
+    mockApi(operatorApi({
+      'DELETE /api/v1/orgs/acme/incidents/i1': () => ((deleted = true), {}),
+      'GET /api/v1/orgs/acme/incidents': { incidents: [] },
+    }));
+    const router = renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    await user.click(await screen.findByRole('button', { name: /Delete incident/ }));
+    expect(await acceptConfirm(user)).toBe('Delete the incident Website down with all its updates? It disappears from every status page.');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/status-pages'));
+    expect(router.state.location.search).toEqual({ tab: 'incidents' });
+    expect(deleted).toBe(true);
+    expect(await screen.findByText('Incident deleted')).toBeInTheDocument();
+  });
+
+  it('stays on the incident when the delete fails', async () => {
+    const user = userEvent.setup();
+    mockApi(operatorApi({
+      'DELETE /api/v1/orgs/acme/incidents/i1': () => failure(500, 'internal error'),
+    }));
+    const router = renderRoutes(routes, '/o/acme/status-pages/incidents/i1');
+    await user.click(await screen.findByRole('button', { name: /Delete incident/ }));
+    await acceptConfirm(user);
+    expect(await screen.findByText('internal error')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/o/acme/status-pages/incidents/i1');
+  });
+});
+
 describe('Create incident from a host', () => {
   it('prefills the components that show the host', async () => {
     const user = userEvent.setup();

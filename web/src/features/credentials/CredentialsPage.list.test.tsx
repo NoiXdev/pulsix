@@ -26,6 +26,24 @@ function setup(locale?: 'de', role = 'admin', initial = '/o/acme/credentials', c
 }
 
 describe('CredentialsPage list', () => {
+  it.each([
+    ['Kind', ['a', 'c', 'b']],
+    ['Used by', ['b', 'c', 'a']],
+    ['Expiry', ['a', 'c', 'b']],
+    ['Created', ['c', 'a', 'b']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    const used = (n: number) => ({ hosts: n, bastions: 1, repos: 0, templates: 1 });
+    setup(undefined, 'admin', '/o/acme/credentials', [
+      cred('a', { kind: 'vault_password', key_type: undefined, username: undefined, used_by: used(5), expires_at: '2026-12-10T00:00:00Z', created_at: '2026-06-02T00:00:00Z' }),
+      cred('b', { kind: 'ssh_password', key_type: undefined, used_by: used(0), created_at: '2026-06-03T00:00:00Z' }),
+      cred('c', { kind: 'git_key', used_by: used(2), expires_at: '2027-01-10T00:00:00Z', created_at: '2026-06-01T00:00:00Z' }),
+    ]);
+    await screen.findByText('1–3 of 3 credentials');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, cred9 before cred10', async () => {
     const user = userEvent.setup();
     const router = setup();

@@ -16,7 +16,7 @@ const route = (name: string, over: Record<string, unknown> = {}) => ({
   id: `id-${name}`, name, enabled: true, scope: 'org', severities: ['crit'], events: ['opened'], channels: ['c1'], revision: 3, created_at: '', updated_at: '', ...over,
 });
 
-function setup(opts: { locale?: 'de'; initial?: string; role?: string; routes?: unknown[]; onDelete?: () => void; onPatch?: (req: MockRequest) => void } = {}) {
+function setup(opts: { locale?: 'de'; initial?: string; role?: string; routes?: unknown[]; onDelete?: () => void; onPatch?: (req: MockRequest) => void; extra?: Record<string, unknown> } = {}) {
   mockApi({
     'GET /api/v1/auth/me/preferences': PREFS,
     'PUT /api/v1/auth/me/preferences': (req: MockRequest) => req.body,
@@ -35,6 +35,7 @@ function setup(opts: { locale?: 'de'; initial?: string; role?: string; routes?: 
       opts.onPatch?.(req);
       return { route: route('rt30', { enabled: false }) };
     },
+    ...opts.extra,
   });
   return renderListPage({ path: '/settings/alert-routes', component: AlertRoutesPage, initial: opts.initial ?? '/o/acme/settings/alert-routes', locale: opts.locale, extraSearch: (q) => ({ ...validateAlertRoutesSearch(q) }) });
 }
@@ -47,6 +48,39 @@ describe('AlertRoutesPage list', () => {
     await sortBy(user, 'Route');
     await waitFor(() => expect(firstCells().slice(0, 10)).toEqual(['rt1', 'rt2', 'rt3', 'rt4', 'rt5', 'rt6', 'rt7', 'rt8', 'rt9', 'rt10']));
     expect(router.state.location.search).toMatchObject({ sort: 'name', order: 'asc' });
+  });
+
+  it('names what each route applies to: known scopes by name, gone ones by the start of their id', async () => {
+    setup({
+      routes: [
+        route('r1', { scope: 'host', scope_id: 'h1' }),
+        route('r2', { scope: 'host', scope_id: 'h9999999-gone' }),
+        route('r3', { scope: 'monitoring_group', scope_id: 'g1' }),
+        route('r4', { scope: 'monitoring_group', scope_id: 'g9999999-gone' }),
+        route('r5', { scope: 'cluster', scope_id: 'k1' }),
+        route('r6', { scope: 'cluster', scope_id: 'k9999999-gone' }),
+        route('r7', { scope: 'clusters' }),
+        route('r8', { channels: [], rotation_id: 'rot99999-gone' }),
+      ],
+      extra: {
+        'GET /api/v1/orgs/acme/hosts': { hosts: [{ id: 'h1', name: 'web-1', kind: 'server' }], next_cursor: '' },
+        'GET /api/v1/orgs/acme/monitoring-groups': { groups: [{ id: 'g1', name: 'Databases' }] },
+        'GET /api/v1/orgs/acme/clusters': { clusters: [{ id: 'k1', name: 'pve' }] },
+      },
+    });
+    await screen.findByText('1–8 of 8 routes');
+    const appliesTo = (name: string) => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-list-row]')).find((r) => r.querySelector('[role="cell"]')?.textContent === name);
+      return row?.querySelectorAll('[role="cell"]')[1]?.textContent;
+    };
+    await waitFor(() => expect(appliesTo('r1')).toBe('web-1'));
+    expect(appliesTo('r2')).toBe('host h9999999');
+    await waitFor(() => expect(appliesTo('r3')).toBe('Databases'));
+    expect(appliesTo('r4')).toBe('group g9999999');
+    await waitFor(() => expect(appliesTo('r5')).toBe('Cluster pve'));
+    expect(appliesTo('r6')).toBe('cluster k9999999');
+    expect(appliesTo('r7')).toBe('Every cluster');
+    expect(screen.getByText(/rotation rot99999/)).toBeInTheDocument();
   });
 
   it('shows no switch in the row, the state is a read-only Enabled column', async () => {

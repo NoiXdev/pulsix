@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateRepoInput as validate, type RepoFormValues } from './validate.ts';
+import { MAX_URL_LENGTH, repoErrorsFromServer, validateRepoInput as validate, type RepoFormValues } from './validate.ts';
 import { en } from '../../i18n/en/index.ts';
 
 const validateRepoInput = (values: RepoFormValues) => validate(values, en);
@@ -42,5 +42,33 @@ describe('validateRepoInput mirrors the server', () => {
     expect(validateRepoInput({ name: 'infra', url: 'https://x.example/a.git', branch: '', subpath: '../etc' }).subpath).toBe(
       'invalid subpath: may be empty or contain letters, digits, dots, underscores, slashes and hyphens (up to 200 characters), no ".."',
     );
+  });
+  it('rejects a URL longer than the server takes', () => {
+    const url = `https://x.example/${'a'.repeat(MAX_URL_LENGTH)}.git`;
+    expect(validateRepoInput({ name: 'infra', url, branch: '', subpath: '' }).url).toBe(`invalid url: exceeds ${MAX_URL_LENGTH} characters`);
+  });
+});
+
+describe('repoErrorsFromServer routes a refusal to the field it names', () => {
+  it.each([
+    ['invalid name: must be lowercase', 'name'],
+    ['name already in use', 'name'],
+    ['invalid url: must not contain whitespace', 'url'],
+    ['invalid branch: may contain letters', 'branch'],
+    ['invalid subpath: may be empty', 'subpath'],
+    ['invalid input: credential not found', 'credential'],
+    ['invalid input: the referenced credential must be a git_key or git_token credential', 'credential'],
+  ])('%s → %s', (message, field) => {
+    expect(repoErrorsFromServer(message)).toEqual({ [field]: message });
+  });
+
+  it.each([
+    'internal error',
+    // A vault identity's credential: no single field owns it.
+    'invalid input: vault credential not found',
+    'invalid input: the referenced vault credential must be a vault_password credential',
+    "invalid input: vault_credential_id no longer accepts a write; configure the repository's vault password through vault_identities instead",
+  ])('routes nothing it cannot place, so the dialog shows it as a whole: %s', (message) => {
+    expect(repoErrorsFromServer(message)).toEqual({});
   });
 });

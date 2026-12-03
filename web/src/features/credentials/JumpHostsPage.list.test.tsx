@@ -29,6 +29,34 @@ function setup(opts: { role?: string; bastions?: unknown[]; locale?: 'de'; extra
 }
 
 describe('JumpHostsPage list', () => {
+  it.each([
+    ['Login', ['b', 'c', 'a']],
+    ['Reached', ['c', 'b', 'a']],
+    ['Credential', ['a', 'c', 'b']],
+    ['Host key', ['b', 'a', 'c']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      bastions: [
+        bastion('a', { username: 'root', credential_id: 'k0', observed_state: 'pinned' }),
+        bastion('b', { username: 'admin', via_bastion_id: 'id-c', credential_id: 'k2', observed_state: 'changed' }),
+        bastion('c', { username: 'ops', via_bastion_id: 'id-a', credential_id: 'k1' }),
+      ],
+      extra: {
+        'GET /api/v1/orgs/acme/credentials': {
+          credentials: [
+            { id: 'k0', name: 'alpha', kind: 'ssh_key', used_by: { hosts: 0, bastions: 1, repos: 0, templates: 0 }, created_at: '', updated_at: '' },
+            { id: 'k1', name: 'bravo', kind: 'ssh_key', used_by: { hosts: 0, bastions: 1, repos: 0, templates: 0 }, created_at: '', updated_at: '' },
+            { id: 'k2', name: 'charlie', kind: 'ssh_key', used_by: { hosts: 0, bastions: 1, repos: 0, templates: 0 }, created_at: '', updated_at: '' },
+          ],
+        },
+      },
+    });
+    await screen.findByText('1–3 of 3 jump hosts');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, jump9 before jump10', async () => {
     const user = userEvent.setup();
     const router = setup();

@@ -40,6 +40,28 @@ function setup(opts: { locale?: 'de'; items?: unknown[]; onDelete?: (path: strin
 }
 
 describe('BackupsPage list', () => {
+  it.each([
+    ['Time', ['b01', 'b03', 'b02']],
+    ['Kind', ['b01', 'b03', 'b02']],
+    ['Version', ['b03', 'b02', 'b01']],
+    ['Status', ['b01', 'b03', 'b02']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      items: [
+        backup(1, { created_at: '2026-10-01T03:00:00Z', kind: 'manual', actor_name: 'Ann', pulsix_version: '0.5.10', state: 'failed', error: 'disk full' }),
+        backup(2, { created_at: '2026-10-03T03:00:00Z', pulsix_version: '0.5.2' }),
+        backup(3, { created_at: '2026-10-02T03:00:00Z', kind: 'manual', actor_name: 'Bob', pulsix_version: '0.4.9', state: 'running' }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 backups');
+    await user.click(within(screen.getByRole('columnheader', { name: column })).getByRole('button'));
+    // Failed and running backups have no row menu, so each row is told by its version.
+    const byVersion: Record<string, string> = { '0.5.10': 'b01', '0.5.2': 'b02', '0.4.9': 'b03' };
+    const rows = () => Array.from(document.querySelectorAll('[data-list-row]')).map((r) => byVersion[r.querySelectorAll('[role="cell"]')[2]?.textContent ?? '']);
+    await waitFor(() => expect(rows()).toEqual(order));
+  });
+
   it('sorts by size in the browser and keeps the sort in the component, not the URL', async () => {
     const user = userEvent.setup();
     const router = setup();
