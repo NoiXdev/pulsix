@@ -372,6 +372,28 @@ describe('HostHeader', () => {
     expect(await screen.findByRole('dialog', { name: 'Run template on web-04.fra' })).toBeInTheDocument();
   });
 
+  it('closes each dialog it opened on Cancel', async () => {
+    const user = userEvent.setup();
+    mockApi(hostRoutes({ host: { managed: true } }, { 'GET /api/v1/orgs/acme/job-templates': { templates: [] } }));
+    renderHeader({ managed: true });
+
+    await user.click(await screen.findByRole('button', { name: 'Run command' }));
+    const adhoc = await screen.findByRole('dialog', { name: 'Run command' });
+    await user.click(within(adhoc).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: 'Run template…' }));
+    const template = await screen.findByRole('dialog', { name: 'Run template on web-04.fra' });
+    await user.click(within(template).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await menuItems(user);
+    await user.click(screen.getByRole('menuitem', { name: 'Edit…' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit host web-04.fra' });
+    await user.click(within(edit).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('offers nothing that needs SSH for a host that is not managed', async () => {
     const user = userEvent.setup();
     mockApi(hostRoutes());

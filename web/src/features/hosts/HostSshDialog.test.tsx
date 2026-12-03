@@ -155,6 +155,36 @@ describe('HostSshDialog', () => {
     expect(patched).toBe(false);
   });
 
+  it('says when the SSH settings cannot be read', async () => {
+    mockApi(routes({ 'GET /api/v1/orgs/acme/hosts/h1/ssh': () => new Response(JSON.stringify({ detail: 'internal error' }), { status: 500, headers: { 'Content-Type': 'application/json' } }) }));
+    renderDialog();
+    const d = await dialog();
+    expect(await d.findByRole('alert')).toHaveTextContent('Could not read this host’s SSH settings.');
+  });
+
+  it('after a conflicting save, Reload replaces the draft with what is stored now', async () => {
+    const user = userEvent.setup();
+    let stored = SSH;
+    mockApi(
+      routes({
+        'GET /api/v1/orgs/acme/hosts/h1/ssh': () => ({ ssh: stored }),
+        'PUT /api/v1/orgs/acme/hosts/h1/ssh': () => {
+          stored = { ...SSH, port: 2200 };
+          return new Response(JSON.stringify({ detail: 'revision mismatch' }), { status: 412, headers: { 'Content-Type': 'application/json' } });
+        },
+      }),
+    );
+    renderDialog();
+    const d = await dialog();
+    await user.clear(await d.findByLabelText('Port'));
+    await user.type(d.getByLabelText('Port'), '22');
+    await user.click(save(d));
+    expect(await d.findByText('This host was changed meanwhile — reload it and apply your change again')).toBeInTheDocument();
+    await user.click(d.getByRole('button', { name: 'Reload' }));
+    await waitFor(() => expect(d.getByLabelText('Port')).toHaveValue('2200'));
+    expect(d.queryByText('This host was changed meanwhile — reload it and apply your change again')).not.toBeInTheDocument();
+  });
+
   it('stays open with the error when the SSH save fails after the address was saved', async () => {
     const user = userEvent.setup();
     let patched = 0;
