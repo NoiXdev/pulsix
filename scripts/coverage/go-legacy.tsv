@@ -12,7 +12,6 @@
 77.1	internal/agent/pairing/handoff_unix.go
 72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go
-76.9	internal/alertroutes/selections_sql.go
 61.5	internal/api/openapi_doc.go
 75.9	internal/auth/session_password_only.go
 77.7	internal/backup/wipe.go
