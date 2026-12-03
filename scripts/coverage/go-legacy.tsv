@@ -72,7 +72,6 @@
 71.4	internal/rules/dirty.go
 75.0	internal/runrequests/pending.go
 78.5	internal/runrequests/resolve_secrets.go
-78.4	internal/schedules/store_sql.go
 77.4	internal/sshconf/store_sql.go
 54.5	internal/statusweb/keylimit.go
 78.5	internal/templates/autoapply.go
