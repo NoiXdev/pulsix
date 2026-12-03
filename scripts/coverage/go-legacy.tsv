@@ -80,11 +80,7 @@
 77.7	internal/rollout/store_sql.go
 71.4	internal/rules/dirty.go
 75.0	internal/runrequests/pending.go
-72.8	internal/runrequests/resolve_review.go
 78.5	internal/runrequests/resolve_secrets.go
-79.7	internal/runrequests/reviewer.go
-74.5	internal/runrequests/store_sql_review.go
-68.7	internal/runrequests/sync_first.go
 78.4	internal/schedules/store_sql.go
 77.4	internal/sshconf/store_sql.go
 75.6	internal/statuspages/service.go
