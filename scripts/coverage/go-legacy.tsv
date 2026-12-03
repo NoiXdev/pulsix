@@ -8,7 +8,6 @@
 75.0	internal/agent/checks/plugins/docker/dial_unix.go
 75.0	internal/agent/checks/plugins/raid/source_linux.go
 57.1	internal/agent/checks/plugins/service/linux.go
-72.7	internal/agent/facts/binary.go
 25.0	internal/agent/facts/machineuuid_linux.go
 0.0	internal/agent/pairing/handoff.go
 77.1	internal/agent/pairing/handoff_unix.go
