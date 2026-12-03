@@ -19,17 +19,7 @@
 79.4	internal/agents/store_adopt.go
 79.5	internal/agents/store_localchecks.go
 76.9	internal/alertroutes/selections_sql.go
-78.8	internal/api/agent_enrollment.go
-78.9	internal/api/assistant_change.go
-76.3	internal/api/device_notify_handlers.go
-76.9	internal/api/host_check_vantages.go
-78.5	internal/api/inventory_accept_handlers.go
-76.6	internal/api/job_sse.go
-77.4	internal/api/mcp_access.go
 61.5	internal/api/openapi_doc.go
-74.0	internal/api/org_settings_handlers.go
-78.5	internal/api/password_reset_handlers.go
-74.0	internal/api/wait.go
 75.9	internal/auth/session_password_only.go
 77.7	internal/backup/wipe.go
 75.0	internal/chain/sink.go
