@@ -5,6 +5,8 @@ package service
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/coreos/go-systemd/v22/dbus"
@@ -77,5 +79,16 @@ func TestQueryOneUnit(t *testing.T) {
 				t.Errorf("asked = %v, want one call for sshd.service", bus.asked)
 			}
 		})
+	}
+}
+
+// TestDBusListerNamesAnUnreachableSystemd: with no system bus to reach
+// (the address points at nothing), the check fails naming systemd rather
+// than reporting every unit unknown.
+func TestDBusListerNamesAnUnreachableSystemd(t *testing.T) {
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "no-bus"))
+	got, err := dbusLister{}.States(context.Background(), []string{"ssh.service"})
+	if err == nil || got != nil || !strings.HasPrefix(err.Error(), "connect to systemd: ") {
+		t.Fatalf("States without a bus = %v, %v", got, err)
 	}
 }
