@@ -280,3 +280,69 @@ func gitTestFingerprint(t *testing.T, pub ssh.PublicKey) string {
 	t.Helper()
 	return ssh.FingerprintSHA256(pub)
 }
+
+// TestGitHostResolvesEveryAuthority: IPv6 literals with and without a
+// port, and the authorities that name no host or a broken one.
+func TestGitHostResolvesEveryAuthority(t *testing.T) {
+	cases := []struct {
+		url, want, wantErr string
+	}{
+		{url: "ssh://git@[2001:db8::1]/x.git", want: "2001:db8::1"},
+		{url: "ssh://git@[2001:DB8::1]:2222/x.git", want: "[2001:db8::1]:2222"},
+		{url: "ssh://git@[2001:db8::1]2222/x.git", wantErr: "malformed ssh authority"},
+		{url: "ssh://git@[2001:db8::1/x.git", wantErr: "unterminated ipv6 literal"},
+		{url: "ssh://git@/x.git", wantErr: "ssh url without a host"},
+		{url: "ssh://git@host:22:33/x.git", wantErr: "malformed ssh authority"},
+		{url: "git@:acme/x.git", wantErr: "scp-like url without a host"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.url, func(t *testing.T) {
+			got, err := GitKnownHostsName(tc.url)
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("GitKnownHostsName = %q, %v; want %q", got, err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("GitKnownHostsName = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestGitHostKeyFilesThatCannotBeUsed: the run's ssh dir under a file,
+// a pin for a URL that does not parse or a known_hosts that cannot be
+// written, and a capture from a known_hosts that cannot be read, each
+// fail with the step named; lines that are not entries, or entries of
+// other hosts, capture nothing.
+func TestGitHostKeyFilesThatCannotBeUsed(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunGitKnownHosts(file); err == nil || !strings.HasPrefix(err.Error(), "create the run's ssh dir: ") {
+		t.Fatalf("RunGitKnownHosts under a file = %v", err)
+	}
+
+	pubKey := gitTestKeyPair(t)
+	pub := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pubKey)))
+	if err := SeedGitHostKey(filepath.Join(dir, "known_hosts"), "[bad", "", pub); err == nil || !strings.HasPrefix(err.Error(), "repo url host: ") {
+		t.Fatalf("SeedGitHostKey for a broken URL = %v", err)
+	}
+	if err := SeedGitHostKey(dir, "ssh://git@127.0.0.1:2222/x.git", "", pub); err == nil || !strings.HasPrefix(err.Error(), "seed the run's known_hosts: ") {
+		t.Fatalf("SeedGitHostKey into a directory = %v", err)
+	}
+	if _, err := ObservedGitHostKey(dir, "ssh://git@127.0.0.1:2222/x.git"); err == nil || !strings.HasPrefix(err.Error(), "read the run's known_hosts: ") {
+		t.Fatalf("ObservedGitHostKey of a directory = %v", err)
+	}
+
+	knownHosts := filepath.Join(dir, "known_hosts")
+	if err := os.WriteFile(knownHosts, []byte("# a comment\n\nnot a known_hosts line\nother.example.test "+pub+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ObservedGitHostKey(knownHosts, "ssh://git@127.0.0.1:2222/x.git"); err != nil || got != nil {
+		t.Fatalf("capture from other lines = %+v, %v; want nothing", got, err)
+	}
+}

@@ -268,3 +268,77 @@ func TestRenewerReadsItsRootsOnEveryCheck(t *testing.T) {
 		t.Fatal("the certificate was not renewed")
 	}
 }
+
+// TestRedialOnNewIdentityKeepsTheConnectionOnABrokenBundle: a bundle that
+// does not load (caught half-written) is logged and changes nothing: the
+// hook does not redial, and the identity keeps its certificate.
+func TestRedialOnNewIdentityKeepsTheConnectionOnABrokenBundle(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.issue("fra-1", true)
+	id, err := LoadIdentity(cfg.CertPath, cfg.KeyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dials := 0
+	dial := func(ctx context.Context) (*grpc.ClientConn, error) {
+		dials++
+		return dialIdentity(ctx, cfg, id, []grpc.DialOption{h.bufconnDialer()})
+	}
+	conn, err := dial(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := NewReconnectingClient(conn, quiet())
+	t.Cleanup(func() { _ = rc.Close() })
+	serial := id.Leaf().SerialNumber
+
+	if err := os.WriteFile(cfg.CertPath, []byte("-----BEGIN CERTIFICATE-----\nhalf"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	if RedialOnNewIdentity(id, rc, dial, slog.New(slog.NewTextHandler(&logs, nil)))(t.Context()) {
+		t.Fatal("the hook reconnected on a broken bundle")
+	}
+	if dials != 1 || id.Leaf().SerialNumber.Cmp(serial) != 0 {
+		t.Fatalf("dials = %d, serial changed %v", dials, id.Leaf().SerialNumber.Cmp(serial) != 0)
+	}
+	if !strings.Contains(logs.String(), "re-read the worker certificate bundle") {
+		t.Fatalf("log = %q", logs.String())
+	}
+}
+
+// TestReloadingTLSCredentials: the credentials are client-only, a clone
+// verifies the same server with the same pool, and an override of the
+// server name reaches the next handshake's configuration and later clones.
+func TestReloadingTLSCredentials(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.issue("fra-1", false)
+	id, err := LoadIdentity(cfg.CertPath, cfg.KeyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := CAPool(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newReloadingTLS(cfg, id, "manager", pool)
+	if _, _, err := c.ServerHandshake(nil); err == nil {
+		t.Fatal("the worker's credentials served a handshake")
+	}
+	clone, ok := c.Clone().(*reloadingTLS)
+	if !ok || clone == c || clone.serverName != "manager" || clone.pool != pool || clone.id != id {
+		t.Fatalf("clone = %+v", clone)
+	}
+	if err := c.OverrideServerName("manager.internal"); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.tlsConfig().ServerName; got != "manager.internal" {
+		t.Fatalf("server name after the override = %q", got)
+	}
+	if clone.tlsConfig().ServerName != "manager" {
+		t.Fatal("the override reached a clone made before it")
+	}
+	if got := c.Clone().(*reloadingTLS).serverName; got != "manager.internal" {
+		t.Fatalf("a later clone verifies %q", got)
+	}
+}

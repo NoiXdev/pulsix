@@ -13,9 +13,5 @@
 72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go
 75.0	internal/webpush/notification.go
-72.7	internal/worker/client.go
-78.0	internal/worker/gitssh.go
-73.3	internal/worker/reload.go
 75.5	internal/worker/runner/galaxy_share.go
 63.8	internal/worker/supervisor/system_linux.go
-71.4	internal/worker/sysjob.go

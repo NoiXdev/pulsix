@@ -288,3 +288,51 @@ func TestDialCarriesRealisticMessageSizes(t *testing.T) {
 		t.Fatalf("manager recorded %d events", len(evs))
 	}
 }
+
+// TestDialRefusesBadMaterialUpFront: Dial and DialIdentity build a lazy
+// connection to the configured manager from good material, without
+// contacting it; a missing identity and a manager address the server name
+// cannot be read from fail before any connection.
+func TestDialRefusesBadMaterialUpFront(t *testing.T) {
+	h := newHarness(t)
+	cfg := h.issue("fra-1-a", false)
+
+	conn, err := Dial(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conn.Target() != "passthrough:///manager:8444" {
+		t.Fatalf("target = %q", conn.Target())
+	}
+	_ = conn.Close()
+	id, err := LoadIdentity(cfg.CertPath, cfg.KeyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err = DialIdentity(t.Context(), cfg, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+
+	missing := cfg
+	missing.KeyPath = filepath.Join(t.TempDir(), "gone.pem")
+	if _, err := Dial(t.Context(), missing); err == nil {
+		t.Fatal("Dial without a key succeeded")
+	}
+	if _, err := h.dialWith(t, missing); err == nil {
+		t.Fatal("the harness dial without a key succeeded")
+	}
+
+	noPort := cfg
+	noPort.ManagerAddr = "manager"
+	if _, err := Dial(t.Context(), noPort); err == nil || !strings.HasPrefix(err.Error(), `resolve server name from "manager": `) {
+		t.Fatalf("Dial to an address without a port = %v", err)
+	}
+	noPort.ServerName = "manager"
+	conn, err = Dial(t.Context(), noPort)
+	if err != nil {
+		t.Fatalf("Dial with an explicit server name = %v", err)
+	}
+	_ = conn.Close()
+}
