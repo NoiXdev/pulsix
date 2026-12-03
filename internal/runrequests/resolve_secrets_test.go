@@ -163,3 +163,29 @@ func TestOverridesMayNotReplaceAVaultVariable(t *testing.T) {
 		})
 	}
 }
+
+// TestOverridesNeedTheSecretSources: a resolver wired without the sources
+// that name the run's other secrets refuses extra vars instead of taking
+// them unchecked, and a playbook variable source that is gone reads as
+// the resolver's own not-found, naming the read.
+func TestOverridesNeedTheSecretSources(t *testing.T) {
+	ctx, org := context.Background(), id()
+	ov := &runrequests.Overrides{ExtraVars: map[string]any{"version": "1"}}
+
+	w := newWorld()
+	r := runrequests.NewResolver(runrequests.Sources{
+		Templates: w.tmpls, Playbooks: w.pbs, Repos: w.repos, Jobs: w.jobs, Hosts: w.hosts, SSH: w.ssh,
+		Credentials: w.creds, Vars: w.inv, VarsKey: w.key, Settings: w.settings, FollowUpRuns: w.rows, Overrides: w.ovr,
+		Commits: w.commits, SyncJobs: w.syncs, RepoSyncs: w.repoSyncs, Agents: w.agents,
+	})
+	if _, err := r.ValidateRun(ctx, org, w.x, nil, ov); err == nil || err.Error() != "run request overrides: no secret sources" {
+		t.Fatalf("validate without secret sources = %v", err)
+	}
+
+	w = newWorld()
+	w.pbVars.err = playbooks.ErrNotFound
+	_, err := w.resolver().ValidateRun(ctx, org, w.x, nil, ov)
+	if !errors.Is(err, runrequests.ErrNotFound) || !strings.Contains(err.Error(), "read the playbook's variable source: ") {
+		t.Fatalf("validate with the playbook's source gone = %v; want ErrNotFound naming the read", err)
+	}
+}

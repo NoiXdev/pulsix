@@ -187,3 +187,26 @@ func TestAFailedTokenReadNeverFailsAWrite(t *testing.T) {
 		t.Fatalf("List = %v, want the token read's error", err)
 	}
 }
+
+// countFailStore fails the pending count.
+type countFailStore struct {
+	*memStore
+	err error
+}
+
+func (s countFailStore) CountPending(context.Context, uuid.UUID, *uuid.UUID, time.Time) (int, error) {
+	return 0, s.err
+}
+
+// TestPendingCountSurfacesAFailingStore: the approvers' badge is an
+// error, not a zero, when the count cannot be read. The store's error
+// comes back as it is (backlog 7.128).
+func TestPendingCountSurfacesAFailingStore(t *testing.T) {
+	w := newWiring()
+	boom := errors.New("connection reset")
+	svc := runrequests.NewService(countFailStore{memStore: w.store, err: boom}, w.pics, w.enq, w.val, w.syncs, w.auto,
+		func() time.Time { return w.now }, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
+	if n, err := svc.PendingCount(context.Background(), w.org); !errors.Is(err, boom) || n != 0 {
+		t.Fatalf("PendingCount = %d, %v; want 0 and the store's error", n, err)
+	}
+}
