@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pickOption } from '../../test/pickOption.ts';
 import { StepsEditor } from './StepsEditor.tsx';
 import type { AlertRouteStep } from '../../api/types.ts';
 import type { RouteDialogChannel, RouteDialogRotation } from './RouteDialog.tsx';
@@ -118,5 +119,32 @@ describe('StepsEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: /add rung/i }));
     const [step] = committed();
     expect(step.rotation_id !== undefined || step.channel_ids !== undefined).toBe(true);
+  });
+  it('adds and drops channels of a fixed-list rung', async () => {
+    render(<Harness initial={[{ position: 1, delay_seconds: 300, channel_ids: ['c1'] }]} />);
+    const row = screen.getAllByRole('listitem')[0];
+    await userEvent.click(within(row).getByRole('checkbox', { name: 'Ops SMS' }));
+    expect(committed()[0].channel_ids).toEqual(['c1', 'c2']);
+    await userEvent.click(within(row).getByRole('checkbox', { name: 'Ops mail' }));
+    expect(committed()[0].channel_ids).toEqual(['c2']);
+    expect(within(row).getByRole('checkbox', { name: 'Ops mail' })).not.toBeChecked();
+  });
+
+  it('picks the rotation a rotation rung pages', async () => {
+    render(<Harness initial={[{ position: 1, delay_seconds: 300, rotation_id: '' }]} />);
+    const row = screen.getAllByRole('listitem')[0];
+    await pickOption(within(row), 'Rotation', 'DB team');
+    expect(committed()[0]).toMatchObject({ rotation_id: 'r1' });
+  });
+
+  it('names a rung an hour or more out in hours and minutes', () => {
+    const initial: AlertRouteStep[] = [
+      { position: 1, delay_seconds: 3600, channel_ids: ['c1'] },
+      { position: 2, delay_seconds: 1800, channel_ids: ['c1'] },
+    ];
+    render(<Harness initial={initial} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(within(rows[0]).getByText('after 1 h')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('after 1 h 30 min')).toBeInTheDocument();
   });
 });
