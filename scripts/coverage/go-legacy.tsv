@@ -61,9 +61,6 @@
 74.1	internal/jobs/covered_zone.go
 66.6	internal/jobs/sync_waiters.go
 75.0	internal/mcp/tools_org.go
-78.5	internal/notify/deliveries.go
-69.2	internal/notify/digest_ticker.go
-75.0	internal/notify/dispatch_sql.go
 75.0	internal/notify/notifytest/golden.go
 76.4	internal/notify/presets/twilio/sms.go
 77.4	internal/oncall/store_sql.go
