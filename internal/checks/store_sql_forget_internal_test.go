@@ -154,10 +154,12 @@ func TestForgetReadsSurfaceFailures(t *testing.T) {
 	dead, cancel := context.WithCancel(db.WithOrgScope(context.Background(), org))
 	cancel()
 	tests := []struct {
-		name, wantMsg string // "" where the error comes back as the transaction gave it
+		name, wantMsg string
 		call          func() error
 	}{
-		{"forget metric", "", func() error {
+		// ForgetMetric hands the transaction's own error back without its
+		// own context (backlog 7.128): only the db layer's prefix is there.
+		{"forget metric", "begin org-scoped transaction: ", func() error {
 			_, err := s.ForgetMetric(dead, MetricRef{OrgID: org, HostID: host, CheckKey: "disk", Item: "/", Metric: "used"}, MetricForgetSteps{})
 			return err
 		}},
