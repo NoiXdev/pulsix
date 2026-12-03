@@ -1,6 +1,9 @@
 package repos_test
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -87,4 +90,59 @@ func TestSyncedCommitSaysWhetherARunMayPinIt(t *testing.T) {
 	// older sync's.
 	record(nil, ref)
 	expect("synced by an older worker", repos.SyncedCommit{Commit: commitB, Stale: repos.CommitNotReported})
+}
+
+// TestLastSyncedReadsTheRecordedCommit: LastSynced finds nothing before a
+// sync recorded a commit, then the commit with the time of the sync that
+// fetched it and SyncedCommit's verdict; a failing read names the read.
+func TestLastSyncedReadsTheRecordedCommit(t *testing.T) {
+	d := testdb.Open(t)
+	svc := repos.NewService(repos.NewSQLStore(d), nil, nil)
+	org := seedOrg(t, gen.New(d.Pool()), "last-synced-org")
+	scoped := db.WithOrgScope(ctx, org)
+	repoID := seedSourcesRepo(t, d, org, "infra")
+	repo, err := svc.Get(scoped, org, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := jobs.SyncedRef(repo.URL, repo.Branch, repo.Subpath)
+	report := func(commit string) []byte {
+		return encodeReport(t, varsource.Report{Commit: commit, Playbooks: []varsource.Playbook{playbookSource("site.yml")}, Notes: []varsource.Note{}})
+	}
+	claimed := time.Date(2026, 11, 25, 8, 30, 0, 0, time.UTC)
+
+	if _, found, err := svc.LastSynced(scoped, org, repo); err != nil || found {
+		t.Fatalf("never synced: found = %v, %v; want nothing", found, err)
+	}
+	if _, err := svc.RecordVarSources(scoped, org, repoID, claimed.Add(time.Minute), report(""), nil, ref, claimed); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := svc.LastSynced(scoped, org, repo); err != nil || found {
+		t.Fatalf("a sync without a commit: found = %v, %v; want nothing", found, err)
+	}
+	if got, err := svc.SyncedCommit(scoped, org, repo); err != nil || got != (repos.SyncedCommit{Stale: repos.CommitNeverSynced}) {
+		t.Fatalf("SyncedCommit after a sync without a commit = %+v, %v", got, err)
+	}
+
+	if _, err := svc.RecordVarSources(scoped, org, repoID, claimed.Add(2*time.Minute), report(commitA), nil, ref, claimed.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	last, found, err := svc.LastSynced(scoped, org, repo)
+	if err != nil || !found || last.Commit != commitA || last.Stale != "" || !last.At.Equal(claimed.Add(time.Minute)) {
+		t.Fatalf("LastSynced = %+v, %v, %v; want %s claimed at %v and pinnable", last, found, err, commitA, claimed.Add(time.Minute))
+	}
+	changed := repo
+	changed.Branch = "dev"
+	if last, _, err := svc.LastSynced(scoped, org, changed); err != nil || last.Stale != repos.CommitRepoChanged {
+		t.Fatalf("LastSynced for a changed branch = %+v, %v; want %q", last, err, repos.CommitRepoChanged)
+	}
+
+	dead, cancel := context.WithCancel(scoped)
+	cancel()
+	if _, _, err := svc.LastSynced(dead, org, repo); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "get the repository's last sync: ") {
+		t.Fatalf("LastSynced on an ended context = %v", err)
+	}
+	if _, err := svc.SyncedCommit(dead, org, repo); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "get the repository's last sync: ") {
+		t.Fatalf("SyncedCommit on an ended context = %v", err)
+	}
 }
