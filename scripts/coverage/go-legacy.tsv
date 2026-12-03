@@ -19,7 +19,6 @@
 79.4	internal/agents/store_adopt.go
 79.5	internal/agents/store_localchecks.go
 76.9	internal/alertroutes/selections_sql.go
-78.9	internal/alertroutes/store_sql.go
 78.8	internal/api/agent_enrollment.go
 78.9	internal/api/assistant_change.go
 76.3	internal/api/device_notify_handlers.go
