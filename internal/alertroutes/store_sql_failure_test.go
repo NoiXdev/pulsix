@@ -41,18 +41,20 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	in := alertroutes.Input{Name: "x", Scope: alertroutes.ScopeOrg}
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"Create", func() error { _, err := s.Create(dead, org, id, in, time.Now()); return err }},
-		{"Update", func() error { _, err := s.Update(dead, org, id, 1, in, time.Now()); return err }},
-		{"Get", func() error { _, err := s.Get(dead, org, id); return err }},
-		{"List", func() error { _, err := s.List(dead, org); return err }},
-		{"Delete", func() error { return s.Delete(dead, org, id) }},
+		{"Create", "begin create route: ", func() error { _, err := s.Create(dead, org, id, in, time.Now()); return err }},
+		{"Update", "begin update route: ", func() error { _, err := s.Update(dead, org, id, 1, in, time.Now()); return err }},
+		{"Get", "get route: ", func() error { _, err := s.Get(dead, org, id); return err }},
+		{"List", "list routes: ", func() error { _, err := s.List(dead, org); return err }},
+		{"Delete", "delete route: ", func() error { return s.Delete(dead, org, id) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

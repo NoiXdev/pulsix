@@ -3,6 +3,7 @@ package runrequests_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,33 +57,35 @@ func TestSQLStoreReviewsSurfaceDatabaseFailures(t *testing.T) {
 
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"OpenReview", func() error {
+		{"OpenReview", "get open review: ", func() error {
 			_, err := store.OpenReview(dead, org, runrequests.KindScheduleReview, target, now)
 			return err
 		}},
-		{"RefreshReview", func() error {
+		{"RefreshReview", "refresh review: ", func() error {
 			return store.RefreshReview(dead, org, target, runrequests.ReviewChange{}, now, 1)
 		}},
-		{"LatestReview", func() error {
+		{"LatestReview", "get latest review: ", func() error {
 			_, err := store.LatestReview(dead, org, runrequests.KindScheduleReview, target)
 			return err
 		}},
-		{"OpenChangeReviews", func() error { _, err := store.OpenChangeReviews(dead, org, &target, nil); return err }},
-		{"CloseReviews", func() error {
+		{"OpenChangeReviews", "list open change reviews: ", func() error { _, err := store.OpenChangeReviews(dead, org, &target, nil); return err }},
+		{"CloseReviews", "close reviews: ", func() error {
 			return store.CloseReviews(dead, org, runrequests.KindScheduleReview, target, runrequests.StatusRejected, uuid.Nil, now)
 		}},
-		{"LatestReviews", func() error {
+		{"LatestReviews", "list latest reviews: ", func() error {
 			_, err := store.LatestReviews(dead, org, runrequests.KindScheduleReview, []uuid.UUID{target})
 			return err
 		}},
-		{"HasAutomation", func() error { _, err := store.HasAutomation(dead, org); return err }},
+		{"HasAutomation", "look for schedules and triggers: ", func() error { _, err := store.HasAutomation(dead, org); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

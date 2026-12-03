@@ -3,6 +3,7 @@ package hosts_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -82,32 +83,34 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"CreateZone", func() error { return store.CreateZone(dead, hosts.Zone{ID: id, OrgID: org, Slug: "x", Name: "x"}) }},
-		{"ListZones", func() error { _, err := store.ListZones(dead, org); return err }},
-		{"DeleteHost", func() error { return store.DeleteHost(dead, org, id) }},
-		{"ListHosts", func() error { _, _, err := store.ListHosts(dead, org, hosts.ListFilter{}, "", 10); return err }},
-		{"ListHostsPage", func() error {
+		{"CreateZone", "", func() error { return store.CreateZone(dead, hosts.Zone{ID: id, OrgID: org, Slug: "x", Name: "x"}) }},
+		{"ListZones", "", func() error { _, err := store.ListZones(dead, org); return err }},
+		{"DeleteHost", "", func() error { return store.DeleteHost(dead, org, id) }},
+		{"ListHosts", "", func() error { _, _, err := store.ListHosts(dead, org, hosts.ListFilter{}, "", 10); return err }},
+		{"ListHostsPage", "", func() error {
 			_, _, err := store.ListHostsPage(dead, org, hosts.ListFilter{}, paging.Page{Sort: hosts.SortName, Size: 25, Number: 1})
 			return err
 		}},
-		{"ListHostsPage sorted", func() error {
+		{"ListHostsPage sorted", "", func() error {
 			_, _, err := store.ListHostsPage(dead, org, hosts.ListFilter{}, paging.Page{Sort: hosts.SortZone, Desc: true, Size: 25, Number: 1})
 			return err
 		}},
-		{"ActiveRuns", func() error { _, err := store.ActiveRuns(dead, org, []uuid.UUID{id}); return err }},
-		{"GetHostForUpdate", func() error { _, err := store.GetHostForUpdate(dead, org, id); return err }},
-		{"GetRoute", func() error { _, err := store.GetRoute(dead, org, id); return err }},
-		{"GetJump", func() error { _, err := store.GetJump(dead, org, id); return err }},
-		{"ListScopeHosts", func() error { _, err := store.ListScopeHosts(dead, org); return err }},
-		{"ListAllHosts", func() error { _, err := store.ListAllHosts(dead, org); return err }},
-		{"ListHostsByIDs", func() error { _, err := store.ListHostsByIDs(dead, org, []uuid.UUID{id}); return err }},
+		{"ActiveRuns", "", func() error { _, err := store.ActiveRuns(dead, org, []uuid.UUID{id}); return err }},
+		{"GetHostForUpdate", "get host for update: ", func() error { _, err := store.GetHostForUpdate(dead, org, id); return err }},
+		{"GetRoute", "get host route: ", func() error { _, err := store.GetRoute(dead, org, id); return err }},
+		{"GetJump", "get host jump host: ", func() error { _, err := store.GetJump(dead, org, id); return err }},
+		{"ListScopeHosts", "", func() error { _, err := store.ListScopeHosts(dead, org); return err }},
+		{"ListAllHosts", "", func() error { _, err := store.ListAllHosts(dead, org); return err }},
+		{"ListHostsByIDs", "", func() error { _, err := store.ListHostsByIDs(dead, org, []uuid.UUID{id}); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

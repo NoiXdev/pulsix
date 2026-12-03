@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,31 +90,33 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	cert := workers.Certificate{Serial: big.NewInt(1), OrgID: org, WorkerID: id}
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"List", func() error { _, err := store.List(dead, org); return err }},
-		{"GetByName", func() error { _, err := store.GetByName(dead, org, "x"); return err }},
-		{"LookupSerial", func() error { _, _, err := store.LookupSerial(dead, big.NewInt(1)); return err }},
-		{"Delete", func() error { return store.Delete(dead, org, id) }},
-		{"CreateEnrollment", func() error {
+		{"List", "", func() error { _, err := store.List(dead, org); return err }},
+		{"GetByName", "", func() error { _, err := store.GetByName(dead, org, "x"); return err }},
+		{"LookupSerial", "", func() error { _, _, err := store.LookupSerial(dead, big.NewInt(1)); return err }},
+		{"Delete", "", func() error { return store.Delete(dead, org, id) }},
+		{"CreateEnrollment", "create enrollment: ", func() error {
 			_, err := store.CreateEnrollment(dead, workers.Enrollment{ID: id, OrgID: org, ZoneID: id, Name: "x", ExpiresAt: time.Now()}, nil)
 			return err
 		}},
-		{"ListEnrollments", func() error { _, err := store.ListEnrollments(dead, org, time.Now()); return err }},
-		{"DeleteEnrollment", func() error { return store.DeleteEnrollment(dead, org, id) }},
-		{"Enroll", func() error { _, err := store.Enroll(dead, id, nil); return err }},
-		{"AdoptCertificate", func() error {
+		{"ListEnrollments", "list enrollments: ", func() error { _, err := store.ListEnrollments(dead, org, time.Now()); return err }},
+		{"DeleteEnrollment", "delete enrollment: ", func() error { return store.DeleteEnrollment(dead, org, id) }},
+		{"Enroll", "find enrollment: ", func() error { _, err := store.Enroll(dead, id, nil); return err }},
+		{"AdoptCertificate", "begin org-scoped transaction: ", func() error {
 			_, err := store.AdoptCertificate(dead, "x", cert, func(workers.AdoptionState) error { return nil })
 			return err
 		}},
-		{"Get", func() error { _, err := store.Get(dead, org, id); return err }},
-		{"Revoke", func() error { _, err := store.Revoke(dead, org, id); return err }},
-		{"ViewDetails", func() error { _, err := store.ViewDetails(dead, org); return err }},
+		{"Get", "", func() error { _, err := store.Get(dead, org, id); return err }},
+		{"Revoke", "begin org-scoped transaction: ", func() error { _, err := store.Revoke(dead, org, id); return err }},
+		{"ViewDetails", "list certificate expiries: ", func() error { _, err := store.ViewDetails(dead, org); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

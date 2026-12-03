@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -118,24 +119,26 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	reg := Registration{Endpoint: "https://fcm.googleapis.com/fcm/send/x"}
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"LoadKeys", func() error { _, _, _, err := f.store.LoadKeys(dead); return err }},
-		{"ReplaceKeys", func() error { _, err := f.store.ReplaceKeys(dead, nil, nil, nil); return err }},
-		{"List", func() error { _, err := f.store.List(dead, id); return err }},
-		{"Targets", func() error { _, err := f.store.Targets(dead, id); return err }},
-		{"Register", func() error { return f.store.Register(dead, id, id, reg, id) }},
-		{"Confirm", func() error { _, err := f.store.Confirm(dead, id, id, reg); return err }},
-		{"Remove", func() error { _, err := f.store.Remove(dead, id, id); return err }},
-		{"Language", func() error { _, err := f.store.Language(dead, id); return err }},
-		{"Delivered", func() error { return f.store.Delivered(dead, id) }},
-		{"Gone", func() error { return f.store.Gone(dead, id) }},
-		{"Unreached", func() error { return f.store.Unreached(dead, id) }},
+		{"LoadKeys", "", func() error { _, _, _, err := f.store.LoadKeys(dead); return err }},
+		{"ReplaceKeys", "begin: ", func() error { _, err := f.store.ReplaceKeys(dead, nil, nil, nil); return err }},
+		{"List", "list the browsers: ", func() error { _, err := f.store.List(dead, id); return err }},
+		{"Targets", "list the browsers: ", func() error { _, err := f.store.Targets(dead, id); return err }},
+		{"Register", "begin: ", func() error { return f.store.Register(dead, id, id, reg, id) }},
+		{"Confirm", "begin: ", func() error { _, err := f.store.Confirm(dead, id, id, reg); return err }},
+		{"Remove", "remove the browser: ", func() error { _, err := f.store.Remove(dead, id, id); return err }},
+		{"Language", "read the person's language: ", func() error { _, err := f.store.Language(dead, id); return err }},
+		{"Delivered", "record the delivery: ", func() error { return f.store.Delivered(dead, id) }},
+		{"Gone", "forget the browser: ", func() error { return f.store.Gone(dead, id) }},
+		{"Unreached", "record the push service unreachable: ", func() error { return f.store.Unreached(dead, id) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

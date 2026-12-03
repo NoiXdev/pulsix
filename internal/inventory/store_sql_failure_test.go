@@ -3,6 +3,7 @@ package inventory_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,28 +23,30 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	m := inventory.Membership{GroupID: id, HostID: id, OrgID: org}
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"WithTreeLock", func() error { return s.WithTreeLock(dead, org, func(inventory.Store) error { return nil }) }},
-		{"CreateGroup", func() error { _, err := s.CreateGroup(dead, g); return err }},
-		{"GetGroup", func() error { _, err := s.GetGroup(dead, org, id); return err }},
-		{"ListGroups", func() error { _, err := s.ListGroups(dead, org); return err }},
-		{"UpdateGroup", func() error { _, err := s.UpdateGroup(dead, g); return err }},
-		{"DeleteGroup", func() error { return s.DeleteGroup(dead, org, id) }},
-		{"MemberCounts", func() error { _, err := s.MemberCounts(dead, org); return err }},
-		{"PutMembership", func() error { _, _, err := s.PutMembership(dead, m); return err }},
-		{"UpdateMembership", func() error { _, err := s.UpdateMembership(dead, m); return err }},
-		{"GetMembership", func() error { _, err := s.GetMembership(dead, org, id, id); return err }},
-		{"GetMembershipForUpdate", func() error { _, err := s.GetMembershipForUpdate(dead, org, id, id); return err }},
-		{"DeleteMembership", func() error { return s.DeleteMembership(dead, org, id, id) }},
-		{"ListMemberships", func() error { _, err := s.ListMemberships(dead, org); return err }},
-		{"ListGroupMembers", func() error { _, err := s.ListGroupMembers(dead, org, id); return err }},
-		{"ListHostMemberships", func() error { _, err := s.ListHostMemberships(dead, org, id); return err }},
+		{"WithTreeLock", "begin org-scoped transaction: ", func() error { return s.WithTreeLock(dead, org, func(inventory.Store) error { return nil }) }},
+		{"CreateGroup", "", func() error { _, err := s.CreateGroup(dead, g); return err }},
+		{"GetGroup", "", func() error { _, err := s.GetGroup(dead, org, id); return err }},
+		{"ListGroups", "", func() error { _, err := s.ListGroups(dead, org); return err }},
+		{"UpdateGroup", "", func() error { _, err := s.UpdateGroup(dead, g); return err }},
+		{"DeleteGroup", "", func() error { return s.DeleteGroup(dead, org, id) }},
+		{"MemberCounts", "", func() error { _, err := s.MemberCounts(dead, org); return err }},
+		{"PutMembership", "", func() error { _, _, err := s.PutMembership(dead, m); return err }},
+		{"UpdateMembership", "", func() error { _, err := s.UpdateMembership(dead, m); return err }},
+		{"GetMembership", "", func() error { _, err := s.GetMembership(dead, org, id, id); return err }},
+		{"GetMembershipForUpdate", "", func() error { _, err := s.GetMembershipForUpdate(dead, org, id, id); return err }},
+		{"DeleteMembership", "", func() error { return s.DeleteMembership(dead, org, id, id) }},
+		{"ListMemberships", "", func() error { _, err := s.ListMemberships(dead, org); return err }},
+		{"ListGroupMembers", "", func() error { _, err := s.ListGroupMembers(dead, org, id); return err }},
+		{"ListHostMemberships", "", func() error { _, err := s.ListHostMemberships(dead, org, id); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

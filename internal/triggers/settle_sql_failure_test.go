@@ -3,6 +3,7 @@ package triggers_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,22 +41,24 @@ func TestSettleStoreSurfacesDatabaseFailures(t *testing.T) {
 	fire := func(context.Context, triggers.DueRun) triggers.Firing { return triggers.Firing{} }
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"Collect", func() error {
+		{"Collect", "begin org-scoped transaction: ", func() error {
 			_, err := st.Collect(dead, triggers.Collect{ID: id, OrgID: org, TriggerID: id, At: now, Due: now, Deadline: now}, triggers.Delivery{ID: id, OrgID: org, TriggerID: id, At: now})
 			return err
 		}},
-		{"Pending", func() error { _, err := st.Pending(dead, org, id); return err }},
-		{"FirePending", func() error { _, err := st.FirePending(dead, org, id, fire); return err }},
-		{"DiscardPending", func() error { return st.DiscardPending(dead, org, id, "note") }},
-		{"Supersede", func() error { _, err := st.Supersede(dead, org, id); return err }},
-		{"NoteWindow", func() error { return st.NoteWindow(dead, org, id, id, "note") }},
+		{"Pending", "get pending run: ", func() error { _, err := st.Pending(dead, org, id); return err }},
+		{"FirePending", "begin org-scoped transaction: ", func() error { _, err := st.FirePending(dead, org, id, fire); return err }},
+		{"DiscardPending", "begin org-scoped transaction: ", func() error { return st.DiscardPending(dead, org, id, "note") }},
+		{"Supersede", "supersede pending run: ", func() error { _, err := st.Supersede(dead, org, id); return err }},
+		{"NoteWindow", "settle collected deliveries: ", func() error { return st.NoteWindow(dead, org, id, id, "note") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

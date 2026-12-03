@@ -3,6 +3,7 @@ package shared_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,38 +152,40 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"ListDefinitions", func() error { _, err := store.ListDefinitions(dead); return err }},
-		{"GetDefinition", func() error { _, err := store.GetDefinition(dead, id); return err }},
-		{"ExistingNames", func() error { _, err := store.ExistingNames(dead, id); return err }},
-		{"ProjectInto", func() error { return store.ProjectInto(dead, def, org) }},
-		{"ListTemplateDefinitions", func() error { _, err := store.ListTemplateDefinitions(dead); return err }},
-		{"GetTemplateDefinition", func() error { _, err := store.GetTemplateDefinition(dead, id); return err }},
-		{"ExistingTemplateNames", func() error { _, err := store.ExistingTemplateNames(dead, id); return err }},
-		{"ResolveTemplatePlaybooksForNewPath", func() error { return store.ResolveTemplatePlaybooksForNewPath(dead, org, id, id, "site.yml") }},
-		{"ListCheckDefinitions", func() error { _, err := store.ListCheckDefinitions(dead); return err }},
-		{"GetCheckDefinition", func() error { _, err := store.GetCheckDefinition(dead, id); return err }},
-		{"ExistingCheckDefinitionNames", func() error { _, err := store.ExistingCheckDefinitionNames(dead, id); return err }},
-		{"LockOrgRepo", func() error { _, err := store.LockOrgRepo(dead, org, id); return err }},
-		{"GetOrgRepo", func() error { _, err := store.GetOrgRepo(dead, org, id); return err }},
-		{"ListReposExcept", func() error { _, err := store.ListReposExcept(dead, id); return err }},
-		{"ListOrganizationIDs", func() error { _, err := store.ListOrganizationIDs(dead); return err }},
-		{"CreateDefinition", func() error { _, err := store.CreateDefinition(dead, def); return err }},
-		{"LinkProjection", func() error { return store.LinkProjection(dead, org, id, id) }},
-		{"ProjectIntoOrgs", func() error { return store.ProjectIntoOrgs(dead, def, []uuid.UUID{org}) }},
-		{"LockDefinition", func() error { _, err := store.LockDefinition(dead, id); return err }},
-		{"DefinitionTemplateNames", func() error { _, err := store.DefinitionTemplateNames(dead, id); return err }},
-		{"LockProjections", func() error { return store.LockProjections(dead, id) }},
-		{"ProjectionUsage", func() error { _, err := store.ProjectionUsage(dead, id); return err }},
-		{"DeleteProjection", func() error { return store.DeleteProjection(dead, org, id) }},
-		{"UnlinkProjection", func() error { _, err := store.UnlinkProjection(dead, org, id); return err }},
-		{"DeleteDefinition", func() error { return store.DeleteDefinition(dead, id) }},
+		{"ListDefinitions", "list shared repos: ", func() error { _, err := store.ListDefinitions(dead); return err }},
+		{"GetDefinition", "get shared repo: ", func() error { _, err := store.GetDefinition(dead, id); return err }},
+		{"ExistingNames", "list existing repo names: ", func() error { _, err := store.ExistingNames(dead, id); return err }},
+		{"ProjectInto", "insert projected repo: ", func() error { return store.ProjectInto(dead, def, org) }},
+		{"ListTemplateDefinitions", "list shared templates: ", func() error { _, err := store.ListTemplateDefinitions(dead); return err }},
+		{"GetTemplateDefinition", "get shared template: ", func() error { _, err := store.GetTemplateDefinition(dead, id); return err }},
+		{"ExistingTemplateNames", "list existing template names: ", func() error { _, err := store.ExistingTemplateNames(dead, id); return err }},
+		{"ResolveTemplatePlaybooksForNewPath", "resolve template playbooks for new path: ", func() error { return store.ResolveTemplatePlaybooksForNewPath(dead, org, id, id, "site.yml") }},
+		{"ListCheckDefinitions", "list shared check definitions: ", func() error { _, err := store.ListCheckDefinitions(dead); return err }},
+		{"GetCheckDefinition", "get shared check definition: ", func() error { _, err := store.GetCheckDefinition(dead, id); return err }},
+		{"ExistingCheckDefinitionNames", "list existing check definition keys: ", func() error { _, err := store.ExistingCheckDefinitionNames(dead, id); return err }},
+		{"LockOrgRepo", "lock repository: ", func() error { _, err := store.LockOrgRepo(dead, org, id); return err }},
+		{"GetOrgRepo", "get repository: ", func() error { _, err := store.GetOrgRepo(dead, org, id); return err }},
+		{"ListReposExcept", "list repositories: ", func() error { _, err := store.ListReposExcept(dead, id); return err }},
+		{"ListOrganizationIDs", "list organizations: ", func() error { _, err := store.ListOrganizationIDs(dead); return err }},
+		{"CreateDefinition", "create shared repo: ", func() error { _, err := store.CreateDefinition(dead, def); return err }},
+		{"LinkProjection", "link repository to definition: ", func() error { return store.LinkProjection(dead, org, id, id) }},
+		{"ProjectIntoOrgs", "insert projected repos: ", func() error { return store.ProjectIntoOrgs(dead, def, []uuid.UUID{org}) }},
+		{"LockDefinition", "lock shared repo: ", func() error { _, err := store.LockDefinition(dead, id); return err }},
+		{"DefinitionTemplateNames", "list template definitions: ", func() error { _, err := store.DefinitionTemplateNames(dead, id); return err }},
+		{"LockProjections", "lock projections: ", func() error { return store.LockProjections(dead, id) }},
+		{"ProjectionUsage", "read projection usage: ", func() error { _, err := store.ProjectionUsage(dead, id); return err }},
+		{"DeleteProjection", "delete projected repo: ", func() error { return store.DeleteProjection(dead, org, id) }},
+		{"UnlinkProjection", "unlink projection: ", func() error { _, err := store.UnlinkProjection(dead, org, id); return err }},
+		{"DeleteDefinition", "delete shared repo: ", func() error { return store.DeleteDefinition(dead, id) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

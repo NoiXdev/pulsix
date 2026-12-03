@@ -3,6 +3,7 @@ package oncall_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,25 +70,27 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	in := oncall.Input{Name: "x", PeriodDays: 7, Anchor: now, Timezone: "UTC"}
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"Create", func() error { _, err := s.Create(dead, org, id, in, now); return err }},
-		{"Update", func() error { _, err := s.Update(dead, org, id, 1, in, now); return err }},
-		{"Get", func() error { _, err := s.Get(dead, org, id); return err }},
-		{"List", func() error { _, err := s.List(dead, org); return err }},
-		{"Delete", func() error { return s.Delete(dead, org, id) }},
-		{"CreateException", func() error {
+		{"Create", "begin create rotation: ", func() error { _, err := s.Create(dead, org, id, in, now); return err }},
+		{"Update", "begin update rotation: ", func() error { _, err := s.Update(dead, org, id, 1, in, now); return err }},
+		{"Get", "get rotation: ", func() error { _, err := s.Get(dead, org, id); return err }},
+		{"List", "list rotations: ", func() error { _, err := s.List(dead, org); return err }},
+		{"Delete", "delete rotation: ", func() error { return s.Delete(dead, org, id) }},
+		{"CreateException", "create exception: ", func() error {
 			_, err := s.CreateException(dead, org, id, id, oncall.ExceptionInput{StartsAt: now, EndsAt: now, ChannelID: id}, now)
 			return err
 		}},
-		{"ListExceptions", func() error { _, err := s.ListExceptions(dead, org, id); return err }},
-		{"DeleteException", func() error { return s.DeleteException(dead, org, id, id) }},
-		{"ChannelNames", func() error { _, err := s.ChannelNames(dead, org, []uuid.UUID{id}); return err }},
+		{"ListExceptions", "list exceptions: ", func() error { _, err := s.ListExceptions(dead, org, id); return err }},
+		{"DeleteException", "delete exception: ", func() error { return s.DeleteException(dead, org, id, id) }},
+		{"ChannelNames", "list channel names: ", func() error { _, err := s.ChannelNames(dead, org, []uuid.UUID{id}); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

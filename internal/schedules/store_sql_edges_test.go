@@ -3,6 +3,7 @@ package schedules_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,33 +134,35 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	now := time.Now()
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"PauseForReview", func() error { _, _, err := st.PauseForReview(dead, org, id); return err }},
-		{"LockForReview", func() error { _, err := st.LockForReview(dead, org, id); return err }},
-		{"ClearReasonAt", func() error { _, err := st.ClearReasonAt(dead, org, id, 1); return err }},
-		{"ListOfTemplates", func() error { _, err := st.ListOfTemplates(dead, org, []uuid.UUID{id}); return err }},
-		{"Create", func() error { _, err := st.Create(dead, s); return err }},
-		{"Get", func() error { _, err := st.Get(dead, org, id); return err }},
-		{"List", func() error { _, err := st.List(dead, org, nil); return err }},
-		{"Update", func() error { _, err := st.Update(dead, s, 1); return err }},
-		{"SetPaused", func() error { _, err := st.SetPaused(dead, org, id, true, nil); return err }},
-		{"SetPausedAt", func() error { _, err := st.SetPausedAt(dead, org, id, true, nil, 1); return err }},
-		{"GetByName", func() error { _, err := st.GetByName(dead, org, "x"); return err }},
-		{"PauseAll", func() error { _, err := st.PauseAll(dead, org); return err }},
-		{"Delete", func() error { return st.Delete(dead, org, id) }},
-		{"RecordRun", func() error {
+		{"PauseForReview", "pause schedule for review: ", func() error { _, _, err := st.PauseForReview(dead, org, id); return err }},
+		{"LockForReview", "lock schedule: ", func() error { _, err := st.LockForReview(dead, org, id); return err }},
+		{"ClearReasonAt", "clear schedule paused reason: ", func() error { _, err := st.ClearReasonAt(dead, org, id, 1); return err }},
+		{"ListOfTemplates", "list schedules of templates: ", func() error { _, err := st.ListOfTemplates(dead, org, []uuid.UUID{id}); return err }},
+		{"Create", "create schedule: ", func() error { _, err := st.Create(dead, s); return err }},
+		{"Get", "get schedule: ", func() error { _, err := st.Get(dead, org, id); return err }},
+		{"List", "list schedules: ", func() error { _, err := st.List(dead, org, nil); return err }},
+		{"Update", "update schedule: ", func() error { _, err := st.Update(dead, s, 1); return err }},
+		{"SetPaused", "set schedule paused: ", func() error { _, err := st.SetPaused(dead, org, id, true, nil); return err }},
+		{"SetPausedAt", "set schedule paused: ", func() error { _, err := st.SetPausedAt(dead, org, id, true, nil, 1); return err }},
+		{"GetByName", "get schedule by name: ", func() error { _, err := st.GetByName(dead, org, "x"); return err }},
+		{"PauseAll", "pause all schedules: ", func() error { _, err := st.PauseAll(dead, org); return err }},
+		{"Delete", "delete schedule: ", func() error { return st.Delete(dead, org, id) }},
+		{"RecordRun", "record schedule run: ", func() error {
 			return st.RecordRun(dead, schedules.Run{ID: id, OrgID: org, ScheduleID: id, DueAt: now, DecidedAt: now, Outcome: schedules.OutcomeMissed})
 		}},
-		{"TrimRuns", func() error { return st.TrimRuns(dead, org, id, 10) }},
-		{"Runs", func() error { _, err := st.Runs(dead, org, id, 10); return err }},
-		{"LatestRuns", func() error { _, err := st.LatestRuns(dead, org); return err }},
-		{"RunsBetween", func() error { _, err := st.RunsBetween(dead, org, now, now); return err }},
+		{"TrimRuns", "trim schedule runs: ", func() error { return st.TrimRuns(dead, org, id, 10) }},
+		{"Runs", "list schedule runs: ", func() error { _, err := st.Runs(dead, org, id, 10); return err }},
+		{"LatestRuns", "latest schedule runs: ", func() error { _, err := st.LatestRuns(dead, org); return err }},
+		{"RunsBetween", "list schedule runs between: ", func() error { _, err := st.RunsBetween(dead, org, now, now); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}

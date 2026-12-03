@@ -122,25 +122,27 @@ func TestMailAndPushStoresSurfaceDatabaseFailures(t *testing.T) {
 
 	tests := []struct {
 		name string
+		want string // the store's own wrap prefix; "" where it returns the driver's error as is
 		call func() error
 	}{
-		{"mail Claim", func() error { _, err := mails.Claim(dead, time.Minute, 8); return err }},
-		{"mail Recipient", func() error { _, err := mails.Recipient(dead, id, id); return err }},
-		{"mail Complete", func() error { return mails.Complete(dead, m, "s") }},
-		{"mail Retry", func() error { return mails.Retry(dead, m, time.Minute, "500", "s") }},
-		{"mail End", func() error { return mails.End(dead, m, mailFailed, "500", "s") }},
-		{"mail FailStuck", func() error { _, err := mails.FailStuck(dead); return err }},
-		{"push Claim", func() error { _, err := pushes.Claim(dead, time.Minute, 8); return err }},
-		{"push Recipient", func() error { _, err := pushes.Recipient(dead, id, id); return err }},
-		{"push Complete", func() error { return pushes.Complete(dead, p, "t") }},
-		{"push Retry", func() error { return pushes.Retry(dead, p, time.Minute, "500", "t") }},
-		{"push End", func() error { return pushes.End(dead, p, mailFailed, "500", "t") }},
-		{"push FailStuck", func() error { _, err := pushes.FailStuck(dead); return err }},
+		{"mail Claim", "claim personal mails: ", func() error { _, err := mails.Claim(dead, time.Minute, 8); return err }},
+		{"mail Recipient", "read the mail's recipient: ", func() error { _, err := mails.Recipient(dead, id, id); return err }},
+		{"mail Complete", "record a personal mail sent: ", func() error { return mails.Complete(dead, m, "s") }},
+		{"mail Retry", "reschedule a personal mail: ", func() error { return mails.Retry(dead, m, time.Minute, "500", "s") }},
+		{"mail End", "end a personal mail: ", func() error { return mails.End(dead, m, mailFailed, "500", "s") }},
+		{"mail FailStuck", "fail stuck personal mails: ", func() error { _, err := mails.FailStuck(dead); return err }},
+		{"push Claim", "claim personal pushes: ", func() error { _, err := pushes.Claim(dead, time.Minute, 8); return err }},
+		{"push Recipient", "read the mail's recipient: ", func() error { _, err := pushes.Recipient(dead, id, id); return err }},
+		{"push Complete", "record a personal push sent: ", func() error { return pushes.Complete(dead, p, "t") }},
+		{"push Retry", "reschedule a personal push: ", func() error { return pushes.Retry(dead, p, time.Minute, "500", "t") }},
+		{"push End", "end a personal push: ", func() error { return pushes.End(dead, p, mailFailed, "500", "t") }},
+		{"push FailStuck", "fail stuck personal pushes: ", func() error { _, err := pushes.FailStuck(dead); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, context.Canceled) {
-				t.Fatalf("error = %v, want one wrapping context.Canceled", err)
+			err := tt.call()
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
 	}
