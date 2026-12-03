@@ -123,16 +123,25 @@ func (f fakeAccess) EffectiveRole(ctx context.Context, p auth.Principal, s auth.
 }
 
 // recordingRouter stands in for the REST router: it records the paths
-// tools dispatch to and answers every one with an empty object.
+// tools dispatch to and answers every one with an empty object, or with
+// status when that is set.
 type recordingRouter struct {
-	mu    sync.Mutex
-	paths []string
+	mu     sync.Mutex
+	paths  []string
+	status int
 }
 
 func (r *recordingRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.paths = append(r.paths, req.URL.Path)
+	status := r.status
 	r.mu.Unlock()
+	if status != 0 {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"title":"Unavailable"}`))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"org":{"slug":"x"},"jobs":[]}`))
 }
@@ -372,5 +381,22 @@ func TestAccessFailuresFailClosed(t *testing.T) {
 		if status != http.StatusInternalServerError || detail != "internal error" || strings.Contains(detail, "failed") {
 			t.Errorf("%s failing at %s = %d %q, want 500", tc.fail, tc.path, status, detail)
 		}
+	}
+}
+
+// TestGetOrganizationReportsAFailedRead: a read the API refuses is a tool
+// error that says so, not an empty organization.
+func TestGetOrganizationReportsAFailedRead(t *testing.T) {
+	e := newOrgEnv(t)
+	cs := e.connect(t, "/api/mcp/o/a", e.both)
+	if text := callOK(t, cs, "get_organization", nil, nil); text != `{"slug":"x"}` {
+		t.Fatalf("get_organization = %q, want the organization object", text)
+	}
+	e.router.mu.Lock()
+	e.router.status = http.StatusServiceUnavailable
+	e.router.mu.Unlock()
+	text, isErr := call(t, cs, "get_organization", nil)
+	if !isErr || text != "the request failed inside Pulsix; try again later" {
+		t.Fatalf("get_organization on a failing API = %q (error %v)", text, isErr)
 	}
 }
