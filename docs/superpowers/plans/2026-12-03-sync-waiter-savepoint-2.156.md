@@ -9,7 +9,7 @@
 ## Global Constraints
 - Run requests still move inside the finish's transaction (the `SyncWaiters` and `SyncFinished` doc comments); a failed waiter step is logged and left to the run requests' sweep, as today.
 - Same number of round trips per sync finish as today (open, end).
-- `reportRunGroup`'s `run_group_sink` savepoint has the same shape and is not changed here (one item, one fix; see the report's concerns).
+- `reportRunGroup`'s `run_group_sink` savepoint has the same shape; the controller ruled it into this item (R7).
 
 ## Rulings
 - **R1 The scenario is not reachable through today's waiter; the fix is defence.** `runrequests.Service.SyncFinished` runs one `SELECT` (`ListWaitingRunRequestsForSync`) and one `UPDATE` per request (`EndRunRequestWait`) through the bound transaction; nothing in it opens, releases or rolls back a savepoint or ends the transaction, and a failing statement only aborts the transaction, which `ROLLBACK TO SAVEPOINT` already recovers. Only a misbehaving (future or test) waiter that releases `sync_waiters`, or one that swallows a failed statement and answers success, reaches it — cost if wrong: none; the defence covers it either way.
@@ -17,6 +17,7 @@
 - **R3 A waiter that answers success keeps its writes, even when it released `sync_waiters` itself** (releasing the guard releases what it opened after); only a failed end of the step rolls them back — success means its writes are what it wanted — cost if wrong: a waiter that releases its savepoint and answers success with half its work done keeps that half; the sweep is idempotent (`EndWait` only moves a waiting request), so it moves the rest.
 - **R4 A waiter that answers success over an aborted transaction counts as failed:** the guard's release fails, the queue rolls back to the guard and logs — today this also wedged the finish. Its writes are gone; the sweep moves the requests — cost if wrong: none beyond the sweep's delay.
 - **R5 Limit: a waiter that releases the guard by name, or ends the transaction, is not recovered;** the finish fails as before and a retry fails the same way. No savepoint scheme survives a callee that names it or commits; the guard's name is internal to the queue — cost if wrong: a deliberately hostile waiter in our own process, which is not a threat this guards against. Pinned by `TestSyncFinishCannotRecoverAWaiterThatReleasesTheGuard`.
+- **R7 The run group sink gets the same guard, through one shared helper `SQLQueue.guardedSavepoint(ctx, name, call) error`** (`internal/jobs/guarded_savepoint.go`), which returns nil only when the callee's writes are kept; each caller keeps its own log line — controller ruling after the first report; the two sites were identical apart from names and messages — cost if wrong: an open or rollback failure is now logged under the caller's one message with the wrapped cause instead of its own message. Pinned by `TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob`.
 - **R6 No `docs/upgrades.md` change** — nothing stored, no protocol, nothing that differs across versions.
 
 ## Review Focus

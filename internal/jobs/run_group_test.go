@@ -329,6 +329,38 @@ func TestRunGroupSinkDatabaseErrorStillFinishesTheJob(t *testing.T) {
 	}
 }
 
+// savepointReleasingSink is a RunGroupSink that releases its own
+// savepoint through the finishing transaction before it answers err.
+type savepointReleasingSink struct {
+	d   *db.DB
+	err error
+}
+
+func (s *savepointReleasingSink) RunGroupFinished(ctx context.Context, _ RunGroupResult) error {
+	if _, err := s.d.Exec(ctx, `RELEASE SAVEPOINT run_group_sink`); err != nil {
+		return err
+	}
+	return s.err
+}
+
+// TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob (backlog
+// 2.156): a sink that releases its own savepoint takes away no recovery
+// point of the finish, whatever it answers: the run still finishes.
+func TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob(t *testing.T) {
+	w := newGroupWorld(t, "rungroup-sink-savepoint")
+	for _, serr := range []error{nil, errors.New("outbox down")} {
+		w.q.SetRunGroupSink(&savepointReleasingSink{d: w.d, err: serr})
+		_, _, js := w.runGroup(t, 1)
+		if err := w.q.Finish(context.Background(), js[0].ID, StatusSucceeded, nil, ""); err != nil {
+			t.Fatalf("Finish after the sink (answering %v) released its savepoint = %v, want nil", serr, err)
+		}
+		var status string
+		if err := w.d.Pool().QueryRow(context.Background(), `SELECT status FROM jobs WHERE id = $1`, js[0].ID).Scan(&status); err != nil || status != "succeeded" {
+			t.Fatalf("status after the sink (answering %v) released its savepoint = %s, %v", serr, status, err)
+		}
+	}
+}
+
 func TestCancelledRunGroupCheckIgnoresOtherJobs(t *testing.T) {
 	w := newGroupWorld(t, "rungroup-cancel-kinds")
 	scoped := db.WithOrgScope(context.Background(), w.org)

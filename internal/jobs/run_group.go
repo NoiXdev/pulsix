@@ -305,9 +305,10 @@ func (q *SQLQueue) claimRunGroupReport(ctx context.Context, firstJobID uuid.UUID
 	return tag.RowsAffected() > 0, nil
 }
 
-// reportRunGroup calls the sink under its own savepoint (fix round 1,
-// Important #2). The sink receives the finishing transaction through ctx
-// and may write through it — a real database error there (a constraint
+// reportRunGroup calls the sink under its own guarded savepoint
+// (guardedSavepoint; fix round 1, Important #2, and backlog 2.156). The
+// sink receives the finishing transaction through ctx and may write
+// through it — a real database error there (a constraint
 // violation, an RLS denial, a bad cast) would otherwise abort the whole
 // transaction: the next statement (clearPayload) fails with "current
 // transaction is aborted", terminate rolls everything back, and a retried
@@ -317,20 +318,8 @@ func (q *SQLQueue) claimRunGroupReport(ctx context.Context, firstJobID uuid.UUID
 // writes — the group-report claim above and the terminal transition that
 // follows still commit.
 func (q *SQLQueue) reportRunGroup(ctx context.Context, orgID, groupID uuid.UUID, r RunGroupResult) {
-	if _, err := q.db.Exec(ctx, `SAVEPOINT run_group_sink`); err != nil {
-		slog.ErrorContext(ctx, "finished run group: open sink savepoint", "group", groupID, "org", orgID, "err", err)
-		return
-	}
-	if err := q.callSink(ctx, r); err != nil {
-		if _, rbErr := q.db.Exec(ctx, `ROLLBACK TO SAVEPOINT run_group_sink`); rbErr != nil {
-			slog.ErrorContext(ctx, "finished run group: roll back sink savepoint", "group", groupID, "org", orgID, "err", rbErr)
-			return
-		}
+	if err := q.guardedSavepoint(ctx, "run_group_sink", func() error { return q.callSink(ctx, r) }); err != nil {
 		slog.ErrorContext(ctx, "finished run group: the notification sink failed; its notifications are lost", "group", groupID, "org", orgID, "err", err)
-		return
-	}
-	if _, err := q.db.Exec(ctx, `RELEASE SAVEPOINT run_group_sink`); err != nil {
-		slog.ErrorContext(ctx, "finished run group: release sink savepoint", "group", groupID, "org", orgID, "err", err)
 	}
 }
 
