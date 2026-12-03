@@ -1,7 +1,9 @@
 package preferences_test
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -48,5 +50,38 @@ func TestStoreUpsertRoundTrip(t *testing.T) {
 	}
 	if _, err := st.Get(t.Context(), uid); !errors.Is(err, preferences.ErrNotFound) {
 		t.Fatalf("Get after deleting the user: %v, want ErrNotFound", err)
+	}
+}
+
+// TestStoreFailures: a database failure comes back as it is, never as
+// "no preferences", and a stored lists document that is not an object is
+// a decode error rather than empty lists.
+func TestStoreFailures(t *testing.T) {
+	d := testdb.Open(t)
+	q := gen.New(d.Pool())
+	uid := uuid.Must(uuid.NewV7())
+	if _, err := q.CreateUser(t.Context(), gen.CreateUserParams{ID: uid, Email: "prefs-fail@example.test", DisplayName: "U"}); err != nil {
+		t.Fatal(err)
+	}
+	st := preferences.NewSQLStore(q)
+
+	dead, cancel := context.WithCancel(t.Context())
+	cancel()
+	// The store hands the driver's error back unwrapped (backlog 7.128).
+	if _, err := st.Get(dead, uid); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Get on an ended context = %v", err)
+	}
+	if _, err := st.Put(dead, uid, preferences.Prefs{Density: "compact", PageSize: 10}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Put on an ended context = %v", err)
+	}
+
+	if _, err := st.Put(t.Context(), uid, preferences.Prefs{Density: "compact", PageSize: 10}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool().Exec(t.Context(), `UPDATE user_preferences SET lists = '[1, 2]' WHERE user_id = $1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Get(t.Context(), uid); err == nil || !strings.HasPrefix(err.Error(), "decode lists: ") {
+		t.Fatalf("Get of a list array = %v; want a decode error", err)
 	}
 }
