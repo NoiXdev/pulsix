@@ -7,8 +7,6 @@
 # (SPA).
 78.5	internal/agent/checks/plugins/service/linux.go
 62.5	internal/agent/facts/machineuuid_linux.go
-77.1	internal/agent/pairing/handoff_unix.go
-72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go
 75.0	internal/webpush/notification.go
 75.5	internal/worker/runner/galaxy_share.go
