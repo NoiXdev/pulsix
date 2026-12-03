@@ -420,3 +420,66 @@ func TestRendererEmitsMarkedValuesInert(t *testing.T) {
 		t.Fatalf("HostPreview after a person's accept = %v, %v", hp.AssistantWritten, err)
 	}
 }
+
+// TestAcceptRefusals: an accept names nothing it cannot find (the group,
+// the membership, the host), refuses a key without an assistant mark on
+// defaults and members as on values, and a stale revision changes nothing.
+func TestAcceptRefusals(t *testing.T) {
+	f := newFixture()
+	hs := fakeHosts{f.web01: {ID: f.web01, OrgID: f.org, Name: "web-01", Managed: true}}
+	f.store = newFakeStore(hs)
+	f.svc = inventory.NewService(f.store, hs, fakeBastions{}, testBox())
+	g := f.marksGroup(t)
+	missing := uuid.Must(uuid.NewV7())
+
+	sc := marksSchema()
+	sc.Fields[0].Default = "hi"
+	g, _, err := f.svc.SetSchemaBy(ctx, f.org, g.ID, g.Revision, sc, assistant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := f.svc.AssignBy(ctx, f.org, g.ID, f.web01, map[string]any{"note": planted}, nil, assistant)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		call func() error
+		want error
+	}{
+		{"values of an unknown group", func() error { return err0(f.svc.AcceptVars(ctx, f.org, missing, 1, []string{"greeting"})) }, inventory.ErrNotFound},
+		{"defaults of an unknown group", func() error { return err0(f.svc.AcceptDefaults(ctx, f.org, missing, 1, []string{"greeting"})) }, inventory.ErrNotFound},
+		{"an unmarked default", func() error { return err0(f.svc.AcceptDefaults(ctx, f.org, g.ID, g.Revision, []string{"owner"})) }, inventory.ErrInvalidInput},
+		{"a stale default accept", func() error { return err0(f.svc.AcceptDefaults(ctx, f.org, g.ID, g.Revision-1, []string{"greeting"})) }, inventory.ErrRevisionMismatch},
+		{"member values of an unknown group", func() error {
+			return err0(f.svc.AcceptMemberVars(ctx, f.org, missing, f.web01, m.Revision, []string{"note"}))
+		}, inventory.ErrNotFound},
+		{"member values of a host outside the group", func() error {
+			return err0(f.svc.AcceptMemberVars(ctx, f.org, g.ID, missing, m.Revision, []string{"note"}))
+		}, inventory.ErrNotFound},
+		{"an unmarked member value", func() error {
+			return err0(f.svc.AcceptMemberVars(ctx, f.org, g.ID, f.web01, m.Revision, []string{"vars"}))
+		}, inventory.ErrInvalidInput},
+		{"a stale member accept", func() error {
+			return err0(f.svc.AcceptMemberVars(ctx, f.org, g.ID, f.web01, m.Revision-1, []string{"note"}))
+		}, inventory.ErrRevisionMismatch},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.call(); !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v; want %v", err, tc.want)
+			}
+		})
+	}
+	if got, err := f.svc.GetGroup(ctx, f.org, g.ID); err != nil || !slices.Equal(got.AssistantDefaultKeys, []string{"greeting"}) {
+		t.Fatalf("default marks after the refusals = %v, %v; want greeting still marked", got.AssistantDefaultKeys, err)
+	}
+
+	// The host went away after the member was accepted: the view cannot
+	// be built, and that reads as not found.
+	delete(hs, f.web01)
+	if _, err := f.svc.AcceptMemberVars(ctx, f.org, g.ID, f.web01, m.Revision, []string{"note"}); !errors.Is(err, inventory.ErrNotFound) {
+		t.Fatalf("accept for a vanished host = %v; want ErrNotFound", err)
+	}
+}
