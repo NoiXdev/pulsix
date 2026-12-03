@@ -6,8 +6,6 @@
 # described in scripts/coverage-gate.sh (Go) and scripts/coverage-spa.sh
 # (SPA).
 75.0	internal/agent/checks/plugins/docker/dial_unix.go
-73.6	internal/agent/checks/plugins/proxmox/api.go
-76.0	internal/agent/checks/plugins/proxmox/source.go
 75.0	internal/agent/checks/plugins/raid/source_linux.go
 57.1	internal/agent/checks/plugins/service/linux.go
 72.7	internal/agent/facts/binary.go

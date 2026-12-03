@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -112,5 +113,67 @@ func TestGetRefusesAnUnsafePvesh(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatal("the vetted pvesh did not run")
+	}
+}
+
+// TestNodeNeedsTheClusterMarker: a host without /etc/pve/local is not a
+// node, whatever pvesh path it is given.
+func TestNodeNeedsTheClusterMarker(t *testing.T) {
+	if _, err := os.Stat(nodeMarker); err == nil {
+		t.Skip("this host is a Proxmox VE node")
+	}
+	if (execSource{pvesh: fakePvesh(t, `exit 0`)}).Node() {
+		t.Fatal("a host without the cluster marker is a node")
+	}
+}
+
+// TestPveshFailureWithoutStderrCarriesTheExit: a pvesh that fails
+// silently is reported with its exit status.
+func TestPveshFailureWithoutStderrCarriesTheExit(t *testing.T) {
+	src := execSource{pvesh: fakePvesh(t, `exit 3`)}
+	_, err := src.Get(context.Background(), "/cluster/resources")
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 3 || !strings.HasPrefix(err.Error(), "pvesh get /cluster/resources: ") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// TestPveshOutputIsCapped: more than maxOutput bytes is refused, not
+// truncated into JSON that happens to parse.
+func TestPveshOutputIsCapped(t *testing.T) {
+	src := execSource{pvesh: fakePvesh(t, `head -c `+strconv.Itoa(maxOutput+1)+` /dev/zero`)}
+	_, err := src.Get(context.Background(), "/cluster/resources")
+	if !errors.Is(err, errOutputTooLarge) || !strings.HasPrefix(err.Error(), "pvesh get /cluster/resources: ") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCappedWriterKeepsTheFirstBytes(t *testing.T) {
+	w := &cappedWriter{max: 4}
+	for _, p := range []string{"ab", "cde", "fg"} {
+		if n, err := w.Write([]byte(p)); n != len(p) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", p, n, err)
+		}
+	}
+	if string(w.buf) != "abcd" || !w.overflow {
+		t.Fatalf("buf = %q, overflow = %v", w.buf, w.overflow)
+	}
+}
+
+func TestReadFileAnswers(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "user.cfg")
+	if err := os.WriteFile(p, []byte("user:root@pam"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := (execSource{}).ReadFile(p); err != nil || string(b) != "user:root@pam" {
+		t.Fatalf("ReadFile = %q, %v", b, err)
+	}
+	if _, err := (execSource{}).ReadFile(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file err = %v", err)
+	}
+	// A directory opens but does not read.
+	if _, err := (execSource{}).ReadFile(dir); err == nil {
+		t.Fatal("a directory was read as a file")
 	}
 }
