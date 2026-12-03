@@ -45,8 +45,6 @@
 76.1	internal/backup/restore.go
 66.6	internal/backup/restore_marker.go
 72.2	internal/backup/wipe.go
-73.3	internal/browserpush/keys.go
-68.6	internal/browserpush/store_sql.go
 75.0	internal/chain/sink.go
 70.9	internal/chain/starter.go
 71.2	internal/chain/starter_sql.go
