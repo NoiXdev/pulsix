@@ -72,6 +72,14 @@ describe('FleetPage list', () => {
     await waitFor(() => expect(firstCells()).toEqual(['nodata', 'ok-host', 'unknown-host', 'warn-host', 'crit-host']));
   });
 
+  it('says on the state how long a host has been in it', async () => {
+    setup(undefined, [host('web1', { state: 'crit', crit: 1, since: new Date(Date.now() - 5 * 60_000).toISOString() }), host('web2')]);
+    await screen.findByText('1–2 of 2 hosts');
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-list-row]'));
+    expect(rows[0].querySelector('[title^="in this state since"]')).toHaveAttribute('title', 'in this state since 5 min ago');
+    expect(rows[1].querySelector('[title^="in this state since"]')).toBeNull();
+  });
+
   describe('filters', () => {
     const hosts = [host('web-1', { state: 'crit', crit: 1 }), host('web-2'), host('db-1', { state: 'crit', crit: 2 })];
 
