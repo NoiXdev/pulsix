@@ -2,6 +2,8 @@ package rules_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,4 +109,19 @@ func cursorRowIfAny(t *testing.T, d *db.DB, host uuid.UUID) (dirtyAt time.Time, 
 		`SELECT dirty_at, evaluated_at, next_due_at FROM check_eval_cursor WHERE host_id = $1`, host).
 		Scan(&dirtyAt, &evaluatedAt, &nextDueAt)
 	return dirtyAt, err == nil
+}
+
+// TestDirtyMarkerSurfacesFailures: a mark that cannot be written is an
+// error naming the mark, never a silent no-op.
+func TestDirtyMarkerSurfacesFailures(t *testing.T) {
+	m := rules.NewDirtyMarker(testdb.Open(t))
+	dead, cancel := context.WithCancel(context.Background())
+	cancel()
+	org, host := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if err := m.MarkHostDirty(dead, org, host); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "mark host dirty: ") {
+		t.Fatalf("MarkHostDirty = %v", err)
+	}
+	if err := m.MarkHostsDirty(dead, org, []uuid.UUID{host}); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "mark hosts dirty: ") {
+		t.Fatalf("MarkHostsDirty = %v", err)
+	}
 }

@@ -13,7 +13,6 @@
 72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go
 61.5	internal/api/openapi_doc.go
-71.4	internal/rules/dirty.go
 75.0	internal/runrequests/pending.go
 78.5	internal/runrequests/resolve_secrets.go
 54.5	internal/statusweb/keylimit.go
