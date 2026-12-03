@@ -34,8 +34,9 @@ function renderDialog({ canWrite = true, canRun = true, qc = new QueryClient({ d
     ),
   });
   const runRoute = createRoute({ getParentRoute: () => orgRoute, path: '/runs/$id', component: () => <div>RUN VIEW</div> });
+  const runsRoute = createRoute({ getParentRoute: () => orgRoute, path: '/runs', component: () => <div>RUNS LIST</div> });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([orgRoute.addChildren([runRoute])]),
+    routeTree: rootRoute.addChildren([orgRoute.addChildren([runRoute, runsRoute])]),
     history: createMemoryHistory({ initialEntries: ['/o/acme'] }),
   });
   return render(
@@ -291,6 +292,44 @@ describe('Deliveries: collected deliveries', () => {
     expect(within(superseded).getByRole('link', { name: 'g2' })).toBeInTheDocument();
     // The note the link already says is not repeated.
     expect(within(superseded).queryByText('superseded by run g2')).not.toBeInTheDocument();
+  });
+});
+
+describe('the run a collected delivery went into', () => {
+  const deliveries = {
+    deliveries: [
+      { id: 'd2', at: '2026-11-26T09:00:00Z', outcome: 'collected', pending_id: 'p0', job_group_id: 'g1' },
+      { id: 'd1', at: '2026-11-26T08:00:00Z', outcome: 'collected', pending_id: 'pX', superseded_by: 'g2' },
+    ],
+  };
+
+  it('opens the first run of the group', async () => {
+    const user = userEvent.setup();
+    const asked: string[] = [];
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger({ settle_seconds: 30 })] },
+      'GET /api/v1/orgs/acme/triggers/tr1/pending': { pending: null },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': deliveries,
+      'GET /api/v1/orgs/acme/jobs': (req: MockRequest) => (asked.push(req.search.toString()), { jobs: [{ id: 'j7' }], next_cursor: '' }),
+    });
+    renderDialog();
+    await user.click(await screen.findByRole('link', { name: 'g1' }));
+    expect(await screen.findByText('RUN VIEW')).toBeInTheDocument();
+    expect(asked).toContain('group=g1&limit=1');
+  });
+
+  it('opens the runs list while the group has no run listed, or it cannot be read', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/v1/orgs/acme/triggers': { triggers: [trigger({ settle_seconds: 30 })] },
+      'GET /api/v1/orgs/acme/triggers/tr1/pending': { pending: null },
+      'GET /api/v1/orgs/acme/triggers/tr1/deliveries': deliveries,
+      'GET /api/v1/orgs/acme/jobs': () => new Response(JSON.stringify({ detail: 'internal error' }), { status: 500, headers: { 'Content-Type': 'application/json' } }),
+    });
+    renderDialog();
+    expect(await screen.findByRole('link', { name: 'g2' })).toHaveAttribute('href', '/o/acme/runs');
+    await user.click(screen.getByRole('link', { name: 'g2' }));
+    expect(await screen.findByText('RUNS LIST')).toBeInTheDocument();
   });
 });
 

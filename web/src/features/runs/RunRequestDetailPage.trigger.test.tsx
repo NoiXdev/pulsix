@@ -156,7 +156,10 @@ describe('RunRequestDetailPage trigger requests (spec 2026-11-25 C)', () => {
     const dialog = await screen.findByRole('dialog', { name: "The trigger's secret" });
     expect(within(dialog).getByText(SECRET)).toBeInTheDocument();
     expect(within(dialog).getByText(URL)).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Copy secret' })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Copy URL' }));
+    expect(await navigator.clipboard.readText()).toBe(URL);
+    await user.click(within(dialog).getByRole('button', { name: 'Copy secret' }));
+    expect(await navigator.clipboard.readText()).toBe(SECRET);
     await user.click(within(dialog).getByRole('button', { name: 'I stored the secret' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText(SECRET)).not.toBeInTheDocument();
