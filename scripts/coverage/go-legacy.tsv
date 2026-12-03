@@ -75,7 +75,6 @@
 78.5	internal/runrequests/resolve_secrets.go
 78.4	internal/schedules/store_sql.go
 77.4	internal/sshconf/store_sql.go
-75.6	internal/statuspages/service.go
 54.5	internal/statusweb/keylimit.go
 78.5	internal/templates/autoapply.go
 76.4	internal/templates/follow_ups_store_sql.go
