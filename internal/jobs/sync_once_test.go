@@ -264,25 +264,48 @@ func TestEnqueueSyncOnceWithReplaysItsGroupAndJoinsAQueuedSync(t *testing.T) {
 	}
 }
 
-// misbehavingWaiters is a jobs.SyncWaiters that panics, or that releases
-// the finish's savepoint itself before it answers.
+// misbehavingWaiters is a jobs.SyncWaiters that panics, or that writes a
+// mark into the finishing job's error column, releases a savepoint of the
+// finish itself, or swallows a failed statement, before it answers err.
 type misbehavingWaiters struct {
 	d       *db.DB
 	panics  bool
-	release bool
+	mark    bool
+	release string
+	swallow bool
 	err     error
 }
 
-func (m *misbehavingWaiters) SyncFinished(ctx context.Context, _, _ uuid.UUID) error {
+const waiterMark = "written by the waiter"
+
+func (m *misbehavingWaiters) SyncFinished(ctx context.Context, _, jobID uuid.UUID) error {
 	if m.panics {
 		panic("waiter bug")
 	}
-	if m.release {
-		if _, err := m.d.Exec(ctx, `RELEASE SAVEPOINT sync_waiters`); err != nil {
+	if m.mark {
+		if _, err := m.d.Exec(ctx, `UPDATE jobs SET error = $2 WHERE id = $1`, jobID, waiterMark); err != nil {
 			return err
 		}
 	}
+	if m.release != "" {
+		if _, err := m.d.Exec(ctx, `RELEASE SAVEPOINT `+m.release); err != nil {
+			return err
+		}
+	}
+	if m.swallow {
+		_, _ = m.d.Exec(ctx, `SELECT 1/0`)
+	}
 	return m.err
+}
+
+// finishedWith reads a job's status and whether the waiter's mark is in it.
+func finishedWith(t *testing.T, d *db.DB, id uuid.UUID) (string, bool) {
+	t.Helper()
+	var status, errText string
+	if err := d.Pool().QueryRow(ctx, `SELECT status, error FROM jobs WHERE id = $1`, id).Scan(&status, &errText); err != nil {
+		t.Fatal(err)
+	}
+	return status, errText == waiterMark
 }
 
 // TestSyncFinishSurvivesAPanickingWaiter: a waiter that panics is a failed
@@ -300,24 +323,68 @@ func TestSyncFinishSurvivesAPanickingWaiter(t *testing.T) {
 	}
 }
 
-// TestSyncFinishWithABrokenWaiterSavepointPinsABug pins current,
-// unintended behaviour (backlog 2.156): a waiter that takes the finish's
-// savepoint away leaves the finish's transaction unusable, whether it
-// answers success or failure, so the finish fails as a whole and the job
-// stays running. tellSyncWaiters' own comment (sync_waiters.go) says a
-// failing waiter must not keep the sync from finishing; the fix of 2.156
-// flips this test to expect a finished job.
-func TestSyncFinishWithABrokenWaiterSavepointPinsABug(t *testing.T) {
+// TestSyncFinishSurvivesAWaiterThatRemovesItsSavepoint (backlog 2.156): a
+// waiter that releases its own savepoint takes away no recovery point of
+// the finish, whatever it answers: the sync finishes. A success keeps the
+// waiter's writes; an error rolls them back and leaves the requests to the
+// sweep.
+func TestSyncFinishSurvivesAWaiterThatRemovesItsSavepoint(t *testing.T) {
 	f := newVarSourcesFixture(t, "jobs-sync-waiters-savepoint-org")
 	for _, werr := range []error{nil, errors.New("boom")} {
-		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, release: true, err: werr})
+		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, mark: true, release: "sync_waiters", err: werr})
 		j := f.runningJob(t, jobs.KindSyncRepo)
-		if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err == nil {
-			t.Fatalf("finish after the waiter (answering %v) released the savepoint = nil, want an error", werr)
+		if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err != nil {
+			t.Fatalf("finish after the waiter (answering %v) released its savepoint = %v, want it to finish", werr, err)
 		}
-		var status string
-		if err := f.d.Pool().QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, j.ID).Scan(&status); err != nil || status != "running" {
-			t.Fatalf("job after the failed finish = %q %v, want running", status, err)
+		if status, marked := finishedWith(t, f.d, j.ID); status != "succeeded" || marked != (werr == nil) {
+			t.Fatalf("job after the waiter (answering %v) released its savepoint = %q, waiter's write kept %v", werr, status, marked)
 		}
+	}
+}
+
+// TestSyncFinishKeepsAWaitersWritesOnlyWhenItSucceeds: the waiter step's
+// ordinary outcomes. A success commits the waiter's writes with the
+// finish; an error undoes them; a waiter that answers success over a
+// failed statement it swallowed (the transaction is aborted) counts as
+// failed (backlog 2.156): its writes are undone and the sync still
+// finishes.
+func TestSyncFinishKeepsAWaitersWritesOnlyWhenItSucceeds(t *testing.T) {
+	f := newVarSourcesFixture(t, "jobs-sync-waiters-writes-org")
+	for _, tc := range []struct {
+		name string
+		w    misbehavingWaiters
+		kept bool
+	}{
+		{"success", misbehavingWaiters{mark: true}, true},
+		{"error", misbehavingWaiters{mark: true, err: errors.New("boom")}, false},
+		{"swallowed failure", misbehavingWaiters{mark: true, swallow: true}, false},
+	} {
+		w := tc.w
+		w.d = f.d
+		f.queue.SetSyncWaiters(&w)
+		j := f.runningJob(t, jobs.KindSyncRepo)
+		if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err != nil {
+			t.Fatalf("%s: finish = %v, want it to finish", tc.name, err)
+		}
+		if status, kept := finishedWith(t, f.d, j.ID); status != "succeeded" || kept != tc.kept {
+			t.Fatalf("%s: job = %q, waiter's write kept %v, want succeeded and %v", tc.name, status, kept, tc.kept)
+		}
+	}
+}
+
+// TestSyncFinishCannotRecoverAWaiterThatReleasesTheGuard pins the fix's
+// limit (backlog 2.156, plan ruling R5): a waiter that releases the
+// queue's own guard savepoint by name leaves nothing to recover to, so the
+// finish fails as a whole and the job stays running rather than
+// committing a half-applied transition.
+func TestSyncFinishCannotRecoverAWaiterThatReleasesTheGuard(t *testing.T) {
+	f := newVarSourcesFixture(t, "jobs-sync-waiters-guard-org")
+	f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, release: "sync_waiters_guard"})
+	j := f.runningJob(t, jobs.KindSyncRepo)
+	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err == nil {
+		t.Fatal("finish after the waiter released the guard = nil, want an error")
+	}
+	if status, _ := finishedWith(t, f.d, j.ID); status != "running" {
+		t.Fatalf("job after the failed finish = %q, want running", status)
 	}
 }
