@@ -89,8 +89,6 @@
 74.5	internal/runrequests/store_sql_review.go
 68.7	internal/runrequests/sync_first.go
 78.4	internal/schedules/store_sql.go
-69.0	internal/shared/convert_store_sql.go
-76.3	internal/shared/store_sql.go
 77.4	internal/sshconf/store_sql.go
 75.6	internal/statuspages/service.go
 75.0	internal/statussubs/dispatch.go
