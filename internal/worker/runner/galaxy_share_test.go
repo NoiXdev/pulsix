@@ -125,3 +125,44 @@ func TestPrepareInstallRefusesASymlinkInItsWritableDirectories(t *testing.T) {
 		t.Errorf("the link's target: mode %v, want it untouched at 0700", got)
 	}
 }
+
+// TestPrepareInstallRefusesWhatItDidNotMake: a clone outside the repo
+// cache, and an input directory holding anything but the files the worker
+// wrote, are refused before anything is opened to the play's group.
+func TestPrepareInstallRefusesWhatItDidNotMake(t *testing.T) {
+	t.Run("a clone outside the cache", func(t *testing.T) {
+		in, _ := shareLayout(t)
+		in.CloneDir = t.TempDir()
+		if err := prepareInstall(in); err == nil || !strings.HasPrefix(err.Error(), "open the clone to the play's group: ") {
+			t.Fatalf("prepareInstall = %v", err)
+		}
+	})
+	t.Run("a directory in input", func(t *testing.T) {
+		in, _ := shareLayout(t)
+		input := filepath.Join(in.Entry, "input")
+		mkdirMode(t, filepath.Join(input, "planted"), 0o700)
+		err := prepareInstall(in)
+		if err == nil || !strings.HasPrefix(err.Error(), "open the requirements install to the play's group: ") || !strings.HasSuffix(err.Error(), "planted is not a regular file") {
+			t.Fatalf("prepareInstall = %v", err)
+		}
+	})
+}
+
+// TestShareInputAndWritableRefusals: an input that is missing or not a
+// directory, and a writable directory that is missing, are errors naming
+// the path.
+func TestShareInputAndWritableRefusals(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	writeMode(t, file, "x", 0o600)
+	missing := filepath.Join(dir, "missing")
+	if err := shareInput(missing); err == nil || !strings.HasPrefix(err.Error(), "stat "+missing+": ") {
+		t.Fatalf("shareInput(missing) = %v", err)
+	}
+	if err := shareInput(file); err == nil || err.Error() != file+" is not a directory" {
+		t.Fatalf("shareInput(file) = %v", err)
+	}
+	if err := shareWritable(missing); err == nil || !strings.HasPrefix(err.Error(), "open "+missing+": ") {
+		t.Fatalf("shareWritable(missing) = %v", err)
+	}
+}
