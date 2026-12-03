@@ -43,6 +43,27 @@ function setup(opts: { locale?: 'de'; role?: string; rules?: unknown[]; onDelete
 const names = () => firstCells().map((c) => c.replace(/(user|seed)$/, ''));
 
 describe('RulesPage list', () => {
+
+  it.each([
+    ['Metric', ['b', 'c', 'a']],
+    ['Severity', ['b', 'a', 'c']],
+    ['Applies to', ['c', 'b', 'a']],
+    ['For', ['b', 'c', 'a']],
+    ['State', ['a', 'b', 'c']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      rules: [
+        rule('a', { metric: 'mem.used_pct', severity: 'warn', scope: 'group', group_id: 'g1', group_name: 'Web', for_seconds: 600, enabled: false }),
+        rule('b', { metric: 'cpu.used_pct', severity: 'crit', for_seconds: 60 }),
+        rule('c', { metric: 'disk.used_pct', severity: 'warn', scope: 'host', host_id: 'h1', host_name: 'db-1', for_seconds: 300 }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 rules');
+    await sortBy(user, column);
+    await waitFor(() => expect(names()).toEqual(order));
+  });
+
   it('sorts by rule in the browser, rule9 before rule10', async () => {
     const user = userEvent.setup();
     const router = setup();

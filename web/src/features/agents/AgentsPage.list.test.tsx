@@ -37,6 +37,45 @@ const agentTable = () => screen.getByRole('table', { name: 'Agents' });
 const tokenTable = () => screen.getByRole('table', { name: 'Pending enrollment tokens' });
 
 describe('AgentsPage lists', () => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  it.each([
+    ['Agent', ['c', 'a', 'b']],
+    ['Status', ['b', 'a', 'c']],
+    ['Last seen', ['a', 'c', 'b']],
+    ['Version', ['a', 'b', 'c']],
+    ['Certificate', ['c', 'a', 'b']],
+  ])('sorts the agents by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      agents: [
+        { ...agent('a'), agent_name: 'mid', status: 'offline', last_seen: ago(90), version: 'v0.3a', cert_expires_at: inDays(30) },
+        { ...agent('b'), agent_name: 'zulu', status: 'enrolling', last_seen: undefined, version: 'v0.4b', cert_expires_at: undefined },
+        { ...agent('c'), agent_name: 'alpha', status: 'online', last_seen: ago(1), version: '', cert_expires_at: inDays(5) },
+      ],
+    });
+    await screen.findByText('1–3 of 3 agents');
+    await user.click(within(agentTable()).getByRole('button', { name: column }));
+    await waitFor(() => expect(within(agentTable()).getAllByRole('row').slice(1).map((r) => r.querySelector('[role="cell"]')?.textContent)).toEqual(order));
+  });
+
+  it.each([
+    ['Uses', ['b', 'c', 'a']],
+    ['Bound', ['a', 'c', 'b']],
+    ['Expires', ['c', 'b', 'a']],
+  ])('sorts the tokens by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      tokens: [
+        { ...token('a'), uses: 2, expires_at: inDays(3) },
+        { ...token('b'), uses: 0, host_id: 'h1', expires_at: inDays(2) },
+        { ...token('c'), uses: 1, expires_at: inDays(1) },
+      ],
+    });
+    await screen.findByText('1–3 of 3 tokens');
+    await user.click(within(tokenTable()).getByRole('button', { name: column }));
+    await waitFor(() => expect(within(tokenTable()).getAllByRole('row').slice(1).map((r) => r.querySelector('[role="cell"]')?.textContent)).toEqual(order));
+  });
+
   it('sorts the agents by host in the browser, agent9 before agent10', async () => {
     const user = userEvent.setup();
     const router = setup();

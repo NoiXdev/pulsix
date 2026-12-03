@@ -24,6 +24,22 @@ function setup(initial = '/o/acme/playbooks', playbooks: unknown[] = numbered('p
 }
 
 describe('PlaybooksPage list', () => {
+  it.each([
+    ['Source', ['a', 'b', 'c']],
+    ['Repository', ['c', 'b', 'a']],
+    ['Updated', ['b', 'c', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup('/o/acme/playbooks', [
+      { ...playbook('a'), updated_at: '2026-11-03T00:00:00Z' },
+      { ...playbook('b'), source: 'repo', path: 'b', repo_id: 'f0000000-gone', updated_at: '2026-11-01T00:00:00Z' },
+      { ...playbook('c'), source: 'repo', path: 'c', repo_id: 'a0000000-gone', updated_at: '2026-11-02T00:00:00Z' },
+    ]);
+    await screen.findByText('1–3 of 3 playbooks');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by summary in the browser, play9 before play10', async () => {
     const user = userEvent.setup();
     const router = setup();

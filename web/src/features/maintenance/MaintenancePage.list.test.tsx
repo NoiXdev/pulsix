@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockApi, type MockRequest } from '../../test/mockApi.ts';
 import { renderListPage } from '../../test/renderListPage.tsx';
@@ -31,6 +31,26 @@ function setup(opts: { locale?: 'de'; role?: string; windows?: unknown[]; onDele
 }
 
 describe('MaintenancePage list', () => {
+  it.each([
+    ['Why', ['b', 'c', 'a']],
+    ['Applies to', ['c', 'a', 'b']],
+    ['When', ['c', 'a', 'b']],
+    ['Visibility', ['b', 'c', 'a']],
+    ['Status', ['b', 'c', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      windows: [
+        win('a', { reason: 'silence', target_kind: 'host', target_name: 'web-1', visibility: 'public', public_pages: [{ id: 'p1', name: 'Acme' }, { id: 'p2', name: 'Beta' }], active_now: true }),
+        win('b', { cron: '0 3 * * 0', description: 'Sundays', duration: '2h', timezone: 'UTC', starts_at: null, ends_at: null, visibility: 'internal' }),
+        win('c', { target_kind: 'cluster', target_name: 'pve', starts_at: '2026-09-01T10:00:00Z', ends_at: '2026-09-01T12:00:00Z', visibility: 'public', public_pages: [] }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 windows');
+    await user.click(within(screen.getByRole('columnheader', { name: column })).getByRole('button'));
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by window in the browser, win9 before win10', async () => {
     const user = userEvent.setup();
     const router = setup();

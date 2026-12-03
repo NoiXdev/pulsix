@@ -14,12 +14,12 @@ const group = (name: string, extra: Record<string, unknown> = {}) => ({
   id: `id-${name}`, name, description: '', parent_id: null, members: 3, group_fields: 1, host_fields: 0, complete: true, revision: 1, ...extra,
 });
 
-function setup(locale?: 'de', groups: unknown[] = numbered('grp', 30).map((n) => group(n)), query = '') {
+function setup(locale?: 'de', groups: unknown[] = numbered('grp', 30).map((n) => group(n)), query = '', bastions: unknown[] = []) {
   mockApi({
     'GET /api/v1/auth/me/preferences': PREFS,
     'PUT /api/v1/auth/me/preferences': (req: MockRequest) => req.body,
     'GET /api/v1/orgs/acme/inventory/groups': { groups },
-    'GET /api/v1/orgs/acme/bastions': { bastions: [] },
+    'GET /api/v1/orgs/acme/bastions': { bastions },
   });
   return renderListPage({
     path: '/groups', component: GroupsPage, initial: `/o/acme/groups${query}`, locale,
@@ -29,6 +29,25 @@ function setup(locale?: 'de', groups: unknown[] = numbered('grp', 30).map((n) =>
 }
 
 describe('GroupsPage list', () => {
+  it.each([
+    ['Fields', ['b', 'c', 'a']],
+    ['Values', ['c', 'a', 'b']],
+    ['Jump host', ['a', 'c', 'b']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup(undefined, [
+      group('a', { group_fields: 2, host_fields: 3, bastion_id: 'j1' }),
+      group('b', { group_fields: 0, host_fields: 1 }),
+      group('c', { group_fields: 2, host_fields: 0, complete: false, bastion_id: 'j2' }),
+    ], '', [
+      { id: 'j1', name: 'alpha-jump', address: 'a.example', port: 22, username: 'ops' },
+      { id: 'j2', name: 'zulu-jump', address: 'z.example', port: 22, username: 'ops' },
+    ]);
+    await screen.findByText('1–3 of 3 groups');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, grp9 before grp10', async () => {
     const user = userEvent.setup();
     const router = setup();

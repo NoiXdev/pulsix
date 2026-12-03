@@ -34,6 +34,28 @@ const workerTable = () => screen.getByRole('table', { name: 'Workers' });
 const enrollmentTable = () => screen.getByRole('table', { name: 'Pending enrollments' });
 
 describe('WorkersPage lists', () => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  it.each([
+    ['Zone', ['b', 'c', 'a']],
+    ['Status', ['b', 'a', 'c']],
+    ['Last seen', ['b', 'a', 'c']],
+    ['Version', ['a', 'b', 'c']],
+    ['Certificate', ['b', 'a', 'c']],
+    ['Current job', ['c', 'a', 'b']],
+  ])('sorts the workers by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({
+      workers: [
+        worker('a', { zone_slug: 'nbg', status: 'online', last_seen: ago(5), version: 'v0.2c', cert_expires_at: inDays(10), current_job_id: 'f0000000-job' }),
+        worker('b', { zone_slug: 'fra', status: 'offline', last_seen: ago(90), version: 'v0.10a', cert_expires_at: inDays(5) }),
+        worker('c', { zone_slug: 'hel', status: 'revoked', last_seen: undefined, version: '', cert_expires_at: inDays(20), current_job_id: 'a0000000-job' }),
+      ],
+    });
+    await screen.findByText('1–3 of 3 workers');
+    await user.click(within(workerTable()).getByRole('button', { name: column }));
+    await waitFor(() => expect(within(workerTable()).getAllByRole('row').slice(1).map((r) => r.querySelector('[role="cell"]')?.textContent)).toEqual(order));
+  });
+
   it('sorts the workers by name in the browser, wrk9 before wrk10', async () => {
     const user = userEvent.setup();
     const router = setup();

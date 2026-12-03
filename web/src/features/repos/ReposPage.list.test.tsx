@@ -27,6 +27,24 @@ function setup(initial = '/o/acme/repos', locale?: 'de', role = 'operator', repo
 }
 
 describe('ReposPage list', () => {
+  it.each([
+    ['URL', ['b', 'c', 'a']],
+    ['Branch', ['c', 'a', 'b']],
+    ['Subpath', ['a', 'b', 'c']],
+    ['Credential', ['a', 'c', 'b']],
+    ['Last sync', ['c', 'b', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup('/o/acme/repos', undefined, 'operator', [
+      repo('a', { url: 'https://git.example/zeta.git', subpath: 'ansible' }),
+      repo('b', { url: 'https://git.example/alpha.git', branch: 'release', subpath: 'roles', credential_id: 'f0000000-gone', last_sync: '2026-09-15T10:00:00Z' }),
+      repo('c', { url: 'https://git.example/mid.git', branch: 'dev', credential_id: 'a0000000-gone', last_sync: '2026-09-14T10:00:00Z' }),
+    ]);
+    await screen.findByText('1–3 of 3 repositories');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, repo9 before repo10', async () => {
     const user = userEvent.setup();
     const router = setup();

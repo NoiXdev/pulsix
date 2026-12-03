@@ -44,6 +44,22 @@ function setup(over: Record<string, unknown> = {}, started: string[] = [], role 
 }
 
 describe('TemplatesPage list', () => {
+  it.each([
+    ['Playbook', ['c', 'a', 'b']],
+    ['Scope', ['b', 'c', 'a']],
+    ['Default credential', ['c', 'b', 'a']],
+  ])('sorts by %s in the browser', async (column, order) => {
+    const user = userEvent.setup();
+    setup({}, [], 'operator', '/o/acme/templates', [
+      template('a'),
+      template('b', { playbook_id: '', scope: { group_id: null, host_ids: ['h1', 'h2'] }, credential_id: 'f0000000-gone' }),
+      template('c', { playbook_id: 'abc00000-gone', scope: { group_id: 'g0000000-gone', host_ids: [] }, credential_id: 'a0000000-gone' }),
+    ]);
+    await screen.findByText('1–3 of 3 templates');
+    await sortBy(user, column);
+    await waitFor(() => expect(firstCells()).toEqual(order));
+  });
+
   it('sorts by name in the browser, tpl9 before tpl10', async () => {
     const user = userEvent.setup();
     const router = setup();
