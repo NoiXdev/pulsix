@@ -9,7 +9,6 @@
 75.0	internal/agent/checks/plugins/raid/source_linux.go
 57.1	internal/agent/checks/plugins/service/linux.go
 25.0	internal/agent/facts/machineuuid_linux.go
-0.0	internal/agent/pairing/handoff.go
 77.1	internal/agent/pairing/handoff_unix.go
 72.7	internal/agent/pairing/peer_linux.go
 66.6	internal/agent/rootpath/mount_linux.go

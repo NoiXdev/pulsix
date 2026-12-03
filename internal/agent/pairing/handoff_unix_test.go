@@ -3,13 +3,18 @@
 package pairing
 
 import (
+	"bufio"
+	"context"
 	"errors"
+	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // shortSocket is a socket path short enough for macOS's 104-byte limit.
@@ -257,5 +262,136 @@ func TestListenHandoffNeedsAPrivateDirectory(t *testing.T) {
 	}
 	if fi, err := os.Stat(target); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("the link's target changed: %v, %v", fi, err)
+	}
+}
+
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("no entropy") }
+
+// TestHandoffAnswerRefusals: a full grant table (or rate) answers busy, a secret
+// that cannot be made answers internal (and is logged), and each code
+// reads as a refusal.
+func TestHandoffAnswerRefusals(t *testing.T) {
+	page := func() string { return "http://127.0.0.1:8742" }
+	clock := &testClock{now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)}
+	s := New(&fakePairer{}, Options{Now: clock.Now, PageURL: page})
+	s.SetActive(true)
+	t.Cleanup(s.Close)
+	for i := range min(grantsPerMinute, maxGrants) {
+		if a := s.answer(""); a.URL == "" {
+			t.Fatalf("grant %d = %+v", i, a)
+		}
+	}
+	if a := s.answer(""); a.Error != CodeBusy || a.URL != "" {
+		t.Fatalf("over the rate = %+v; want busy", a)
+	}
+
+	var logs strings.Builder
+	broken := New(&fakePairer{}, Options{Now: clock.Now, PageURL: page, Rand: failingReader{}, Log: slog.New(slog.NewTextHandler(&logs, nil))})
+	broken.SetActive(true)
+	t.Cleanup(broken.Close)
+	if a := broken.answer(""); a.Error != CodeInternal {
+		t.Fatalf("no randomness = %+v; want internal", a)
+	}
+	if !strings.Contains(logs.String(), "a pairing hand-off failed") || !strings.Contains(logs.String(), "no entropy") {
+		t.Fatalf("log = %q", logs.String())
+	}
+	if got := (&HandoffError{Code: CodeBusy}).Error(); got != "pairing hand-off refused: busy" {
+		t.Fatalf("Error() = %q", got)
+	}
+}
+
+// TestHandoffRefusesAnUnreadableRequest: a caller that sends something
+// other than the JSON line is told the link is invalid.
+func TestHandoffRefusesAnUnreadableRequest(t *testing.T) {
+	s, _ := newTestService(t, &fakePairer{})
+	path := listen(t, s, func(uint32) bool { return true })
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.Write([]byte("not json\n")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(conn).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(line)) != `{"error":"invalid_link"}` {
+		t.Fatalf("answer = %q", line)
+	}
+}
+
+// fakeAgent answers every hand-off on a socket with reply, raw.
+func fakeAgent(t *testing.T, reply string) string {
+	t.Helper()
+	path := shortSocket(t)
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = bufio.NewReader(conn).ReadBytes('\n')
+			_, _ = conn.Write([]byte(reply))
+			_ = conn.Close()
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close(); <-done })
+	return path
+}
+
+// TestRequestPageReadsTheAnswer: an answer that is not JSON reads as an
+// agent that is not there, an empty one as an internal refusal, and a
+// caller's deadline bounds the exchange.
+func TestRequestPageReadsTheAnswer(t *testing.T) {
+	tests := []struct {
+		name, reply, wantCode, wantURL string
+	}{
+		{name: "garbage", reply: "<html>\n", wantCode: CodeUnavailable},
+		{name: "empty answer", reply: "{}\n", wantCode: CodeInternal},
+		{name: "refusal", reply: `{"error":"forbidden"}` + "\n", wantCode: CodeForbidden},
+		{name: "url without newline", reply: `{"url":"http://127.0.0.1:8742/pair?s=x"}`, wantURL: "http://127.0.0.1:8742/pair?s=x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(bg, 5*time.Second)
+			defer cancel()
+			got, err := RequestPage(ctx, fakeAgent(t, tc.reply), goodLink)
+			if handoffCode(err) != tc.wantCode || got != tc.wantURL {
+				t.Fatalf("RequestPage = %q, %v; want %q, code %q", got, err, tc.wantURL, tc.wantCode)
+			}
+		})
+	}
+}
+
+// TestListenHandoffPathRefusals: a socket directory under a missing
+// parent, one another user owns, and a socket path too long to bind are
+// each refused with the reason.
+func TestListenHandoffPathRefusals(t *testing.T) {
+	s, _ := newTestService(t, &fakePairer{})
+	allow := func(uint32) bool { return true }
+	base := filepath.Dir(shortSocket(t))
+
+	_, err := s.ListenHandoff(filepath.Join(base, "missing", "run", "s"), allow)
+	if err == nil || !strings.HasPrefix(err.Error(), "create "+filepath.Join(base, "missing", "run")+": ") {
+		t.Fatalf("missing parent = %v", err)
+	}
+	if os.Geteuid() != 0 {
+		if _, err := s.ListenHandoff("/s", allow); err == nil || err.Error() != "/ belongs to another user" {
+			t.Fatalf("root's directory = %v", err)
+		}
+	}
+	long := filepath.Join(base, strings.Repeat("x", 120))
+	if _, err := s.ListenHandoff(long, allow); err == nil || !strings.HasPrefix(err.Error(), "listen on "+long+": ") {
+		t.Fatalf("long path = %v", err)
 	}
 }
