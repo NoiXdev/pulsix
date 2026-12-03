@@ -2,8 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/auth"
 )
 
 // TestDocument verifies Document produces a well-formed OpenAPI document
@@ -198,4 +203,27 @@ func (e *schemaEnum) UnmarshalJSON(b []byte) error {
 	}
 	*e = out
 	return nil
+}
+
+// TestStubAuthServiceDoesNothing: the document's stand-in for the auth
+// service answers every call with nothing and touches nothing, so a route
+// that called it while the document is built could not act on anything.
+func TestStubAuthServiceDoesNothing(t *testing.T) {
+	var s AuthService = stubAuthService{}
+	ctx := t.Context()
+	if res, err := s.Login(ctx, "user@example.test", "pw"); err != nil || !reflect.DeepEqual(res, auth.LoginResult{}) {
+		t.Fatalf("Login = %+v, %v", res, err)
+	}
+	if err := s.VerifyOwnPassword(ctx, uuid.Nil, "pw"); err != nil {
+		t.Fatalf("VerifyOwnPassword = %v", err)
+	}
+	if err := s.Logout(ctx, auth.Principal{}); err != nil {
+		t.Fatalf("Logout = %v", err)
+	}
+	if u, err := s.Me(ctx, auth.Principal{}); err != nil || !reflect.DeepEqual(u, auth.User{}) {
+		t.Fatalf("Me = %+v, %v", u, err)
+	}
+	if err := s.SetLocale(ctx, uuid.Nil, nil); err != nil {
+		t.Fatalf("SetLocale = %v", err)
+	}
 }
