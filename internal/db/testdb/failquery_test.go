@@ -70,3 +70,53 @@ func TestQueryFailerFailsAnOrgScopedBatch(t *testing.T) {
 		t.Fatalf("after the failure: %v", err)
 	}
 }
+
+// TestQueryFailerInsideATransaction: the armed statement fails inside a
+// transaction after an earlier one ran; the rollback succeeds, the earlier
+// statement's row is gone, and the pool's connections serve the next
+// queries.
+func TestQueryFailerInsideATransaction(t *testing.T) {
+	f := &QueryFailer{}
+	d := OpenTraced(t, f)
+	ctx := context.Background()
+	tx, err := d.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := gen.New(tx)
+	if _, err := q.CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "qf-tx-first", Name: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	f.Fail("CreateOrganization", 1)
+	if _, err := q.CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "qf-tx-second", Name: "second"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("armed statement = %v, want context.Canceled", err)
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatalf("rollback after the failure: %v", err)
+	}
+	pool := gen.New(d.Pool())
+	for i := range 5 { // more than one connection's worth of reuse
+		ids, err := pool.ListOrganizationIDs(ctx)
+		if err != nil || len(ids) != 0 {
+			t.Fatalf("read %d after the rollback = %v, %v; want no organization", i, ids, err)
+		}
+	}
+	if _, err := pool.CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "qf-tx-after", Name: "after"}); err != nil {
+		t.Fatalf("a write after the rollback: %v", err)
+	}
+}
+
+// TestQueryFailerMatchesTheWholeName: a query whose name only begins with
+// the armed one is left alone, and the armed one still fails.
+func TestQueryFailerMatchesTheWholeName(t *testing.T) {
+	f := &QueryFailer{}
+	d := OpenTraced(t, f)
+	ctx := context.Background()
+	f.Fail("Probe", 1)
+	if _, err := d.Pool().Exec(ctx, "-- name: ProbeX :exec\nSELECT 1"); err != nil {
+		t.Fatalf("ProbeX with Probe armed = %v, want it to run", err)
+	}
+	if _, err := d.Pool().Exec(ctx, "-- name: Probe :exec\nSELECT 1"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Probe = %v, want context.Canceled", err)
+	}
+}
