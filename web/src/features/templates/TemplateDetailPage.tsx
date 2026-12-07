@@ -11,6 +11,7 @@ import type { Template } from '../../api/types.ts';
 import { useT } from '../../i18n/useT.ts';
 import { TemplateHeader } from './TemplateHeader.tsx';
 import { TemplateOverviewTab } from './TemplateOverviewTab.tsx';
+import { TemplateNotificationsTab } from './TemplateNotificationsTab.tsx';
 import { TemplateRunsTab } from './TemplateRunsTab.tsx';
 import { TemplateSchedulesTab } from './TemplateSchedulesTab.tsx';
 import { TemplateTriggersTab } from './TemplateTriggersTab.tsx';
@@ -26,8 +27,8 @@ import { pausedForReview } from './templateDetail.ts';
  * out like the host page: a full-width header with what the template runs
  * where and its actions (Run, Dry run, Edit, "⋯"), a notice when an
  * assistant's change paused its schedules or triggers, and below it the
- * tabs — Overview, Variables, Schedules, Triggers, Runs, Settings — the
- * open one in the URL (`?tab=`, Overview when absent).
+ * tabs — Overview, Variables, Schedules, Triggers, Runs, Notifications,
+ * Settings — the open one in the URL (`?tab=`, Overview when absent).
  */
 export function TemplateDetailPage() {
   const { org, id } = useParams({ strict: false }) as { org: string; id: string };
@@ -97,6 +98,7 @@ function TemplateDetail({ org, template, role, onReload }: TemplateDetailProps) 
     { id: 'schedules', label: tabs.schedules, count: schedules.data ? scheduleList.length : undefined, tone: paused && scheduleList.some((s) => s.paused_reason) ? 'warn' : undefined },
     { id: 'triggers', label: tabs.triggers, count: triggers.data ? triggerList.length : undefined, tone: paused && triggerList.some((tr) => tr.disabled_reason) ? 'warn' : undefined },
     { id: 'runs', label: tabs.runs },
+    { id: 'notifications', label: tabs.notifications },
     { id: 'settings', label: tabs.settings },
   ];
 
@@ -106,6 +108,7 @@ function TemplateDetail({ org, template, role, onReload }: TemplateDetailProps) 
     schedules: () => <TemplateSchedulesTab org={org} template={template} role={role} schedules={schedules.data ? scheduleList : undefined} error={schedules.error} />,
     triggers: () => <TemplateTriggersTab org={org} template={template} role={role} triggers={triggers.data ? triggerList : undefined} error={triggers.error} />,
     runs: () => <TemplateRunsTab org={org} templateId={template.id} role={role} schedules={schedules.data ? scheduleList : undefined} triggers={triggers.data ? triggerList : undefined} />,
+    notifications: () => <TemplateNotificationsTab org={org} template={template} role={role} />,
     settings: () => <TemplateSettingsTab org={org} template={template} role={role} editing={editing} onEditingChange={setEditing} onReload={onReload} onDirtyChange={setSettingsDirty} />,
   };
 

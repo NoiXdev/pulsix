@@ -10,6 +10,6 @@ export function ScheduleNotifications({ org, scheduleId, canWrite }: { org: stri
   const rules = useScheduleNotifications(org, scheduleId);
   const save = useSetScheduleNotifications(org, scheduleId);
   return (
-    <NotifyRuleEditor org={org} canWrite={canWrite} title={m.title} none={m.none} categories={CATEGORIES} rules={rules} onSave={save.mutateAsync} saving={save.isPending} />
+    <NotifyRuleEditor org={org} canWrite={canWrite} title={m.title} none={m.none} categories={CATEGORIES} rules={rules} onSave={(next) => save.mutateAsync(next)} saving={save.isPending} />
   );
 }

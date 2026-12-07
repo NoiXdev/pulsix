@@ -75,34 +75,72 @@ describe('TriggerNotifications (backlog 2.72)', () => {
   });
 });
 
-describe('TemplateNotifications (backlog 2.72)', () => {
-  it('edits the rules for the template’s manual runs', async () => {
+describe('TemplateNotifications (backlog 2.72, 2.157)', () => {
+  const tplRules = { rules: [{ on: 'failure', channels: [{ id: 'c1', name: 'ops hook', kind: 'webhook' }] }], all_runs: [] };
+
+  it('sends all_runs for rows set to All runs; a new rule starts on All runs', async () => {
     const user = userEvent.setup();
     let put: unknown;
     mockApi({
-      'GET /api/v1/orgs/acme/job-templates/tp1/notifications': { rules: [] },
+      'GET /api/v1/orgs/acme/job-templates/tp1/notifications': tplRules,
       'GET /api/v1/orgs/acme/notification-channels': channels,
       'PUT /api/v1/orgs/acme/job-templates/tp1/notifications': (req: MockRequest) => {
         put = req.body;
-        return { rules: [] };
+        return tplRules;
       },
     });
     renderIt(<TemplateNotifications org="acme" templateId="tp1" canWrite />);
-    expect(await screen.findByText('Notifications for manual runs')).toBeInTheDocument();
-    expect(screen.getByText(/Scheduled and webhook runs follow their schedule's or trigger's notifications/)).toBeInTheDocument();
-    // Fix round 1: the hint names every manual start, approved requests too,
-    // and says a retry's follow-ups keep the retried run's notifications.
-    expect(screen.getByText(/started by hand or by an approved run request/)).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'ops hook Applies to' })).toHaveValue('Manual runs only');
+    expect(screen.getByText("Notifications for this template's runs")).toBeInTheDocument();
+    expect(screen.getByText(/all runs of this template or only the runs started by hand or by an approved run request/)).toBeInTheDocument();
     expect(screen.getByText(/A retry's follow-ups keep the notifications of the run it retries/)).toBeInTheDocument();
-    await user.click(screen.getByRole('checkbox', { name: 'ops mail on change' }));
+    // A row in no rule has nothing to apply to.
+    expect(screen.getByRole('combobox', { name: 'ops mail Applies to' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'ops mail on success' }));
+    expect(screen.getByRole('combobox', { name: 'ops mail Applies to' })).toHaveValue('All runs');
     await user.click(screen.getByRole('button', { name: 'Save notifications' }));
-    await waitFor(() => expect(put).toEqual({ rules: [{ on: 'change', channels: ['c2'] }] }));
+    await waitFor(() =>
+      expect(put).toEqual({
+        rules: [
+          { on: 'failure', channels: ['c1'] },
+          { on: 'success', channels: ['c2'] },
+        ],
+        all_runs: ['c2'],
+      }),
+    );
     expect(await screen.findByText('Notifications saved')).toBeInTheDocument();
   });
 
-  it('says when no rule is set', async () => {
-    mockApi({ 'GET /api/v1/orgs/acme/job-templates/tp1/notifications': { rules: [] } });
+  it('changes a row’s scope and leaves channels in no rule out', async () => {
+    const user = userEvent.setup();
+    let put: unknown;
+    mockApi({
+      'GET /api/v1/orgs/acme/job-templates/tp1/notifications': { ...tplRules, all_runs: ['c1'] },
+      'GET /api/v1/orgs/acme/notification-channels': channels,
+      'PUT /api/v1/orgs/acme/job-templates/tp1/notifications': (req: MockRequest) => {
+        put = req.body;
+        return tplRules;
+      },
+    });
+    renderIt(<TemplateNotifications org="acme" templateId="tp1" canWrite />);
+    const hook = await screen.findByRole('combobox', { name: 'ops hook Applies to' });
+    expect(hook).toHaveValue('All runs');
+    await user.click(hook);
+    await user.click(screen.getByRole('option', { name: 'Manual runs only' }));
+    expect(hook).toHaveValue('Manual runs only');
+    await user.click(screen.getByRole('button', { name: 'Save notifications' }));
+    await waitFor(() => expect(put).toEqual({ rules: [{ on: 'failure', channels: ['c1'] }], all_runs: [] }));
+  });
+
+  it('shows each channel’s scope to readers', async () => {
+    mockApi({ 'GET /api/v1/orgs/acme/job-templates/tp1/notifications': { ...tplRules, all_runs: ['c1'] } });
     renderIt(<TemplateNotifications org="acme" templateId="tp1" canWrite={false} />);
-    expect(await screen.findByText('No notifications — manual runs appear in the activity feed only.')).toBeInTheDocument();
+    expect(await screen.findByText('→ ops hook (All runs)')).toBeInTheDocument();
+  });
+
+  it('says when no rule is set', async () => {
+    mockApi({ 'GET /api/v1/orgs/acme/job-templates/tp1/notifications': { rules: [], all_runs: [] } });
+    renderIt(<TemplateNotifications org="acme" templateId="tp1" canWrite={false} />);
+    expect(await screen.findByText('No notifications — runs of this template appear in the activity feed only.')).toBeInTheDocument();
   });
 });

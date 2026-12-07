@@ -51,6 +51,7 @@ describe('TemplateDetailPage', () => {
         ['Schedules', '2'],
         ['Triggers', '0'],
         ['Runs', ''],
+        ['Notifications', ''],
         ['Settings', ''],
       ]),
     );
@@ -110,6 +111,26 @@ describe('TemplateDetailPage', () => {
     mockApi(pageRoutes());
     renderTemplatePage('/o/acme/templates/t1?tab=runs');
     expect(await screen.findByRole('tab', { name: /^Runs/ })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows the template’s notifications in the Notifications tab, not in Settings', async () => {
+    const user = userEvent.setup();
+    mockApi(
+      pageRoutes({
+        over: {
+          'GET /api/v1/orgs/acme/job-templates/t1/notifications': { rules: [], all_runs: [] },
+          'GET /api/v1/orgs/acme/notification-channels': { channels: [], mail_available: true },
+          'GET /api/v1/orgs/acme/run-notifications': { rules: [] },
+        },
+      }),
+    );
+    renderTemplatePage('/o/acme/templates/t1?tab=notifications');
+    const p = await findPanel();
+    expect(await p.findByRole('region', { name: "Notifications for this template's runs" })).toBeInTheDocument();
+    expect(await p.findByRole('region', { name: 'Also applies: organization run rules' })).toBeInTheDocument();
+    await user.click(tab('Settings'));
+    expect(await panel().findByRole('form', { name: 'Template settings' })).toBeInTheDocument();
+    expect(panel().queryByRole('region', { name: "Notifications for this template's runs" })).not.toBeInTheDocument();
   });
 
   it('shows the variables in the Variables tab, under the page header', async () => {

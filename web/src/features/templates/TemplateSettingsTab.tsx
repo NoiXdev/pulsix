@@ -8,7 +8,6 @@ import { may } from '../../lib/roles.ts';
 import { existingOf } from './existing.ts';
 import { sshCredentials } from './sshCredentials.ts';
 import { TemplateForm } from './TemplateForm.tsx';
-import { TemplateNotifications } from './TemplateNotifications.tsx';
 
 export interface TemplateSettingsTabProps {
   org: string;
@@ -29,10 +28,6 @@ export interface TemplateSettingsTabProps {
  * template dialog shows, TemplateForm): read-only as saved until Edit,
  * then Cancel and Save — the same save, under If-Match, with Reload after a
  * conflict. Edit needs `templates.write`; without it the form only shows.
- *
- * Below the form, the template's notification rules for its manual runs
- * (backlog 2.72) are saved on their own; editing them needs
- * `templates.write` and `channels.read`.
  *
  * Unsaved changes are reported up (`onDirtyChange`): the page asks before
  * they are left, by another tab or another page.
@@ -82,9 +77,6 @@ export function TemplateSettingsTab({ org, template, role, editing, onEditingCha
         onDone={() => onEditingChange(false)}
         onDirtyChange={editable ? onDirtyChange : undefined}
       />
-      <div className="max-w-3xl">
-        <TemplateNotifications org={org} templateId={template.id} canWrite={canWrite && may(role, 'channels.read')} />
-      </div>
     </div>
   );
 }

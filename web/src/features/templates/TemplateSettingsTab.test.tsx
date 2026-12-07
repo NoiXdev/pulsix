@@ -139,9 +139,11 @@ describe('TemplateSettingsTab', () => {
     await user.type((await form()).getByLabelText('Name'), '-x');
     screen.getByRole('tab', { name: /^Settings/ }).focus();
     await user.keyboard('{ArrowLeft}');
-    expect(screen.getByRole('tab', { name: /^Runs/ })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: /^Notifications/ })).toHaveFocus();
     expect(screen.queryByRole('dialog', { name: 'Are you sure?' })).not.toBeInTheDocument();
     expect(router.state.location.search).toEqual({ tab: 'settings' });
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: /^Runs/ })).toHaveFocus();
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('tab', { name: /^Triggers/ })).toHaveFocus();
     await user.keyboard('{Enter}');

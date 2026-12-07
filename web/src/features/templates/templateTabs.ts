@@ -1,5 +1,5 @@
 /** The template page's tabs, in the order the strip shows them. */
-export const TEMPLATE_TABS = ['overview', 'variables', 'schedules', 'triggers', 'runs', 'settings'] as const;
+export const TEMPLATE_TABS = ['overview', 'variables', 'schedules', 'triggers', 'runs', 'notifications', 'settings'] as const;
 
 export type TemplateTab = (typeof TEMPLATE_TABS)[number];
 

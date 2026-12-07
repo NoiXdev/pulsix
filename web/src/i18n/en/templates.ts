@@ -210,6 +210,7 @@ export const enTemplates = {
       schedules: 'Schedules',
       triggers: 'Triggers',
       runs: 'Runs',
+      notifications: 'Notifications',
       settings: 'Settings',
     },
     badges: {
@@ -265,11 +266,22 @@ export const enTemplates = {
       edit: 'Edit',
       readOnly: 'The settings as saved. Edit to change them.',
       noAccess: 'The settings as saved. Changing them needs the templates permission.',
-      notifications: {
-        title: 'Notifications for manual runs',
-        none: 'No notifications — manual runs appear in the activity feed only.',
-        hint: "Channels told when a run started by hand or by an approved run request from this template finishes, retries included, and when a follow-up of such a run finishes. A retry's follow-ups keep the notifications of the run it retries. Scheduled and webhook runs follow their schedule's or trigger's notifications; dry runs notify nobody.",
-      },
+    },
+    /** The Notifications tab (backlog 2.157): the template's own rules, each
+     * for all its runs or the manual ones only, and the organization's run
+     * rules, which also apply. */
+    notifications: {
+      title: "Notifications for this template's runs",
+      none: 'No notifications — runs of this template appear in the activity feed only.',
+      hint: "Each rule covers all runs of this template or only the runs started by hand or by an approved run request, retries included. A retry's follow-ups keep the notifications of the run it retries. Dry runs notify nobody.",
+      appliesTo: 'Applies to',
+      allRuns: 'All runs',
+      manualOnly: 'Manual runs only',
+      onTop: 'Schedules and webhook triggers have their own notifications on top.',
+      orgTitle: 'Also applies: organization run rules',
+      orgNone: 'No organization run rules. Administrators add them under Settings → Notifications.',
+      orgFailed: 'The organization run rules could not be read.',
+      orgLink: 'Organization run rules',
     },
     schedules: {
       title: 'Schedules',

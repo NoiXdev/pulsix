@@ -151,8 +151,9 @@ export function useSetTriggerNotifications(org: string, triggerId: string) {
   });
 }
 
-/** useTemplateNotifications reads a job template's rules, which cover the
- * runs started by hand from it. */
+/** useTemplateNotifications reads a job template's rules and which of
+ * their channels cover every run of it (all_runs, backlog 2.157); the
+ * others cover the runs started by hand from it. */
 export function useTemplateNotifications(org: string, templateId: string) {
   return useQuery({
     queryKey: ['template-notifications', org, templateId],
@@ -161,13 +162,27 @@ export function useTemplateNotifications(org: string, templateId: string) {
   });
 }
 
+/** TemplateNotifyInput is a job template's rule set: the rules, and the
+ * channels whose rules cover every run rather than the manual ones only. */
+export type TemplateNotifyInput = { rules: RunNotifyRuleInput[]; all_runs: string[] };
+
 /** useSetTemplateNotifications replaces a job template's rules. */
 export function useSetTemplateNotifications(org: string, templateId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (rules: RunNotifyRuleInput[]) =>
-      unwrap(api.PUT('/api/v1/orgs/{org}/job-templates/{id}/notifications', { params: { path: { org, id: templateId } }, body: { rules } })),
+    mutationFn: (body: TemplateNotifyInput) =>
+      unwrap(api.PUT('/api/v1/orgs/{org}/job-templates/{id}/notifications', { params: { path: { org, id: templateId } }, body })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['template-notifications', org, templateId] }),
+  });
+}
+
+/** useOrgRunNotifications reads the organization's run rules (backlog
+ * 2.157): channels told about every run of every template, by outcome. */
+export function useOrgRunNotifications(org: string, enabled = true) {
+  return useQuery({
+    queryKey: ['org-run-notifications', org],
+    queryFn: () => unwrap(api.GET('/api/v1/orgs/{org}/run-notifications', { params: { path: { org } } })),
+    enabled: !!org && enabled,
   });
 }
 

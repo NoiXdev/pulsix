@@ -210,6 +210,7 @@ export const deTemplates: Messages['templates'] = {
       schedules: 'Zeitpläne',
       triggers: 'Trigger',
       runs: 'Läufe',
+      notifications: 'Benachrichtigungen',
       settings: 'Einstellungen',
     },
     badges: {
@@ -265,11 +266,19 @@ export const deTemplates: Messages['templates'] = {
       edit: 'Bearbeiten',
       readOnly: 'Die gespeicherten Einstellungen. Zum Ändern auf Bearbeiten klicken.',
       noAccess: 'Die gespeicherten Einstellungen. Ändern erfordert die Berechtigung für Vorlagen.',
-      notifications: {
-        title: 'Benachrichtigungen für manuelle Läufe',
-        none: 'Keine Benachrichtigungen — manuelle Läufe erscheinen nur im Aktivitätsprotokoll.',
-        hint: 'Kanäle, die informiert werden, wenn ein von Hand oder durch eine genehmigte Laufanfrage gestarteter Lauf dieser Vorlage endet, Wiederholungen eingeschlossen, und wenn ein Folgelauf eines solchen Laufs endet. Die Folgeläufe einer Wiederholung behalten die Benachrichtigungen des wiederholten Laufs. Geplante und per Webhook gestartete Läufe folgen den Benachrichtigungen ihres Zeitplans oder Triggers; Probeläufe benachrichtigen niemanden.',
-      },
+    },
+    notifications: {
+      title: 'Benachrichtigungen für die Läufe dieser Vorlage',
+      none: 'Keine Benachrichtigungen — Läufe dieser Vorlage erscheinen nur im Aktivitätsprotokoll.',
+      hint: 'Jede Regel gilt für alle Läufe dieser Vorlage oder nur für die von Hand oder durch eine genehmigte Laufanfrage gestarteten, Wiederholungen eingeschlossen. Die Folgeläufe einer Wiederholung behalten die Benachrichtigungen des wiederholten Laufs. Probeläufe benachrichtigen niemanden.',
+      appliesTo: 'Gilt für',
+      allRuns: 'Alle Läufe',
+      manualOnly: 'Nur manuelle Läufe',
+      onTop: 'Zeitpläne und Webhook-Trigger haben zusätzlich ihre eigenen Benachrichtigungen.',
+      orgTitle: 'Gilt ebenfalls: Laufregeln der Organisation',
+      orgNone: 'Keine Laufregeln der Organisation. Administratoren legen sie unter Einstellungen → Benachrichtigungen an.',
+      orgFailed: 'Die Laufregeln der Organisation konnten nicht gelesen werden.',
+      orgLink: 'Laufregeln der Organisation',
     },
     schedules: {
       title: 'Zeitpläne',

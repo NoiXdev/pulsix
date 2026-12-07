@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Button } from '../../ui/button.tsx';
 import { Pill } from '../../ui/badge.tsx';
+import { Select } from '../../ui/Select.tsx';
 import { useToast } from '../../ui/toastContext.ts';
 import { useQueryGuard } from '../../ui/useQueryGuard.tsx';
 import { useChannels } from '../../api/hooks/useNotifications.ts';
@@ -16,6 +17,17 @@ export type StoredRules = { rules?: { on: string; channels?: { id: string; name:
 /** RuleInput is one rule the editor saves. */
 export type RuleInput<C extends Category = Category> = { on: C; channels: string[] };
 
+/** RowChoice is one more choice per channel row, beside its categories (a
+ * template rule's "Applies to", backlog 2.157): rules are stored per
+ * channel, so the choice is too. `stored` holds the saved value of each
+ * channel in a rule; a channel without one (a new rule) takes `fallback`. */
+export interface RowChoice {
+  label: string;
+  options: readonly { value: string; label: string }[];
+  stored: Record<string, string>;
+  fallback: string;
+}
+
 export interface NotifyRuleEditorProps<C extends Category> {
   org: string;
   canWrite: boolean;
@@ -27,8 +39,18 @@ export interface NotifyRuleEditorProps<C extends Category> {
   /** The categories this owner takes, in the server's canonical order. */
   categories: readonly C[];
   rules: UseQueryResult<StoredRules>;
-  onSave: (rules: RuleInput<C>[]) => Promise<unknown>;
+  /** A choice per channel row, saved with the rules. */
+  rowChoice?: RowChoice;
+  /** Saves the rules and, with a rowChoice, each ruled channel's choice
+   * (`choices` holds only channels in some rule). */
+  onSave: (rules: RuleInput<C>[], choices: Record<string, string>) => Promise<unknown>;
   saving: boolean;
+}
+
+/** choiceLabel is a channel's choice as its option's label. */
+function choiceLabel(choice: RowChoice, channel: string) {
+  const value = choice.stored[channel] ?? choice.fallback;
+  return choice.options.find((o) => o.value === value)?.label ?? value;
 }
 
 /** NotifyRuleEditor edits one owner's notify rules — a schedule's (spec
@@ -37,7 +59,7 @@ export interface NotifyRuleEditorProps<C extends Category> {
  * most one message per run, whichever categories it listens to. Readers
  * see the rules as text. */
 export function NotifyRuleEditor<C extends Category>(props: NotifyRuleEditorProps<C>) {
-  const { org, canWrite, title, none, hint, rules } = props;
+  const { org, canWrite, title, none, hint, rules, rowChoice } = props;
   const t = useT();
   const m = t.notifications.ruleEditor;
   const LABEL = m.category;
@@ -64,7 +86,7 @@ export function NotifyRuleEditor<C extends Category>(props: NotifyRuleEditorProp
         {list.map((r) => (
           <div key={r.on} className="flex items-center gap-2 text-xs">
             <Pill tone={TONE[r.on as Category]}>{LABEL[r.on as Category]}</Pill>
-            <span>→ {(r.channels ?? []).map((c) => c.name).join(', ')}</span>
+            <span>→ {(r.channels ?? []).map((c) => (rowChoice ? `${c.name} (${choiceLabel(rowChoice, c.id)})` : c.name)).join(', ')}</span>
           </div>
         ))}
       </section>
@@ -72,10 +94,10 @@ export function NotifyRuleEditor<C extends Category>(props: NotifyRuleEditorProp
   }
   const initial: Matrix = {};
   for (const r of list) for (const c of r.channels ?? []) initial[c.id] = [...(initial[c.id] ?? []), r.on as Category];
-  return <RuleMatrix key={JSON.stringify(initial)} {...props} initial={initial} channels={channels.data.channels ?? []} />;
+  return <RuleMatrix key={JSON.stringify([initial, rowChoice?.stored])} {...props} initial={initial} channels={channels.data.channels ?? []} />;
 }
 
-function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save, saving, initial, channels }: NotifyRuleEditorProps<C> & {
+function RuleMatrix<C extends Category>({ title, hint, categories, rowChoice, onSave: save, saving, initial, channels }: NotifyRuleEditorProps<C> & {
   initial: Matrix;
   channels: { id: string; name: string }[];
 }) {
@@ -84,6 +106,8 @@ function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save,
   const LABEL = m.category;
   const toast = useToast();
   const [matrix, setMatrix] = useState<Matrix>(initial);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const choiceOf = (channel: string) => picked[channel] ?? rowChoice?.stored[channel] ?? rowChoice?.fallback ?? '';
 
   function toggle(channel: string, cat: Category) {
     const cur = matrix[channel] ?? [];
@@ -94,8 +118,10 @@ function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save,
     const body: RuleInput<C>[] = categories
       .map((on) => ({ on, channels: channels.filter((c) => (matrix[c.id] ?? []).includes(on)).map((c) => c.id) }))
       .filter((r) => r.channels.length > 0);
+    const choices: Record<string, string> = {};
+    if (rowChoice) for (const c of channels) if ((matrix[c.id] ?? []).length > 0) choices[c.id] = choiceOf(c.id);
     try {
-      await save(body);
+      await save(body, choices);
       toast.show(m.saved);
     } catch (err) {
       toast.show(err instanceof Error ? err.message : m.saveFailed, 'destructive');
@@ -118,6 +144,7 @@ function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save,
                   <Pill tone={TONE[c]}>{LABEL[c]}</Pill>
                 </th>
               ))}
+              {rowChoice && <th className="px-1 text-left font-medium text-muted-foreground">{rowChoice.label}</th>}
             </tr>
           </thead>
           <tbody>
@@ -129,6 +156,18 @@ function RuleMatrix<C extends Category>({ title, hint, categories, onSave: save,
                     <input type="checkbox" aria-label={`${ch.name} ${LABEL[c]}`} checked={(matrix[ch.id] ?? []).includes(c)} onChange={() => toggle(ch.id, c)} />
                   </td>
                 ))}
+                {rowChoice && (
+                  <td className="w-40 px-1">
+                    {/* A row in no rule has nothing to apply to. */}
+                    <Select
+                      aria-label={`${ch.name} ${rowChoice.label}`}
+                      options={[...rowChoice.options]}
+                      value={choiceOf(ch.id)}
+                      onChange={(v) => setPicked({ ...picked, [ch.id]: v })}
+                      disabled={(matrix[ch.id] ?? []).length === 0}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>

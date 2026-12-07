@@ -3745,6 +3745,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/run-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API v1 orgs by org run notifications */
+        get: operations["get-api-v1-orgs-by-org-run-notifications"];
+        /** Put API v1 orgs by org run notifications */
+        put: operations["setOrgRunNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/run-request-notifications": {
         parameters: {
             query?: never;
@@ -11998,6 +12016,27 @@ export interface components {
             readonly $schema?: string;
             templates: components["schemas"]["TemplateDTO"][] | null;
         };
+        TemplateNotifyRulesBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/TemplateNotifyRulesBody.json
+             */
+            readonly $schema?: string;
+            /** @description Channel ids whose rule covers every run of the template; the others cover manual runs only */
+            all_runs?: string[] | null;
+            rules: components["schemas"]["RunNotifyRuleBody"][] | null;
+        };
+        TemplateNotifyRulesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/schemas/TemplateNotifyRulesOutputBody.json
+             */
+            readonly $schema?: string;
+            all_runs: string[] | null;
+            rules: components["schemas"]["RunNotifyRuleDTO"][] | null;
+        };
         TemplateRunInputBody: {
             /**
              * Format: uri
@@ -18204,7 +18243,7 @@ export interface operations {
                 range?: string;
                 /** @description overlay (default): one series per item, the items with the highest peak first; aggregate: one series folded across the items */
                 mode?: string;
-                /** @description aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric whose aggregate is none */
+                /** @description aggregate only: sum, avg, min or max across the items present in each bucket, each item averaged within the bucket first; defaults to the metric's aggregate in GET /check-plugins, and is required for a metric the descriptors do not declare; a metric whose aggregate is none has no all-items chart (400) */
                 agg?: string;
                 /** @description overlay only: how many items to return, 1 to 50; 0 or absent means 10 */
                 limit?: number;
@@ -19938,7 +19977,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                    "application/json": components["schemas"]["TemplateNotifyRulesOutputBody"];
                 };
             };
             /** @description Error */
@@ -19964,7 +20003,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RunNotifyRulesBody"];
+                "application/json": components["schemas"]["TemplateNotifyRulesBody"];
             };
         };
         responses: {
@@ -19974,7 +20013,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                    "application/json": components["schemas"]["TemplateNotifyRulesOutputBody"];
                 };
             };
             /** @description Error */
@@ -23069,6 +23108,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleConflictsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-v1-orgs-by-org-run-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setOrgRunNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNotifyRulesBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNotifyRulesOutputBody"];
                 };
             };
             /** @description Error */

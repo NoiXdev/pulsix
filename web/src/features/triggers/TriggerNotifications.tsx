@@ -19,7 +19,7 @@ export function TriggerNotifications({ org, triggerId, canWrite }: { org: string
       hint={m.hint}
       categories={RUN_CATEGORIES}
       rules={rules}
-      onSave={save.mutateAsync}
+      onSave={(next) => save.mutateAsync(next)}
       saving={save.isPending}
     />
   );
