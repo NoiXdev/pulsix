@@ -86,7 +86,13 @@ type world struct {
 
 func newWorld(t *testing.T, slug string) *world {
 	t.Helper()
-	d := testdb.Open(t)
+	return newWorldOn(t, testdb.Open(t), slug)
+}
+
+// newWorldOn is newWorld on an open database, for several organizations on
+// one (the failure sweep).
+func newWorldOn(t *testing.T, d *db.DB, slug string) *world {
+	t.Helper()
 	q := gen.New(d.Pool())
 	org, err := q.CreateOrganization(bg, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: slug, Name: "Org " + slug})
 	if err != nil {

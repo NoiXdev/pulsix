@@ -27,7 +27,13 @@ type fixture struct {
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	d := testdb.Open(t)
+	return fixtureOn(t, testdb.Open(t))
+}
+
+// fixtureOn is newFixture on an open database, for several organizations
+// on one (the failure sweep).
+func fixtureOn(t *testing.T, d *db.DB) fixture {
+	t.Helper()
 	org := uuid.Must(uuid.NewV7())
 	if _, err := d.Pool().Exec(context.Background(), `INSERT INTO organizations (id, slug, name) VALUES ($1, $2, 'Acme')`, org, org.String()); err != nil {
 		t.Fatal(err)
