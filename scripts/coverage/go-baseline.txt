@@ -3,4 +3,4 @@
 # points above, or at 95. The target, and the highest value it takes, is 95. Checked
 # and regenerated as described in scripts/coverage-gate.sh (Go) and
 # scripts/coverage-spa.sh (SPA).
-92.0
+93.5
