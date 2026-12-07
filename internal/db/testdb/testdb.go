@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	neturl "net/url"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -81,6 +82,25 @@ func start() {
 // exempt from RLS regardless of FORCE ROW LEVEL SECURITY.
 const appRole = "pulsix_app"
 
+// appPoolMaxConns caps the pools Open and OpenTraced return at what pgxpool
+// picks on a CI runner (max(4, NumCPU) with 4 cores). Uncapped, a pool on
+// an 18-core laptop holds 18 connections, so a test that leaks a
+// transaction per subtest passes locally and hangs in CI waiting for a
+// fifth connection.
+const appPoolMaxConns = 4
+
+// appPoolURL is url with the pool capped at appPoolMaxConns, for the
+// openers that take no explicit cap.
+func appPoolURL(t *testing.T) string {
+	t.Helper()
+	u, err := neturl.Parse(url)
+	fatalOnErr(t, err)
+	q := u.Query()
+	q.Set("pool_max_conns", strconv.Itoa(appPoolMaxConns))
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
 // Open returns a migrated DB, connected as the pulsix_app role so that
 // row-level security policies apply to it. All tables are truncated when the
 // test ends.
@@ -91,7 +111,7 @@ func Open(t *testing.T) *db.DB {
 
 	ctx := context.Background()
 
-	d, err := db.OpenAsRole(ctx, url, appRole)
+	d, err := db.OpenAsRoleWithMaxConns(ctx, url, appRole, appPoolMaxConns)
 	fatalOnErr(t, err)
 
 	t.Cleanup(func() {
@@ -115,7 +135,7 @@ func OpenTraced(t *testing.T, tracer pgx.QueryTracer) *db.DB {
 	fatalOnErr(t, errC)
 
 	ctx := context.Background()
-	d, err := db.OpenAsRoleWithTracer(ctx, url, appRole, tracer)
+	d, err := db.OpenAsRoleWithTracer(ctx, appPoolURL(t), appRole, tracer)
 	fatalOnErr(t, err)
 	t.Cleanup(func() {
 		truncateAll(ctx, t, admin)

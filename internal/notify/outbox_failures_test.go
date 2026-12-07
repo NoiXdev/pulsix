@@ -25,41 +25,41 @@ func TestOutboxSurfacesDatabaseFailures(t *testing.T) {
 	digest := notify.DueDigest{OrgID: w.org, Occurrence: time.Now(), Timezone: "UTC"}
 	for _, c := range []struct {
 		name, want string
-		call       func(context.Context) error
+		call       func(context.Context, *testing.T) error
 	}{
-		{"Enqueue", "begin notification savepoint: ", func(c context.Context) error {
+		{"Enqueue", "begin notification savepoint: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			return w.outbox.Enqueue(c, tx, w.org, "k", ev, chans)
 		}},
-		{"EnqueueAt", "begin notification savepoint: ", func(c context.Context) error {
+		{"EnqueueAt", "begin notification savepoint: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			return w.outbox.EnqueueAt(c, tx, w.org, "k", ev, chans, time.Now())
 		}},
-		{"EnqueueDigest", "begin notification savepoint: ", func(c context.Context) error {
+		{"EnqueueDigest", "begin notification savepoint: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			return w.outbox.EnqueueDigest(c, tx, digest, notify.DigestSummary{})
 		}},
-		{"EnqueueDecision", "begin notification savepoint: ", func(c context.Context) error {
+		{"EnqueueDecision", "begin notification savepoint: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			return w.outbox.EnqueueDecision(c, tx, notify.Decision{OrgID: w.org, ScheduleID: w.schedule, RunID: uuid.New(), Outcome: "skipped_maintenance", DecidedAt: time.Now()})
 		}},
-		{"FollowUpDecision", "begin notification savepoint: ", func(c context.Context) error {
+		{"FollowUpDecision", "begin notification savepoint: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			return w.outbox.FollowUpDecision(c, tx, notify.FollowUpDecision{OrgID: w.org, ScheduleID: w.schedule, RowID: uuid.New(), Category: notify.CategorySkipped, DecidedAt: time.Now()})
 		}},
-		{"Withdraw", "withdraw notification deliveries: ", func(c context.Context) error {
+		{"Withdraw", "withdraw notification deliveries: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			_, err := w.outbox.Withdraw(c, tx, w.org, "k")
 			return err
 		}},
-		{"ChannelsOf", "list notification delivery channels: ", func(c context.Context) error {
+		{"ChannelsOf", "list notification delivery channels: ", func(c context.Context, t *testing.T) error {
 			tx := beginOutboxTx(t, w)
 			_, err := w.outbox.ChannelsOf(c, tx, w.org, "k")
 			return err
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if err := c.call(dead); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), c.want) {
+			if err := c.call(dead, t); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), c.want) {
 				t.Fatalf("err = %v, want context.Canceled behind %q", err, c.want)
 			}
 		})
