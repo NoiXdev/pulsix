@@ -28,7 +28,7 @@ func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{db: d, q: gen.New(d)} }
 // LockHost implements Store.
 func (s *SQLStore) LockHost(ctx context.Context, orgID, hostID uuid.UUID) error {
 	if _, err := s.q.LockHostForSSH(ctx, gen.LockHostForSSHParams{OrgID: orgID, ID: hostID}); err != nil {
-		return mapErr(err)
+		return mapErr("lock host", err)
 	}
 	return nil
 }
@@ -37,7 +37,7 @@ func (s *SQLStore) LockHost(ctx context.Context, orgID, hostID uuid.UUID) error 
 func (s *SQLStore) ZoneBastionForUpdate(ctx context.Context, orgID, zoneID uuid.UUID) (*uuid.UUID, error) {
 	id, err := s.q.GetZoneBastionForUpdate(ctx, gen.GetZoneBastionForUpdateParams{OrgID: orgID, ID: zoneID})
 	if err != nil {
-		return nil, mapErr(err)
+		return nil, mapErr("lock zone jump host", err)
 	}
 	return db.UUIDPtr(id), nil
 }
@@ -78,7 +78,7 @@ func (s *SQLStore) CreateBastion(ctx context.Context, b Bastion) (Bastion, error
 		CredentialID: db.NullUUID(b.CredentialID), ViaBastionID: db.NullUUID(b.ViaBastionID),
 	})
 	if err != nil {
-		return Bastion{}, mapWriteErr(err)
+		return Bastion{}, mapWriteErr("create jump host", err)
 	}
 	return toBastion(row), nil
 }
@@ -86,7 +86,7 @@ func (s *SQLStore) CreateBastion(ctx context.Context, b Bastion) (Bastion, error
 func (s *SQLStore) GetBastion(ctx context.Context, orgID, id uuid.UUID) (Bastion, error) {
 	row, err := s.q.GetBastion(ctx, gen.GetBastionParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return Bastion{}, mapErr(err)
+		return Bastion{}, mapErr("get jump host", err)
 	}
 	return toBastion(row), nil
 }
@@ -94,7 +94,7 @@ func (s *SQLStore) GetBastion(ctx context.Context, orgID, id uuid.UUID) (Bastion
 func (s *SQLStore) ListBastions(ctx context.Context, orgID uuid.UUID) ([]Bastion, error) {
 	rows, err := s.q.ListBastions(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list jump hosts: %w", err)
 	}
 	out := make([]Bastion, len(rows))
 	for i, r := range rows {
@@ -112,7 +112,7 @@ func (s *SQLStore) UpdateBastion(ctx context.Context, b Bastion) (Bastion, error
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Bastion{}, ErrNotFound
 		}
-		return Bastion{}, mapWriteErr(err)
+		return Bastion{}, mapWriteErr("update jump host", err)
 	}
 	return toBastion(row), nil
 }
@@ -123,7 +123,7 @@ func (s *SQLStore) DeleteBastion(ctx context.Context, orgID, id uuid.UUID) error
 		if db.IsForeignKeyViolation(err) {
 			return ErrInUse
 		}
-		return err
+		return fmt.Errorf("delete jump host: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -134,7 +134,7 @@ func (s *SQLStore) DeleteBastion(ctx context.Context, orgID, id uuid.UUID) error
 func (s *SQLStore) SetZoneBastion(ctx context.Context, orgID, zoneID uuid.UUID, bastionID *uuid.UUID) error {
 	n, err := s.q.SetZoneBastion(ctx, gen.SetZoneBastionParams{OrgID: orgID, ID: zoneID, BastionID: db.NullUUID(bastionID)})
 	if err != nil {
-		return mapWriteErr(err)
+		return mapWriteErr("set zone jump host", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -145,7 +145,7 @@ func (s *SQLStore) SetZoneBastion(ctx context.Context, orgID, zoneID uuid.UUID, 
 func (s *SQLStore) ZoneBastions(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
 	rows, err := s.q.ListZoneBastions(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list zone jump hosts: %w", err)
 	}
 	out := make(map[uuid.UUID]uuid.UUID, len(rows))
 	for _, r := range rows {
@@ -159,7 +159,7 @@ func (s *SQLStore) ZoneBastions(ctx context.Context, orgID uuid.UUID) (map[uuid.
 func (s *SQLStore) GetHostSSH(ctx context.Context, orgID, hostID uuid.UUID) (HostSSH, error) {
 	row, err := s.q.GetHostSSH(ctx, gen.GetHostSSHParams{OrgID: orgID, HostID: hostID})
 	if err != nil {
-		return HostSSH{}, mapErr(err)
+		return HostSSH{}, mapErr("get host SSH settings", err)
 	}
 	return toHostSSH(row), nil
 }
@@ -187,7 +187,7 @@ func (s *SQLStore) PutHostSSH(ctx context.Context, h HostSSH, ifRevision *int64)
 			CredentialID: db.NullUUID(h.CredentialID), BastionMode: string(h.BastionMode), BastionID: db.NullUUID(h.BastionID),
 		})
 		if err != nil {
-			return mapWriteErr(err)
+			return mapWriteErr("save host SSH settings", err)
 		}
 		out = toHostSSH(row)
 		out.HostRevision = rev
@@ -202,7 +202,7 @@ func (s *SQLStore) PutHostSSH(ctx context.Context, h HostSSH, ifRevision *int64)
 func (s *SQLStore) ListHostSSH(ctx context.Context, orgID uuid.UUID) ([]HostSSH, error) {
 	rows, err := s.q.ListHostSSH(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list host SSH settings: %w", err)
 	}
 	out := make([]HostSSH, len(rows))
 	for i, r := range rows {
@@ -211,21 +211,25 @@ func (s *SQLStore) ListHostSSH(ctx context.Context, orgID uuid.UUID) ([]HostSSH,
 	return out, nil
 }
 
-func mapErr(err error) error {
+// mapErr answers a missing row as ErrNotFound and wraps any other
+// failure with op.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
-func mapWriteErr(err error) error {
+// mapWriteErr answers a taken name as ErrNameTaken and a broken reference
+// as ErrInvalidInput, and wraps any other failure with op.
+func mapWriteErr(op string, err error) error {
 	switch {
 	case db.IsUniqueViolation(err):
 		return ErrNameTaken
 	case db.IsForeignKeyViolation(err):
 		return ErrInvalidInput
 	default:
-		return err
+		return fmt.Errorf("%s: %w", op, err)
 	}
 }
 

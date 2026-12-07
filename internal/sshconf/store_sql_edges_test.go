@@ -39,8 +39,8 @@ func TestSQLStoreLocksAndUnknownRows(t *testing.T) {
 }
 
 // TestSQLStoreSurfacesDatabaseFailures: every read and write hands a
-// database failure back, wrapped with what it did where it wraps, rather
-// than an empty answer.
+// database failure back, wrapped with what it did, rather than an empty
+// answer or a not-found.
 func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	f := newSQLFixture(t)
 	ended, cancel := context.WithCancel(ctx)
@@ -53,18 +53,27 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	}{
 		{"chain lock", func() error { return f.store.WithChainLock(ended, f.org, func(sshconf.Store) error { return nil }) },
 			"begin org-scoped transaction: "},
-		// The next four hand the driver's error back unwrapped (backlog
-		// 7.128); their expected prefix is empty until they are wrapped.
-		{"list jump hosts", func() error { _, err := f.store.ListBastions(ended, f.org); return err }, ""},
-		{"delete jump host", func() error { return f.store.DeleteBastion(ended, f.org, id) }, ""},
-		{"set zone jump host", func() error { return f.store.SetZoneBastion(ended, f.org, f.zone, &id) }, ""},
-		{"zone jump hosts", func() error { _, err := f.store.ZoneBastions(ended, f.org); return err }, ""},
+		{"lock host", func() error { return f.store.LockHost(ended, f.org, f.host) }, "lock host: "},
+		{"lock zone jump host", func() error { _, err := f.store.ZoneBastionForUpdate(ended, f.org, f.zone); return err }, "lock zone jump host: "},
+		{"create jump host", func() error {
+			_, err := f.store.CreateBastion(ended, sshconf.Bastion{ID: id, OrgID: f.org, Name: "x", Address: "x", Port: 22, Username: "ops"})
+			return err
+		}, "create jump host: "},
+		{"get jump host", func() error { _, err := f.store.GetBastion(ended, f.org, id); return err }, "get jump host: "},
+		{"update jump host", func() error {
+			_, err := f.store.UpdateBastion(ended, sshconf.Bastion{ID: id, OrgID: f.org, Name: "x", Address: "x", Port: 22, Username: "ops"})
+			return err
+		}, "update jump host: "},
+		{"get host SSH", func() error { _, err := f.store.GetHostSSH(ended, f.org, f.host); return err }, "get host SSH settings: "},
+		{"list jump hosts", func() error { _, err := f.store.ListBastions(ended, f.org); return err }, "list jump hosts: "},
+		{"delete jump host", func() error { return f.store.DeleteBastion(ended, f.org, id) }, "delete jump host: "},
+		{"set zone jump host", func() error { return f.store.SetZoneBastion(ended, f.org, f.zone, &id) }, "set zone jump host: "},
+		{"zone jump hosts", func() error { _, err := f.store.ZoneBastions(ended, f.org); return err }, "list zone jump hosts: "},
 		{"put host SSH", func() error {
 			_, err := f.store.PutHostSSH(ended, sshconf.HostSSH{OrgID: f.org, HostID: f.host, Username: "ops", Port: 22}, nil)
 			return err
 		}, "begin org-scoped transaction: "},
-		// Unwrapped as well (7.128).
-		{"list host SSH", func() error { _, err := f.store.ListHostSSH(ended, f.org); return err }, ""},
+		{"list host SSH", func() error { _, err := f.store.ListHostSSH(ended, f.org); return err }, "list host SSH settings: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.call()
