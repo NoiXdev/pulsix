@@ -32,14 +32,17 @@ func (s *SQLStore) LoadKeys(ctx context.Context) (public, sealed []byte, found b
 		return nil, nil, false, nil
 	}
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, fmt.Errorf("read the key pair: %w", err)
 	}
 	return r.PublicKey, r.PrivateSealed, true, nil
 }
 
 // InsertKeys implements KeyStore.
 func (s *SQLStore) InsertKeys(ctx context.Context, public, sealed []byte) error {
-	return s.q.InsertPushInstallation(ctx, gen.InsertPushInstallationParams{PublicKey: public, PrivateSealed: sealed})
+	if err := s.q.InsertPushInstallation(ctx, gen.InsertPushInstallationParams{PublicKey: public, PrivateSealed: sealed}); err != nil {
+		return fmt.Errorf("insert the key pair: %w", err)
+	}
+	return nil
 }
 
 // ReplaceKeys implements KeyStore: in one transaction the pair is

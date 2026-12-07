@@ -119,10 +119,11 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	reg := Registration{Endpoint: "https://fcm.googleapis.com/fcm/send/x"}
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
-		{"LoadKeys", "", func() error { _, _, _, err := f.store.LoadKeys(dead); return err }},
+		{"LoadKeys", "read the key pair: ", func() error { _, _, _, err := f.store.LoadKeys(dead); return err }},
+		{"InsertKeys", "insert the key pair: ", func() error { return f.store.InsertKeys(dead, nil, nil) }},
 		{"ReplaceKeys", "begin: ", func() error { _, err := f.store.ReplaceKeys(dead, nil, nil, nil); return err }},
 		{"List", "list the browsers: ", func() error { _, err := f.store.List(dead, id); return err }},
 		{"Targets", "list the browsers: ", func() error { _, err := f.store.Targets(dead, id); return err }},
