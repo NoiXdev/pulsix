@@ -186,6 +186,16 @@ export function useOrgRunNotifications(org: string, enabled = true) {
   });
 }
 
+/** useSetOrgRunNotifications replaces the organization's run rules. */
+export function useSetOrgRunNotifications(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rules: RunNotifyRuleInput[]) =>
+      unwrap(api.PUT('/api/v1/orgs/{org}/run-notifications', { params: { path: { org } }, body: { rules } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['org-run-notifications', org] }),
+  });
+}
+
 export function useDigest(org: string, enabled = true) {
   return useQuery({
     queryKey: ['notification-digest', org],

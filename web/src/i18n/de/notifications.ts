@@ -171,6 +171,11 @@ export const deNotifications: Messages['notifications'] = {
     saved: 'Wochenzusammenfassung gespeichert',
     saveFailed: 'Die Zusammenfassung konnte nicht gespeichert werden',
   },
+  runRules: {
+    title: 'Lauf-Regeln',
+    none: 'Keine Lauf-Regeln — Läufe benachrichtigen nur über die Benachrichtigungen ihrer Vorlage, ihres Zeitplans und ihres Triggers.',
+    hint: 'Diese Regeln gelten für jeden Lauf in dieser Organisation, zusätzlich zu den Benachrichtigungen von Vorlage, Zeitplan und Trigger. Jeder Kanal erhält pro Lauf eine Nachricht.',
+  },
   runRequests: {
     title: 'Laufanfragen',
     description:

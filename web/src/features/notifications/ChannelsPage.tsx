@@ -16,6 +16,7 @@ import { FilterSelect } from '../lists/FilterSelect.tsx';
 import { useListFilters } from '../lists/filterSearch.ts';
 import { useListView } from '../lists/useListView.ts';
 import { CHANNEL_KINDS, CHANNELS_FILTERS, ENABLED_STATES, filterChannels } from './notificationsSearch.ts';
+import { RunRulesCard } from './RunRulesCard.tsx';
 import { DigestCard } from './DigestCard.tsx';
 import { DeviceNotifyCard, RunRequestNotifyCard } from './RunRequestNotifyCard.tsx';
 import { PageHeader } from '../../ui/settings.tsx';
@@ -112,6 +113,9 @@ export function ChannelsPage() {
       {/* A settings card: the settings column's width, not the table's. */}
       <div className="max-w-[880px]">
         <DigestCard org={org} channels={list} canWrite={canWrite} />
+      </div>
+      <div className="max-w-[880px]">
+        <RunRulesCard org={org} canWrite={canWrite} />
       </div>
       <div className="max-w-[880px]">
         <RunRequestNotifyCard org={org} channels={list} canWrite={canWrite} />

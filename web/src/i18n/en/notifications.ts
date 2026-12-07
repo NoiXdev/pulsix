@@ -177,6 +177,11 @@ export const enNotifications = {
     saved: 'Weekly digest saved',
     saveFailed: 'Saving the digest failed',
   },
+  runRules: {
+    title: 'Run rules',
+    none: 'No run rules — runs notify through their template, schedule and trigger notifications only.',
+    hint: 'These rules apply to every run in this organization, in addition to template, schedule and trigger notifications. Each channel gets one message per run.',
+  },
   runRequests: {
     title: 'Run requests',
     description:
