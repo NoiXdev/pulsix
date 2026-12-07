@@ -162,7 +162,7 @@ The rule endpoints today carry rules keyed by category: `{rules: [{on: "failure"
 
 ## Left to the builder
 
-- Dedup happens in Go (`notification_deliveries` has no unique key on event and channel).
+- Dedup happens in Go before the insert (`notification_deliveries` also has `UNIQUE (org_id, event_key, channel_id)` with `ON CONFLICT DO NOTHING` as a backstop).
 - Template readers without `channels.read` do not see the org run rules list.
 - The exact SQL for the union: one query, or three reads merged in Go.
 - The exact place of the org "Run rules" UI in the notifications area: a card on an existing page, or its own sub-page next to alert routes.
