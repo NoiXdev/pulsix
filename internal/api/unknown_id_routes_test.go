@@ -168,3 +168,49 @@ func TestOutsiderAndViewerOrgRouteWalk(t *testing.T) {
 	}
 	assertOrgUntouched(t, s, org)
 }
+
+// TestInstanceRouteIDWalk is TestIDRouteWalk for the routes outside an
+// organization (instance administration, the caller's own tokens,
+// passkeys, notifications and browsers), called by an instance admin with
+// a fresh second factor: an id that names nothing is a client error (404
+// for every read and delete), one that is not an id 400 or 404; never a
+// 5xx.
+func TestInstanceRouteIDWalk(t *testing.T) {
+	s := apitest.New(t)
+	uid := s.SeedUser("instwalk@example.test", "correct horse battery")
+	if _, err := s.DB.Pool().Exec(t.Context(), `UPDATE users SET instance_admin = true WHERE id = $1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	s.SeedPasskey(uid, "walk key")
+	s.SeedOrg("instwalk", uid)
+	c := s.LoginAs(uid)
+	ops, gen := walkOperations(t)
+	walked := 0
+	for _, o := range ops {
+		if strings.HasPrefix(o.path, "/api/v1/orgs/") || strings.HasPrefix(o.path, "/api/v1/hooks/") || !strings.Contains(o.path, "{") {
+			continue
+		}
+		walked++
+		target, body := gen.request(o, "instwalk")
+		resp := requestWithHeaders(t, c, o.method, s.HTTP.URL+target, body, ifMatchAny)
+		switch {
+		case resp.StatusCode == http.StatusNotFound:
+		case (o.method == http.MethodGet || o.method == http.MethodDelete) || resp.StatusCode < 400 || resp.StatusCode >= 500:
+			t.Errorf("unknown id: %s %s: %d %s", o.method, o.path, resp.StatusCode, mustReadBody(t, resp))
+		}
+		bad := withMalformedIDs(o, target)
+		if resp := requestWithHeaders(t, c, o.method, s.HTTP.URL+bad, body, ifMatchAny); resp.StatusCode != http.StatusBadRequest && resp.StatusCode != http.StatusNotFound {
+			t.Errorf("malformed id: %s %s: %d %s", o.method, o.path, resp.StatusCode, mustReadBody(t, resp))
+		}
+	}
+	if walked < 20 {
+		t.Fatalf("walked %d routes; the filter broke", walked)
+	}
+	var passkeys int
+	if err := s.DB.Pool().QueryRow(t.Context(), `SELECT count(*) FROM passkeys WHERE user_id = $1`, uid).Scan(&passkeys); err != nil {
+		t.Fatal(err)
+	}
+	if passkeys != 1 {
+		t.Fatalf("the admin has %d passkeys after the walk, want the one", passkeys)
+	}
+}
