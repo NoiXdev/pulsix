@@ -36,9 +36,39 @@ func (f *QueryFailer) Reset() { f.Fail("", 0) }
 
 // TraceQueryStart implements pgx.QueryTracer.
 func (f *QueryFailer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	return f.start(ctx, data.SQL)
+}
+
+// TraceQueryEnd implements pgx.QueryTracer.
+func (f *QueryFailer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// TraceBatchStart implements pgx.BatchTracer: an org-scoped statement
+// outside a transaction travels in a batch with its BEGIN, set_config and
+// COMMIT (db.DB.Exec), and the whole batch fails when it holds the query.
+func (f *QueryFailer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+	if data.Batch == nil {
+		return ctx
+	}
+	for _, q := range data.Batch.QueuedQueries {
+		if ended := f.start(ctx, q.SQL); ended != ctx {
+			return ended
+		}
+	}
+	return ctx
+}
+
+// TraceBatchQuery implements pgx.BatchTracer.
+func (f *QueryFailer) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
+
+// TraceBatchEnd implements pgx.BatchTracer.
+func (f *QueryFailer) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData) {}
+
+// start counts one execution of sql and answers an ended context when it
+// is the armed one.
+func (f *QueryFailer) start(ctx context.Context, sql string) context.Context {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.name == "" || !strings.HasPrefix(data.SQL, "-- name: "+f.name+" ") {
+	if f.name == "" || !strings.HasPrefix(sql, "-- name: "+f.name+" ") {
 		return ctx
 	}
 	f.seen++
@@ -50,6 +80,3 @@ func (f *QueryFailer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx
 	cancel()
 	return ended
 }
-
-// TraceQueryEnd implements pgx.QueryTracer.
-func (f *QueryFailer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}

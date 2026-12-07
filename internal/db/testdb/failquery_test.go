@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
@@ -45,5 +46,27 @@ func TestQueryFailerFailsTheNthRunOfTheNamedQuery(t *testing.T) {
 	ids, err := q.ListOrganizationIDs(ctx)
 	if err != nil || len(ids) != 3 {
 		t.Fatalf("organizations = %v, %v; want the three that were not failed", ids, err)
+	}
+}
+
+// TestQueryFailerFailsAnOrgScopedBatch: an org-scoped statement outside a
+// transaction travels in a batch (db.DB.Exec); the failer fails that batch
+// when it holds the armed query.
+func TestQueryFailerFailsAnOrgScopedBatch(t *testing.T) {
+	f := &QueryFailer{}
+	d := OpenTraced(t, f)
+	ctx := context.Background()
+	org, err := gen.New(d.Pool()).CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "qf-batch", Name: "qf-batch"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scoped := db.WithOrgScope(ctx, org.ID)
+	const probe = "-- name: Probe :exec\nSELECT 1"
+	f.Fail("Probe", 1)
+	if _, err := d.Exec(scoped, probe); !errors.Is(err, context.Canceled) {
+		t.Fatalf("armed batch = %v, want context.Canceled", err)
+	}
+	if _, err := d.Exec(scoped, probe); err != nil {
+		t.Fatalf("after the failure: %v", err)
 	}
 }
