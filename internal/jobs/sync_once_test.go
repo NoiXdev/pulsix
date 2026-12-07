@@ -266,12 +266,14 @@ func TestEnqueueSyncOnceWithReplaysItsGroupAndJoinsAQueuedSync(t *testing.T) {
 
 // misbehavingWaiters is a jobs.SyncWaiters that panics, or that writes a
 // mark into the finishing job's error column, releases a savepoint of the
-// finish itself, or swallows a failed statement, before it answers err.
+// finish itself, ends the finish's transaction (end: COMMIT or ROLLBACK),
+// or swallows a failed statement, before it answers err.
 type misbehavingWaiters struct {
 	d       *db.DB
 	panics  bool
 	mark    bool
 	release string
+	end     string
 	swallow bool
 	err     error
 }
@@ -289,6 +291,11 @@ func (m *misbehavingWaiters) SyncFinished(ctx context.Context, _, jobID uuid.UUI
 	}
 	if m.release != "" {
 		if _, err := m.d.Exec(ctx, `RELEASE SAVEPOINT `+m.release); err != nil {
+			return err
+		}
+	}
+	if m.end != "" {
+		if _, err := m.d.Exec(ctx, m.end); err != nil {
 			return err
 		}
 	}
@@ -372,19 +379,61 @@ func TestSyncFinishKeepsAWaitersWritesOnlyWhenItSucceeds(t *testing.T) {
 	}
 }
 
-// TestSyncFinishCannotRecoverAWaiterThatReleasesTheGuard pins the fix's
+// TestSyncFinishFailsWhenAWaiterLosesTheTransaction pins the guard's
 // limit (backlog 2.156, plan ruling R5): a waiter that releases the
-// queue's own guard savepoint by name leaves nothing to recover to, so the
-// finish fails as a whole and the job stays running rather than
-// committing a half-applied transition.
-func TestSyncFinishCannotRecoverAWaiterThatReleasesTheGuard(t *testing.T) {
-	f := newVarSourcesFixture(t, "jobs-sync-waiters-guard-org")
-	f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, release: "sync_waiters_guard"})
-	j := f.runningJob(t, jobs.KindSyncRepo)
-	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err == nil {
-		t.Fatal("finish after the waiter released the guard = nil, want an error")
+// queue's own guard savepoint by name, or ends the finish's transaction
+// with ROLLBACK or COMMIT, leaves nothing to recover to. The finish then
+// fails loudly with the lost-transaction error instead of running the rest
+// of the transition outside it; a ROLLBACK used to be reported as a
+// success while the job stayed running. A retry with the waiter still
+// broken fails the same way; once the waiter behaves, it finishes the job.
+// A COMMIT already committed the transition up to the waiter, so the job
+// is terminal and a retry is the idempotent no-op: the steps after the
+// waiter (the payload wipe among them) never run for it.
+func TestSyncFinishFailsWhenAWaiterLosesTheTransaction(t *testing.T) {
+	f := newVarSourcesFixture(t, "jobs-sync-waiters-lost-org")
+	for _, tc := range []struct {
+		name string
+		w    misbehavingWaiters
+	}{
+		{"rolls back", misbehavingWaiters{end: "ROLLBACK"}},
+		{"releases the guard", misbehavingWaiters{release: "sync_waiters_guard"}},
+	} {
+		w := tc.w
+		w.d = f.d
+		f.queue.SetSyncWaiters(&w)
+		j := f.runningJob(t, jobs.KindSyncRepo)
+		for attempt := 1; attempt <= 2; attempt++ {
+			if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); !errors.Is(err, jobs.ErrSavepointLost) {
+				t.Fatalf("%s, finish %d = %v, want the lost-transaction error", tc.name, attempt, err)
+			}
+			if status, _ := finishedWith(t, f.d, j.ID); status != "running" {
+				t.Fatalf("%s, after finish %d the job = %q, want running", tc.name, attempt, status)
+			}
+		}
+		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d})
+		if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err != nil {
+			t.Fatalf("%s, finish with a waiter that behaves = %v", tc.name, err)
+		}
+		if status, _ := finishedWith(t, f.d, j.ID); status != "succeeded" {
+			t.Fatalf("%s, job after the good finish = %q", tc.name, status)
+		}
 	}
-	if status, _ := finishedWith(t, f.d, j.ID); status != "running" {
-		t.Fatalf("job after the failed finish = %q, want running", status)
+
+	f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d, end: "COMMIT"})
+	j := f.runningJob(t, jobs.KindSyncRepo)
+	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); !errors.Is(err, jobs.ErrSavepointLost) {
+		t.Fatalf("finish over a waiter's COMMIT = %v, want the lost-transaction error", err)
+	}
+	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err != nil {
+		t.Fatalf("retried finish over a committed transition = %v, want the idempotent no-op", err)
+	}
+	var status string
+	var payload []byte
+	if err := f.d.Pool().QueryRow(ctx, `SELECT status, payload FROM jobs WHERE id = $1`, j.ID).Scan(&status, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if status != "succeeded" || payload == nil {
+		t.Fatalf("job after a waiter's COMMIT = %q with payload %s, want succeeded with its payload left (the wipe never ran)", status, payload)
 	}
 }

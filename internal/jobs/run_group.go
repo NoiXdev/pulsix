@@ -199,8 +199,7 @@ func (q *SQLQueue) recordRunGroup(ctx context.Context, orgID, groupID uuid.UUID)
 	if !won {
 		return nil // the group is not done yet, or another path reported it
 	}
-	q.reportRunGroup(ctx, orgID, groupID, r)
-	return nil
+	return q.reportRunGroup(ctx, orgID, groupID, r)
 }
 
 // claimFinishedRunGroup runs the group read and the report claim inside
@@ -317,10 +316,16 @@ func (q *SQLQueue) claimRunGroupReport(ctx context.Context, firstJobID uuid.UUID
 // a stuck job. The savepoint's rollback undoes only the sink's own
 // writes — the group-report claim above and the terminal transition that
 // follows still commit.
-func (q *SQLQueue) reportRunGroup(ctx context.Context, orgID, groupID uuid.UUID, r RunGroupResult) {
-	if err := q.guardedSavepoint(ctx, "run_group_sink", func() error { return q.callSink(ctx, r) }); err != nil {
-		slog.ErrorContext(ctx, "finished run group: the notification sink failed; its notifications are lost", "group", groupID, "org", orgID, "err", err)
+//
+// Only a lost transaction (errSavepointLost) comes back, for the
+// transition to fail with.
+func (q *SQLQueue) reportRunGroup(ctx context.Context, orgID, groupID uuid.UUID, r RunGroupResult) error {
+	err := q.guardedSavepoint(ctx, "run_group_sink", func() error { return q.callSink(ctx, r) })
+	if err == nil || errors.Is(err, errSavepointLost) {
+		return err
 	}
+	slog.ErrorContext(ctx, "finished run group: the notification sink failed; its notifications are lost", "group", groupID, "org", orgID, "err", err)
+	return nil
 }
 
 // recordCancelledRunGroup is recordRunGroup for a job cancelled before it

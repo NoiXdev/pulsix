@@ -330,14 +330,20 @@ func TestRunGroupSinkDatabaseErrorStillFinishesTheJob(t *testing.T) {
 }
 
 // savepointReleasingSink is a RunGroupSink that releases its own
-// savepoint through the finishing transaction before it answers err.
+// savepoint through the finishing transaction, or ends that transaction
+// (end: COMMIT or ROLLBACK), before it answers err.
 type savepointReleasingSink struct {
 	d   *db.DB
+	end string
 	err error
 }
 
 func (s *savepointReleasingSink) RunGroupFinished(ctx context.Context, _ RunGroupResult) error {
-	if _, err := s.d.Exec(ctx, `RELEASE SAVEPOINT run_group_sink`); err != nil {
+	stmt := `RELEASE SAVEPOINT run_group_sink`
+	if s.end != "" {
+		stmt = s.end
+	}
+	if _, err := s.d.Exec(ctx, stmt); err != nil {
 		return err
 	}
 	return s.err
@@ -358,6 +364,24 @@ func TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob(t *testing.T) {
 		if err := w.d.Pool().QueryRow(context.Background(), `SELECT status FROM jobs WHERE id = $1`, js[0].ID).Scan(&status); err != nil || status != "succeeded" {
 			t.Fatalf("status after the sink (answering %v) released its savepoint = %s, %v", serr, status, err)
 		}
+	}
+}
+
+// TestRunGroupSinkThatEndsTheTransactionFailsTheFinish (backlog 2.156,
+// plan ruling R5): a sink that rolls back the finishing transaction leaves
+// no guard to recover to, so the finish fails with the lost-transaction
+// error rather than reporting a success the ROLLBACK undid; the job stays
+// running for a retry.
+func TestRunGroupSinkThatEndsTheTransactionFailsTheFinish(t *testing.T) {
+	w := newGroupWorld(t, "rungroup-sink-rollback")
+	w.q.SetRunGroupSink(&savepointReleasingSink{d: w.d, end: "ROLLBACK"})
+	_, _, js := w.runGroup(t, 1)
+	if err := w.q.Finish(context.Background(), js[0].ID, StatusSucceeded, nil, ""); !errors.Is(err, errSavepointLost) {
+		t.Fatalf("Finish after the sink rolled back = %v, want the lost-transaction error", err)
+	}
+	var status string
+	if err := w.d.Pool().QueryRow(context.Background(), `SELECT status FROM jobs WHERE id = $1`, js[0].ID).Scan(&status); err != nil || status != "running" {
+		t.Fatalf("status after the sink rolled back = %s, %v, want running", status, err)
 	}
 }
 

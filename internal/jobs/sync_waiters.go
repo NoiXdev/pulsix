@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -30,16 +31,20 @@ func (q *SQLQueue) SetSyncWaiters(w SyncWaiters) { q.syncWaiters = w }
 // aborts the transaction — must not keep the sync from finishing, or a
 // retried Finish would fail the same way forever. Its writes are rolled
 // back, the failure is logged, and the run requests' sweep moves the
-// waiting requests later.
-func (q *SQLQueue) tellSyncWaiters(ctx context.Context, orgID, jobID uuid.UUID) {
+// waiting requests later. Only a lost transaction (errSavepointLost)
+// comes back, for terminate to fail the finish with.
+func (q *SQLQueue) tellSyncWaiters(ctx context.Context, orgID, jobID uuid.UUID) error {
 	if q.syncWaiters == nil {
-		return
+		return nil
 	}
-	if err := q.guardedSavepoint(ctx, "sync_waiters", func() error {
+	err := q.guardedSavepoint(ctx, "sync_waiters", func() error {
 		return q.callSyncWaiters(ctx, orgID, jobID)
-	}); err != nil {
-		slog.ErrorContext(ctx, "sync finished: telling the waiting run requests failed; the sweep moves them", "job", jobID, "org", orgID, "err", err)
+	})
+	if err == nil || errors.Is(err, errSavepointLost) {
+		return err
 	}
+	slog.ErrorContext(ctx, "sync finished: telling the waiting run requests failed; the sweep moves them", "job", jobID, "org", orgID, "err", err)
+	return nil
 }
 
 // callSyncWaiters calls the port, turning a panic into an error.

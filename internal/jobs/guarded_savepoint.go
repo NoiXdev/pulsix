@@ -6,6 +6,10 @@ import (
 	"fmt"
 )
 
+// errSavepointLost is guardedSavepoint's unrecoverable failure: the
+// transaction the port ran in is gone or unusable past its guard.
+var errSavepointLost = errors.New("the terminal transition's transaction was lost in a port")
+
 // guardedSavepoint runs call, a port the terminal transition hands its
 // transaction to through ctx, under the savepoint name, so that the port
 // failing — an error, a panic turned into one, a statement that aborts the
@@ -19,8 +23,15 @@ import (
 // point away. A success releases the guard and keeps the port's writes; a
 // failure, or a success over a transaction the port left aborted (the
 // release fails), rolls back to the guard. It returns nil only when the
-// port's writes are kept. Only a port that names the guard or ends the
-// transaction is beyond recovery; the transition then fails as a whole.
+// port's writes are kept.
+//
+// A port that releases the guard by name, or ends the transaction with
+// COMMIT or ROLLBACK, leaves no guard to roll back to: the error then
+// wraps errSavepointLost, and the caller must return it, so the
+// transition fails as a whole. Carrying on would run the transition's
+// remaining statements outside its transaction — each autocommitting on
+// its own, without the organization binding — and report a success that
+// a ROLLBACK had undone.
 //
 // name is a constant of the caller's, never input.
 func (q *SQLQueue) guardedSavepoint(ctx context.Context, name string, call func() error) error {
@@ -38,7 +49,7 @@ func (q *SQLQueue) guardedSavepoint(ctx context.Context, name string, call func(
 		err = fmt.Errorf("release savepoint %s: %w", guard, relErr)
 	}
 	if _, rbErr := q.db.Exec(ctx, `ROLLBACK TO SAVEPOINT `+guard+`; RELEASE SAVEPOINT `+guard); rbErr != nil {
-		return errors.Join(err, fmt.Errorf("roll back to savepoint %s: %w", guard, rbErr))
+		return fmt.Errorf("%w: roll back to savepoint %s: %w", errSavepointLost, guard, errors.Join(err, rbErr))
 	}
 	return err
 }
