@@ -46,7 +46,7 @@ func (s *SQLStore) Create(ctx context.Context, p Playbook) (Playbook, error) {
 func (s *SQLStore) Get(ctx context.Context, orgID, id uuid.UUID) (Playbook, error) {
 	row, err := s.q.GetPlaybook(ctx, gen.GetPlaybookParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return Playbook{}, mapErr(err)
+		return Playbook{}, mapErr("get playbook", err)
 	}
 	return toPlaybook(row), nil
 }
@@ -72,7 +72,7 @@ func (s *SQLStore) UpdateInline(ctx context.Context, orgID, id uuid.UUID, inline
 		OrgID: orgID, ID: id, Inline: &inline, VarSource: source, ExpectedRevision: expectedRevision,
 	})
 	if err != nil {
-		err = mapErr(err)
+		err = mapErr("update inline playbook", err)
 		if expectedRevision != nil && errors.Is(err, ErrNotFound) {
 			// No row matched: a stale revision when the playbook is still
 			// there as an editor playbook, otherwise it is not found.
@@ -90,7 +90,7 @@ func (s *SQLStore) UpdateInline(ctx context.Context, orgID, id uuid.UUID, inline
 func (s *SQLStore) FindRepo(ctx context.Context, orgID, repoID uuid.UUID, path string) (Playbook, error) {
 	row, err := s.q.FindRepoPlaybook(ctx, gen.FindRepoPlaybookParams{OrgID: orgID, RepoID: db.NullUUID(&repoID), Path: &path})
 	if err != nil {
-		return Playbook{}, mapErr(err)
+		return Playbook{}, mapErr("find repository playbook", err)
 	}
 	return toPlaybook(row), nil
 }
@@ -144,11 +144,13 @@ func (s *SQLStore) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 	return nil
 }
 
-func mapErr(err error) error {
+// mapErr answers a missing row as ErrNotFound and wraps any other
+// failure with op.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func toPlaybook(r gen.Playbook) Playbook {

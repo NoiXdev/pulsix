@@ -330,18 +330,24 @@ func TestSQLStoreInTxIsOneTransaction(t *testing.T) {
 	}
 }
 
-// TestSQLStoreSurfacesDatabaseFailures: every read and the delete hand a
-// database failure back instead of an empty answer.
+// TestSQLStoreSurfacesDatabaseFailures: every read and write hands a
+// database failure back, wrapped with what it did, instead of an empty
+// answer or a not-found.
 func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	store := playbooks.NewSQLStore(testdb.Open(t))
 	dead, cancel := context.WithCancel(ctx)
 	cancel()
 	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	tests := []struct {
-		name, wantMsg string // "" where the store hands the driver's error back as is (backlog 7.128)
+		name, wantMsg string
 		call          func() error
 	}{
-		{"Get", "", func() error { _, err := store.Get(dead, org, id); return err }},
+		{"Get", "get playbook: ", func() error { _, err := store.Get(dead, org, id); return err }},
+		{"FindRepo", "find repository playbook: ", func() error { _, err := store.FindRepo(dead, org, id, "site.yml"); return err }},
+		{"UpdateInline", "update inline playbook: ", func() error {
+			_, err := store.UpdateInline(dead, org, id, "- hosts: all", nil, nil)
+			return err
+		}},
 		{"List", "list playbooks: ", func() error { _, err := store.List(dead, org); return err }},
 		{"ListByRepo", "list repository playbooks: ", func() error { _, err := store.ListByRepo(dead, org, id); return err }},
 		{"Delete", "delete playbook: ", func() error { return store.Delete(dead, org, id) }},
