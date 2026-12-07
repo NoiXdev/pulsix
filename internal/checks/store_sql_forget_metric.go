@@ -36,7 +36,7 @@ func (s *SQLStore) ForgetMetric(ctx context.Context, ref MetricRef, steps Metric
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("forget metric: %w", err)
 	}
 	return true, nil
 }

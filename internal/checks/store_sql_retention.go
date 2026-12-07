@@ -63,7 +63,7 @@ func (t retentionPolicySQLTx) RetentionPolicy(ctx context.Context, table string)
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return 0, false, fmt.Errorf("read the retention policy of %s: %w", table, err)
 	}
 	if seconds == nil {
 		// A policy made by hand with drop_created_before has no drop_after.

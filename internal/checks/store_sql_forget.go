@@ -54,7 +54,7 @@ func (s *SQLStore) ForgetItem(ctx context.Context, ref ItemRef, steps ForgetStep
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("forget item: %w", err)
 	}
 	return true, nil
 }

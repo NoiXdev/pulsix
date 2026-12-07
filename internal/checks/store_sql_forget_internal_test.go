@@ -157,10 +157,12 @@ func TestForgetReadsSurfaceFailures(t *testing.T) {
 		name, wantMsg string
 		call          func() error
 	}{
-		// ForgetMetric hands the transaction's own error back without its
-		// own context (backlog 7.128): only the db layer's prefix is there.
-		{"forget metric", "begin org-scoped transaction: ", func() error {
+		{"forget metric", "forget metric: begin org-scoped transaction: ", func() error {
 			_, err := s.ForgetMetric(dead, MetricRef{OrgID: org, HostID: host, CheckKey: "disk", Item: "/", Metric: "used"}, MetricForgetSteps{})
+			return err
+		}},
+		{"forget item", "forget item: begin org-scoped transaction: ", func() error {
+			_, err := s.ForgetItem(dead, ItemRef{OrgID: org, HostID: host, CheckKey: "disk", Item: "/"}, ForgetSteps{})
 			return err
 		}},
 		{"expired items", "list expired items: ", func() error { _, err := s.ExpiredItems(dead, time.Now(), time.Hour, 10); return err }},
@@ -218,9 +220,9 @@ func TestRetentionTransactionFailures(t *testing.T) {
 	defer cancel()
 	err := s.InRetentionTx(ctx, func(tx RetentionPolicyTx) error {
 		cancel()
-		// A read on the ended context fails as the driver says
-		// (backlog 7.128: the read's error is not wrapped).
-		if _, _, err := tx.RetentionPolicy(ctx, "check_samples"); !errors.Is(err, context.Canceled) {
+		// A read on the ended context fails, wrapped with the read.
+		if _, _, err := tx.RetentionPolicy(ctx, "check_samples"); !errors.Is(err, context.Canceled) ||
+			!strings.HasPrefix(err.Error(), "read the retention policy of check_samples: ") {
 			t.Errorf("RetentionPolicy on an ended context = %v", err)
 		}
 		return nil
