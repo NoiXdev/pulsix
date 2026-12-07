@@ -19,11 +19,15 @@
 - R2 Behaviour paths first (refusals, edge branches, service rules, loops), store-failure rows only where one table reaches many statements at once — the dispatch's preference — cost if wrong: fewer statements per hour.
 - R3 Service-level failure tables use an in-memory scripted store that fails the n-th call of a named method, so each step of a multi-step operation is reached without a database — cost if wrong: none; the store's own wrapping is pinned by its integration tests.
 - R4 The global number "after" is measured the same way as "before" (R1) on the branch; the gate's own number also includes `internal/e2e`, so the two differ slightly — cost if wrong: the reported delta is off by the e2e share, which this batch does not change.
+- R5 A failure in the middle of a transaction is reached with `testdb.QueryFailer`, a `pgx.QueryTracer` and `pgx.BatchTracer` for `testdb.OpenTraced` that starts the nth run of one named sqlc query with an ended context; it lives in the test harness (`internal/db/testdb`, excluded from the gate, no non-test importer) instead of one wrapper per store — cost if wrong: one small harness file to move.
+- R6 API refusal paths are reached by walking the OpenAPI document with the existing schema sampler (`walkOperations`): every organization route with an id, as owner with unknown and malformed ids, as an outsider and as a viewer; the instance routes likewise. The walks assert the status class (never a 5xx) and that nothing was created — cost if wrong: a new route with a legitimate 2xx for an unknown id needs an allow-list entry.
 
 ## Review Focus
 - Incident writes refuse invalid input before any store call: `TestServiceRefusesInvalidInputBeforeTheStore` (incidents).
 - An update posted under a lagging clock never precedes the newest one: `TestPostUpdateNeverPrecedesTheNewest` (incidents).
-- Further packages as the ranking (R1) picks them; each commit names its behaviour tests.
+- Unknown and malformed ids on every organization and instance route never 5xx and create nothing: `TestIDRouteWalk`, `TestInstanceRouteIDWalk` (api).
+- A viewer's write to any organization route is 403, an outsider's request 404 or 403: `TestOutsiderAndViewerOrgRouteWalk` (api).
+- Each statement of a multi-step write fails named and rolls back: the `*NamesEveryFailingStatement`/`*Steps*` tests per package (shared, agents, alertroutes, virt, oncall, workers, chain, incidents, probes, rules, personalnotify).
 
 ## Tasks
 1. Plan. Commit `docs: plan for backlog 7.127 Go batch 4`.
