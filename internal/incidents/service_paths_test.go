@@ -249,8 +249,7 @@ func TestServiceRefusesInvalidInputBeforeTheStore(t *testing.T) {
 
 // TestServiceHandsStoreFailuresBack: a failing store call ends the
 // operation with that error. The service adds no context of its own — the
-// store wraps (backlog 7.128 tracks the store methods that do not) — so
-// each row checks the error is the store's, unchanged.
+// store wraps — so each row checks the error is the store's, unchanged.
 func TestServiceHandsStoreFailuresBack(t *testing.T) {
 	ctx, org := context.Background(), uuid.New()
 	comp, page := uuid.New(), uuid.New()

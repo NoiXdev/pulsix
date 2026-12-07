@@ -199,8 +199,8 @@ func (s countFailStore) CountPending(context.Context, uuid.UUID, *uuid.UUID, tim
 }
 
 // TestPendingCountSurfacesAFailingStore: the approvers' badge is an
-// error, not a zero, when the count cannot be read. The store's error
-// comes back as it is (backlog 7.128).
+// error, not a zero, when the count cannot be read. The service hands the
+// store's error back unchanged; the SQL store wraps it.
 func TestPendingCountSurfacesAFailingStore(t *testing.T) {
 	w := newWiring()
 	boom := errors.New("connection reset")
