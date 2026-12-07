@@ -844,6 +844,7 @@ func registerRoutes(hapi huma.API, deps Deps) {
 	registerMaintenanceRoutes(orgScoped, deps)        // /orgs/{org}/maintenance-windows...
 	registerScheduleNotifyRoutes(orgScoped, deps)     // /orgs/{org}/schedules/{id}/notifications
 	registerRunNotifyRoutes(orgScoped, deps)          // /orgs/{org}/{triggers,job-templates}/{id}/notifications
+	registerOrgRunNotifyRoutes(orgScoped, deps)       // /orgs/{org}/run-notifications
 	registerNotifyDigestRoutes(orgScoped, deps)       // /orgs/{org}/notification-digest
 	registerRunRequestNotifyRoutes(orgScoped, deps)   // /orgs/{org}/run-request-notifications
 	registerRolloutRoutes(orgScoped, deps)            // /orgs/{org}/rollout, /orgs/{org}/rollout-links..., /orgs/{org}/rollout-devices...
