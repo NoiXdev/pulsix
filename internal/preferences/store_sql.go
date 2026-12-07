@@ -23,7 +23,7 @@ func (s *SQLStore) Get(ctx context.Context, userID uuid.UUID) (Prefs, error) {
 		return Prefs{}, ErrNotFound
 	}
 	if err != nil {
-		return Prefs{}, err
+		return Prefs{}, fmt.Errorf("get preferences: %w", err)
 	}
 	return decode(row.Density, row.PageSize, row.Lists)
 }
@@ -37,7 +37,7 @@ func (s *SQLStore) Put(ctx context.Context, userID uuid.UUID, p Prefs) (Prefs, e
 		UserID: userID, Density: string(p.Density), PageSize: int32(p.PageSize), Lists: lists,
 	})
 	if err != nil {
-		return Prefs{}, err
+		return Prefs{}, fmt.Errorf("save preferences: %w", err)
 	}
 	return decode(row.Density, row.PageSize, row.Lists)
 }
