@@ -922,6 +922,12 @@ type OrgMonitoringSetting struct {
 	RetentionDays    *int32    `json:"retention_days"`
 }
 
+type OrgRunNotification struct {
+	OrgID     uuid.UUID `json:"org_id"`
+	ChannelID uuid.UUID `json:"channel_id"`
+	Events    []string  `json:"events"`
+}
+
 type OrgSecret struct {
 	OrgID        uuid.UUID `json:"org_id"`
 	Name         string    `json:"name"`
@@ -1539,6 +1545,7 @@ type TemplateNotification struct {
 	TemplateID uuid.UUID `json:"template_id"`
 	ChannelID  uuid.UUID `json:"channel_id"`
 	Events     []string  `json:"events"`
+	Runs       string    `json:"runs"`
 }
 
 type TotpSecret struct {

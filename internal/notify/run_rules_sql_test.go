@@ -40,18 +40,18 @@ func TestTriggerAndTemplateRulesRoundTrip(t *testing.T) {
 	if err != nil || len(views) != 2 || views[0].On != notify.CategoryFailure || len(views[0].Channels) != 2 || views[1].On != notify.CategorySuccess {
 		t.Fatalf("trigger rules = %+v, %v", views, err)
 	}
-	if views, err = w.svc.SetTemplateRules(scoped, w.org, tmpl, rules[1:]); err != nil || len(views) != 1 || views[0].Channels[0].ID != w.chB.ID {
-		t.Fatalf("template rules = %+v, %v", views, err)
+	if set, err := w.svc.SetTemplateRules(scoped, w.org, tmpl, rules[1:], nil); err != nil || len(set.Rules) != 1 || set.Rules[0].Channels[0].ID != w.chB.ID {
+		t.Fatalf("template rules = %+v, %v", set, err)
 	}
 	// The two owners do not see each other's rules, nor the schedule's.
-	if views, err = w.svc.TemplateRules(scoped, w.org, tmpl); err != nil || len(views) != 1 {
-		t.Fatalf("template read = %+v, %v", views, err)
+	if set, err := w.svc.TemplateRules(scoped, w.org, tmpl); err != nil || len(set.Rules) != 1 {
+		t.Fatalf("template read = %+v, %v", set, err)
 	}
 	unknown := []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{uuid.Must(uuid.NewV7())}}}
 	if _, err := w.svc.SetTriggerRules(scoped, w.org, trigger, unknown); !errors.Is(err, notify.ErrInvalidInput) {
 		t.Fatalf("trigger unknown channel = %v", err)
 	}
-	if _, err := w.svc.SetTemplateRules(scoped, w.org, tmpl, unknown); !errors.Is(err, notify.ErrInvalidInput) {
+	if _, err := w.svc.SetTemplateRules(scoped, w.org, tmpl, unknown, nil); !errors.Is(err, notify.ErrInvalidInput) {
 		t.Fatalf("template unknown channel = %v", err)
 	}
 	if views, err := w.svc.SetTriggerRules(scoped, w.org, trigger, nil); err != nil || len(views) != 0 {
@@ -69,7 +69,7 @@ func TestReplaceRulesOnADeletedOwner(t *testing.T) {
 	if _, err := w.svc.SetTriggerRules(scoped, w.org, uuid.Must(uuid.NewV7()), rule); !errors.Is(err, notify.ErrNotFound) {
 		t.Fatalf("a missing trigger = %v, want ErrNotFound", err)
 	}
-	if _, err := w.svc.SetTemplateRules(scoped, w.org, uuid.Must(uuid.NewV7()), rule); !errors.Is(err, notify.ErrNotFound) {
+	if _, err := w.svc.SetTemplateRules(scoped, w.org, uuid.Must(uuid.NewV7()), rule, nil); !errors.Is(err, notify.ErrNotFound) {
 		t.Fatalf("a missing template = %v, want ErrNotFound", err)
 	}
 }
@@ -93,7 +93,7 @@ func newRunOwners(t *testing.T, slug string) *runOwners {
 	if _, err := w.svc.SetTemplateRules(scoped, w.org, w.tmpl, []notify.Rule{
 		{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chC.ID, w.chDisabled.ID}},
 		{On: notify.CategorySuccess, Channels: []uuid.UUID{w.chC.ID}},
-	}); err != nil {
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.svc.SetTriggerRules(scoped, w.org, w.trigger, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chD.ID}}}); err != nil {
@@ -290,7 +290,7 @@ func TestDeepManualChainUsesTheRootTemplate(t *testing.T) {
 	// failure → D.
 	child := uuid.Must(uuid.NewV7())
 	_, mid, _ := w.seedFollowUp(t, "mid", "manual", nil, w.tmpl, nil)
-	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, mid, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chD.ID}}}); err != nil {
+	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, mid, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chD.ID}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	rowID, leaf, parentGroup := w.seedFollowUp(t, "leaf", "manual", nil, mid, &child)
@@ -327,7 +327,7 @@ func TestSharedTemplateRulesStayInTheirOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Organization A sets rules on its projection after it became one.
-	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, w.tmpl, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chC.ID}}}); err != nil {
+	if _, err := w.svc.SetTemplateRules(db.WithOrgScope(ctx, w.org), w.org, w.tmpl, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chC.ID}}}, nil); err != nil {
 		t.Fatalf("rules on A's projection: %v", err)
 	}
 
@@ -365,5 +365,58 @@ func TestSharedTemplateRulesStayInTheirOrganization(t *testing.T) {
 	w.finish(t, runA)
 	if got := w.queuedFor(t, runA.GroupID); len(got) != 1 || got[0].channel != w.chC.ID {
 		t.Fatalf("A's run of its projection queued %v, want C", channelsOf(got))
+	}
+}
+
+// TestTemplateRuleScopeAndOrgRunRulesRoundTrip (backlog 2.157): a template's
+// rule scope is stored per channel, the organization's run rules round-trip
+// merged per channel, and an unknown channel is invalid input (R7).
+func TestTemplateRuleScopeAndOrgRunRulesRoundTrip(t *testing.T) {
+	w := newOutboxWorld(t, "run-rules-scope")
+	scoped := db.WithOrgScope(ctx, w.org)
+	tmpl := w.rootTemplate(t)
+	set, err := w.svc.SetTemplateRules(scoped, w.org, tmpl,
+		[]notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chA.ID, w.chB.ID}}}, []uuid.UUID{w.chB.ID})
+	if err != nil || len(set.AllRuns) != 1 || set.AllRuns[0] != w.chB.ID {
+		t.Fatalf("set = %+v, %v", set, err)
+	}
+	runs := map[uuid.UUID]string{}
+	rows, err := w.d.Pool().Query(ctx, `SELECT channel_id, runs FROM template_notifications WHERE template_id = $1`, tmpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var r string
+		if err := rows.Scan(&id, &r); err != nil {
+			t.Fatal(err)
+		}
+		runs[id] = r
+	}
+	if runs[w.chA.ID] != "manual" || runs[w.chB.ID] != "all" {
+		t.Fatalf("runs = %v", runs)
+	}
+	read, err := w.svc.TemplateRules(scoped, w.org, tmpl)
+	if err != nil || len(read.AllRuns) != 1 || read.AllRuns[0] != w.chB.ID {
+		t.Fatalf("read = %+v, %v", read, err)
+	}
+
+	views, err := w.svc.SetOrgRunRules(scoped, w.org, []notify.Rule{
+		{On: notify.CategoryFailure, Channels: []uuid.UUID{w.chA.ID}},
+		{On: notify.CategoryChange, Channels: []uuid.UUID{w.chA.ID}},
+	})
+	if err != nil || len(views) != 2 || views[0].Channels[0].ID != w.chA.ID {
+		t.Fatalf("org rules = %+v, %v", views, err)
+	}
+	if again, err := w.svc.OrgRunRules(scoped, w.org); err != nil || len(again) != 2 {
+		t.Fatalf("org read = %+v, %v", again, err)
+	}
+	_, err = w.svc.SetOrgRunRules(scoped, w.org, []notify.Rule{{On: notify.CategoryFailure, Channels: []uuid.UUID{uuid.Must(uuid.NewV7())}}})
+	if !errors.Is(err, notify.ErrInvalidInput) || errors.Is(err, notify.ErrNotFound) {
+		t.Fatalf("unknown channel = %v", err)
+	}
+	if views, err := w.svc.SetOrgRunRules(scoped, w.org, nil); err != nil || len(views) != 0 {
+		t.Fatalf("clearing = %+v, %v", views, err)
 	}
 }

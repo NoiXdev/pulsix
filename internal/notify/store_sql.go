@@ -181,11 +181,36 @@ func (st *SQLStore) TriggerRules(ctx context.Context, orgID, triggerID uuid.UUID
 	return channelRules(out), nil
 }
 
-// TemplateRules reads a job template's rules (backlog 2.72).
+// TemplateRules reads a job template's rules (backlog 2.72) with each
+// channel's scope (backlog 2.157).
 func (st *SQLStore) TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]ChannelRule, error) {
 	rows, err := st.q.ListTemplateNotifications(ctx, gen.ListTemplateNotificationsParams{OrgID: orgID, TemplateID: templateID})
 	if err != nil {
 		return nil, fmt.Errorf("list template notifications: %w", err)
+	}
+	base := make([]gen.ListScheduleNotificationsRow, len(rows))
+	for i, r := range rows {
+		base[i] = gen.ListScheduleNotificationsRow{ChannelID: r.ChannelID, Events: r.Events, ChannelName: r.ChannelName, ChannelKind: r.ChannelKind}
+	}
+	out := channelRules(base)
+	for i, r := range rows {
+		out[i].AllRuns = r.Runs == runsAll
+	}
+	return out, nil
+}
+
+// runsAll is template_notifications.runs for a rule covering every run of
+// the template; the default, manual, covers its manual runs only.
+const (
+	runsAll    = "all"
+	runsManual = "manual"
+)
+
+// OrgRunRules reads the organization's rules for every run (backlog 2.157).
+func (st *SQLStore) OrgRunRules(ctx context.Context, orgID uuid.UUID) ([]ChannelRule, error) {
+	rows, err := st.q.ListOrgRunNotifications(ctx, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("list org run notifications: %w", err)
 	}
 	out := make([]gen.ListScheduleNotificationsRow, len(rows))
 	for i, r := range rows {
@@ -232,8 +257,8 @@ func (st *SQLStore) ReplaceScheduleRules(ctx context.Context, orgID, scheduleID 
 		clear: func(q *gen.Queries) error {
 			return q.DeleteScheduleNotifications(ctx, gen.DeleteScheduleNotificationsParams{OrgID: orgID, ScheduleID: scheduleID})
 		},
-		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
-			return q.InsertScheduleNotification(ctx, gen.InsertScheduleNotificationParams{OrgID: orgID, ScheduleID: scheduleID, ChannelID: channelID, Events: events})
+		insert: func(q *gen.Queries, r ChannelRule, events []string) error {
+			return q.InsertScheduleNotification(ctx, gen.InsertScheduleNotificationParams{OrgID: orgID, ScheduleID: scheduleID, ChannelID: r.ChannelID, Events: events})
 		},
 	}, rules)
 }
@@ -244,8 +269,8 @@ func (st *SQLStore) ReplaceTriggerRules(ctx context.Context, orgID, triggerID uu
 		clear: func(q *gen.Queries) error {
 			return q.DeleteTriggerNotifications(ctx, gen.DeleteTriggerNotificationsParams{OrgID: orgID, TriggerID: triggerID})
 		},
-		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
-			return q.InsertTriggerNotification(ctx, gen.InsertTriggerNotificationParams{OrgID: orgID, TriggerID: triggerID, ChannelID: channelID, Events: events})
+		insert: func(q *gen.Queries, r ChannelRule, events []string) error {
+			return q.InsertTriggerNotification(ctx, gen.InsertTriggerNotificationParams{OrgID: orgID, TriggerID: triggerID, ChannelID: r.ChannelID, Events: events})
 		},
 	}, rules)
 }
@@ -256,8 +281,25 @@ func (st *SQLStore) ReplaceTemplateRules(ctx context.Context, orgID, templateID 
 		clear: func(q *gen.Queries) error {
 			return q.DeleteTemplateNotifications(ctx, gen.DeleteTemplateNotificationsParams{OrgID: orgID, TemplateID: templateID})
 		},
-		insert: func(q *gen.Queries, channelID uuid.UUID, events []string) error {
-			return q.InsertTemplateNotification(ctx, gen.InsertTemplateNotificationParams{OrgID: orgID, TemplateID: templateID, ChannelID: channelID, Events: events})
+		insert: func(q *gen.Queries, r ChannelRule, events []string) error {
+			runs := runsManual
+			if r.AllRuns {
+				runs = runsAll
+			}
+			return q.InsertTemplateNotification(ctx, gen.InsertTemplateNotificationParams{OrgID: orgID, TemplateID: templateID, ChannelID: r.ChannelID, Events: events, Runs: runs})
+		},
+	}, rules)
+}
+
+// ReplaceOrgRunRules swaps the organization's rules for every run in one
+// transaction. The owner is the organization, whose constraint on the
+// table is org_run_notifications_org_id_fkey; the composite channel key's
+// name also contains org_id, so the owner match is the full name.
+func (st *SQLStore) ReplaceOrgRunRules(ctx context.Context, orgID uuid.UUID, rules []ChannelRule) error {
+	return st.replaceRules(ctx, ruleTable{owner: "organization", ownerColumn: "org_run_notifications_org_id_fkey",
+		clear: func(q *gen.Queries) error { return q.DeleteOrgRunNotifications(ctx, orgID) },
+		insert: func(q *gen.Queries, r ChannelRule, events []string) error {
+			return q.InsertOrgRunNotification(ctx, gen.InsertOrgRunNotificationParams{OrgID: orgID, ChannelID: r.ChannelID, Events: events})
 		},
 	}, rules)
 }
@@ -267,7 +309,7 @@ func (st *SQLStore) ReplaceTemplateRules(ctx context.Context, orgID, templateID 
 type ruleTable struct {
 	owner, ownerColumn string
 	clear              func(q *gen.Queries) error
-	insert             func(q *gen.Queries, channelID uuid.UUID, events []string) error
+	insert             func(q *gen.Queries, r ChannelRule, events []string) error
 }
 
 // replaceRules swaps an owner's rules in one transaction. Each rule table
@@ -291,7 +333,7 @@ func (st *SQLStore) replaceRules(ctx context.Context, t ruleTable, rules []Chann
 		for i, e := range r.Events {
 			events[i] = string(e)
 		}
-		err := t.insert(q, r.ChannelID, events)
+		err := t.insert(q, r, events)
 		if db.IsForeignKeyViolation(err) {
 			if strings.Contains(db.ConstraintName(err), t.ownerColumn) {
 				return fmt.Errorf("%w: the %s was deleted while its notifications were being saved", ErrNotFound, t.owner)

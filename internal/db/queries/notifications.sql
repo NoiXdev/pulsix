@@ -304,7 +304,7 @@ VALUES (@org_id, @trigger_id, @channel_id, @events);
 
 -- name: ListTemplateNotifications :many
 -- A job template's rules for its manual runs (backlog 2.72), merged per channel.
-SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+SELECT n.channel_id, n.events, n.runs, c.name AS channel_name, c.kind AS channel_kind
 FROM template_notifications AS n
 JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
 WHERE n.org_id = @org_id AND n.template_id = @template_id
@@ -314,8 +314,8 @@ ORDER BY c.name;
 DELETE FROM template_notifications WHERE org_id = @org_id AND template_id = @template_id;
 
 -- name: InsertTemplateNotification :exec
-INSERT INTO template_notifications (org_id, template_id, channel_id, events)
-VALUES (@org_id, @template_id, @channel_id, @events);
+INSERT INTO template_notifications (org_id, template_id, channel_id, events, runs)
+VALUES (@org_id, @template_id, @channel_id, @events, @runs);
 
 -- name: NotifyTriggerRuleChannels :many
 -- The enabled channels a trigger's rules route any of the categories to.
@@ -334,6 +334,39 @@ JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
 WHERE n.org_id = @org_id AND n.template_id = @template_id AND c.enabled
   AND n.events && @categories::text[]
 ORDER BY n.channel_id;
+
+-- name: NotifyTemplateAllRunsRuleChannels :many
+-- The enabled channels a template's all-runs rules route any of the categories to.
+SELECT n.channel_id
+FROM template_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND n.template_id = @template_id AND n.runs = 'all' AND c.enabled
+  AND n.events && @categories::text[]
+ORDER BY n.channel_id;
+
+-- name: NotifyOrgRunRuleChannels :many
+-- The enabled channels the organization's run rules route any of the categories to.
+SELECT n.channel_id
+FROM org_run_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id AND c.enabled
+  AND n.events && @categories::text[]
+ORDER BY n.channel_id;
+
+-- name: ListOrgRunNotifications :many
+-- The organization's rules for every run (backlog 2.157), merged per channel.
+SELECT n.channel_id, n.events, c.name AS channel_name, c.kind AS channel_kind
+FROM org_run_notifications AS n
+JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id
+WHERE n.org_id = @org_id
+ORDER BY c.name;
+
+-- name: DeleteOrgRunNotifications :exec
+DELETE FROM org_run_notifications WHERE org_id = @org_id;
+
+-- name: InsertOrgRunNotification :exec
+INSERT INTO org_run_notifications (org_id, channel_id, events)
+VALUES (@org_id, @channel_id, @events);
 
 -- name: NotifyTriggerContext :one
 -- The names a message about a trigger's run carries: the trigger, the run's

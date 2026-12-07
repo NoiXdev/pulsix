@@ -99,11 +99,11 @@ func registerRunNotifyRoutes(hapi huma.API, deps Deps) {
 		if _, err := deps.Templates.Get(ctx, scope.OrgID, id); err != nil {
 			return nil, mapTemplatesErr(ctx, err)
 		}
-		rules, err := deps.Notify.TemplateRules(ctx, scope.OrgID, id)
+		set, err := deps.Notify.TemplateRules(ctx, scope.OrgID, id)
 		if err != nil {
 			return nil, mapNotifyErr(ctx, err)
 		}
-		return runNotifyRulesOut(rules), nil
+		return runNotifyRulesOut(set.Rules), nil
 	})
 
 	huma.Put(hapi, "/api/v1/orgs/{org}/job-templates/{id}/notifications", func(ctx context.Context, in *runNotifyRulesInput) (*runNotifyRulesOutput, error) {
@@ -126,12 +126,12 @@ func registerRunNotifyRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, err
 		}
-		stored, err := deps.Notify.SetTemplateRules(ctx, scope.OrgID, id, rules)
+		stored, err := deps.Notify.SetTemplateRules(ctx, scope.OrgID, id, rules, nil)
 		if err != nil {
 			return nil, mapNotifyErr(ctx, err)
 		}
 		setAuditObject(ctx, id.String(), "updated the notifications of job template "+tmpl.Name)
-		return runNotifyRulesOut(stored), nil
+		return runNotifyRulesOut(stored.Rules), nil
 	}, withAudit("setTemplateNotifications", "job_template"))
 }
 

@@ -14,8 +14,8 @@ import (
 // schedule id, exactly what the real store returns (one org per call).
 type fakeRuleStore struct {
 	rows map[uuid.UUID][][]string
-	// replaced records the last Replace{Trigger,Template}Rules call, keyed
-	// "trigger" or "template".
+	// replaced records the last Replace{Trigger,Template,OrgRun}Rules call,
+	// keyed "trigger", "template" or "org".
 	replaced map[string][]ChannelRule
 }
 
@@ -43,6 +43,14 @@ func (f fakeRuleStore) ReplaceTemplateRules(_ context.Context, _, _ uuid.UUID, r
 	return nil
 }
 
+func (f fakeRuleStore) OrgRunRules(context.Context, uuid.UUID) ([]ChannelRule, error) {
+	return f.replaced["org"], nil
+}
+func (f fakeRuleStore) ReplaceOrgRunRules(_ context.Context, _ uuid.UUID, rules []ChannelRule) error {
+	f.replaced["org"] = rules
+	return nil
+}
+
 // TestRunRuleOwnersRefuseSkipped (backlog 2.72): a trigger's and a
 // template's rules take failure, change and success; skipped is a schedule
 // decision's category and is refused before anything is stored.
@@ -55,7 +63,7 @@ func TestRunRuleOwnersRefuseSkipped(t *testing.T) {
 	if _, err := svc.SetTriggerRules(ctx, org, owner, skipped); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("trigger skipped = %v, want ErrInvalidInput", err)
 	}
-	if _, err := svc.SetTemplateRules(ctx, org, owner, skipped); !errors.Is(err, ErrInvalidInput) {
+	if _, err := svc.SetTemplateRules(ctx, org, owner, skipped, nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("template skipped = %v, want ErrInvalidInput", err)
 	}
 	if len(store.replaced) != 0 {
@@ -69,7 +77,7 @@ func TestRunRuleOwnersRefuseSkipped(t *testing.T) {
 	if len(views) != 2 || views[0].On != CategoryFailure || views[1].On != CategorySuccess {
 		t.Fatalf("trigger views = %+v", views)
 	}
-	if _, err := svc.SetTemplateRules(ctx, org, owner, ok[:1]); err != nil {
+	if _, err := svc.SetTemplateRules(ctx, org, owner, ok[:1], nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := store.replaced["template"]; len(got) != 1 || len(got[0].Events) != 1 || got[0].Events[0] != CategorySuccess {
@@ -200,5 +208,72 @@ func TestMergeRulesBoundsChannelsPerRule(t *testing.T) {
 	}
 	if len(merged) != maxRuleChannels {
 		t.Fatalf("merged = %d channel rules, want %d", len(merged), maxRuleChannels)
+	}
+}
+
+// TestTemplateRulesScopeAllRuns (backlog 2.157, R5): a channel named in
+// allRuns is stored with AllRuns, one no rule names is refused, and no
+// allRuns leaves every row manual.
+func TestTemplateRulesScopeAllRuns(t *testing.T) {
+	org, tmpl := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	ch1, ch2, ch3 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	store := fakeRuleStore{replaced: map[string][]ChannelRule{}}
+	svc := NewService(Deps{Rules: store})
+	ctx := context.Background()
+	rules := []Rule{{On: CategoryFailure, Channels: []uuid.UUID{ch1, ch2}}}
+
+	set, err := svc.SetTemplateRules(ctx, org, tmpl, rules, []uuid.UUID{ch2, ch2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := store.replaced["template"]
+	if len(got) != 2 || got[0].ChannelID != ch1 || got[0].AllRuns || got[1].ChannelID != ch2 || !got[1].AllRuns {
+		t.Fatalf("stored = %+v", got)
+	}
+	if len(set.AllRuns) != 1 || set.AllRuns[0] != ch2 || len(set.Rules) != 1 {
+		t.Fatalf("set = %+v", set)
+	}
+
+	store.replaced["template"] = nil
+	if _, err = svc.SetTemplateRules(ctx, org, tmpl, rules, []uuid.UUID{ch3}); !errors.Is(err, ErrAllRunsWithoutRule) {
+		t.Fatalf("all runs without rule = %v", err)
+	}
+	if store.replaced["template"] != nil {
+		t.Fatalf("a refused set stored %+v", store.replaced["template"])
+	}
+
+	if set, err = svc.SetTemplateRules(ctx, org, tmpl, rules, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range store.replaced["template"] {
+		if r.AllRuns {
+			t.Fatalf("row %+v is all runs without a request", r)
+		}
+	}
+	if set.AllRuns == nil || len(set.AllRuns) != 0 {
+		t.Fatalf("AllRuns = %#v, want empty non-nil", set.AllRuns)
+	}
+}
+
+// TestOrgRunRulesRefuseSkipped: the organization's run rules take the run
+// categories only.
+func TestOrgRunRulesRefuseSkipped(t *testing.T) {
+	org, ch := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	store := fakeRuleStore{replaced: map[string][]ChannelRule{}}
+	svc := NewService(Deps{Rules: store})
+	ctx := context.Background()
+	if _, err := svc.SetOrgRunRules(ctx, org, []Rule{{On: CategorySkipped, Channels: []uuid.UUID{ch}}}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("skipped = %v, want ErrInvalidInput", err)
+	}
+	if _, ok := store.replaced["org"]; ok {
+		t.Fatal("a refused set was stored")
+	}
+	views, err := svc.SetOrgRunRules(ctx, org, []Rule{{On: CategorySuccess, Channels: []uuid.UUID{ch}}, {On: CategoryFailure, Channels: []uuid.UUID{ch}}})
+	if err != nil || len(views) != 2 || views[0].On != CategoryFailure || views[1].On != CategorySuccess {
+		t.Fatalf("views = %+v, %v", views, err)
+	}
+	read, err := svc.OrgRunRules(ctx, org)
+	if err != nil || len(read) != 2 {
+		t.Fatalf("read = %+v, %v", read, err)
 	}
 }

@@ -24,6 +24,10 @@ type ChannelRule struct {
 	ChannelName string
 	ChannelKind Kind
 	Events      []Category
+	// AllRuns is a job template's scope for this channel: every run of the
+	// template rather than only its manual runs (backlog 2.157). It has no
+	// meaning for the other owners.
+	AllRuns bool
 }
 
 // RuleView is a rule with its channels' names, for reading.
@@ -57,6 +61,10 @@ type RuleStore interface {
 	ReplaceTriggerRules(ctx context.Context, orgID, triggerID uuid.UUID, rules []ChannelRule) error
 	TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]ChannelRule, error)
 	ReplaceTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []ChannelRule) error
+	// OrgRunRules and ReplaceOrgRunRules are the organization's rules for
+	// every run (backlog 2.157), in the same merged per-channel shape.
+	OrgRunRules(ctx context.Context, orgID uuid.UUID) ([]ChannelRule, error)
+	ReplaceOrgRunRules(ctx context.Context, orgID uuid.UUID, rules []ChannelRule) error
 }
 
 const maxRules = 16
@@ -213,26 +221,66 @@ func (s *Service) SetTriggerRules(ctx context.Context, orgID, triggerID uuid.UUI
 	return s.TriggerRules(ctx, orgID, triggerID)
 }
 
-// TemplateRules reads a job template's rules for its manual runs (backlog
-// 2.72). The caller has checked the template exists and may be read.
-func (s *Service) TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) ([]RuleView, error) {
-	stored, err := s.d.Rules.TemplateRules(ctx, orgID, templateID)
-	if err != nil {
-		return nil, err
-	}
-	return splitRules(stored), nil
+// TemplateRuleSet is a job template's rules and the channels among them
+// that cover every run of the template, not only its manual runs.
+type TemplateRuleSet struct {
+	Rules   []RuleView
+	AllRuns []uuid.UUID
 }
 
-// SetTemplateRules replaces a job template's rules for its manual runs and
-// returns them as stored. Only RunCategories are accepted; an unknown
-// channel is ErrInvalidInput.
-func (s *Service) SetTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []Rule) ([]RuleView, error) {
+// scopeRules marks the merged rows of the channels in allRuns. A channel in
+// allRuns that no rule names is ErrAllRunsWithoutRule; duplicates collapse.
+func scopeRules(merged []ChannelRule, allRuns []uuid.UUID) ([]ChannelRule, error) {
+	want := make(map[uuid.UUID]bool, len(allRuns))
+	for _, id := range allRuns {
+		want[id] = true
+	}
+	out := slices.Clone(merged)
+	for i := range out {
+		if want[out[i].ChannelID] {
+			out[i].AllRuns = true
+			delete(want, out[i].ChannelID)
+		}
+	}
+	if len(want) > 0 {
+		return nil, ErrAllRunsWithoutRule
+	}
+	return out, nil
+}
+
+// TemplateRules reads a job template's rules (backlog 2.72) and the
+// channels set to all runs (backlog 2.157). The caller has checked the
+// template exists and may be read.
+func (s *Service) TemplateRules(ctx context.Context, orgID, templateID uuid.UUID) (TemplateRuleSet, error) {
+	stored, err := s.d.Rules.TemplateRules(ctx, orgID, templateID)
+	if err != nil {
+		return TemplateRuleSet{}, err
+	}
+	set := TemplateRuleSet{Rules: splitRules(stored), AllRuns: []uuid.UUID{}}
+	for _, cr := range stored {
+		if cr.AllRuns {
+			set.AllRuns = append(set.AllRuns, cr.ChannelID)
+		}
+	}
+	return set, nil
+}
+
+// SetTemplateRules replaces a job template's rules and returns them as
+// stored. Only RunCategories are accepted; an unknown channel is
+// ErrInvalidInput. allRuns lists the channels that cover every run of the
+// template; each must be in a rule (ErrAllRunsWithoutRule), the rest cover
+// the template's manual runs only.
+func (s *Service) SetTemplateRules(ctx context.Context, orgID, templateID uuid.UUID, rules []Rule, allRuns []uuid.UUID) (TemplateRuleSet, error) {
 	merged, err := mergeRules(RunCategories(), rules)
 	if err != nil {
-		return nil, err
+		return TemplateRuleSet{}, err
 	}
-	if err := s.d.Rules.ReplaceTemplateRules(ctx, orgID, templateID, merged); err != nil {
-		return nil, err
+	scoped, err := scopeRules(merged, allRuns)
+	if err != nil {
+		return TemplateRuleSet{}, err
+	}
+	if err := s.d.Rules.ReplaceTemplateRules(ctx, orgID, templateID, scoped); err != nil {
+		return TemplateRuleSet{}, err
 	}
 	return s.TemplateRules(ctx, orgID, templateID)
 }

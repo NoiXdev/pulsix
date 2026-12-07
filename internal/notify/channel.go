@@ -20,6 +20,9 @@ var (
 	ErrInvalidInput     = errors.New("invalid input")
 	ErrNameTaken        = errors.New("name already in use")
 	ErrRevisionMismatch = errors.New("revision mismatch")
+	// ErrAllRunsWithoutRule: a template's all-runs scope names a channel
+	// that none of the template's rules lists (backlog 2.157).
+	ErrAllRunsWithoutRule = errors.New("a channel set to all runs is in no rule")
 	// ErrMailUnavailable: the instance has no outgoing mail settings, so
 	// no e-mail channel can be created (spec §5: "the kind is unavailable
 	// and the UI says why").
