@@ -9,6 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/db"
+	"github.com/noixdev/pulsix/internal/db/gen"
+	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/rollout"
 )
 
@@ -35,8 +38,8 @@ func TestSQLStoreUnknownRows(t *testing.T) {
 }
 
 // TestSQLStoreSurfacesDatabaseFailures: every read and write hands a
-// database failure back, wrapped with what it did where it wraps, rather
-// than an empty answer.
+// database failure back, wrapped with what it did, rather than an empty
+// answer.
 func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	w := newWorld(t, "rollout-store-fail")
 	s := rollout.NewSQLStore(w.d)
@@ -54,14 +57,18 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 		{"get link", func() error { _, err := s.GetLink(ended, w.org, id); return err }, "get rollout link: "},
 		{"revoke link", func() error { _, err := s.RevokeLink(ended, w.org, id, &w.user); return err }, "revoke rollout link: "},
 		{"delete leftovers", func() error { return s.DeleteLinkLeftovers(ended, w.org, id) }, "delete the link's unused tokens: "},
-		{"open link", func() error { _, err := s.OpenLink(ended, id); return err }, ""},
+		{"open link", func() error { _, err := s.OpenLink(ended, id); return err }, "open rollout link: "},
 		{"create pairing", func() error { return s.CreatePairing(ended, w.org, id, uuid.New(), []byte("h"), time.Now()) }, "begin org-scoped transaction: "},
-		{"preview pairing", func() error { _, err := s.PreviewPairing(ended, []byte("h")); return err }, ""},
-		{"consume pairing", func() error { _, err := s.ConsumePairing(ended, w.org, []byte("h")); return err }, ""},
-		{"lock link", func() error { _, _, err := s.LockLink(ended, w.org, id); return err }, ""},
+		{"preview pairing", func() error { _, err := s.PreviewPairing(ended, []byte("h")); return err }, "preview pairing code: "},
+		{"consume pairing", func() error { _, err := s.ConsumePairing(ended, w.org, []byte("h")); return err }, "consume pairing code: "},
+		{"lock link", func() error { _, _, err := s.LockLink(ended, w.org, id); return err }, "lock rollout link: "},
 		{"list waiting", func() error { _, err := s.ListWaiting(ended, w.org); return err }, "list waiting devices: "},
 		{"lock waiting", func() error { _, err := s.LockWaiting(ended, w.org, id); return err }, "lock the waiting device: "},
-		{"approve", func() error { return s.Approve(ended, w.org, id, &w.user) }, ""},
+		{"approve", func() error { return s.Approve(ended, w.org, id, &w.user) }, "approve device: "},
+		{"consume slot", func() error { _, err := s.ConsumeSlot(ended, w.org, id); return err }, "consume device slot: "},
+		{"host names", func() error { _, err := s.HostNamesWithPrefix(ended, w.org, "x"); return err }, "list host names: "},
+		{"insert device", func() error { return s.InsertDevice(ended, w.org, id, id, true) }, "insert device: "},
+		{"is waiting", func() error { _, err := s.IsWaiting(ended, w.org, id); return err }, "read waiting device: "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.call()
@@ -69,5 +76,21 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 				t.Fatalf("err = %v, want context.Canceled with prefix %q", err, tc.wantMsg)
 			}
 		})
+	}
+}
+
+// TestSQLStoreCreatePairingNamesTheInsert: a pairing code whose insert
+// fails after the stale codes were cleared names the insert.
+func TestSQLStoreCreatePairingNamesTheInsert(t *testing.T) {
+	failer := &testdb.QueryFailer{}
+	d := testdb.OpenTraced(t, failer)
+	org, err := gen.New(d.Pool()).CreateOrganization(bg, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "rollout-pairing-step", Name: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failer.Fail("CreateRolloutPairing", 1)
+	err = rollout.NewSQLStore(d).CreatePairing(db.WithOrgScope(bg, org.ID), org.ID, uuid.New(), uuid.New(), []byte("h"), time.Now().Add(time.Hour))
+	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "create pairing code: ") {
+		t.Fatalf("err = %v, want context.Canceled behind %q", err, "create pairing code: ")
 	}
 }

@@ -128,7 +128,7 @@ func (s *SQLStore) OpenLink(ctx context.Context, id uuid.UUID) (OpenLink, error)
 		return OpenLink{}, ErrNotFound
 	}
 	if err != nil {
-		return OpenLink{}, err
+		return OpenLink{}, fmt.Errorf("open rollout link: %w", err)
 	}
 	return OpenLink{ID: r.ID, OrgID: r.OrgID, DisplayName: r.DisplayName, AllowProbing: r.AllowProbing}, nil
 }
@@ -139,7 +139,10 @@ func (s *SQLStore) CreatePairing(ctx context.Context, orgID, linkID, id uuid.UUI
 		if err := s.q.DeleteStaleRolloutPairings(ctx, gen.DeleteStaleRolloutPairingsParams{OrgID: orgID, LinkID: linkID}); err != nil {
 			return fmt.Errorf("clear stale pairing codes: %w", err)
 		}
-		return s.q.CreateRolloutPairing(ctx, gen.CreateRolloutPairingParams{ID: id, OrgID: orgID, LinkID: linkID, CodeHash: hash, ExpiresAt: expiresAt})
+		if err := s.q.CreateRolloutPairing(ctx, gen.CreateRolloutPairingParams{ID: id, OrgID: orgID, LinkID: linkID, CodeHash: hash, ExpiresAt: expiresAt}); err != nil {
+			return fmt.Errorf("create pairing code: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -150,7 +153,7 @@ func (s *SQLStore) PreviewPairing(ctx context.Context, hash []byte) (Pairing, er
 		return Pairing{}, ErrNotFound
 	}
 	if err != nil {
-		return Pairing{}, err
+		return Pairing{}, fmt.Errorf("preview pairing code: %w", err)
 	}
 	return Pairing{OrgID: r.OrgID, LinkID: r.LinkID, DisplayName: r.DisplayName, AllowProbing: r.AllowProbing, ExpiresAt: r.ExpiresAt}, nil
 }
@@ -162,7 +165,7 @@ func (s *SQLStore) ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []b
 		return Pairing{}, ErrNotFound
 	}
 	if err != nil {
-		return Pairing{}, err
+		return Pairing{}, fmt.Errorf("consume pairing code: %w", err)
 	}
 	return Pairing{OrgID: orgID, LinkID: r.LinkID, ZoneID: r.ZoneID, DisplayName: r.DisplayName, AllowProbing: r.AllowProbing}, nil
 }
@@ -174,7 +177,7 @@ func (s *SQLStore) LockLink(ctx context.Context, orgID, id uuid.UUID) (Link, boo
 		return Link{}, false, ErrNotFound
 	}
 	if err != nil {
-		return Link{}, false, err
+		return Link{}, false, fmt.Errorf("lock rollout link: %w", err)
 	}
 	l, err := linkFrom(r.RolloutLink, "", 0)
 	return l, r.Open, err
@@ -183,17 +186,27 @@ func (s *SQLStore) LockLink(ctx context.Context, orgID, id uuid.UUID) (Link, boo
 // ConsumeSlot implements Store.
 func (s *SQLStore) ConsumeSlot(ctx context.Context, orgID, id uuid.UUID) (bool, error) {
 	n, err := s.q.ConsumeRolloutLinkSlot(ctx, gen.ConsumeRolloutLinkSlotParams{OrgID: orgID, ID: id})
-	return n == 1, err
+	if err != nil {
+		return false, fmt.Errorf("consume device slot: %w", err)
+	}
+	return n == 1, nil
 }
 
 // HostNamesWithPrefix implements Store.
 func (s *SQLStore) HostNamesWithPrefix(ctx context.Context, orgID uuid.UUID, name string) ([]string, error) {
-	return s.q.HostNamesWithPrefix(ctx, gen.HostNamesWithPrefixParams{OrgID: orgID, Name: name})
+	names, err := s.q.HostNamesWithPrefix(ctx, gen.HostNamesWithPrefixParams{OrgID: orgID, Name: name})
+	if err != nil {
+		return nil, fmt.Errorf("list host names: %w", err)
+	}
+	return names, nil
 }
 
 // InsertDevice implements Store.
 func (s *SQLStore) InsertDevice(ctx context.Context, orgID, hostID, linkID uuid.UUID, approved bool) error {
-	return s.q.InsertRolloutDevice(ctx, gen.InsertRolloutDeviceParams{OrgID: orgID, HostID: hostID, LinkID: linkID, Approved: approved})
+	if err := s.q.InsertRolloutDevice(ctx, gen.InsertRolloutDeviceParams{OrgID: orgID, HostID: hostID, LinkID: linkID, Approved: approved}); err != nil {
+		return fmt.Errorf("insert device: %w", err)
+	}
+	return nil
 }
 
 // ListWaiting implements Store.
@@ -225,7 +238,7 @@ func (s *SQLStore) LockWaiting(ctx context.Context, orgID, hostID uuid.UUID) (Wa
 func (s *SQLStore) Approve(ctx context.Context, orgID, hostID uuid.UUID, by *uuid.UUID) error {
 	n, err := s.q.ApproveRolloutDevice(ctx, gen.ApproveRolloutDeviceParams{OrgID: orgID, HostID: hostID, ApprovedBy: db.NullUUID(by)})
 	if err != nil {
-		return err
+		return fmt.Errorf("approve device: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -236,5 +249,9 @@ func (s *SQLStore) Approve(ctx context.Context, orgID, hostID uuid.UUID, by *uui
 // IsWaiting reports whether hostID is a device waiting for approval
 // (hosts.WaitingDevices).
 func (s *SQLStore) IsWaiting(ctx context.Context, orgID, hostID uuid.UUID) (bool, error) {
-	return s.q.IsWaitingRolloutDevice(ctx, gen.IsWaitingRolloutDeviceParams{OrgID: orgID, HostID: hostID})
+	waiting, err := s.q.IsWaitingRolloutDevice(ctx, gen.IsWaitingRolloutDeviceParams{OrgID: orgID, HostID: hostID})
+	if err != nil {
+		return false, fmt.Errorf("read waiting device: %w", err)
+	}
+	return waiting, nil
 }
