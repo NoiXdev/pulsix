@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/noixdev/pulsix/internal/api/apitest"
+	"github.com/noixdev/pulsix/internal/backup"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/playbooks"
@@ -264,15 +266,73 @@ func walkETag(t *testing.T, c *http.Client, url string) string {
 	return `"1"`
 }
 
-// driverErrorShown are the routes that show a failure's cause on
-// purpose, each with its reason.
-var driverErrorShown = map[string]string{
-	"GET /api/v1/admin/backups": "storage_error is the instance admin's diagnostic of the backup destination and names its cause",
-	// The two settings tests show why the destination failed; a database
-	// failure loading the settings shows through as that, with its text
-	// (backlog 2.159, pinned by TestSettingsTestsHideADatabaseFailurePinsABug).
-	"POST /api/v1/admin/backups/settings/test": "backlog 2.159",
-	"POST /api/v1/admin/settings/smtp/test":    "backlog 2.159",
+// mislabelled are the routes of backlog 2.159: each shows a database
+// failure while loading the stored settings as the backup destination's or
+// the SMTP server's own failure, with the failure's text. The walk excuses
+// that text in the one field named here, and the settings tests' gateway
+// status (502), and keeps every other check on the route.
+// TestSettingsTestsHideADatabaseFailurePinsABug pins the bug itself.
+var mislabelled = map[string]struct {
+	field   string
+	gateway bool
+}{
+	"GET /api/v1/admin/backups":                {field: "storage_error"},
+	"POST /api/v1/admin/backups/settings/test": {field: "detail"},
+	"POST /api/v1/admin/settings/smtp/test":    {field: "detail", gateway: true},
+}
+
+// withoutField is text with the JSON object's top-level field removed;
+// text unchanged when it is not a JSON object.
+func withoutField(text, field string) string {
+	var body map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &body) != nil {
+		return text
+	}
+	delete(body, field)
+	out, err := json.Marshal(body)
+	if err != nil {
+		return text
+	}
+	return string(out)
+}
+
+// panicked reports whether an answer is what a recovered panic leaves: the
+// router's Recoverer answers 500 with no body, where every handled failure
+// answers the API's JSON error ("title" and the status).
+func panicked(code int, text string) bool {
+	if code != http.StatusInternalServerError {
+		return false
+	}
+	var problem struct {
+		Title  string `json:"title"`
+		Status int    `json:"status"`
+	}
+	return json.Unmarshal([]byte(text), &problem) != nil || problem.Title == "" || problem.Status != code
+}
+
+// waitForBackups returns once no backup holds the backup lock, asking on
+// conn, a connection of its own that the failer does not see: a manual
+// backup runs on after its request answered, and its statements belong to
+// the step that started it.
+func waitForBackups(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for {
+		var free bool
+		if err := conn.QueryRow(context.Background(), `SELECT pg_try_advisory_lock($1)`, backup.AdvisoryKeyBackup).Scan(&free); err != nil {
+			t.Fatalf("probe the backup lock: %v", err)
+		}
+		if free {
+			if _, err := conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, backup.AdvisoryKeyBackup); err != nil {
+				t.Fatalf("release the backup lock probe: %v", err)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a backup still runs after a minute")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // jsonBody reports whether o takes no body or a JSON one; the walk's
@@ -289,7 +349,11 @@ func jsonBody(o walkOp) bool {
 
 // dbFailureWalk sweeps each operation that keep selects
 // (QueryFailer.Sweep) as an organization's owner who is also the
-// instance's admin. org runs before each operation and
+// instance's admin. A route's runs share its organization and the If-Match
+// taken before the first: once a run fails after the route's write
+// committed, the later runs meet the 409, 404 or 412 that write causes and
+// end the sweep, so a write route's statements after its commit are not
+// all reached. org runs before each operation and
 // returns the organization's slug and the ids to put in the operation's
 // path and body. It returns how many operations and steps it walked.
 func dbFailureWalk(t *testing.T, keep func(walkOp) bool, org func(s *apitest.Server, owner uuid.UUID, c *http.Client) (string, map[string]uuid.UUID)) (int, int) {
@@ -299,6 +363,14 @@ func dbFailureWalk(t *testing.T, keep func(walkOp) bool, org func(s *apitest.Ser
 	owner := s.SeedUser("dbfail@example.test", "correct horse battery")
 	makeInstanceAdmin(t, s, owner)
 	c := s.LoginAs(owner)
+
+	// A manual backup's statements run after its request answered; the
+	// step that started it waits for it (waitForBackups).
+	lockConn, err := pgx.Connect(context.Background(), testdb.URL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lockConn.Close(context.Background()) })
 
 	ops, gen := walkOperations(t)
 	routes, steps := 0, 0
@@ -327,16 +399,24 @@ func dbFailureWalk(t *testing.T, keep func(walkOp) bool, org func(s *apitest.Ser
 				resp := requestWithHeaders(t, c, o.method, s.HTTP.URL+target, body, headers)
 				code, text = resp.StatusCode, mustReadBody(t, resp)
 				_ = resp.Body.Close()
+				if key == "POST /api/v1/admin/backups" {
+					waitForBackups(t, lockConn)
+				}
 				return nil
 			}
 		}, func(step int, _ error) {
-			if _, shown := driverErrorShown[key]; shown {
-				return
+			shown := text
+			excuse, known := mislabelled[key]
+			if known {
+				shown = withoutField(text, excuse.field)
 			}
-			if code >= 500 && code != http.StatusInternalServerError && code != http.StatusServiceUnavailable {
+			if panicked(code, text) {
+				t.Errorf("%s, step %d failed (%.60s): a recovered panic: %d %q", key, step, failer.FailedSQL(), code, text)
+			}
+			if code >= 500 && code != http.StatusInternalServerError && code != http.StatusServiceUnavailable && (!known || !excuse.gateway) {
 				t.Errorf("%s, step %d failed: %d %s", key, step, code, text)
 			}
-			if leaksDriverError(text) {
+			if leaksDriverError(shown) {
 				t.Errorf("%s, step %d failed: the answer shows the database error: %d %s", key, step, code, text)
 			}
 		})
@@ -442,34 +522,65 @@ func TestInstanceWriteRoutesSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 }
 
 // TestSettingsTestsHideADatabaseFailurePinsABug: the SMTP and backup
-// destination tests show the destination's own error by design, but a
-// database failure while loading the settings shows through as that
-// error, with its internal text (502 "load smtp settings: …", 422 "load
-// backup settings: …"), instead of the generic 500.
+// destination tests show the destination's own error by design, and the
+// backup list shows the destination's state in storage_error; a database
+// failure while loading the stored settings shows through as that error,
+// with its internal text (502 "load smtp settings: …", 422 "load backup
+// settings: …", storage_error "backup storage unavailable: load backup
+// settings: …"), instead of the generic 500.
 func TestSettingsTestsHideADatabaseFailurePinsABug(t *testing.T) {
-	t.Skip("bug: backlog 2.159 — a database failure in the SMTP and backup settings tests answers with its own text")
+	t.Skip("bug: backlog 2.159 — a database failure loading the SMTP or backup settings is shown as the destination's error, with its text")
 	failer := &testdb.QueryFailer{}
 	s := apitest.NewFailing(t, failer)
 	admin := s.SeedUser("settings-test@example.test", "correct horse battery")
 	makeInstanceAdmin(t, s, admin)
 	c := s.LoginAs(admin)
 	ops, gen := walkOperations(t)
+	found := 0
 	for _, o := range ops {
-		if o.method != http.MethodPost || (o.path != "/api/v1/admin/settings/smtp/test" && o.path != "/api/v1/admin/backups/settings/test") {
+		if _, ok := mislabelled[o.method+" "+o.path]; !ok {
 			continue
 		}
+		found++
 		target, body := gen.request(o, "")
 		var code int
 		var text string
-		failer.Sweep(t, func() func() error {
+		n := failer.Sweep(t, func() func() error {
 			return func() error {
 				code, text = walkCall(t, c, o.method, s.HTTP.URL+target, body)
 				return nil
 			}
 		}, func(step int, _ error) {
 			if leaksDriverError(text) {
-				t.Errorf("%s, step %d failed: %d %s, want the generic 500", o.path, step, code, text)
+				t.Errorf("%s %s, step %d failed: %d %s, want the generic 500", o.method, o.path, step, code, text)
 			}
 		})
+		if n == 0 {
+			t.Errorf("%s %s ran no statement", o.method, o.path)
+		}
+	}
+	if found != len(mislabelled) {
+		t.Fatalf("found %d of the %d routes; a path changed", found, len(mislabelled))
+	}
+}
+
+// TestPanickedTellsARecoveredPanicFromAHandledFailure: the walks' panic
+// check is not vacuous. The Recoverer's bare 500 counts as a panic, the
+// API's JSON 500 does not, nor does any other status.
+func TestPanickedTellsARecoveredPanicFromAHandledFailure(t *testing.T) {
+	for _, c := range []struct {
+		code int
+		text string
+		want bool
+	}{
+		{http.StatusInternalServerError, "", true},
+		{http.StatusInternalServerError, "Internal Server Error\n", true},
+		{http.StatusInternalServerError, `{"detail":"x"}`, true},
+		{http.StatusInternalServerError, `{"title":"Internal Server Error","status":500,"detail":"internal error"}`, false},
+		{http.StatusNotFound, "", false},
+	} {
+		if got := panicked(c.code, c.text); got != c.want {
+			t.Errorf("panicked(%d, %q) = %v, want %v", c.code, c.text, got, c.want)
+		}
 	}
 }

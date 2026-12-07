@@ -23,7 +23,7 @@ import (
 // resumed, run now, made due and decided by a tick, its runs read, and
 // deleted. Each run is a fresh organization. A failed statement fails its
 // call with the cause, or is one the tick logs and leaves the schedule
-// due for.
+// due for; then the run goes on to the delete.
 func TestServiceSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
@@ -38,9 +38,11 @@ func TestServiceSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 			Guards: schedules.Guards{Overlap: schedules.OverlapSkip, CatchUp: schedules.CatchUp{Window: "1h"}}}
 	}
 	n := 0
+	var org uuid.UUID
 	steps := failer.Sweep(t, func() func() error {
 		n++
-		org, template := seedTemplate(t, d, "sched-sweep-"+strconv.Itoa(n))
+		var template uuid.UUID
+		org, template = seedTemplate(t, d, "sched-sweep-"+strconv.Itoa(n))
 		ctx := db.WithOrgScope(context.Background(), org)
 		return func() error {
 			sch, err := svc.Create(ctx, org, actor, input(template, "hourly"))
@@ -88,6 +90,15 @@ func TestServiceSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	}, func(step int, err error) {
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
+		}
+		if err != nil {
+			return
+		}
+		// Passed over (the tick leaves a failed schedule due): the run
+		// went on to the delete.
+		var left int
+		if qerr := d.Pool().QueryRow(context.Background(), `SELECT count(*) FROM schedules WHERE org_id = $1`, org).Scan(&left); qerr != nil || left != 0 {
+			t.Errorf("step %d failed (%.80s) and was passed over, but %d schedules are left (%v)", step, failer.FailedSQL(), left, qerr)
 		}
 	})
 	if steps < 25 {

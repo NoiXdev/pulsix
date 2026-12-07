@@ -11,6 +11,7 @@ import (
 
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/requestnotify"
+	"github.com/noixdev/pulsix/internal/runrequests"
 )
 
 // TestNotifierSurvivesADatabaseFailureAtEveryStep fails each statement of
@@ -19,8 +20,8 @@ import (
 // rejected,
 // followed up at once and by the next tick. Each run is a fresh
 // organization. A failed statement fails its call with the cause, or is
-// one the notifier logs and leaves for the next tick, which then
-// announces and follows up what the failed one did not.
+// one the notifier logs and leaves for the next tick, which then follows
+// up a decided request the failed one had announced.
 func TestNotifierSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
@@ -54,6 +55,18 @@ func TestNotifierSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	}, func(step int, err error) {
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
+		}
+		// The next tick makes good what the failed one left: a request
+		// that was announced is followed up once it is decided.
+		if err := w.notifier.Tick(bg); err != nil {
+			t.Fatalf("step %d failed: the next tick = %v", step, err)
+		}
+		var announced, closed bool
+		if qerr := w.d.Pool().QueryRow(bg, `SELECT notified_waiting_at IS NOT NULL, notified_closed_at IS NOT NULL FROM run_requests WHERE id = $1`, id).Scan(&announced, &closed); qerr != nil {
+			t.Fatal(qerr)
+		}
+		if decided, _ := w.svc.Status(w.ctx, w.org, id); announced && decided != runrequests.StatusPending && !closed {
+			t.Errorf("step %d failed (%.80s): the request was announced and decided (%s) but never followed up", step, failer.FailedSQL(), decided)
 		}
 	})
 	if steps < 20 {

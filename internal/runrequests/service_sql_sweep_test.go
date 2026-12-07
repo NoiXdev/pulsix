@@ -20,15 +20,17 @@ import (
 // approved, its claim checked and confirmed; a second request is
 // rejected; the sweeper runs. Each run is a fresh organization. A failed
 // statement fails its call with the cause, or is one after a committed
-// write that the call logs and passes over.
+// write that the call logs and passes over; then the run goes on and ends
+// as a clean one does.
 func TestServiceSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
 	store := runrequests.NewSQLStore(d)
 	n := 0
+	var f sqlFixture
 	steps := failer.Sweep(t, func() func() error {
 		n++
-		f := newSQLFixture(t, d, "runreq-svc-sweep-"+strconv.Itoa(n))
+		f = newSQLFixture(t, d, "runreq-svc-sweep-"+strconv.Itoa(n))
 		enq := &fakeEnqueuer{group: uuid.Must(uuid.NewV7())}
 		svc := runrequests.NewService(store, &fakePictures{p: runrequests.Picture{TemplateName: "deploy"}}, enq,
 			&fakeValidator{template: f.template}, &fakeSyncer{}, &fakeAutomation{template: f.template}, time.Now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
@@ -85,6 +87,19 @@ func TestServiceSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 		// request is shown with) is logged and passed over.
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
+		}
+		if err != nil {
+			return
+		}
+		// Passed over: the run went on to the end, so the first request
+		// is approved and the second rejected.
+		list, lerr := store.List(f.ctx, f.org, nil, time.Now())
+		got := map[runrequests.Status]int{}
+		for _, r := range list {
+			got[r.Status]++
+		}
+		if lerr != nil || len(list) != 2 || got[runrequests.StatusApproved] != 1 || got[runrequests.StatusRejected] != 1 {
+			t.Errorf("step %d failed (%.80s) and was passed over, but the requests end as %v, %v; want one approved, one rejected", step, failer.FailedSQL(), got, lerr)
 		}
 	})
 	if steps < 15 {

@@ -38,7 +38,7 @@ func TestServiceReportsEveryStatementFailure(t *testing.T) {
 		}
 		return err
 	}
-	failer.SweepEach(t, map[string]func() error{
+	steps := failer.SweepEach(t, map[string]func() error{
 		"CreateToken": func() error { _, err := svc.CreateToken(ctx, org, token()); return err },
 		"ListTokens":  func() error { _, err := svc.ListTokens(ctx, org); return err },
 		"RevokeToken": func() error {
@@ -69,4 +69,9 @@ func TestServiceReportsEveryStatementFailure(t *testing.T) {
 		"HostsWithAgent":     func() error { _, err := svc.HostsWithAgent(ctx, org, []uuid.UUID{host}); return err },
 		"GetByHost":          func() error { _, err := svc.GetByHost(ctx, org, host); return ignoreNotFound(err) },
 	})
+	for name, n := range steps {
+		if n == 0 {
+			t.Errorf("%s ran no statement", name)
+		}
+	}
 }

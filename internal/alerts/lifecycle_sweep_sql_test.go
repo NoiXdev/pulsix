@@ -18,14 +18,16 @@ import (
 // opens it, it is listed, paged, read, acknowledged and snoozed and both
 // undone, and a tick after the disk recovered closes it. Each run is a
 // fresh organization. A failed statement fails its call with the cause,
-// or is one the tick logs and leaves the host due for.
+// or is one the tick logs and leaves the host due for; either way no alert
+// is left without the event that opened or closed it.
 func TestAlertLifecycleSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
 	svc := alerts.NewService(alerts.NewSQLStore(d), time.Now)
 	actor := seedUser(t, d)
+	var r *lifecycleRig
 	steps := failer.Sweep(t, func() func() error {
-		r := newLifecycleRigOn(t, d)
+		r = newLifecycleRigOn(t, d)
 		return func() error {
 			if _, err := r.ticker.Tick(context.Background()); err != nil {
 				return err
@@ -75,6 +77,16 @@ func TestAlertLifecycleSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	}, func(step int, err error) {
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
+		}
+		// Whatever failed, nothing is half written: every alert has the
+		// event that opened it, and a closed one the event that closed it.
+		var torn int
+		if qerr := d.Pool().QueryRow(context.Background(), `
+			SELECT count(*) FROM alerts a WHERE a.org_id = $1 AND (
+				NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.alert_id = a.id AND e.kind = 'opened')
+				OR (a.closed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM alert_events e WHERE e.alert_id = a.id AND e.kind = 'closed')))`,
+			r.org).Scan(&torn); qerr != nil || torn != 0 {
+			t.Errorf("step %d failed (%.80s): %d alerts lack their opening or closing event (%v)", step, failer.FailedSQL(), torn, qerr)
 		}
 	})
 	if steps < 30 {

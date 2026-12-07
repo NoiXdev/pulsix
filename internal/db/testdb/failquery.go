@@ -19,8 +19,14 @@ import (
 // path for a step in the middle of a transaction runs as it would for a
 // database failure there. Queries are matched by the "-- name: <Name> "
 // line sqlc puts at the top of each one. FailAny arms it for the nth
-// statement of any kind instead, for a sweep over every step of an
-// operation (Sweep).
+// statement the query and batch tracers see instead, for a sweep over every
+// step of an operation (Sweep).
+//
+// Two limits. A failed BEGIN is not a statement inside a transaction: pgx
+// closes the connection whose begin failed, and the pool destroys it, so
+// the caller sees a failed begin and nothing is left open. And a COPY
+// (CopyFrom) or an explicit Prepare goes through tracers this type does
+// not implement: it is neither counted nor failed.
 type QueryFailer struct {
 	mu    sync.Mutex
 	name  string
@@ -39,9 +45,10 @@ func (f *QueryFailer) Fail(name string, nth int) {
 	f.name, f.any, f.nth, f.seen, f.fired = name, false, nth, 0, false
 }
 
-// FailAny arms the failer for the nth (1-based) statement of any kind from
-// now on, sqlc query or not, BEGIN and SAVEPOINT included; a batch counts
-// each statement it holds. The failer disarms itself after that one.
+// FailAny arms the failer for the nth (1-based) statement from now on,
+// sqlc query or not, BEGIN and SAVEPOINT included, COPY and Prepare not
+// (see the type); a batch counts each statement it holds. The failer
+// disarms itself after that one.
 func (f *QueryFailer) FailAny(nth int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
