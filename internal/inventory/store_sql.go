@@ -79,7 +79,7 @@ func (s *SQLStore) CreateGroup(ctx context.Context, g Group) (Group, error) {
 		Schema: sc, Vars: vars, BastionID: db.NullUUID(g.BastionID),
 	})
 	if err != nil {
-		return Group{}, mapWriteErr(err)
+		return Group{}, mapWriteErr("create group", err)
 	}
 	return toGroup(row)
 }
@@ -87,7 +87,7 @@ func (s *SQLStore) CreateGroup(ctx context.Context, g Group) (Group, error) {
 func (s *SQLStore) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, error) {
 	row, err := s.q.GetInventoryGroup(ctx, gen.GetInventoryGroupParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return Group{}, mapErr(err)
+		return Group{}, mapErr("get group", err)
 	}
 	return toGroup(row)
 }
@@ -95,7 +95,7 @@ func (s *SQLStore) GetGroup(ctx context.Context, orgID, id uuid.UUID) (Group, er
 func (s *SQLStore) ListGroups(ctx context.Context, orgID uuid.UUID) ([]Group, error) {
 	rows, err := s.q.ListInventoryGroups(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list groups: %w", err)
 	}
 	out := make([]Group, len(rows))
 	for i, r := range rows {
@@ -118,12 +118,12 @@ func (s *SQLStore) UpdateGroup(ctx context.Context, g Group) (Group, error) {
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		if _, getErr := s.q.GetInventoryGroup(ctx, gen.GetInventoryGroupParams{OrgID: g.OrgID, ID: g.ID}); getErr != nil {
-			return Group{}, mapErr(getErr)
+			return Group{}, mapErr("get group", getErr)
 		}
 		return Group{}, ErrRevisionMismatch
 	}
 	if err != nil {
-		return Group{}, mapWriteErr(err)
+		return Group{}, mapWriteErr("update group", err)
 	}
 	return toGroup(row)
 }
@@ -134,7 +134,7 @@ func (s *SQLStore) DeleteGroup(ctx context.Context, orgID, id uuid.UUID) error {
 		if db.IsForeignKeyViolation(err) {
 			return ErrHasChildren
 		}
-		return err
+		return fmt.Errorf("delete group: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -145,7 +145,7 @@ func (s *SQLStore) DeleteGroup(ctx context.Context, orgID, id uuid.UUID) error {
 func (s *SQLStore) MemberCounts(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]int, error) {
 	rows, err := s.q.CountInventoryMembers(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("count group members: %w", err)
 	}
 	out := make(map[uuid.UUID]int, len(rows))
 	for _, r := range rows {
@@ -163,7 +163,7 @@ func (s *SQLStore) PutMembership(ctx context.Context, m Membership) (Membership,
 		GroupID: m.GroupID, HostID: m.HostID, OrgID: m.OrgID, Vars: vars, AssistantKeys: marks(m.AssistantKeys),
 	})
 	if err != nil {
-		return Membership{}, false, mapWriteErr(err)
+		return Membership{}, false, mapWriteErr("put membership", err)
 	}
 	saved, err := toMembership(row.GroupID, row.HostID, row.OrgID, row.Vars, row.AssistantKeys, row.Revision, row.CreatedAt, row.UpdatedAt, "", "")
 	return saved, row.Inserted, err
@@ -184,7 +184,7 @@ func (s *SQLStore) UpdateMembership(ctx context.Context, m Membership) (Membersh
 		return Membership{}, ErrRevisionMismatch
 	}
 	if err != nil {
-		return Membership{}, err
+		return Membership{}, fmt.Errorf("update membership: %w", err)
 	}
 	return toMembership(row.GroupID, row.HostID, row.OrgID, row.Vars, row.AssistantKeys, row.Revision, row.CreatedAt, row.UpdatedAt, "", "")
 }
@@ -192,7 +192,7 @@ func (s *SQLStore) UpdateMembership(ctx context.Context, m Membership) (Membersh
 func (s *SQLStore) GetMembership(ctx context.Context, orgID, groupID, hostID uuid.UUID) (Membership, error) {
 	row, err := s.q.GetInventoryMembership(ctx, gen.GetInventoryMembershipParams{OrgID: orgID, GroupID: groupID, HostID: hostID})
 	if err != nil {
-		return Membership{}, mapErr(err)
+		return Membership{}, mapErr("get membership", err)
 	}
 	return toMembership(row.GroupID, row.HostID, row.OrgID, row.Vars, row.AssistantKeys, row.Revision, row.CreatedAt, row.UpdatedAt, "", "")
 }
@@ -202,7 +202,7 @@ func (s *SQLStore) GetMembership(ctx context.Context, orgID, groupID, hostID uui
 func (s *SQLStore) GetMembershipForUpdate(ctx context.Context, orgID, groupID, hostID uuid.UUID) (Membership, error) {
 	row, err := s.q.GetInventoryMembershipForUpdate(ctx, gen.GetInventoryMembershipForUpdateParams{OrgID: orgID, GroupID: groupID, HostID: hostID})
 	if err != nil {
-		return Membership{}, mapErr(err)
+		return Membership{}, mapErr("lock membership", err)
 	}
 	return toMembership(row.GroupID, row.HostID, row.OrgID, row.Vars, row.AssistantKeys, row.Revision, row.CreatedAt, row.UpdatedAt, "", "")
 }
@@ -210,7 +210,7 @@ func (s *SQLStore) GetMembershipForUpdate(ctx context.Context, orgID, groupID, h
 func (s *SQLStore) DeleteMembership(ctx context.Context, orgID, groupID, hostID uuid.UUID) error {
 	n, err := s.q.DeleteInventoryMembership(ctx, gen.DeleteInventoryMembershipParams{OrgID: orgID, GroupID: groupID, HostID: hostID})
 	if err != nil {
-		return err
+		return fmt.Errorf("delete membership: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -221,7 +221,7 @@ func (s *SQLStore) DeleteMembership(ctx context.Context, orgID, groupID, hostID 
 func (s *SQLStore) ListMemberships(ctx context.Context, orgID uuid.UUID) ([]Membership, error) {
 	rows, err := s.q.ListInventoryMemberships(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list memberships: %w", err)
 	}
 	out := make([]Membership, len(rows))
 	for i, r := range rows {
@@ -235,7 +235,7 @@ func (s *SQLStore) ListMemberships(ctx context.Context, orgID uuid.UUID) ([]Memb
 func (s *SQLStore) ListGroupMembers(ctx context.Context, orgID, groupID uuid.UUID) ([]Membership, error) {
 	rows, err := s.q.ListGroupMembers(ctx, gen.ListGroupMembersParams{OrgID: orgID, GroupID: groupID})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list group members: %w", err)
 	}
 	out := make([]Membership, len(rows))
 	for i, r := range rows {
@@ -249,7 +249,7 @@ func (s *SQLStore) ListGroupMembers(ctx context.Context, orgID, groupID uuid.UUI
 func (s *SQLStore) ListHostMemberships(ctx context.Context, orgID, hostID uuid.UUID) ([]Membership, error) {
 	rows, err := s.q.ListHostMemberships(ctx, gen.ListHostMembershipsParams{OrgID: orgID, HostID: hostID})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list host memberships: %w", err)
 	}
 	out := make([]Membership, len(rows))
 	for i, r := range rows {
@@ -260,21 +260,25 @@ func (s *SQLStore) ListHostMemberships(ctx context.Context, orgID, hostID uuid.U
 	return out, nil
 }
 
-func mapErr(err error) error {
+// mapErr answers a missing row as ErrNotFound and wraps any other
+// failure with op.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
-func mapWriteErr(err error) error {
+// mapWriteErr answers a taken name as ErrNameTaken and a broken reference
+// as ErrInvalidInput, and wraps any other failure with op.
+func mapWriteErr(op string, err error) error {
 	switch {
 	case db.IsUniqueViolation(err):
 		return ErrNameTaken
 	case db.IsForeignKeyViolation(err):
 		return fmt.Errorf("%w: a referenced group, host or jump host does not exist", ErrInvalidInput)
 	default:
-		return err
+		return fmt.Errorf("%s: %w", op, err)
 	}
 }
 
