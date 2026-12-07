@@ -30,7 +30,7 @@ func (s *Sessions) RefreshPasswordProof(ctx context.Context, id uuid.UUID) (stri
 	}
 	n, err := s.q.RefreshPasswordProof(ctx, gen.RefreshPasswordProofParams{ID: id, SecretHash: sum})
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("refresh password proof: %w", err)
 	}
 	if n == 0 {
 		return "", ErrPasswordNotTheFactor

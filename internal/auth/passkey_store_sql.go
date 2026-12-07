@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,7 +29,7 @@ func NewSQLPasskeyStore(q *gen.Queries) *SQLPasskeyStore { return &SQLPasskeySto
 func (s *SQLPasskeyStore) ListCredentials(ctx context.Context, userID uuid.UUID) ([]Credential, error) {
 	rows, err := s.q.ListPasskeys(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list passkeys: %w", err)
 	}
 	out := make([]Credential, len(rows))
 	for i, r := range rows {
@@ -61,13 +62,16 @@ func (s *SQLPasskeyStore) AddCredential(ctx context.Context, userID uuid.UUID, n
 		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
 			return ErrCredentialExists
 		}
-		return err
+		return fmt.Errorf("insert passkey: %w", err)
 	}
 	return nil
 }
 
 func (s *SQLPasskeyStore) UpdateCredentialCounter(ctx context.Context, credentialID []byte, counter uint32) error {
-	return s.q.UpdatePasskeyCounter(ctx, gen.UpdatePasskeyCounterParams{CredentialID: credentialID, SignCount: int64(counter)})
+	if err := s.q.UpdatePasskeyCounter(ctx, gen.UpdatePasskeyCounterParams{CredentialID: credentialID, SignCount: int64(counter)}); err != nil {
+		return fmt.Errorf("update passkey counter: %w", err)
+	}
+	return nil
 }
 
 // DeleteCredential returns ErrNotFound when no row matched id owned by
@@ -75,7 +79,7 @@ func (s *SQLPasskeyStore) UpdateCredentialCounter(ctx context.Context, credentia
 func (s *SQLPasskeyStore) DeleteCredential(ctx context.Context, userID, id uuid.UUID) error {
 	n, err := s.q.DeletePasskey(ctx, gen.DeletePasskeyParams{ID: id, UserID: userID})
 	if err != nil {
-		return err
+		return fmt.Errorf("delete passkey: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -89,15 +93,18 @@ func (s *SQLPasskeyStore) FindUserByCredentialID(ctx context.Context, credential
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, ErrNotFound
 		}
-		return uuid.Nil, err
+		return uuid.Nil, fmt.Errorf("find passkey: %w", err)
 	}
 	return row.UserID, nil
 }
 
 func (s *SQLPasskeyStore) PutCeremony(ctx context.Context, id uuid.UUID, kind string, userID *uuid.UUID, data []byte, expiresAt time.Time) error {
-	return s.q.PutCeremony(ctx, gen.PutCeremonyParams{
+	if err := s.q.PutCeremony(ctx, gen.PutCeremonyParams{
 		ID: id, Kind: kind, UserID: toPgUUID(userID), Data: data, ExpiresAt: expiresAt,
-	})
+	}); err != nil {
+		return fmt.Errorf("store ceremony: %w", err)
+	}
+	return nil
 }
 
 // TakeCeremony maps pgx.ErrNoRows — an unknown, already-taken, or expired
@@ -109,7 +116,7 @@ func (s *SQLPasskeyStore) TakeCeremony(ctx context.Context, id uuid.UUID) (strin
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", nil, nil, ErrNotFound
 		}
-		return "", nil, nil, err
+		return "", nil, nil, fmt.Errorf("take ceremony: %w", err)
 	}
 	return row.Kind, fromPgUUID(row.UserID), row.Data, nil
 }

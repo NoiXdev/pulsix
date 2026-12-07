@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,10 @@ func NewSQLTOTPStore(d *db.DB) *SQLTOTPStore {
 }
 
 func (s *SQLTOTPStore) UpsertTOTPSecret(ctx context.Context, userID uuid.UUID, secretSealed []byte) error {
-	return s.q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: userID, SecretSealed: secretSealed})
+	if err := s.q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: userID, SecretSealed: secretSealed}); err != nil {
+		return fmt.Errorf("store TOTP secret: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLTOTPStore) GetTOTPSecret(ctx context.Context, userID uuid.UUID) (TOTPSecretRow, error) {
@@ -40,7 +44,7 @@ func (s *SQLTOTPStore) GetTOTPSecret(ctx context.Context, userID uuid.UUID) (TOT
 		if errors.Is(err, pgx.ErrNoRows) {
 			return TOTPSecretRow{}, ErrNoTOTPSecret
 		}
-		return TOTPSecretRow{}, err
+		return TOTPSecretRow{}, fmt.Errorf("get TOTP secret: %w", err)
 	}
 	return TOTPSecretRow{
 		SecretSealed:  row.SecretSealed,
@@ -51,7 +55,10 @@ func (s *SQLTOTPStore) GetTOTPSecret(ctx context.Context, userID uuid.UUID) (TOT
 
 func (s *SQLTOTPStore) SetTOTPLastStep(ctx context.Context, userID uuid.UUID, step int64) (bool, error) {
 	n, err := s.q.SetTOTPLastStep(ctx, gen.SetTOTPLastStepParams{UserID: userID, LastUsedStep: step})
-	return n == 1, err
+	if err != nil {
+		return false, fmt.Errorf("set TOTP last step: %w", err)
+	}
+	return n == 1, nil
 }
 
 // ClaimFactorAttempt implements TOTPStore with one conditional UPDATE: the
@@ -69,31 +76,49 @@ func (s *SQLTOTPStore) ClaimFactorAttempt(ctx context.Context, userID uuid.UUID,
 		MaxSecs:      factorLockMax.Seconds(),
 		UserID:       userID,
 	})
-	return n == 1, err
+	if err != nil {
+		return false, fmt.Errorf("claim factor attempt: %w", err)
+	}
+	return n == 1, nil
 }
 
 // ClearFactorAttempts implements TOTPStore.
 func (s *SQLTOTPStore) ClearFactorAttempts(ctx context.Context, userID uuid.UUID) error {
-	return s.q.ClearFactorAttempts(ctx, userID)
+	if err := s.q.ClearFactorAttempts(ctx, userID); err != nil {
+		return fmt.Errorf("clear factor attempts: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLTOTPStore) ReplaceRecoveryCodes(ctx context.Context, userID uuid.UUID) error {
-	return s.q.ReplaceRecoveryCodes(ctx, userID)
+	if err := s.q.ReplaceRecoveryCodes(ctx, userID); err != nil {
+		return fmt.Errorf("replace recovery codes: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLTOTPStore) DeleteTOTP(ctx context.Context, userID uuid.UUID) error {
-	return s.q.DeleteTOTP(ctx, userID)
+	if err := s.q.DeleteTOTP(ctx, userID); err != nil {
+		return fmt.Errorf("delete TOTP: %w", err)
+	}
+	return nil
 }
 
 // CountUnusedRecoveryCodes implements TOTPStore.
 func (s *SQLTOTPStore) CountUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID) (int, error) {
 	n, err := s.q.CountUnusedRecoveryCodes(ctx, userID)
-	return int(n), err
+	if err != nil {
+		return 0, fmt.Errorf("count recovery codes: %w", err)
+	}
+	return int(n), nil
 }
 
 func (s *SQLTOTPStore) UseRecoveryCode(ctx context.Context, userID uuid.UUID, codeHash []byte) (bool, error) {
 	n, err := s.q.UseRecoveryCode(ctx, gen.UseRecoveryCodeParams{UserID: userID, CodeHash: codeHash})
-	return n == 1, err
+	if err != nil {
+		return false, fmt.Errorf("use recovery code: %w", err)
+	}
+	return n == 1, nil
 }
 
 // ConfirmEnrol marks the secret confirmed and replaces the recovery codes
@@ -109,17 +134,17 @@ func (s *SQLTOTPStore) UseRecoveryCode(ctx context.Context, userID uuid.UUID, co
 func (s *SQLTOTPStore) ReplaceRecoveryCodesWith(ctx context.Context, userID uuid.UUID, recoveryCodeHashes [][]byte) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once Commit succeeds; the error path is returned below.
 
 	q := s.q.WithTx(tx)
 	if err := q.ReplaceRecoveryCodes(ctx, userID); err != nil {
-		return err
+		return fmt.Errorf("replace recovery codes: %w", err)
 	}
 	for _, hash := range recoveryCodeHashes {
 		if err := q.InsertRecoveryCode(ctx, gen.InsertRecoveryCodeParams{UserID: userID, CodeHash: hash}); err != nil {
-			return err
+			return fmt.Errorf("insert recovery code: %w", err)
 		}
 	}
 	return tx.Commit(ctx)
@@ -128,14 +153,14 @@ func (s *SQLTOTPStore) ReplaceRecoveryCodesWith(ctx context.Context, userID uuid
 func (s *SQLTOTPStore) ConfirmEnrol(ctx context.Context, userID uuid.UUID, recoveryCodeHashes [][]byte) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once Commit succeeds; the error path is what matters and is already returned below.
 
 	q := s.q.WithTx(tx)
 	n, err := q.ConfirmTOTP(ctx, userID)
 	if err != nil {
-		return err
+		return fmt.Errorf("confirm TOTP: %w", err)
 	}
 	if n == 0 {
 		// Nothing was in flight: no enrolment to confirm (or a concurrent
@@ -143,11 +168,11 @@ func (s *SQLTOTPStore) ConfirmEnrol(ctx context.Context, userID uuid.UUID, recov
 		return ErrNoTOTPSecret
 	}
 	if err := q.ReplaceRecoveryCodes(ctx, userID); err != nil {
-		return err
+		return fmt.Errorf("replace recovery codes: %w", err)
 	}
 	for _, hash := range recoveryCodeHashes {
 		if err := q.InsertRecoveryCode(ctx, gen.InsertRecoveryCodeParams{UserID: userID, CodeHash: hash}); err != nil {
-			return err
+			return fmt.Errorf("insert recovery code: %w", err)
 		}
 	}
 	return tx.Commit(ctx)

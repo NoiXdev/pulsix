@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,11 +28,14 @@ type SQLTokenStore struct{ q *gen.Queries }
 func NewSQLTokenStore(d *db.DB) *SQLTokenStore { return &SQLTokenStore{q: gen.New(d)} }
 
 func (s *SQLTokenStore) Insert(ctx context.Context, t Token, secretHash []byte) error {
-	return s.q.InsertAPIToken(ctx, gen.InsertAPITokenParams{
+	if err := s.q.InsertAPIToken(ctx, gen.InsertAPITokenParams{
 		ID: t.ID, UserID: t.UserID, OrgID: t.OrgID, Name: t.Name, Role: gen.OrgRole(t.Role),
 		SecretHash: secretHash, ExpiresAt: toPgTimestamptz(t.ExpiresAt),
 		Kind: string(kindOrAPI(t.Kind)), Areas: t.Areas,
-	})
+	}); err != nil {
+		return fmt.Errorf("insert token: %w", err)
+	}
+	return nil
 }
 
 // GetByHash maps pgx.ErrNoRows to ErrNotFound and nothing else: the query
@@ -52,7 +56,7 @@ func (s *SQLTokenStore) GetByHash(ctx context.Context, secretHash []byte, now ti
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Token{}, false, ErrNotFound
 		}
-		return Token{}, false, err
+		return Token{}, false, fmt.Errorf("get token by hash: %w", err)
 	}
 	return Token{
 		ID: row.ID, UserID: row.UserID, OrgID: row.OrgID, Name: row.Name, Role: string(row.Role),
@@ -64,13 +68,17 @@ func (s *SQLTokenStore) GetByHash(ctx context.Context, secretHash []byte, now ti
 // Usable reports whether id is still usable as of now, with GetByHash's
 // own filter.
 func (s *SQLTokenStore) Usable(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
-	return s.q.APITokenUsable(ctx, gen.APITokenUsableParams{ID: id, Now: now})
+	ok, err := s.q.APITokenUsable(ctx, gen.APITokenUsableParams{ID: id, Now: now})
+	if err != nil {
+		return false, fmt.Errorf("check token usable: %w", err)
+	}
+	return ok, nil
 }
 
 func (s *SQLTokenStore) ListForOrg(ctx context.Context, orgID uuid.UUID) ([]Token, error) {
 	rows, err := s.q.ListAPITokensForOrg(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list tokens: %w", err)
 	}
 	out := make([]Token, len(rows))
 	for i, row := range rows {
@@ -90,7 +98,7 @@ func (s *SQLTokenStore) Get(ctx context.Context, orgID, id uuid.UUID) (Token, er
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Token{}, ErrNotFound
 		}
-		return Token{}, err
+		return Token{}, fmt.Errorf("get token: %w", err)
 	}
 	return Token{
 		ID: row.ID, UserID: row.UserID, OrgID: row.OrgID, Name: row.Name, Role: string(row.Role),
@@ -111,7 +119,7 @@ func (s *SQLTokenStore) Update(ctx context.Context, orgID, id uuid.UUID, name st
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Token{}, ErrNotFound
 		}
-		return Token{}, err
+		return Token{}, fmt.Errorf("update token: %w", err)
 	}
 	return Token{
 		ID: row.ID, UserID: row.UserID, OrgID: row.OrgID, Name: row.Name, Role: string(row.Role),
@@ -126,7 +134,7 @@ func (s *SQLTokenStore) Update(ctx context.Context, orgID, id uuid.UUID, name st
 func (s *SQLTokenStore) Revoke(ctx context.Context, orgID, id uuid.UUID) error {
 	n, err := s.q.RevokeAPIToken(ctx, gen.RevokeAPITokenParams{ID: id, OrgID: orgID})
 	if err != nil {
-		return err
+		return fmt.Errorf("revoke token: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -148,7 +156,10 @@ func (s *SQLTokenStore) Revoke(ctx context.Context, orgID, id uuid.UUID) error {
 // a manager running seconds ahead or behind still throttles to roughly a
 // minute, which is all the throttle promises.
 func (s *SQLTokenStore) TouchLastUsed(ctx context.Context, id uuid.UUID, at time.Time) error {
-	return s.q.TouchAPIToken(ctx, gen.TouchAPITokenParams{ID: id, LastUsedAt: pgtype.Timestamptz{Time: at, Valid: true}})
+	if err := s.q.TouchAPIToken(ctx, gen.TouchAPITokenParams{ID: id, LastUsedAt: pgtype.Timestamptz{Time: at, Valid: true}}); err != nil {
+		return fmt.Errorf("touch token: %w", err)
+	}
+	return nil
 }
 
 // GetPersonalByHash maps pgx.ErrNoRows to ErrNotFound and nothing else, as
@@ -159,7 +170,7 @@ func (s *SQLTokenStore) GetPersonalByHash(ctx context.Context, secretHash []byte
 		if errors.Is(err, pgx.ErrNoRows) {
 			return PersonalToken{}, ErrNotFound
 		}
-		return PersonalToken{}, err
+		return PersonalToken{}, fmt.Errorf("get personal token by hash: %w", err)
 	}
 	return PersonalToken{
 		ID: row.ID, UserID: row.UserID, Name: row.Name, Kind: TokenKind(row.Kind), Areas: row.Areas,
@@ -169,14 +180,21 @@ func (s *SQLTokenStore) GetPersonalByHash(ctx context.Context, secretHash []byte
 
 // PersonalUsable is GetPersonalByHash's filter, by id.
 func (s *SQLTokenStore) PersonalUsable(ctx context.Context, id uuid.UUID, now time.Time) (bool, error) {
-	return s.q.PersonalTokenUsable(ctx, gen.PersonalTokenUsableParams{ID: id, Now: now})
+	ok, err := s.q.PersonalTokenUsable(ctx, gen.PersonalTokenUsableParams{ID: id, Now: now})
+	if err != nil {
+		return false, fmt.Errorf("check personal token usable: %w", err)
+	}
+	return ok, nil
 }
 
 // TouchPersonalLastUsed stamps the database's own now(), at most once a
 // minute (the statement's own predicate, as for TouchLastUsed); a throttled
 // touch is success.
 func (s *SQLTokenStore) TouchPersonalLastUsed(ctx context.Context, id uuid.UUID) error {
-	return s.q.TouchPersonalToken(ctx, id)
+	if err := s.q.TouchPersonalToken(ctx, id); err != nil {
+		return fmt.Errorf("touch personal token: %w", err)
+	}
+	return nil
 }
 
 // kindOrAPI maps the zero kind to TokenKindAPI, so a Token built without

@@ -127,7 +127,7 @@ func (s *Sessions) create(ctx context.Context, userID uuid.UUID, mfaComplete, pa
 		ExpiresAt: expiresAt, PasswordOnly: passwordOnly,
 	})
 	if err != nil {
-		return RenewedSession{}, err
+		return RenewedSession{}, fmt.Errorf("create session: %w", err)
 	}
 	return RenewedSession{ID: id, Cookie: cookieValue(id, secret), ExpiresAt: expiresAt}, nil
 }
@@ -277,7 +277,7 @@ func (s *Sessions) markComplete(ctx context.Context, id uuid.UUID, stampSupersed
 	}
 	n, err := s.q.MarkSessionMFAComplete(ctx, gen.MarkSessionMFACompleteParams{ID: id, SecretHash: sum, StampSuperseded: stampSuperseded})
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("complete session: %w", err)
 	}
 	if n == 0 {
 		// Nothing was updated: the session is gone (revoked, reaped, or
@@ -359,4 +359,9 @@ func (s *Sessions) LockAccountForRemoval(ctx context.Context, userID uuid.UUID) 
 }
 
 // Revoke ends a session.
-func (s *Sessions) Revoke(ctx context.Context, id uuid.UUID) error { return s.q.RevokeSession(ctx, id) }
+func (s *Sessions) Revoke(ctx context.Context, id uuid.UUID) error {
+	if err := s.q.RevokeSession(ctx, id); err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	return nil
+}

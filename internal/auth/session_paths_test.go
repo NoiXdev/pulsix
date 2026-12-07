@@ -63,7 +63,10 @@ func TestSessionsRefuseAndNameTheirFailures(t *testing.T) {
 		{"replace", "LockUserForEnrolment", "lock the account: ", func(s *auth.Sessions) error { _, err := s.Replace(ctx, user, id, false); return err }},
 		{"lock live", "GetSession", "look up session: ", func(s *auth.Sessions) error { return s.LockLive(ctx, user, id) }},
 		{"still valid", "GetSession", "look up session: ", func(s *auth.Sessions) error { _, err := s.StillValid(ctx, id); return err }},
-		{"mark complete", "MarkSessionMFAComplete", "", func(s *auth.Sessions) error { _, err := s.MarkEnrolmentComplete(ctx, id); return err }},
+		{"mark complete", "MarkSessionMFAComplete", "complete session: ", func(s *auth.Sessions) error { _, err := s.MarkEnrolmentComplete(ctx, id); return err }},
+		{"mark MFA complete", "MarkSessionMFAComplete", "complete session: ", func(s *auth.Sessions) error { _, err := s.MarkMFAComplete(ctx, id); return err }},
+		{"create", "CreateSession", "create session: ", func(s *auth.Sessions) error { _, _, err := s.Create(ctx, user, true); return err }},
+		{"revoke", "RevokeSession", "revoke session: ", func(s *auth.Sessions) error { return s.Revoke(ctx, id) }},
 	} {
 		t.Run(c.name+"/"+c.query, func(t *testing.T) {
 			tx, err := d.Pool().Begin(ctx)
@@ -74,8 +77,6 @@ func TestSessionsRefuseAndNameTheirFailures(t *testing.T) {
 			failer.Fail(c.query, 1)
 			defer failer.Reset()
 			err = c.call(auth.NewSessions(gen.New(tx), time.Now))
-			// MarkSessionMFAComplete hands the driver's error back
-			// unwrapped (backlog 7.128).
 			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), c.want) {
 				t.Fatalf("err = %v, want context.Canceled behind %q", err, c.want)
 			}

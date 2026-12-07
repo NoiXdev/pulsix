@@ -78,9 +78,9 @@ func TestPasswordOnlyStoreStepsNameTheirFailure(t *testing.T) {
 	tests := []struct {
 		name    string
 		call    func() error
-		wantMsg string // "" where the store hands the driver's error back as is (backlog 7.128)
+		wantMsg string
 	}{
-		{"refresh the proof", func() error { _, err := failing(1).RefreshPasswordProof(ctx, sid); return err }, ""},
+		{"refresh the proof", func() error { _, err := failing(1).RefreshPasswordProof(ctx, sid); return err }, "refresh password proof: "},
 		{"enrolment: peek at the session", func() error { _, err := failing(1).lockLiveForEnrolment(ctx, owner, sid); return err }, "look up session: "},
 		{"enrolment: check the factor", func() error { _, err := failing(2).lockLiveForEnrolment(ctx, owner, sid); return err }, "check second factor: "},
 		{"enrolment: lock the account", func() error { _, err := failing(3).lockLiveForEnrolment(ctx, owner, sid); return err }, "lock the account for a factor removal: "},
