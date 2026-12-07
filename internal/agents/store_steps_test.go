@@ -61,8 +61,8 @@ func TestSQLStoreNamesEveryFailingStatement(t *testing.T) {
 		{"UpsertHostAgent", "upsert agent: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
 		{"RevokeAgentCertificates", "revoke previous agent certificate: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
 		{"InsertAgentCertificate", "insert agent certificate: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
-		// GetBySerial hands the driver's error back unwrapped (backlog 7.128).
-		{"LookupAgentSerial", "", func() error { _, err := store.GetBySerial(context.Background(), "serial-1"); return err }},
+		{"LookupAgentSerial", "look up agent serial: ", func() error { _, err := store.GetBySerial(context.Background(), "serial-1"); return err }},
+		{"TouchAgentBySerial", "touch agent: ", func() error { return store.Touch(context.Background(), "serial-1", "1.0.0") }},
 		{"RecordAgentHeartbeat", "record agent heartbeat: ", func() error {
 			_, err := store.Heartbeat(context.Background(), "serial-1", "1.0.0", agents.SecretsReport{}, agents.LocalChecksReport{}, false, nil, agents.ResultDrops{})
 			return err

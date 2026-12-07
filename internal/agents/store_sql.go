@@ -224,7 +224,7 @@ func (s *SQLStore) GetBySerial(ctx context.Context, serial string) (AgentIdentit
 		return AgentIdentity{}, ErrNotFound
 	}
 	if err != nil {
-		return AgentIdentity{}, err
+		return AgentIdentity{}, fmt.Errorf("look up agent serial: %w", err)
 	}
 	return toIdentity(row), nil
 }
@@ -257,11 +257,14 @@ const reconnectGap = 24 * time.Hour
 // stored heartbeat interval) or than DisconnectBufferWindow, whichever is
 // shorter, restarts.
 func (s *SQLStore) Touch(ctx context.Context, serial, version string) error {
-	return s.q.TouchAgentBySerial(ctx, gen.TouchAgentBySerialParams{
+	if err := s.q.TouchAgentBySerial(ctx, gen.TouchAgentBySerialParams{
 		Serial: serial, Version: version, ReconnectGapSeconds: reconnectGap.Seconds(),
 		OnlineWindowFloorSeconds: OnlineWindowFloor.Seconds(), HeartbeatsPerOnlineWindow: HeartbeatsPerOnlineWindow,
 		BufferWindowSeconds: DisconnectBufferWindow.Seconds(),
-	})
+	}); err != nil {
+		return fmt.Errorf("touch agent: %w", err)
+	}
+	return nil
 }
 
 // Heartbeat writes last_seen, version, the secrets report, the local
