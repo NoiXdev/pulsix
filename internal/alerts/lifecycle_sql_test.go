@@ -67,7 +67,13 @@ type lifecycleRig struct {
 // because anything marked it dirty.
 func newLifecycleRig(t *testing.T) *lifecycleRig {
 	t.Helper()
-	d := testdb.Open(t)
+	return newLifecycleRigOn(t, testdb.Open(t))
+}
+
+// newLifecycleRigOn is newLifecycleRig on an open database, for several
+// organizations on one (the failure sweep).
+func newLifecycleRigOn(t *testing.T, d *db.DB) *lifecycleRig {
+	t.Helper()
 	org, host := seedHost(t, d)
 	// The resolver only resolves checks for a MONITORED host
 	// (checks.Service.ResolveHost's own gate), and seedHost creates a bare

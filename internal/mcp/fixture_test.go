@@ -57,7 +57,12 @@ func newOrgFixture(t *testing.T, areas ...tenancy.Area) orgFixture {
 // newOrgFixtureWith is newOrgFixture on a server built with opts.
 func newOrgFixtureWith(t *testing.T, opts []apitest.Option, areas ...tenancy.Area) orgFixture {
 	t.Helper()
-	s := apitest.New(t, opts...)
+	return orgFixtureOn(t, apitest.New(t, opts...), areas...)
+}
+
+// orgFixtureOn is newOrgFixture on the server s.
+func orgFixtureOn(t *testing.T, s *apitest.Server, areas ...tenancy.Area) orgFixture {
+	t.Helper()
 	if len(areas) == 0 {
 		areas = allAreas
 	}
