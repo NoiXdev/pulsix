@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -206,5 +207,63 @@ func TestRunNotificationRulesRefuseAnotherOrganizationsChannel(t *testing.T) {
 		if len(rules.Rules) != 0 {
 			t.Fatalf("%s stored %+v", url, rules)
 		}
+	}
+}
+
+type templateRulesOut struct {
+	runRulesOut
+	AllRuns []string `json:"all_runs"`
+}
+
+// TestTemplateNotificationRulesAllRuns (backlog 2.157): a template's rules
+// can cover every run; an all_runs channel without a rule is 422, a bad id 400.
+func TestTemplateNotificationRulesAllRuns(t *testing.T) {
+	f := newRunFixture(t, "tmpl-notify-allruns")
+	a, b := f.channel(t, "chan-a"), f.channel(t, "chan-b")
+	rulesURL := f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/job-templates/" + f.templateID.String() + "/notifications"
+	rules := []map[string]any{{"on": "failure", "channels": []string{a}}, {"on": "success", "channels": []string{b}}}
+
+	var put templateRulesOut
+	decodeInto(t, requestJSON(t, f.operatorC, http.MethodPut, rulesURL, map[string]any{"rules": rules, "all_runs": []string{a, a}}), &put)
+	if len(put.AllRuns) != 1 || put.AllRuns[0] != a {
+		t.Fatalf("put all_runs = %v", put.AllRuns)
+	}
+	var got templateRulesOut
+	decodeInto(t, requestJSON(t, f.viewerC, http.MethodGet, rulesURL, nil), &got)
+	if len(got.AllRuns) != 1 || got.AllRuns[0] != a {
+		t.Fatalf("get all_runs = %v", got.AllRuns)
+	}
+
+	notCovered := map[string]any{"rules": []map[string]any{{"on": "failure", "channels": []string{a}}}, "all_runs": []string{b}}
+	if resp := requestJSON(t, f.operatorC, http.MethodPut, rulesURL, notCovered); resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("all_runs without a rule = %d", resp.StatusCode)
+	}
+	bad := map[string]any{"rules": rules, "all_runs": []string{"not-a-uuid"}}
+	if resp := requestJSON(t, f.operatorC, http.MethodPut, rulesURL, bad); resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad all_runs id = %d", resp.StatusCode)
+	}
+}
+
+// TestTemplateRulesPutWithoutAllRunsKeepsManual: omitting all_runs resets
+// every row to manual.
+func TestTemplateRulesPutWithoutAllRunsKeepsManual(t *testing.T) {
+	f := newRunFixture(t, "tmpl-notify-manual")
+	a := f.channel(t, "chan-a")
+	rulesURL := f.s.HTTP.URL + "/api/v1/orgs/" + f.orgSlug + "/job-templates/" + f.templateID.String() + "/notifications"
+	rules := []map[string]any{{"on": "failure", "channels": []string{a}}}
+	if resp := requestJSON(t, f.operatorC, http.MethodPut, rulesURL, map[string]any{"rules": rules, "all_runs": []string{a}}); resp.StatusCode != http.StatusOK {
+		t.Fatal(mustReadBody(t, resp))
+	}
+	raw := requestJSON(t, f.operatorC, http.MethodPut, rulesURL, map[string]any{"rules": rules})
+	if raw.StatusCode != http.StatusOK {
+		t.Fatal(mustReadBody(t, raw))
+	}
+	body := mustReadBody(t, raw)
+	if !strings.Contains(body, `"all_runs":[]`) {
+		t.Fatalf("body = %s, want all_runs []", body)
+	}
+	var n int
+	if err := f.s.DB.Pool().QueryRow(context.Background(), `SELECT count(*) FROM template_notifications WHERE template_id = $1 AND runs <> 'manual'`, f.templateID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("non-manual rows = %d, %v", n, err)
 	}
 }

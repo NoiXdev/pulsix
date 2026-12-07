@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/tenancy"
@@ -21,6 +22,27 @@ type runNotifyRuleBody struct {
 // notification rules.
 type RunNotifyRulesBody struct {
 	Rules []runNotifyRuleBody `json:"rules" maxItems:"16"`
+}
+
+// TemplateNotifyRulesBody replaces a job template's notification rules.
+// AllRuns names the channels whose rule covers every run of the template;
+// the others cover its manual runs only.
+type TemplateNotifyRulesBody struct {
+	Rules   []runNotifyRuleBody `json:"rules" maxItems:"16"`
+	AllRuns []string            `json:"all_runs,omitempty" maxItems:"320" doc:"Channel ids whose rule covers every run of the template; the others cover manual runs only"`
+}
+
+type templateNotifyRulesOutput struct {
+	Body struct {
+		Rules   []runNotifyRuleDTO `json:"rules"`
+		AllRuns []string           `json:"all_runs"`
+	}
+}
+
+type templateNotifyRulesInput struct {
+	Org  string `path:"org"`
+	ID   string `path:"id"`
+	Body TemplateNotifyRulesBody
 }
 
 type runNotifyRuleDTO struct {
@@ -87,7 +109,7 @@ func registerRunNotifyRoutes(hapi huma.API, deps Deps) {
 		return runNotifyRulesOut(stored), nil
 	}, withAudit("setTriggerNotifications", "trigger"))
 
-	huma.Get(hapi, "/api/v1/orgs/{org}/job-templates/{id}/notifications", func(ctx context.Context, in *runNotifyRulesGetInput) (*runNotifyRulesOutput, error) {
+	huma.Get(hapi, "/api/v1/orgs/{org}/job-templates/{id}/notifications", func(ctx context.Context, in *runNotifyRulesGetInput) (*templateNotifyRulesOutput, error) {
 		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermTemplatesRead)
 		if err != nil {
 			return nil, err
@@ -103,10 +125,10 @@ func registerRunNotifyRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapNotifyErr(ctx, err)
 		}
-		return runNotifyRulesOut(set.Rules), nil
+		return templateNotifyRulesOut(set), nil
 	})
 
-	huma.Put(hapi, "/api/v1/orgs/{org}/job-templates/{id}/notifications", func(ctx context.Context, in *runNotifyRulesInput) (*runNotifyRulesOutput, error) {
+	huma.Put(hapi, "/api/v1/orgs/{org}/job-templates/{id}/notifications", func(ctx context.Context, in *templateNotifyRulesInput) (*templateNotifyRulesOutput, error) {
 		scope, err := requireOrg(ctx, deps, in.Org, tenancy.PermTemplatesWrite)
 		if err != nil {
 			return nil, err
@@ -122,16 +144,22 @@ func registerRunNotifyRoutes(hapi huma.API, deps Deps) {
 		if err != nil {
 			return nil, mapTemplatesErr(ctx, err)
 		}
-		rules, err := runNotifyRules(in.Body)
+		rules, err := runNotifyRules(RunNotifyRulesBody{Rules: in.Body.Rules})
 		if err != nil {
 			return nil, err
 		}
-		stored, err := deps.Notify.SetTemplateRules(ctx, scope.OrgID, id, rules, nil)
+		allRuns := make([]uuid.UUID, len(in.Body.AllRuns))
+		for i, raw := range in.Body.AllRuns {
+			if allRuns[i], err = parseUUID(raw, "channel id"); err != nil {
+				return nil, err
+			}
+		}
+		stored, err := deps.Notify.SetTemplateRules(ctx, scope.OrgID, id, rules, allRuns)
 		if err != nil {
 			return nil, mapNotifyErr(ctx, err)
 		}
 		setAuditObject(ctx, id.String(), "updated the notifications of job template "+tmpl.Name)
-		return runNotifyRulesOut(stored.Rules), nil
+		return templateNotifyRulesOut(stored), nil
 	}, withAudit("setTemplateNotifications", "job_template"))
 }
 
@@ -160,6 +188,18 @@ func runNotifyRulesOut(rules []notify.RuleView) *runNotifyRulesOutput {
 			dto.Channels[j] = notifyRuleChannelDTO{ID: c.ID.String(), Name: c.Name, Kind: string(c.Kind)}
 		}
 		out.Body.Rules[i] = dto
+	}
+	return out
+}
+
+// templateNotifyRulesOut renders a template's rules with its all-runs
+// channels; all_runs is [] when none.
+func templateNotifyRulesOut(set notify.TemplateRuleSet) *templateNotifyRulesOutput {
+	out := &templateNotifyRulesOutput{}
+	out.Body.Rules = runNotifyRulesOut(set.Rules).Body.Rules
+	out.Body.AllRuns = make([]string, len(set.AllRuns))
+	for i, id := range set.AllRuns {
+		out.Body.AllRuns[i] = id.String()
 	}
 	return out
 }

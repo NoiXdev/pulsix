@@ -279,6 +279,8 @@ func notifyChannelOut(ctx context.Context, c notify.Channel) (*notifyChannelOutp
 
 func mapNotifyErr(ctx context.Context, err error) error {
 	switch {
+	case errors.Is(err, notify.ErrAllRunsWithoutRule):
+		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, notify.ErrInvalidInput):
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, notify.ErrNotFound):
