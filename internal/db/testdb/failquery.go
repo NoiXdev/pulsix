@@ -2,8 +2,11 @@ package testdb
 
 import (
 	"context"
+	"errors"
+	"sort"
 	"strings"
 	"sync"
+	"testing"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -15,12 +18,17 @@ import (
 // real, and the transaction around it is still open, so a store's error
 // path for a step in the middle of a transaction runs as it would for a
 // database failure there. Queries are matched by the "-- name: <Name> "
-// line sqlc puts at the top of each one.
+// line sqlc puts at the top of each one. FailAny arms it for the nth
+// statement of any kind instead, for a sweep over every step of an
+// operation (Sweep).
 type QueryFailer struct {
-	mu   sync.Mutex
-	name string
-	nth  int
-	seen int
+	mu    sync.Mutex
+	name  string
+	any   bool
+	nth   int
+	seen  int
+	fired bool
+	sql   string
 }
 
 // Fail arms the failer: the nth (1-based) execution of the query name
@@ -28,7 +36,34 @@ type QueryFailer struct {
 func (f *QueryFailer) Fail(name string, nth int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.name, f.nth, f.seen = name, nth, 0
+	f.name, f.any, f.nth, f.seen, f.fired = name, false, nth, 0, false
+}
+
+// FailAny arms the failer for the nth (1-based) statement of any kind from
+// now on, sqlc query or not, BEGIN and SAVEPOINT included; a batch counts
+// each statement it holds. The failer disarms itself after that one.
+func (f *QueryFailer) FailAny(nth int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.name, f.any, f.nth, f.seen, f.fired = "", true, nth, 0, false
+}
+
+// FailedSQL is the statement the failure armed last failed, "" before it
+// happens: a sweep's report names the step with it.
+func (f *QueryFailer) FailedSQL() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.fired {
+		return ""
+	}
+	return f.sql
+}
+
+// Fired reports whether the failure armed last has happened.
+func (f *QueryFailer) Fired() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fired
 }
 
 // Reset disarms the failer.
@@ -68,15 +103,70 @@ func (f *QueryFailer) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEn
 func (f *QueryFailer) start(ctx context.Context, sql string) context.Context {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.name == "" || !strings.HasPrefix(sql, "-- name: "+f.name+" ") {
+	if !f.any && (f.name == "" || !strings.HasPrefix(sql, "-- name: "+f.name+" ")) {
 		return ctx
 	}
 	f.seen++
 	if f.seen != f.nth {
 		return ctx
 	}
-	f.name = ""
+	f.name, f.any, f.fired, f.sql = "", false, true, sql
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
 	return ended
+}
+
+// Sweep runs one operation once per statement it executes, failing the
+// first statement on the first run, the second on the second, and so on,
+// until a run finishes without reaching the armed statement. setup runs
+// before each run, unarmed, and returns the operation for that run (fresh
+// fixtures for an operation that commits part of its work before a later
+// step fails). check sees each failed run's step and error; Sweep returns
+// how many statements the clean run executed, which a caller pins so a
+// sweep that stops early is noticed. A run whose failure the operation
+// swallows (a best-effort step) passes check an error of nil.
+func (f *QueryFailer) Sweep(t testing.TB, setup func() func() error, check func(step int, err error)) int {
+	t.Helper()
+	for step := 1; ; step++ {
+		op := setup()
+		f.FailAny(step)
+		err := op()
+		if !f.Fired() {
+			f.Reset()
+			if err != nil {
+				t.Fatalf("sweep: the clean run after %d failed steps = %v", step-1, err)
+			}
+			return step - 1
+		}
+		check(step, err)
+		if step > 500 {
+			t.Fatalf("sweep: still failing after %d steps", step)
+		}
+	}
+}
+
+// SweepEach sweeps every operation of ops (Sweep, the same operation on
+// each run) in name order, each in a subtest of its name, and fails the test for a failed step whose error
+// does not carry the injected context.Canceled: a store reports the
+// failure of each statement it runs, wrapped with %w. It returns the
+// statements each operation's clean run executed, by name.
+func (f *QueryFailer) SweepEach(t *testing.T, ops map[string]func() error) map[string]int {
+	t.Helper()
+	names := make([]string, 0, len(ops))
+	for name := range ops {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	steps := make(map[string]int, len(ops))
+	for _, name := range names {
+		op := ops[name]
+		t.Run(name, func(t *testing.T) {
+			steps[name] = f.Sweep(t, func() func() error { return op }, func(step int, err error) {
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("step %d failed: error %v does not carry the failure", step, err)
+				}
+			})
+		})
+	}
+	return steps
 }

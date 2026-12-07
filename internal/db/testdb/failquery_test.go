@@ -120,3 +120,77 @@ func TestQueryFailerMatchesTheWholeName(t *testing.T) {
 		t.Fatalf("Probe = %v, want context.Canceled", err)
 	}
 }
+
+// TestQueryFailerFailAnyAndSweep: FailAny fails the nth statement of any
+// kind and Fired says so; Sweep fails each statement of a transaction in
+// turn, every failed run rolls back, and the clean run's count is the
+// number of statements the operation executes.
+func TestQueryFailerFailAnyAndSweep(t *testing.T) {
+	f := &QueryFailer{}
+	d := OpenTraced(t, f)
+	q := gen.New(d.Pool())
+	ctx := context.Background()
+
+	f.FailAny(2)
+	if _, err := d.Pool().Exec(ctx, "SELECT 1"); err != nil || f.Fired() {
+		t.Fatalf("first statement = %v, fired %v", err, f.Fired())
+	}
+	if _, err := d.Pool().Exec(ctx, "SELECT 2"); !errors.Is(err, context.Canceled) || !f.Fired() {
+		t.Fatalf("second statement = %v, fired %v; want context.Canceled", err, f.Fired())
+	}
+	if _, err := d.Pool().Exec(ctx, "SELECT 3"); err != nil {
+		t.Fatalf("after the failure the failer is disarmed: %v", err)
+	}
+
+	slug := 0
+	var failed []int
+	steps := f.Sweep(t, func() func() error {
+		slug++
+		return func() error {
+			tx, err := d.Pool().Begin(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := gen.New(tx).CreateOrganization(ctx, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: "qf-sweep-" + string(rune('a'+slug)), Name: "sweep"}); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}
+	}, func(step int, err error) {
+		failed = append(failed, step)
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("step %d = %v, want context.Canceled", step, err)
+		}
+	})
+	// begin, insert, commit.
+	if steps != 3 || len(failed) != 3 {
+		t.Fatalf("Sweep = %d steps, failed %v; want 3", steps, failed)
+	}
+	ids, err := q.ListOrganizationIDs(ctx)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("organizations = %v, %v; want only the clean run's", ids, err)
+	}
+}
+
+// TestQueryFailerSweepEach sweeps each operation by name and returns how
+// many statements each clean run executed.
+func TestQueryFailerSweepEach(t *testing.T) {
+	f := &QueryFailer{}
+	d := OpenTraced(t, f)
+	ctx := context.Background()
+	one := func() error {
+		_, err := d.Pool().Exec(ctx, "SELECT 1")
+		return err
+	}
+	two := func() error {
+		if err := one(); err != nil {
+			return err
+		}
+		return one()
+	}
+	got := f.SweepEach(t, map[string]func() error{"one": one, "two": two})
+	if got["one"] != 1 || got["two"] != 2 {
+		t.Fatalf("SweepEach = %v, want one 1, two 2", got)
+	}
+}

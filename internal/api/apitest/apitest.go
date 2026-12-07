@@ -735,7 +735,18 @@ func WithNotifyPresets(p notify.Presets) Option {
 // address Start() would otherwise report.
 func New(t *testing.T, opts ...Option) *Server {
 	t.Helper()
-	d := testdb.Open(t)
+	return newServer(t, testdb.Open(t), opts)
+}
+
+// NewFailing is New over a database whose statements f can fail
+// (testdb.QueryFailer), for the routes' database-failure paths.
+func NewFailing(t *testing.T, f *testdb.QueryFailer, opts ...Option) *Server {
+	t.Helper()
+	return newServer(t, testdb.OpenTraced(t, f), opts)
+}
+
+func newServer(t *testing.T, d *db.DB, opts []Option) *Server {
+	t.Helper()
 	// Q is for test fixtures only: it runs on the raw pool, outside any
 	// organization scope. Every store below is built on d itself, exactly
 	// like production wiring (internal/app.Build), so the API under test
