@@ -15,10 +15,9 @@ import (
 	"github.com/noixdev/pulsix/internal/paging"
 )
 
-// TestSQLStoreSurfacesFailures: every feed read hands a database failure
-// back (behind its wrap text where it has one; List, ListForActor and the
-// token-name lookup through pageEvents return the driver's error as it is,
-// backlog 7.128), a malformed cursor is refused before any read, the
+// TestSQLStoreSurfacesFailures: every feed read and the insert hand a
+// database failure back behind their wrap text, a malformed cursor is
+// refused before any read, the
 // count after a read page fails on its own, and a stored event whose meta
 // no longer decodes fails the listing instead of reading as empty.
 func TestSQLStoreSurfacesFailures(t *testing.T) {
@@ -38,8 +37,11 @@ func TestSQLStoreSurfacesFailures(t *testing.T) {
 		name, want string
 		call       func() error
 	}{
-		{"List", "", func() error { _, _, err := store.List(dead, org, audit.Filter{}, "", 10); return err }},
-		{"ListForActor", "", func() error { _, _, err := store.ListForActor(dead, actor, audit.Filter{}, "", 10); return err }},
+		{"Insert", "insert audit event: ", func() error {
+			return store.Insert(dead, audit.Event{ID: uuid.Must(uuid.NewV7()), OrgID: &org, ActorKind: audit.ActorKindSystem, Action: "x", At: time.Now()})
+		}},
+		{"List", "list audit events: ", func() error { _, _, err := store.List(dead, org, audit.Filter{}, "", 10); return err }},
+		{"ListForActor", "list audit events for actor: ", func() error { _, _, err := store.ListForActor(dead, actor, audit.Filter{}, "", 10); return err }},
 		{"ListPage newest", "list audit events page: ", func() error { _, _, err := store.ListPage(dead, org, audit.Filter{}, desc); return err }},
 		{"ListPage oldest", "list audit events page: ", func() error { _, _, err := store.ListPage(dead, org, audit.Filter{}, asc); return err }},
 		{"ListForActorPage", "list audit events page: ", func() error {

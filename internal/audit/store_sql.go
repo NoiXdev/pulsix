@@ -38,11 +38,14 @@ func (s *SQLStore) Insert(ctx context.Context, e Event) error {
 	if err != nil {
 		return err
 	}
-	return s.q.InsertAuditEvent(ctx, gen.InsertAuditEventParams{
+	if err := s.q.InsertAuditEvent(ctx, gen.InsertAuditEventParams{
 		ID: e.ID, OrgID: uuidToPg(e.OrgID), ActorID: uuidToPg(e.ActorID), ActorKind: string(e.ActorKind),
 		Action: e.Action, ObjectType: e.ObjectType, ObjectID: e.ObjectID, Summary: e.Summary,
 		Meta: meta, At: e.At, ActorTokenID: uuidToPg(e.TokenID),
-	})
+	}); err != nil {
+		return fmt.Errorf("insert audit event: %w", err)
+	}
+	return nil
 }
 
 // List returns orgID's activity feed.
@@ -58,7 +61,7 @@ func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID, filter Filter, cur
 		RowLimit: int32(limit + 1), //nolint:gosec // limit is clamped to MaxListLimit by Recorder before it ever reaches here
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("list audit events: %w", err)
 	}
 	out := make([]eventRow, len(rows))
 	for i, r := range rows {
@@ -80,7 +83,7 @@ func (s *SQLStore) ListForActor(ctx context.Context, actorID uuid.UUID, filter F
 		RowLimit: int32(limit + 1), //nolint:gosec // limit is clamped to MaxListLimit by Recorder before it ever reaches here
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("list audit events for actor: %w", err)
 	}
 	out := make([]eventRow, len(rows))
 	for i, r := range rows {
