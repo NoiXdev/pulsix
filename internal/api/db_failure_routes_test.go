@@ -15,6 +15,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/playbooks"
+	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
 // walkFixtures fills an organization with one of each resource the
@@ -57,7 +58,22 @@ func walkFixtures(t *testing.T, s *apitest.Server, c *http.Client, org uuid.UUID
 	post("groups", "/inventory/groups", map[string]any{"name": "walk" + n})
 	post("monitoring-groups", "/monitoring-groups", map[string]any{"name": "walk" + n, "selector": "role=db"})
 	post("checks", "/checks", map[string]any{"key": "walk-disk" + n, "plugin": "disk", "interval_seconds": 60, "binding_kind": "host", "host_id": host})
-	post("rules", "/rules", map[string]any{"name": "walk rule" + n, "scope": "org", "metric": "cpu.load1", "severity": "warn", "mode": "expression", "expression": "cpu.load1 > 888888"})
+	post("", "/rules", map[string]any{"name": "walk rule" + n, "scope": "org", "metric": "cpu.load1", "severity": "warn", "mode": "expression", "expression": "cpu.load1 > 888888"})
+	post("", "/rules", map[string]any{"name": "walk group rule" + n, "scope": "group", "group_id": ids["monitoring-groups"], "metric": "cpu.load1", "severity": "warn", "mode": "expression", "expression": "cpu.load1 > 888888"})
+	post("rules", "/rules", map[string]any{"name": "walk host rule" + n, "scope": "host", "host_id": host, "metric": "cpu.load1", "severity": "warn", "mode": "expression", "expression": "cpu.load1 > 888888"})
+	post("tokens", "/tokens", map[string]any{"name": "walk-ci" + n, "role": "viewer"})
+	// An invite's answer carries no id; the row has one.
+	if code, text := walkCall(t, c, http.MethodPost, base+"/invites", map[string]any{"email": "walk-invite@example.test", "role": "viewer"}); code < 300 {
+		var invite uuid.UUID
+		if err := s.DB.Pool().QueryRow(context.Background(), `SELECT id FROM invites WHERE org_id = $1`, org).Scan(&invite); err == nil {
+			ids["invites"] = invite
+		}
+	} else {
+		t.Logf("walk fixture /invites: %d %s", code, text)
+	}
+	member := s.SeedUser("walk-member-"+slug+"@example.test", "correct horse battery")
+	s.AddMember(org, member, tenancy.RoleViewer)
+	ids["members"] = member
 	tpl := post("job-templates", "/job-templates", map[string]any{"name": "walk" + n, "playbook_id": pb.ID, "scope": map[string]any{"host_ids": []string{host.String()}}})
 	post("schedules", "/schedules", map[string]any{"template_id": tpl, "name": "nightly" + n, "mode": "cron", "cron": "0 2 * * *", "timezone": "UTC"})
 	post("triggers", "/triggers", map[string]any{"kind": "template_run", "template_id": tpl, "name": "walk-hook" + n, "preset": "pulsix"})
