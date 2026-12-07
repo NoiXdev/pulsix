@@ -57,11 +57,17 @@ func (twoTargets) BindFollowUp(context.Context, uuid.UUID, uuid.UUID, uuid.UUID,
 // (the run request service's and the notifier's), else time.Now.
 func newSQLWorld(t *testing.T, slug string, clock ...func() time.Time) *sqlWorld {
 	t.Helper()
+	return newSQLWorldOn(t, testdb.Open(t), slug, clock...)
+}
+
+// newSQLWorldOn is newSQLWorld on an open database, for several
+// organizations on one (the failure sweep).
+func newSQLWorldOn(t *testing.T, d *db.DB, slug string, clock ...func() time.Time) *sqlWorld {
+	t.Helper()
 	now := time.Now
 	if len(clock) > 0 {
 		now = clock[0]
 	}
-	d := testdb.Open(t)
 	q := gen.New(d.Pool())
 	org, err := q.CreateOrganization(bg, gen.CreateOrganizationParams{ID: uuid.Must(uuid.NewV7()), Slug: slug, Name: "Org " + slug})
 	if err != nil {

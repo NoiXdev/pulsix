@@ -33,7 +33,12 @@ type rotationFixture struct {
 
 func newRotationFixture(t *testing.T, slug string) rotationFixture {
 	t.Helper()
-	w := newRotationStoreWiring(t, slug)
+	return rotationFixtureOn(t, newRotationStoreWiring(t, slug))
+}
+
+// rotationFixtureOn is newRotationFixture over existing wiring.
+func rotationFixtureOn(t *testing.T, w rotationStoreWiring) rotationFixture {
+	t.Helper()
 	cred, err := w.credsSvc.Create(w.scoped, w.org, credentials.CreateInput{
 		Name: "deploy", Kind: credentials.KindSSHKey, Username: "ansible", Material: credentials.Material{Generate: true},
 	})

@@ -161,7 +161,13 @@ type followEnv struct {
 
 func newFollowEnv(t *testing.T) *followEnv {
 	t.Helper()
-	d := testdb.Open(t)
+	return newFollowEnvOn(t, testdb.Open(t))
+}
+
+// newFollowEnvOn is newFollowEnv on an open database, for several
+// organizations on one (the failure sweeps).
+func newFollowEnvOn(t *testing.T, d *db.DB) *followEnv {
+	t.Helper()
 	org := seedOrg(t, d)
 	env := &followEnv{
 		t: t, d: d,

@@ -47,7 +47,13 @@ type rotationStoreWiring struct {
 
 func newRotationStoreWiring(t *testing.T, slug string) rotationStoreWiring {
 	t.Helper()
-	d := testdb.Open(t)
+	return newRotationStoreWiringOn(t, testdb.Open(t), slug)
+}
+
+// newRotationStoreWiringOn is newRotationStoreWiring on an open database,
+// for several organizations on one (the failure sweep).
+func newRotationStoreWiringOn(t *testing.T, d *db.DB, slug string) rotationStoreWiring {
+	t.Helper()
 	org := seedOrg(t, gen.New(d.Pool()), slug)
 	box := crypto.NewBox(testBoxKey("jobs-rotation-store-key"))
 

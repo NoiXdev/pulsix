@@ -36,7 +36,12 @@ type world struct {
 }
 
 func newWorld(t *testing.T, slug string) *world {
-	f := newFixture(t)
+	return worldOn(newFixture(t), slug)
+}
+
+// worldOn is newWorld on f's database, for several organizations on one
+// (the failure sweeps).
+func worldOn(f fixture, slug string) *world {
 	w := &world{fixture: f, groups: groupsFake{}}
 	w.org = f.org(slug)
 	w.host = f.host(w.org, f.zone(w.org), "web-1")

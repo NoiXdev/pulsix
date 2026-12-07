@@ -62,7 +62,13 @@ type settleWorld struct {
 
 func newSettleWorld(t *testing.T, slug string) *settleWorld {
 	t.Helper()
-	d := testdb.Open(t)
+	return newSettleWorldOn(t, testdb.Open(t), slug)
+}
+
+// newSettleWorldOn is newSettleWorld on an open database, for several
+// organizations on one (the failure sweeps).
+func newSettleWorldOn(t *testing.T, d *db.DB, slug string) *settleWorld {
+	t.Helper()
 	org, tmpl := seedTemplate(t, d, slug)
 	repo, err := gen.New(d.Pool()).CreateRepo(ctx, gen.CreateRepoParams{ID: uuid.Must(uuid.NewV7()), OrgID: org, Name: "infra", Url: "https://git.example.com/infra.git", Branch: "main"})
 	if err != nil {

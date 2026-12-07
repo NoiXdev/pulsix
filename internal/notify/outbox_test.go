@@ -31,7 +31,13 @@ type outboxWorld struct {
 // skipped → A and the disabled one.
 func newOutboxWorld(t *testing.T, slug string) *outboxWorld {
 	t.Helper()
-	d := testdb.Open(t)
+	return newOutboxWorldOn(t, testdb.Open(t), slug)
+}
+
+// newOutboxWorldOn is newOutboxWorld on an open database, for several
+// organizations on one (the failure sweeps).
+func newOutboxWorldOn(t *testing.T, d *db.DB, slug string) *outboxWorld {
+	t.Helper()
 	w := &outboxWorld{d: d, org: seedOrg(t, d, slug)}
 	q := gen.New(d.Pool())
 	inline := "- hosts: all\n  tasks: []\n"

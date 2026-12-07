@@ -38,6 +38,9 @@ type fakeRuns struct {
 	// sync a settled sync joins.
 	syncs      map[uuid.UUID]jobs.Job
 	queuedSync *jobs.Job
+	// now, when set, stamps the started runs' CreatedAt (a replay splits
+	// the deliveries at it).
+	now func() time.Time
 }
 
 func (f *fakeRuns) newGroup(req jobs.RunRequest) uuid.UUID {
@@ -63,6 +66,9 @@ func (f *fakeRuns) EnqueueRunWith(_ context.Context, orgID, templateID uuid.UUID
 	group := f.newGroup(req)
 	f.groups = append(f.groups, group)
 	j := jobs.Job{ID: uuid.Must(uuid.NewV7()), OrgID: orgID, TemplateID: &templateID, RunGroupID: group}
+	if f.now != nil {
+		j.CreatedAt = f.now()
+	}
 	if req.IdempotencyKey != "" {
 		if f.keyed == nil {
 			f.keyed = map[string]jobs.Job{}
