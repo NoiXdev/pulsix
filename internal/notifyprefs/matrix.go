@@ -108,11 +108,15 @@ type Cell struct {
 
 // Default is the installation default of c when no installation row says
 // otherwise (owner, 2026-11-30): in app and push on for run requests,
-// devices and critical alerts; everything else off; e-mail never on, so
-// nobody gets mail without choosing it.
+// devices and critical alerts; a failed run in app only (backlog 2.157,
+// push stays off); everything else off; e-mail never on, so nobody gets
+// mail without choosing it.
 func Default(c Cell) bool {
 	if c.Kind == KindEmail {
 		return false
+	}
+	if c.Event == EventRunFailed {
+		return c.Kind == KindInApp
 	}
 	switch c.Event {
 	case EventRunRequestWaiting, EventDeviceWaiting, EventAlertCritical:

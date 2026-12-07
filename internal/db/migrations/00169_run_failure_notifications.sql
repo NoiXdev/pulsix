@@ -23,6 +23,22 @@ CREATE POLICY org_isolation ON org_run_notifications
 CREATE POLICY org_isolation_bypass ON org_run_notifications
   USING (current_setting('pulsix.org_id', true) IS NULL OR current_setting('pulsix.org_id', true) = '');
 
+-- The built-in default for a failed run in app is now on (backlog 2.157,
+-- plan R8). Every start since 4.44a wrote the installation cell
+-- {run_failed, in_app} = false, so changing the built-in default alone would
+-- reach fresh installations only. Flip that row where it is still off and
+-- was never written after seeding: seeding writes all its rows within one
+-- start, so a row not newer than the oldest installation row plus a minute
+-- is untouched by an administrator (every write bumps updated_at). An
+-- explicit off, and every org and person layer, stays. Push stays off.
+UPDATE personal_notify_prefs
+   SET enabled = true
+ WHERE layer = 'installation' AND event = 'run_failed' AND kind = 'in_app'
+   AND enabled = false
+   AND updated_at < (SELECT min(updated_at) FROM personal_notify_prefs WHERE layer = 'installation') + interval '1 minute';
+
 -- +goose Down
+-- The installation cell flipped above is left as it is: nothing records its
+-- former value, and an older manager reads the row either way.
 DROP TABLE org_run_notifications;
 ALTER TABLE template_notifications DROP COLUMN runs;

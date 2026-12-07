@@ -147,12 +147,12 @@ func TestPutDefault(t *testing.T) {
 		{org, ValueOn, false},
 		{org, ValueOff, true},
 		{org, ValueInherit, true},
-		// No installation row: the built-in value (off) is what the
+		// No installation row: the built-in value (on) is what the
 		// page shows, so writing it changes nothing and stores nothing.
-		{uuid.Nil, ValueOff, false},
-		{uuid.Nil, ValueOn, true},
 		{uuid.Nil, ValueOn, false},
 		{uuid.Nil, ValueOff, true},
+		{uuid.Nil, ValueOff, false},
+		{uuid.Nil, ValueOn, true},
 	}
 	for i, st := range steps {
 		changed, err := svc.PutDefault(ctx, st.org, runs, st.v)

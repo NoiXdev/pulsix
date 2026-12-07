@@ -283,7 +283,8 @@ func TestPassResolvesTheGroupLayer(t *testing.T) {
 
 // TestQueuedNoticesFanOut: a waiting run request reaches who may approve,
 // waiting devices who holds devices.approve (the extra included), a
-// failed run nobody until a person turns it on; a deactivated member
+// failed run everyone who may read runs unless they turned it off (the
+// built-in default is on, an explicit off wins); a deactivated member
 // hears nothing.
 func TestQueuedNoticesFanOut(t *testing.T) {
 	w := newWorld(t, "queue")
@@ -304,7 +305,7 @@ func TestQueuedNoticesFanOut(t *testing.T) {
 	playbook, tpl := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	w.exec(`INSERT INTO playbooks (id, org_id, source, inline) VALUES ($1, $2, 'editor', '- hosts: all')`, playbook, w.org)
 	w.exec(`INSERT INTO job_templates (id, org_id, name, playbook_id, scope) VALUES ($1, $2, 'deploy', $3, '{}')`, tpl, w.org, playbook)
-	w.set(t, w.viewer, notifyprefs.Scope{Layer: notifyprefs.LayerUserOrg, OrgID: w.org}, notifyprefs.EventRunFailed, notifyprefs.ValueOn)
+	w.set(t, w.viewer, notifyprefs.Scope{Layer: notifyprefs.LayerUserOrg, OrgID: w.org}, notifyprefs.EventRunFailed, notifyprefs.ValueOff)
 	run := uuid.Must(uuid.NewV7())
 	if err := queue.RunGroupFinished(bg, jobs.RunGroupResult{OrgID: w.org, FirstJobID: run, TemplateID: &tpl, Status: jobs.StatusFailed}); err != nil {
 		t.Fatal(err)
@@ -327,7 +328,7 @@ func TestQueuedNoticesFanOut(t *testing.T) {
 	}{
 		{w.operator, notifyprefs.EventRunRequestWaiting, 1}, {w.viewer, notifyprefs.EventRunRequestWaiting, 0},
 		{w.operator, notifyprefs.EventDeviceWaiting, 1}, {extra, notifyprefs.EventDeviceWaiting, 1}, {w.viewer, notifyprefs.EventDeviceWaiting, 0},
-		{w.viewer, notifyprefs.EventRunFailed, 1}, {w.operator, notifyprefs.EventRunFailed, 0},
+		{w.viewer, notifyprefs.EventRunFailed, 0}, {w.operator, notifyprefs.EventRunFailed, 1},
 		{gone, notifyprefs.EventRunRequestWaiting, 0},
 	}
 	for _, c := range checks {
@@ -335,9 +336,15 @@ func TestQueuedNoticesFanOut(t *testing.T) {
 			t.Errorf("%s for %v: %d items, want %d", c.event, c.user, got, c.want)
 		}
 	}
-	page, _ := w.inbox.List(bg, w.viewer, "queue", 0)
-	if len(page.Items) != 1 || page.Items[0].Subject.Template != "deploy" || page.Items[0].Link != "runs/"+run.String() {
-		t.Fatalf("run failed item = %+v", page.Items)
+	page, _ := w.inbox.List(bg, w.operator, "queue", 0)
+	var failed []Item
+	for _, it := range page.Items {
+		if it.Event == notifyprefs.EventRunFailed {
+			failed = append(failed, it)
+		}
+	}
+	if len(failed) != 1 || failed[0].Subject.Template != "deploy" || failed[0].Link != "runs/"+run.String() {
+		t.Fatalf("run failed item = %+v", failed)
 	}
 	if n := w.count(`SELECT count(*) FROM personal_notify_queue`); n != 0 {
 		t.Fatalf("queue left = %d", n)

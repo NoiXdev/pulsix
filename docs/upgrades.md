@@ -1974,7 +1974,38 @@ moving or un-nesting it, and previewing it under a parent are refused by an olde
 ("unexpected property") until it is replaced. Nest groups only after every manager runs this
 release. A downgrade in place leaves the columns unused and every group flat.
 
+Run failure notifications (backlog 2.157) add migration 00169 and no proto change.
+`template_notifications` gains `runs` (`manual` or `all`, default `manual`, so every existing
+rule keeps covering only its template's manual runs and nothing gets noisier), and the new table
+`org_run_notifications` (`org_id`, `channel_id`, `events`; one row per channel, row level security
+like the other rule tables, deleted with its channel or organization) holds the organization-wide
+run rules. A backup carries both. The migration also switches the installation default of the
+personal in-app "Run failed" notice on: earlier releases wrote that cell off at every start, so
+00169 sets it on only where it is still off and was not written after seeding (its `updated_at`
+is within a minute of the oldest installation row); an instance administrator's own off, and
+every organization and person setting, stays, and push stays off. A downgrade leaves the cell on.
+**API additions:** `GET` and `PUT /api/v1/orgs/{org}/job-templates/{id}/notifications` carry
+`all_runs` (the channels whose rule covers every run of the template; a `PUT` without it means
+none, so an older script resets every rule to manual-only; a channel in `all_runs` without a rule
+is refused with 422); `GET` and `PUT /api/v1/orgs/{org}/run-notifications` are new (read needs
+`channels.read`, write `channels.write`). `run.trigger` in a notification event may now be `chain`
+for a follow-up run without an owner. **Skew:** an older manager ignores `runs` and
+`org_run_notifications` and reports as before, and its template `PUT` writes rows without `runs`,
+that is `manual`. Stop every manager before the new one starts, as for 2.72.
+
 ## Behaviour changes to check after an upgrade
+
+- **Run failure notifications (backlog 2.157, migration 00169):** members who may read runs
+  now get the in-app "Run failed" notice by default (push and e-mail stay off); a member, an
+  organization or the instance turns it off in the personal notification settings, and an
+  installation that already had the cell off since an administrator's own change keeps it off.
+  A job template's notification rule can cover every run of the template, and an organization
+  can set run rules for every run; a run that has a template (also one the system started, such
+  as from an approved run request, or a follow-up) now also reaches those all-runs rules and the
+  organization's rules, so a channel can be told about runs it never heard of before. Existing
+  rules are unchanged: they stay on the template's manual runs. `run.trigger` in the event
+  carries a new value `chain` for a follow-up without an owner; a channel template that branches
+  on the trigger should handle it.
 
 - **A worker revocation now cuts its open run streams on every manager
   (backlog 2.54, no migration, no protocol change):** the revocation

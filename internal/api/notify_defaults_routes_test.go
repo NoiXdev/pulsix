@@ -235,7 +235,7 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 		}
 	}
 	assertDeliveredKinds(t, doc, "off")
-	if v, _, on := doc.cell(t, "run_failed", "in_app"); v != "off" || on {
+	if v, _, on := doc.cell(t, "run_failed", "in_app"); v != "on" || !on {
 		t.Fatalf("run_failed default = %s %v", v, on)
 	}
 
@@ -260,11 +260,11 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 	if n := installationRows(); n != 0 {
 		t.Fatalf("writing the built-in value stored %d rows", n)
 	}
-	resp, raw = put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "on"})
+	resp, raw = put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "off"})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("PUT: %d %s", resp.StatusCode, raw)
 	}
-	if v, _, on := decodeDefaults(t, raw).cell(t, "run_failed", "in_app"); v != "on" || !on {
+	if v, _, on := decodeDefaults(t, raw).cell(t, "run_failed", "in_app"); v != "off" || on {
 		t.Fatalf("run_failed after = %s %v", v, on)
 	}
 	if r, raw := put(c, map[string]any{"event": "run_failed", "kind": "in_app", "value": "inherit"}); r.StatusCode != http.StatusUnprocessableEntity {
@@ -284,7 +284,7 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 
 	// The organization's page now inherits the new installation value.
 	r := requestJSON(t, c, http.MethodGet, s.HTTP.URL+orgDefaultsPath("inst-defaults"), nil)
-	if v, src, on := decodeDefaults(t, mustReadBody(t, r)).cell(t, "run_failed", "in_app"); v != "inherit" || src != "installation" || !on {
+	if v, src, on := decodeDefaults(t, mustReadBody(t, r)).cell(t, "run_failed", "in_app"); v != "inherit" || src != "installation" || on {
 		t.Fatalf("org view of run_failed = %s %s %v", v, src, on)
 	}
 
@@ -307,7 +307,7 @@ func TestInstallationNotificationDefaultsRoutes(t *testing.T) {
 	if err := s.DB.Pool().QueryRow(t.Context(), `SELECT enabled FROM personal_notify_prefs WHERE layer = 'installation' AND event = 'run_failed' AND kind = 'in_app'`).Scan(&on); err != nil {
 		t.Fatal(err)
 	}
-	if !on {
+	if on {
 		t.Fatal("a token changed the installation default")
 	}
 }

@@ -77,8 +77,8 @@ func TestEffective(t *testing.T) {
 			[]Rule{{Layer: LayerUserGroup, UserID: bob, OrgID: orgA, GroupID: grpHi, Cell: crit}},
 			alice, orgA, both, crit, true, Source{Layer: LayerInstallation}},
 		{"groups do not apply to non-alert rows",
-			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: runs, Enabled: true}},
-			alice, orgA, both, runs, false, Source{Layer: LayerInstallation}},
+			[]Rule{{Layer: LayerUserGroup, UserID: alice, OrgID: orgA, GroupID: grpHi, Cell: Cell{EventRunFailed, KindPush}, Enabled: true}},
+			alice, orgA, both, Cell{EventRunFailed, KindPush}, false, Source{Layer: LayerInstallation}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,7 +107,7 @@ func TestStored(t *testing.T) {
 func TestDefaultsAreTheSpecs(t *testing.T) {
 	for _, e := range Events() {
 		for _, k := range Kinds() {
-			want := k != KindEmail && (e == EventRunRequestWaiting || e == EventDeviceWaiting || e == EventAlertCritical)
+			want := k != KindEmail && (e == EventRunRequestWaiting || e == EventDeviceWaiting || e == EventAlertCritical) || (e == EventRunFailed && k == KindInApp)
 			if got := Default(Cell{e, k}); got != want {
 				t.Errorf("Default(%s, %s) = %v, want %v", e, k, got, want)
 			}
