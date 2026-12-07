@@ -303,7 +303,8 @@ INSERT INTO trigger_notifications (org_id, trigger_id, channel_id, events)
 VALUES (@org_id, @trigger_id, @channel_id, @events);
 
 -- name: ListTemplateNotifications :many
--- A job template's rules for its manual runs (backlog 2.72), merged per channel.
+-- A job template's notification rules (backlog 2.72, 2.157), merged per channel, each with its
+-- scope: runs is manual (manual runs only) or all (every run of the template).
 SELECT n.channel_id, n.events, n.runs, c.name AS channel_name, c.kind AS channel_kind
 FROM template_notifications AS n
 JOIN notification_channels AS c ON c.org_id = n.org_id AND c.id = n.channel_id

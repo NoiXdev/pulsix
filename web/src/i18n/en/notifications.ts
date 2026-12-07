@@ -180,7 +180,7 @@ export const enNotifications = {
   runRules: {
     title: 'Run rules',
     none: 'No run rules — runs notify through their template, schedule and trigger notifications only.',
-    hint: 'These rules apply to every run in this organization, in addition to template, schedule and trigger notifications. Each channel gets one message per run.',
+    hint: 'These rules apply to every run of a job template in this organization (system jobs and repository syncs do not notify), in addition to template, schedule and trigger notifications. Each channel gets one message per run.',
   },
   runRequests: {
     title: 'Run requests',

@@ -172,9 +172,9 @@ export const deNotifications: Messages['notifications'] = {
     saveFailed: 'Die Zusammenfassung konnte nicht gespeichert werden',
   },
   runRules: {
-    title: 'Lauf-Regeln',
-    none: 'Keine Lauf-Regeln — Läufe benachrichtigen nur über die Benachrichtigungen ihrer Vorlage, ihres Zeitplans und ihres Triggers.',
-    hint: 'Diese Regeln gelten für jeden Lauf in dieser Organisation, zusätzlich zu den Benachrichtigungen von Vorlage, Zeitplan und Trigger. Jeder Kanal erhält pro Lauf eine Nachricht.',
+    title: 'Laufregeln',
+    none: 'Keine Laufregeln — Läufe benachrichtigen nur über die Benachrichtigungen ihrer Vorlage, ihres Zeitplans und ihres Triggers.',
+    hint: 'Diese Regeln gelten für jeden Lauf einer Job-Vorlage in dieser Organisation (Systemjobs und Repository-Syncs benachrichtigen nicht), zusätzlich zu den Benachrichtigungen von Vorlage, Zeitplan und Trigger. Jeder Kanal erhält pro Lauf eine Nachricht.',
   },
   runRequests: {
     title: 'Laufanfragen',

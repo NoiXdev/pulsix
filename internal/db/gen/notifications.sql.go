@@ -907,7 +907,8 @@ type ListTemplateNotificationsRow struct {
 	ChannelKind string    `json:"channel_kind"`
 }
 
-// A job template's rules for its manual runs (backlog 2.72), merged per channel.
+// A job template's notification rules (backlog 2.72, 2.157), merged per channel, each with its
+// scope: runs is manual (manual runs only) or all (every run of the template).
 func (q *Queries) ListTemplateNotifications(ctx context.Context, arg ListTemplateNotificationsParams) ([]ListTemplateNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, listTemplateNotifications, arg.OrgID, arg.TemplateID)
 	if err != nil {
