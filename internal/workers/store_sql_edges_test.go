@@ -81,7 +81,8 @@ func TestEnrollUnderATakenNameIsRefused(t *testing.T) {
 }
 
 // TestSQLStoreSurfacesDatabaseFailures: a failed read or write is an
-// error, never an empty list or "not found".
+// error wrapped with what the store did, never an empty list or "not
+// found".
 func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	store := workers.NewSQLStore(testdb.Open(t))
 	dead, cancel := context.WithCancel(ctx)
@@ -90,13 +91,15 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	cert := workers.Certificate{Serial: big.NewInt(1), OrgID: org, WorkerID: id}
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
-		{"List", "", func() error { _, err := store.List(dead, org); return err }},
-		{"GetByName", "", func() error { _, err := store.GetByName(dead, org, "x"); return err }},
-		{"LookupSerial", "", func() error { _, _, err := store.LookupSerial(dead, big.NewInt(1)); return err }},
-		{"Delete", "", func() error { return store.Delete(dead, org, id) }},
+		{"List", "list workers: ", func() error { _, err := store.List(dead, org); return err }},
+		{"GetByName", "get worker by name: ", func() error { _, err := store.GetByName(dead, org, "x"); return err }},
+		{"LookupSerial", "look up worker serial: ", func() error { _, _, err := store.LookupSerial(dead, big.NewInt(1)); return err }},
+		{"Delete", "delete worker: ", func() error { return store.Delete(dead, org, id) }},
+		{"Touch", "touch worker: ", func() error { return store.Touch(dead, id, "0.2.0") }},
+		{"AddCertificate", "insert certificate: ", func() error { return store.AddCertificate(dead, cert) }},
 		{"CreateEnrollment", "create enrollment: ", func() error {
 			_, err := store.CreateEnrollment(dead, workers.Enrollment{ID: id, OrgID: org, ZoneID: id, Name: "x", ExpiresAt: time.Now()}, nil)
 			return err
@@ -108,7 +111,7 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 			_, err := store.AdoptCertificate(dead, "x", cert, func(workers.AdoptionState) error { return nil })
 			return err
 		}},
-		{"Get", "", func() error { _, err := store.Get(dead, org, id); return err }},
+		{"Get", "get worker: ", func() error { _, err := store.Get(dead, org, id); return err }},
 		{"Revoke", "begin org-scoped transaction: ", func() error { _, err := store.Revoke(dead, org, id); return err }},
 		{"ViewDetails", "list certificate expiries: ", func() error { _, err := store.ViewDetails(dead, org); return err }},
 	}
@@ -117,6 +120,32 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 			err := tt.call()
 			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestSQLStoreCreateNamesTheFailingStep: a registration whose worker or
+// certificate insert fails names that step.
+func TestSQLStoreCreateNamesTheFailingStep(t *testing.T) {
+	failer := &testdb.QueryFailer{}
+	d := testdb.OpenTraced(t, failer)
+	q := gen.New(d.Pool())
+	store := workers.NewSQLStore(d)
+	org := seedOrg(t, q, "worker-create-steps")
+	zone := seedZone(t, q, org, "default")
+	for i, c := range []struct{ query, want string }{
+		{"InsertWorker", "insert worker: "},
+		{"InsertWorkerCertificate", "insert certificate: "},
+	} {
+		t.Run(c.query, func(t *testing.T) {
+			failer.Fail(c.query, 1)
+			defer failer.Reset()
+			id, serial := uuid.Must(uuid.NewV7()), big.NewInt(int64(9000+i))
+			_, err := store.Create(ctx, workers.Worker{ID: id, OrgID: org, ZoneID: zone, Name: c.query, CertSerial: serial},
+				workers.Certificate{Serial: serial, OrgID: org, WorkerID: id, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)})
+			if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), c.want) {
+				t.Fatalf("err = %v, want context.Canceled behind %q", err, c.want)
 			}
 		})
 	}

@@ -34,10 +34,10 @@ func (s *SQLStore) Create(ctx context.Context, w Worker, c Certificate) (Worker,
 			CertSerial: w.CertSerial.String(), Version: w.Version,
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("insert worker: %w", err)
 		}
 		if err := s.insertCert(ctx, c); err != nil {
-			return err
+			return fmt.Errorf("insert certificate: %w", err)
 		}
 		out, err = toWorker(row)
 		return err
@@ -57,7 +57,7 @@ func (s *SQLStore) insertCert(ctx context.Context, c Certificate) error {
 func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID) ([]Worker, error) {
 	rows, err := s.q.ListWorkers(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list workers: %w", err)
 	}
 	out := make([]Worker, len(rows))
 	for i, r := range rows {
@@ -76,7 +76,7 @@ func (s *SQLStore) GetByName(ctx context.Context, orgID uuid.UUID, name string) 
 		return Worker{}, ErrNotFound
 	}
 	if err != nil {
-		return Worker{}, err
+		return Worker{}, fmt.Errorf("get worker by name: %w", err)
 	}
 	return toWorker(row)
 }
@@ -93,7 +93,7 @@ func (s *SQLStore) LookupSerial(ctx context.Context, serial *big.Int) (Worker, C
 		return Worker{}, Certificate{}, ErrNotFound
 	}
 	if err != nil {
-		return Worker{}, Certificate{}, err
+		return Worker{}, Certificate{}, fmt.Errorf("look up worker serial: %w", err)
 	}
 	w, err := toWorker(row.Worker)
 	if err != nil {
@@ -107,17 +107,23 @@ func (s *SQLStore) LookupSerial(ctx context.Context, serial *big.Int) (Worker, C
 }
 
 func (s *SQLStore) Touch(ctx context.Context, workerID uuid.UUID, version string) error {
-	return s.q.TouchWorkerByID(ctx, gen.TouchWorkerByIDParams{ID: workerID, Version: version})
+	if err := s.q.TouchWorkerByID(ctx, gen.TouchWorkerByIDParams{ID: workerID, Version: version}); err != nil {
+		return fmt.Errorf("touch worker: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) AddCertificate(ctx context.Context, c Certificate) error {
-	return s.insertCert(db.WithOrgScope(ctx, c.OrgID), c)
+	if err := s.insertCert(db.WithOrgScope(ctx, c.OrgID), c); err != nil {
+		return fmt.Errorf("insert certificate: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 	n, err := s.q.DeleteWorker(ctx, gen.DeleteWorkerParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return err
+		return fmt.Errorf("delete worker: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -304,7 +310,7 @@ func (s *SQLStore) Get(ctx context.Context, orgID, id uuid.UUID) (Worker, error)
 		return Worker{}, ErrNotFound
 	}
 	if err != nil {
-		return Worker{}, err
+		return Worker{}, fmt.Errorf("get worker: %w", err)
 	}
 	return toWorker(row)
 }
