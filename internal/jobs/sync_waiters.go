@@ -37,7 +37,7 @@ func (q *SQLQueue) tellSyncWaiters(ctx context.Context, orgID, jobID uuid.UUID) 
 	if q.syncWaiters == nil {
 		return nil
 	}
-	err := q.guardedSavepoint(ctx, "sync_waiters", func() error {
+	err := q.guardedSavepoint(ctx, "sync_waiters", "the sync waiters", func() error {
 		return q.callSyncWaiters(ctx, orgID, jobID)
 	})
 	if err == nil || errors.Is(err, errSavepointLost) {

@@ -4,7 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// inFailedSQLTransaction is Postgres' SQLSTATE for a statement sent to a
+// transaction an earlier failed statement aborted.
+const inFailedSQLTransaction = "25P02"
 
 // errSavepointLost is guardedSavepoint's unrecoverable failure: the
 // transaction the port ran in is gone or unusable past its guard.
@@ -33,8 +39,9 @@ var errSavepointLost = errors.New("the terminal transition's transaction was los
 // its own, without the organization binding — and report a success that
 // a ROLLBACK had undone.
 //
-// name is a constant of the caller's, never input.
-func (q *SQLQueue) guardedSavepoint(ctx context.Context, name string, call func() error) error {
+// name is a constant of the caller's, never input; port names the callee
+// in the errors.
+func (q *SQLQueue) guardedSavepoint(ctx context.Context, name, port string, call func() error) error {
 	guard := name + "_guard"
 	// One argument-less Exec is one simple-protocol round trip for both.
 	if _, err := q.db.Exec(ctx, `SAVEPOINT `+guard+`; SAVEPOINT `+name); err != nil {
@@ -47,6 +54,10 @@ func (q *SQLQueue) guardedSavepoint(ctx context.Context, name string, call func(
 			return nil
 		}
 		err = fmt.Errorf("release savepoint %s: %w", guard, relErr)
+		var pgErr *pgconn.PgError
+		if errors.As(relErr, &pgErr) && pgErr.Code == inFailedSQLTransaction {
+			err = fmt.Errorf("%s answered success over a swallowed failed statement (release savepoint %s): %w", port, guard, relErr)
+		}
 	}
 	if _, rbErr := q.db.Exec(ctx, `ROLLBACK TO SAVEPOINT `+guard+`; RELEASE SAVEPOINT `+guard); rbErr != nil {
 		return fmt.Errorf("%w: roll back to savepoint %s: %w", errSavepointLost, guard, errors.Join(err, rbErr))

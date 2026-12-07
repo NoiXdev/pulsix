@@ -320,7 +320,7 @@ func (q *SQLQueue) claimRunGroupReport(ctx context.Context, firstJobID uuid.UUID
 // Only a lost transaction (errSavepointLost) comes back, for the
 // transition to fail with.
 func (q *SQLQueue) reportRunGroup(ctx context.Context, orgID, groupID uuid.UUID, r RunGroupResult) error {
-	err := q.guardedSavepoint(ctx, "run_group_sink", func() error { return q.callSink(ctx, r) })
+	err := q.guardedSavepoint(ctx, "run_group_sink", "the run group sink", func() error { return q.callSink(ctx, r) })
 	if err == nil || errors.Is(err, errSavepointLost) {
 		return err
 	}
