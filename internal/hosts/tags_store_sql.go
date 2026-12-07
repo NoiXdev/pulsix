@@ -14,7 +14,7 @@ import (
 func (s *SQLStore) ListHostTags(ctx context.Context, orgID, hostID uuid.UUID) ([]Tag, error) {
 	rows, err := s.q.ListHostTags(ctx, gen.ListHostTagsParams{OrgID: orgID, HostID: hostID})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list host tags: %w", err)
 	}
 	out := make([]Tag, len(rows))
 	for i, r := range rows {
@@ -67,7 +67,7 @@ func replaceManualTags(ctx context.Context, q *gen.Queries, orgID, hostID uuid.U
 func (s *SQLStore) ListTagKeyValueCounts(ctx context.Context, orgID uuid.UUID) ([]TagValueCount, error) {
 	rows, err := s.q.ListTagKeyValueCounts(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("count tag values: %w", err)
 	}
 	out := make([]TagValueCount, len(rows))
 	for i, r := range rows {
@@ -138,7 +138,7 @@ WHERE h.org_id = $1`
 
 	rows, err := s.db.Query(ctx, query, allArgs...)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("query hosts: %w", err)
 	}
 	defer rows.Close()
 
@@ -147,7 +147,7 @@ WHERE h.org_id = $1`
 		var r gen.Host
 		if err := rows.Scan(&r.ID, &r.OrgID, &r.ZoneID, &r.Name, &r.Address, &r.Managed, &r.Monitored,
 			&r.Facts, &r.LastSeenAt, &r.CreatedAt, &r.UpdatedAt, &r.Revision, &r.Kind); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan host: %w", err)
 		}
 		h, err := fromHostRow(r)
 		if err != nil {
@@ -155,5 +155,8 @@ WHERE h.org_id = $1`
 		}
 		out = append(out, h)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("query hosts: %w", err)
+	}
+	return out, nil
 }

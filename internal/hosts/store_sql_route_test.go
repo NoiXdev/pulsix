@@ -12,6 +12,7 @@ import (
 	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/hosts"
+	"github.com/noixdev/pulsix/internal/hosts/selector"
 	"github.com/noixdev/pulsix/internal/paging"
 )
 
@@ -74,8 +75,8 @@ func TestSQLStoreRouteAndJump(t *testing.T) {
 	}
 }
 
-// TestSQLStoreSurfacesDatabaseFailures: a failed read is an error, never
-// an empty list or the default route.
+// TestSQLStoreSurfacesDatabaseFailures: a failed read is an error wrapped
+// with what the store did, never an empty list or the default route.
 func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	store := hosts.NewSQLStore(testdb.Open(t))
 	dead, cancel := context.WithCancel(ctx)
@@ -83,28 +84,41 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 	org, id := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
-		{"CreateZone", "", func() error { return store.CreateZone(dead, hosts.Zone{ID: id, OrgID: org, Slug: "x", Name: "x"}) }},
-		{"ListZones", "", func() error { _, err := store.ListZones(dead, org); return err }},
-		{"DeleteHost", "", func() error { return store.DeleteHost(dead, org, id) }},
-		{"ListHosts", "", func() error { _, _, err := store.ListHosts(dead, org, hosts.ListFilter{}, "", 10); return err }},
-		{"ListHostsPage", "", func() error {
+		{"CreateZone", "create zone: ", func() error { return store.CreateZone(dead, hosts.Zone{ID: id, OrgID: org, Slug: "x", Name: "x"}) }},
+		{"ListZones", "list zones: ", func() error { _, err := store.ListZones(dead, org); return err }},
+		{"DeleteHost", "delete host: ", func() error { return store.DeleteHost(dead, org, id) }},
+		{"ListHosts", "list hosts: ", func() error { _, _, err := store.ListHosts(dead, org, hosts.ListFilter{}, "", 10); return err }},
+		{"ListHostsPage", "list hosts: ", func() error {
 			_, _, err := store.ListHostsPage(dead, org, hosts.ListFilter{}, paging.Page{Sort: hosts.SortName, Size: 25, Number: 1})
 			return err
 		}},
-		{"ListHostsPage sorted", "", func() error {
+		{"ListHostsPage sorted", "list hosts: ", func() error {
 			_, _, err := store.ListHostsPage(dead, org, hosts.ListFilter{}, paging.Page{Sort: hosts.SortZone, Desc: true, Size: 25, Number: 1})
 			return err
 		}},
-		{"ActiveRuns", "", func() error { _, err := store.ActiveRuns(dead, org, []uuid.UUID{id}); return err }},
+		{"ActiveRuns", "count active runs: ", func() error { _, err := store.ActiveRuns(dead, org, []uuid.UUID{id}); return err }},
 		{"GetHostForUpdate", "get host for update: ", func() error { _, err := store.GetHostForUpdate(dead, org, id); return err }},
 		{"GetRoute", "get host route: ", func() error { _, err := store.GetRoute(dead, org, id); return err }},
 		{"GetJump", "get host jump host: ", func() error { _, err := store.GetJump(dead, org, id); return err }},
-		{"ListScopeHosts", "", func() error { _, err := store.ListScopeHosts(dead, org); return err }},
-		{"ListAllHosts", "", func() error { _, err := store.ListAllHosts(dead, org); return err }},
-		{"ListHostsByIDs", "", func() error { _, err := store.ListHostsByIDs(dead, org, []uuid.UUID{id}); return err }},
+		{"ListScopeHosts", "list scope hosts: ", func() error { _, err := store.ListScopeHosts(dead, org); return err }},
+		{"ListAllHosts", "list all hosts: ", func() error { _, err := store.ListAllHosts(dead, org); return err }},
+		{"ListHostsByIDs", "list hosts by id: ", func() error { _, err := store.ListHostsByIDs(dead, org, []uuid.UUID{id}); return err }},
+		{"GetZone", "get zone: ", func() error { _, err := store.GetZone(dead, org, id); return err }},
+		{"GetHost", "get host: ", func() error { _, err := store.GetHost(dead, org, id); return err }},
+		{"PatchCapabilities", "patch host capabilities: ", func() error {
+			_, err := store.PatchCapabilities(dead, org, id, nil, nil)
+			return err
+		}},
+		{"OrgsWithoutDefaultZone", "list organizations without a default zone: ", func() error {
+			_, err := store.OrgsWithoutDefaultZone(dead)
+			return err
+		}},
+		{"ListHostTags", "list host tags: ", func() error { _, err := store.ListHostTags(dead, org, id); return err }},
+		{"ListTagKeyValueCounts", "count tag values: ", func() error { _, err := store.ListTagKeyValueCounts(dead, org); return err }},
+		{"QueryHosts", "query hosts: ", func() error { _, err := store.QueryHosts(dead, org, selector.Selector{}); return err }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -113,5 +127,17 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 				t.Fatalf("error = %v, want one wrapping context.Canceled behind %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// TestSQLStoreNamesTheFailingCount: a page whose rows are read but whose
+// total cannot be counted fails with the count's context.
+func TestSQLStoreNamesTheFailingCount(t *testing.T) {
+	failer := &testdb.QueryFailer{}
+	store := hosts.NewSQLStore(testdb.OpenTraced(t, failer))
+	failer.Fail("CountHosts", 1)
+	_, _, err := store.ListHostsPage(ctx, uuid.Must(uuid.NewV7()), hosts.ListFilter{}, paging.Page{Sort: hosts.SortName, Size: 25, Number: 1})
+	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "count hosts: ") {
+		t.Fatalf("err = %v, want context.Canceled behind %q", err, "count hosts: ")
 	}
 }

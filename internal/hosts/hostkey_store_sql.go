@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,7 +29,11 @@ const foreignKeyViolationCode = "23503"
 
 // ListOrgIDs returns every organization id (see hostkey.go).
 func (s *SQLStore) ListOrgIDs(ctx context.Context) ([]uuid.UUID, error) {
-	return s.q.ListOrgIDs(ctx)
+	ids, err := s.q.ListOrgIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list organizations: %w", err)
+	}
+	return ids, nil
 }
 
 // SetHostKeyPin implements Store (see the interface's own comment).
@@ -43,7 +48,7 @@ func (s *SQLStore) SetHostKeyPin(ctx context.Context, orgID, hostID uuid.UUID, f
 		if errors.As(err, &pgErr) && pgErr.Code == foreignKeyViolationCode {
 			return ErrNotFound
 		}
-		return err
+		return fmt.Errorf("pin host key: %w", err)
 	}
 	if rowsAffected == 0 {
 		return ErrNotFound
@@ -53,23 +58,27 @@ func (s *SQLStore) SetHostKeyPin(ctx context.Context, orgID, hostID uuid.UUID, f
 
 // ClearHostKeyPin implements Store (see the interface's own comment).
 func (s *SQLStore) ClearHostKeyPin(ctx context.Context, orgID, hostID uuid.UUID) error {
-	_, err := s.q.ClearHostKeyPin(ctx, gen.ClearHostKeyPinParams{OrgID: orgID, HostID: hostID})
-	return err
+	if _, err := s.q.ClearHostKeyPin(ctx, gen.ClearHostKeyPinParams{OrgID: orgID, HostID: hostID}); err != nil {
+		return fmt.Errorf("clear host key pin: %w", err)
+	}
+	return nil
 }
 
 // BackfillHostKeyPin implements Store (see the interface's own comment).
 func (s *SQLStore) BackfillHostKeyPin(ctx context.Context, orgID, hostID uuid.UUID, fingerprint, publicKey string) error {
-	_, err := s.q.BackfillHostKeyPinPublicKey(ctx, gen.BackfillHostKeyPinPublicKeyParams{
+	if _, err := s.q.BackfillHostKeyPinPublicKey(ctx, gen.BackfillHostKeyPinPublicKeyParams{
 		OrgID: orgID, HostID: hostID, Fingerprint: &fingerprint, PublicKey: &publicKey,
-	})
-	return err
+	}); err != nil {
+		return fmt.Errorf("backfill host key: %w", err)
+	}
+	return nil
 }
 
 // ListPinnedKeys implements Store (see the interface's own comment).
 func (s *SQLStore) ListPinnedKeys(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID) (map[uuid.UUID]HostKeyPin, error) {
 	rows, err := s.q.ListPinnedHostKeys(ctx, gen.ListPinnedHostKeysParams{OrgID: orgID, HostIds: hostIDs})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list pinned host keys: %w", err)
 	}
 	out := make(map[uuid.UUID]HostKeyPin, len(rows))
 	for _, r := range rows {
@@ -87,7 +96,11 @@ func (s *SQLStore) ListPinnedKeys(ctx context.Context, orgID uuid.UUID, hostIDs 
 
 // ListChangedKeys implements Store (see the interface's own comment).
 func (s *SQLStore) ListChangedKeys(ctx context.Context, orgID uuid.UUID, hostIDs []uuid.UUID) ([]uuid.UUID, error) {
-	return s.q.ListHostKeyChanged(ctx, gen.ListHostKeyChangedParams{OrgID: orgID, HostIds: hostIDs})
+	ids, err := s.q.ListHostKeyChanged(ctx, gen.ListHostKeyChangedParams{OrgID: orgID, HostIds: hostIDs})
+	if err != nil {
+		return nil, fmt.Errorf("list changed host keys: %w", err)
+	}
+	return ids, nil
 }
 
 // CreateHostTest implements Store (see the interface's own comment).
@@ -111,14 +124,17 @@ func (s *SQLStore) CreateHostTest(ctx context.Context, t HostTest) error {
 		Ok: t.OK, HostKey: t.HostKey, HostKeyState: t.HostKeyState, Checks: checks,
 		HostPublicKey: t.HostPublicKey, HopKeys: hops,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("record connection test: %w", err)
+	}
+	return nil
 }
 
 // LatestHostTest implements Store (see the interface's own comment).
 func (s *SQLStore) LatestHostTest(ctx context.Context, orgID, hostID uuid.UUID) (HostTest, error) {
 	row, err := s.q.GetLatestHostConnectionTest(ctx, gen.GetLatestHostConnectionTestParams{OrgID: orgID, HostID: hostID})
 	if err != nil {
-		return HostTest{}, mapErr(err)
+		return HostTest{}, mapErr("get latest connection test", err)
 	}
 	return toHostTest(row)
 }
@@ -127,7 +143,7 @@ func (s *SQLStore) LatestHostTest(ctx context.Context, orgID, hostID uuid.UUID) 
 func (s *SQLStore) ListHostsDueForTest(ctx context.Context, orgID uuid.UUID, since time.Time) ([]Host, error) {
 	rows, err := s.q.ListHostsDueForTest(ctx, gen.ListHostsDueForTestParams{OrgID: orgID, Since: since})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list hosts due for a test: %w", err)
 	}
 	out := make([]Host, len(rows))
 	for i, r := range rows {
@@ -169,7 +185,7 @@ func (s *SQLStore) SetBastionKeyPin(ctx context.Context, orgID, bastionID uuid.U
 	}
 	rowsAffected, err := s.q.UpsertBastionKeyPin(ctx, gen.UpsertBastionKeyPinParams{OrgID: orgID, ID: bastionID, SshHostKey: &fingerprint, SshHostPublicKey: pub})
 	if err != nil {
-		return err
+		return fmt.Errorf("pin jump host key: %w", err)
 	}
 	if rowsAffected == 0 {
 		return ErrNotFound
@@ -181,7 +197,7 @@ func (s *SQLStore) SetBastionKeyPin(ctx context.Context, orgID, bastionID uuid.U
 func (s *SQLStore) ClearBastionKeyPin(ctx context.Context, orgID, bastionID uuid.UUID) error {
 	rowsAffected, err := s.q.ClearBastionKeyPin(ctx, gen.ClearBastionKeyPinParams{OrgID: orgID, ID: bastionID})
 	if err != nil {
-		return err
+		return fmt.Errorf("clear jump host key pin: %w", err)
 	}
 	if rowsAffected == 0 {
 		return ErrNotFound
@@ -191,17 +207,19 @@ func (s *SQLStore) ClearBastionKeyPin(ctx context.Context, orgID, bastionID uuid
 
 // BackfillBastionKeyPin implements Store (see the interface's own comment).
 func (s *SQLStore) BackfillBastionKeyPin(ctx context.Context, orgID, bastionID uuid.UUID, fingerprint, publicKey string) error {
-	_, err := s.q.BackfillBastionKeyPinPublicKey(ctx, gen.BackfillBastionKeyPinPublicKeyParams{
+	if _, err := s.q.BackfillBastionKeyPinPublicKey(ctx, gen.BackfillBastionKeyPinPublicKeyParams{
 		OrgID: orgID, BastionID: bastionID, Fingerprint: &fingerprint, PublicKey: &publicKey,
-	})
-	return err
+	}); err != nil {
+		return fmt.Errorf("backfill jump host key: %w", err)
+	}
+	return nil
 }
 
 // ListPinnedBastionKeys implements Store (see the interface's own comment).
 func (s *SQLStore) ListPinnedBastionKeys(ctx context.Context, orgID uuid.UUID, bastionIDs []uuid.UUID) (map[uuid.UUID]HostKeyPin, error) {
 	rows, err := s.q.ListPinnedBastionKeys(ctx, gen.ListPinnedBastionKeysParams{OrgID: orgID, BastionIds: bastionIDs})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list pinned jump host keys: %w", err)
 	}
 	out := make(map[uuid.UUID]HostKeyPin, len(rows))
 	for _, r := range rows {
@@ -219,7 +237,11 @@ func (s *SQLStore) ListPinnedBastionKeys(ctx context.Context, orgID uuid.UUID, b
 
 // ListChangedBastionKeys implements Store (see the interface's own comment).
 func (s *SQLStore) ListChangedBastionKeys(ctx context.Context, orgID uuid.UUID, bastionIDs []uuid.UUID) ([]uuid.UUID, error) {
-	return s.q.ListBastionKeyChanged(ctx, gen.ListBastionKeyChangedParams{OrgID: orgID, BastionIds: bastionIDs})
+	ids, err := s.q.ListBastionKeyChanged(ctx, gen.ListBastionKeyChangedParams{OrgID: orgID, BastionIds: bastionIDs})
+	if err != nil {
+		return nil, fmt.Errorf("list changed jump host keys: %w", err)
+	}
+	return ids, nil
 }
 
 // ListLatestBastionObservations implements Store (see the interface's own
@@ -227,7 +249,7 @@ func (s *SQLStore) ListChangedBastionKeys(ctx context.Context, orgID uuid.UUID, 
 func (s *SQLStore) ListLatestBastionObservations(ctx context.Context, orgID uuid.UUID, bastionIDs []uuid.UUID) (map[uuid.UUID]BastionHopObservation, error) {
 	rows, err := s.q.ListLatestBastionObservations(ctx, gen.ListLatestBastionObservationsParams{OrgID: orgID, BastionIds: bastionIDs})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list jump host observations: %w", err)
 	}
 	out := make(map[uuid.UUID]BastionHopObservation, len(rows))
 	for _, r := range rows {

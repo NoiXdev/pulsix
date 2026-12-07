@@ -20,7 +20,7 @@ var errStoreDown = errors.New("store down")
 // TestHostKeyServiceHandsStoreFailuresBack: every host-key and
 // connection-test call ends with the store's failure when the store call
 // it makes fails. The service adds no context of its own; the SQL store
-// returns the driver's error unwrapped (backlog 7.128).
+// wraps the driver's error with what it did.
 func TestHostKeyServiceHandsStoreFailuresBack(t *testing.T) {
 	bastion := uuid.Must(uuid.NewV7())
 	for _, c := range []struct {

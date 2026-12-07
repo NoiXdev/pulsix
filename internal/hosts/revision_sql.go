@@ -39,7 +39,7 @@ func BumpRevision(ctx context.Context, q *gen.Queries, orgID, hostID uuid.UUID, 
 // caller's transaction.
 func missingOrStale(ctx context.Context, q *gen.Queries, orgID, hostID uuid.UUID) error {
 	if _, err := q.GetHost(ctx, gen.GetHostParams{OrgID: orgID, ID: hostID}); err != nil {
-		return mapErr(err)
+		return mapErr("get host", err)
 	}
 	return ErrRevisionMismatch
 }

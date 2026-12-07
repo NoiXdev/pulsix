@@ -49,11 +49,13 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode
 }
 
-func mapErr(err error) error {
+// mapErr answers a missing row as ErrNotFound and wraps any other
+// failure with op.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func (s *SQLStore) CreateZone(ctx context.Context, z Zone) error {
@@ -62,7 +64,7 @@ func (s *SQLStore) CreateZone(ctx context.Context, z Zone) error {
 		if isUniqueViolation(err) {
 			return ErrNameTaken
 		}
-		return err
+		return fmt.Errorf("create zone: %w", err)
 	}
 	return nil
 }
@@ -70,7 +72,7 @@ func (s *SQLStore) CreateZone(ctx context.Context, z Zone) error {
 func (s *SQLStore) ListZones(ctx context.Context, orgID uuid.UUID) ([]Zone, error) {
 	rows, err := s.q.ListZonesForOrg(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list zones: %w", err)
 	}
 	out := make([]Zone, len(rows))
 	for i, r := range rows {
@@ -82,7 +84,7 @@ func (s *SQLStore) ListZones(ctx context.Context, orgID uuid.UUID) ([]Zone, erro
 func (s *SQLStore) GetZone(ctx context.Context, orgID, zoneID uuid.UUID) (Zone, error) {
 	row, err := s.q.GetZone(ctx, gen.GetZoneParams{ID: zoneID, OrgID: orgID})
 	if err != nil {
-		return Zone{}, mapErr(err)
+		return Zone{}, mapErr("get zone", err)
 	}
 	return toZone(row), nil
 }
@@ -101,7 +103,7 @@ func (s *SQLStore) CreateHost(ctx context.Context, h Host) error {
 func (s *SQLStore) GetHost(ctx context.Context, orgID, hostID uuid.UUID) (Host, error) {
 	row, err := s.q.GetHost(ctx, gen.GetHostParams{ID: hostID, OrgID: orgID})
 	if err != nil {
-		return Host{}, mapErr(err)
+		return Host{}, mapErr("get host", err)
 	}
 	return fromHostRow(row)
 }
@@ -120,7 +122,7 @@ func (s *SQLStore) PatchCapabilities(ctx context.Context, orgID, hostID uuid.UUI
 		ID: hostID, OrgID: orgID, Managed: managed, Monitored: monitored,
 	})
 	if err != nil {
-		return Host{}, mapErr(err)
+		return Host{}, mapErr("patch host capabilities", err)
 	}
 	return fromHostRow(row)
 }
@@ -128,7 +130,7 @@ func (s *SQLStore) PatchCapabilities(ctx context.Context, orgID, hostID uuid.UUI
 func (s *SQLStore) DeleteHost(ctx context.Context, orgID, hostID uuid.UUID) error {
 	n, err := s.q.DeleteHost(ctx, gen.DeleteHostParams{ID: hostID, OrgID: orgID})
 	if err != nil {
-		return err
+		return fmt.Errorf("delete host: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -141,7 +143,11 @@ func (s *SQLStore) DeleteHost(ctx context.Context, orgID, hostID uuid.UUID) erro
 // queries/hosts.sql) and Service.ReconcileDefaultZones for how this is
 // used.
 func (s *SQLStore) OrgsWithoutDefaultZone(ctx context.Context) ([]uuid.UUID, error) {
-	return s.q.OrgsWithoutDefaultZone(ctx, DefaultZoneSlug)
+	ids, err := s.q.OrgsWithoutDefaultZone(ctx, DefaultZoneSlug)
+	if err != nil {
+		return nil, fmt.Errorf("list organizations without a default zone: %w", err)
+	}
+	return ids, nil
 }
 
 // ListHosts decodes cursor, runs the query for one extra row beyond limit
@@ -160,7 +166,7 @@ func (s *SQLStore) ListHosts(ctx context.Context, orgID uuid.UUID, f ListFilter,
 		RowLimit: int32(limit + 1), //nolint:gosec // limit is clamped to MaxListLimit (MaxListIDs with an id filter) by Service.ListHosts before it ever reaches here
 	})
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("list hosts: %w", err)
 	}
 	hosts := make([]Host, len(rows))
 	for i, r := range rows {
@@ -203,13 +209,13 @@ func (s *SQLStore) ListHostsPage(ctx context.Context, orgID uuid.UUID, f ListFil
 		})
 	}
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("list hosts: %w", err)
 	}
 	total, err := s.q.CountHosts(ctx, gen.CountHostsParams{
 		OrgID: orgID, ZoneID: zone, Managed: f.Managed, Monitored: f.Monitored, Query: query, ActiveRuns: f.ActiveRuns, Ids: ids,
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("count hosts: %w", err)
 	}
 	out := make([]Host, len(rows))
 	for i, r := range rows {
@@ -224,7 +230,7 @@ func (s *SQLStore) ListHostsPage(ctx context.Context, orgID uuid.UUID, f ListFil
 func (s *SQLStore) ActiveRuns(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int, error) {
 	rows, err := s.q.ActiveRunsForHosts(ctx, gen.ActiveRunsForHostsParams{OrgID: orgID, Ids: ids})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("count active runs: %w", err)
 	}
 	out := make(map[uuid.UUID]int, len(rows))
 	for _, r := range rows {
@@ -282,7 +288,7 @@ func (s *SQLStore) InTx(ctx context.Context, orgID uuid.UUID, fn func(ctx contex
 func (s *SQLStore) ListScopeHosts(ctx context.Context, orgID uuid.UUID) ([]Host, error) {
 	rows, err := s.q.ListScopeHosts(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list scope hosts: %w", err)
 	}
 	out := make([]Host, len(rows))
 	for i, r := range rows {
@@ -294,7 +300,7 @@ func (s *SQLStore) ListScopeHosts(ctx context.Context, orgID uuid.UUID) ([]Host,
 func (s *SQLStore) ListAllHosts(ctx context.Context, orgID uuid.UUID) ([]Host, error) {
 	rows, err := s.q.ListAllHosts(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list all hosts: %w", err)
 	}
 	out := make([]Host, len(rows))
 	for i, r := range rows {
@@ -313,7 +319,7 @@ func (s *SQLStore) ListAllHosts(ctx context.Context, orgID uuid.UUID) ([]Host, e
 func (s *SQLStore) ListHostsByIDs(ctx context.Context, orgID uuid.UUID, ids []uuid.UUID) ([]Host, error) {
 	rows, err := s.q.ListHostsByIDs(ctx, gen.ListHostsByIDsParams{OrgID: orgID, Ids: ids})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list hosts by id: %w", err)
 	}
 	out := make([]Host, len(rows))
 	for i, r := range rows {

@@ -61,7 +61,7 @@ func (s *SQLStore) UpdateHostWith(ctx context.Context, h Host, x HostExtras) (Ho
 			if isUniqueViolation(err) {
 				return ErrNameTaken
 			}
-			return mapErr(err)
+			return mapErr("update host", err)
 		}
 		if out, err = fromHostRow(row); err != nil {
 			return err
