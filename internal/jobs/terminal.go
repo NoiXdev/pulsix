@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -178,7 +179,9 @@ func (q *SQLQueue) terminate(ctx context.Context, t terminalTransition) (bool, e
 		}
 		applyRepo = repoID
 		if Kind(kind) == KindSyncRepo {
-			q.tellSyncWaiters(ctx, orgID, t.jobID)
+			if err := q.tellSyncWaiters(ctx, orgID, t.jobID); err != nil {
+				return err
+			}
 		}
 		if err := q.recordTest(ctx, t.jobID, t.status); err != nil {
 			return err
@@ -209,6 +212,9 @@ func (q *SQLQueue) terminate(ctx context.Context, t terminalTransition) (bool, e
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errSavepointLost) {
+			q.wipeAfterLostTransaction(ctx, orgID, t.jobID)
+		}
 		return false, err
 	}
 	if applied {
@@ -219,4 +225,35 @@ func (q *SQLQueue) terminate(ctx context.Context, t terminalTransition) (bool, e
 		}
 	}
 	return applied, nil
+}
+
+// wipeAfterLostTransaction is the one step a lost transition still runs
+// (backlog 2.156, plan R5). A port that ended the transition's transaction
+// with COMMIT left the job terminal, so a retried Finish is a no-op and
+// the steps after the port never run for it: the rest of the transition
+// (clearPayload among them), the in-process stream and cancel cleanup
+// (streams.removeAll, cancels.remove) and the sources apply
+// (applySources). A payload can hold secrets, so it alone is wiped here,
+// best effort, in a transaction of its own — only for a terminal job:
+// after a ROLLBACK or a released guard the job is still running, keeps
+// its payload, and the retry wipes it.
+func (q *SQLQueue) wipeAfterLostTransaction(ctx context.Context, orgID, jobID uuid.UUID) {
+	var status string
+	err := q.db.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
+		if err := q.db.QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1 FOR UPDATE`, jobID).Scan(&status); err != nil {
+			return fmt.Errorf("look up job status: %w", err)
+		}
+		if !Status(status).Terminal() {
+			return nil
+		}
+		return q.clearPayload(ctx, jobID)
+	})
+	switch {
+	case err != nil:
+		slog.ErrorContext(ctx, "finish lost its transaction in a port: payload wipe failed", "job", jobID, "org", orgID, "err", err)
+	case Status(status).Terminal():
+		slog.WarnContext(ctx, "finish lost its transaction in a port after the job turned terminal: payload wiped", "job", jobID, "org", orgID, "status", status)
+	default:
+		slog.WarnContext(ctx, "finish lost its transaction in a port: the job is still running and keeps its payload for the retry", "job", jobID, "org", orgID, "status", status)
+	}
 }
