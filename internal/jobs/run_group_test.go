@@ -329,40 +329,74 @@ func TestRunGroupSinkDatabaseErrorStillFinishesTheJob(t *testing.T) {
 	}
 }
 
-// savepointReleasingSink is a RunGroupSink that releases its own
-// savepoint through the finishing transaction, or ends that transaction
-// (end: COMMIT or ROLLBACK), before it answers err.
+// savepointReleasingSink is a RunGroupSink that, through the finishing
+// transaction, writes a mark into the group's first job's error column,
+// releases its own savepoint, ends the transaction (end: COMMIT or
+// ROLLBACK) or swallows a failed statement, before it answers err.
 type savepointReleasingSink struct {
-	d   *db.DB
-	end string
-	err error
+	d       *db.DB
+	mark    bool
+	release bool
+	end     string
+	swallow bool
+	err     error
 }
 
-func (s *savepointReleasingSink) RunGroupFinished(ctx context.Context, _ RunGroupResult) error {
-	stmt := `RELEASE SAVEPOINT run_group_sink`
-	if s.end != "" {
-		stmt = s.end
+const sinkMark = "written by the sink"
+
+func (s *savepointReleasingSink) RunGroupFinished(ctx context.Context, r RunGroupResult) error {
+	if s.mark {
+		if _, err := s.d.Exec(ctx, `UPDATE jobs SET error = $2 WHERE id = $1`, r.FirstJobID, sinkMark); err != nil {
+			return err
+		}
 	}
-	if _, err := s.d.Exec(ctx, stmt); err != nil {
-		return err
+	var stmts []string
+	if s.release {
+		stmts = append(stmts, `RELEASE SAVEPOINT run_group_sink`)
+	}
+	if s.end != "" {
+		stmts = append(stmts, s.end)
+	}
+	for _, stmt := range stmts {
+		if _, err := s.d.Exec(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	if s.swallow {
+		_, _ = s.d.Exec(ctx, `SELECT 1/0`)
 	}
 	return s.err
 }
 
 // TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob (backlog
 // 2.156): a sink that releases its own savepoint takes away no recovery
-// point of the finish, whatever it answers: the run still finishes.
+// point of the finish, whatever it answers: the run still finishes. A
+// success keeps the sink's writes; an error, or a success over a failed
+// statement the sink swallowed, rolls them back (review M1).
 func TestRunGroupSinkThatRemovesItsSavepointStillFinishesTheJob(t *testing.T) {
 	w := newGroupWorld(t, "rungroup-sink-savepoint")
-	for _, serr := range []error{nil, errors.New("outbox down")} {
-		w.q.SetRunGroupSink(&savepointReleasingSink{d: w.d, err: serr})
+	for _, tc := range []struct {
+		name string
+		sink savepointReleasingSink
+		kept bool
+	}{
+		{"releases, success", savepointReleasingSink{mark: true, release: true}, true},
+		{"releases, error", savepointReleasingSink{mark: true, release: true, err: errors.New("outbox down")}, false},
+		{"swallowed failure", savepointReleasingSink{mark: true, swallow: true}, false},
+	} {
+		sink := tc.sink
+		sink.d = w.d
+		w.q.SetRunGroupSink(&sink)
 		_, _, js := w.runGroup(t, 1)
 		if err := w.q.Finish(context.Background(), js[0].ID, StatusSucceeded, nil, ""); err != nil {
-			t.Fatalf("Finish after the sink (answering %v) released its savepoint = %v, want nil", serr, err)
+			t.Fatalf("%s: Finish = %v, want nil", tc.name, err)
 		}
-		var status string
-		if err := w.d.Pool().QueryRow(context.Background(), `SELECT status FROM jobs WHERE id = $1`, js[0].ID).Scan(&status); err != nil || status != "succeeded" {
-			t.Fatalf("status after the sink (answering %v) released its savepoint = %s, %v", serr, status, err)
+		var status, errText string
+		if err := w.d.Pool().QueryRow(context.Background(), `SELECT status, error FROM jobs WHERE id = $1`, js[0].ID).Scan(&status, &errText); err != nil {
+			t.Fatal(err)
+		}
+		if status != "succeeded" || (errText == sinkMark) != tc.kept {
+			t.Fatalf("%s: job = %q with error %q, want succeeded and the sink's write kept %v", tc.name, status, errText, tc.kept)
 		}
 	}
 }
