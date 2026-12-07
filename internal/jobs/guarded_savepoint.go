@@ -37,7 +37,10 @@ var errSavepointLost = errors.New("the terminal transition's transaction was los
 // transition fails as a whole. Carrying on would run the transition's
 // remaining statements outside its transaction — each autocommitting on
 // its own, without the organization binding — and report a success that
-// a ROLLBACK had undone.
+// a ROLLBACK had undone. After a COMMIT the job is terminal and a retry is
+// a no-op, so the steps after the port never run for it — the rest of the
+// transition, streams.removeAll, cancels.remove and applySources — except
+// the payload wipe, which terminate still runs (wipeAfterLostTransaction).
 //
 // name is a constant of the caller's, never input; port names the callee
 // in the errors.

@@ -387,9 +387,13 @@ func TestSyncFinishKeepsAWaitersWritesOnlyWhenItSucceeds(t *testing.T) {
 // of the transition outside it; a ROLLBACK used to be reported as a
 // success while the job stayed running. A retry with the waiter still
 // broken fails the same way; once the waiter behaves, it finishes the job.
+// The job's payload stays while it runs.
+//
 // A COMMIT already committed the transition up to the waiter, so the job
 // is terminal and a retry is the idempotent no-op: the steps after the
-// waiter (the payload wipe among them) never run for it.
+// waiter never run for it, except the payload wipe, which the failed
+// finish still runs in a transaction of its own because a payload can hold
+// secrets.
 func TestSyncFinishFailsWhenAWaiterLosesTheTransaction(t *testing.T) {
 	f := newVarSourcesFixture(t, "jobs-sync-waiters-lost-org")
 	for _, tc := range []struct {
@@ -407,8 +411,8 @@ func TestSyncFinishFailsWhenAWaiterLosesTheTransaction(t *testing.T) {
 			if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); !errors.Is(err, jobs.ErrSavepointLost) {
 				t.Fatalf("%s, finish %d = %v, want the lost-transaction error", tc.name, attempt, err)
 			}
-			if status, _ := finishedWith(t, f.d, j.ID); status != "running" {
-				t.Fatalf("%s, after finish %d the job = %q, want running", tc.name, attempt, status)
+			if status, payload := statusAndPayload(t, f.d, j.ID); status != "running" || payload == nil {
+				t.Fatalf("%s, after finish %d the job = %q with payload %s, want running with its payload", tc.name, attempt, status, payload)
 			}
 		}
 		f.queue.SetSyncWaiters(&misbehavingWaiters{d: f.d})
@@ -428,12 +432,18 @@ func TestSyncFinishFailsWhenAWaiterLosesTheTransaction(t *testing.T) {
 	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, nil, ""); err != nil {
 		t.Fatalf("retried finish over a committed transition = %v, want the idempotent no-op", err)
 	}
+	if status, payload := statusAndPayload(t, f.d, j.ID); status != "succeeded" || payload != nil {
+		t.Fatalf("job after a waiter's COMMIT = %q with payload %s, want succeeded with its payload wiped", status, payload)
+	}
+}
+
+// statusAndPayload reads a job's status and its sealed payload.
+func statusAndPayload(t *testing.T, d *db.DB, id uuid.UUID) (string, []byte) {
+	t.Helper()
 	var status string
 	var payload []byte
-	if err := f.d.Pool().QueryRow(ctx, `SELECT status, payload FROM jobs WHERE id = $1`, j.ID).Scan(&status, &payload); err != nil {
+	if err := d.Pool().QueryRow(ctx, `SELECT status, payload FROM jobs WHERE id = $1`, id).Scan(&status, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if status != "succeeded" || payload == nil {
-		t.Fatalf("job after a waiter's COMMIT = %q with payload %s, want succeeded with its payload left (the wipe never ran)", status, payload)
-	}
+	return status, payload
 }
