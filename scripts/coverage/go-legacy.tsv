@@ -5,6 +5,3 @@
 # lowering an entry is a manual, reviewed edit. Checked and regenerated as
 # described in scripts/coverage-gate.sh (Go) and scripts/coverage-spa.sh
 # (SPA).
-78.5	internal/agent/checks/plugins/service/linux.go
-62.5	internal/agent/facts/machineuuid_linux.go
-75.0	internal/webpush/notification.go

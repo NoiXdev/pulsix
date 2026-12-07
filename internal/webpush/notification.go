@@ -14,12 +14,9 @@ type Notification struct {
 	Tag   string `json:"tag,omitempty"`
 }
 
-// Payload is n encoded for Message.Payload.
+// Payload is n encoded for Message.Payload. Four strings always encode
+// (invalid UTF-8 is replaced, not refused), so the error is always nil.
 func (n Notification) Payload() []byte {
-	b, err := json.Marshal(n)
-	if err != nil {
-		// Four strings always encode.
-		panic(err)
-	}
+	b, _ := json.Marshal(n)
 	return b
 }
