@@ -3,9 +3,14 @@ package notify
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
 // fakeRuleStore backs TestOrgScheduleCategoriesUnionsAcrossChannels: a
@@ -275,5 +280,62 @@ func TestOrgRunRulesRefuseSkipped(t *testing.T) {
 	read, err := svc.OrgRunRules(ctx, org)
 	if err != nil || len(read) != 2 {
 		t.Fatalf("read = %+v, %v", read, err)
+	}
+}
+
+// TestUnionChannelsKeepsFirstSeenOnce (backlog 2.157, ruling R1): the
+// sources' channels are joined in order, each channel once where it is
+// first seen; an empty source adds nothing.
+func TestUnionChannelsKeepsFirstSeenOnce(t *testing.T) {
+	a, b, c := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	got := unionChannels([]uuid.UUID{a, b}, []uuid.UUID{b, c}, nil, []uuid.UUID{a})
+	if len(got) != 3 || got[0] != a || got[1] != b || got[2] != c {
+		t.Fatalf("union = %v, want [a b c]", got)
+	}
+	if got := unionChannels(); len(got) != 0 {
+		t.Fatalf("union of nothing = %v", got)
+	}
+}
+
+// failingQuery is a gen.DBTX whose queries succeed (with no rows) until the
+// fail-th, which fails.
+type failingQuery struct {
+	calls, fail int
+}
+
+var errQueryBroke = errors.New("query broke")
+
+func (f *failingQuery) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, errQueryBroke
+}
+func (f *failingQuery) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	f.calls++
+	if f.calls == f.fail {
+		return nil, errQueryBroke
+	}
+	return emptyRows{}, nil
+}
+func (f *failingQuery) QueryRow(context.Context, string, ...any) pgx.Row { return nil }
+
+// emptyRows is a pgx.Rows without a row.
+type emptyRows struct{ pgx.Rows }
+
+func (emptyRows) Next() bool { return false }
+func (emptyRows) Err() error { return nil }
+func (emptyRows) Close()     {}
+
+// TestRunChannelsNamesTheSourceThatFailed: a failed read of any of the
+// three sources is returned behind that source's name.
+func TestRunChannelsNamesTheSourceThatFailed(t *testing.T) {
+	o := &Outbox{}
+	owner, tmpl := &ruleOwner{ownerTemplate, uuid.Must(uuid.NewV7())}, uuid.Must(uuid.NewV7())
+	for fail, want := range map[int]string{1: "owner's rules: ", 2: "template's all-runs rules: ", 3: "organization's run rules: "} {
+		_, err := o.runChannels(context.Background(), gen.New(&failingQuery{fail: fail}), uuid.Must(uuid.NewV7()), owner, &tmpl, []string{"failure"})
+		if !errors.Is(err, errQueryBroke) || !strings.HasPrefix(err.Error(), want) {
+			t.Fatalf("query %d failing = %v, want %q", fail, err, want)
+		}
+	}
+	if got, err := o.runChannels(context.Background(), gen.New(&failingQuery{}), uuid.Must(uuid.NewV7()), owner, &tmpl, []string{"failure"}); err != nil || len(got) != 0 {
+		t.Fatalf("no rules = %v, %v", got, err)
 	}
 }

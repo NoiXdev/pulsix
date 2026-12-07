@@ -35,20 +35,24 @@ const (
 	ownerTemplate ownerKind = jobs.TriggerManual
 )
 
-// ruleOwner is the one rule set a finished run is reported under (backlog
-// 2.72, ruling R1): the schedule of a scheduled run, the trigger of a
-// webhook run, the template of a manual run — for a follow-up, its chain
-// root's. Its kind is also the run's run.trigger.
+// ruleOwner is the rule set that owns a finished run (backlog 2.72, ruling
+// R1): the schedule of a scheduled run, the trigger of a webhook run, the
+// template of a manual run — for a follow-up, its chain root's. Its kind is
+// also the run's run.trigger. Since backlog 2.157 it is one of the run's
+// three sources (outbox_run_sources.go).
 type ruleOwner struct {
 	kind ownerKind
 	id   uuid.UUID
 }
 
 // RunGroupFinished implements jobs.RunGroupSink: a run group that finished
-// is reported to the channels its owner's rules name for the run's
-// categories — a schedule's, a webhook trigger's or, for a manual run (a
-// retry too), its template's. ctx carries the finishing transaction. A dry
-// run (check mode) changed nothing and notifies nobody, under any owner.
+// is reported to the union of three sources' channels for the run's
+// categories (backlog 2.157, ruling R1) — its owner's rules (a schedule's,
+// a webhook trigger's or, for a manual run (a retry too), its template's),
+// its template's all-runs rules and the organization's run rules. ctx
+// carries the finishing transaction. A dry run (check mode) changed nothing
+// and notifies nobody, under any source; a run with neither an owner nor a
+// template has no source.
 func (o *Outbox) RunGroupFinished(ctx context.Context, r jobs.RunGroupResult) error {
 	if r.CheckMode {
 		return nil
@@ -56,8 +60,10 @@ func (o *Outbox) RunGroupFinished(ctx context.Context, r jobs.RunGroupResult) er
 	if r.Trigger == jobs.TriggerChain {
 		return o.chainedRunFinished(ctx, r)
 	}
-	owner, ok := runOwner(r)
-	if !ok {
+	var owner *ruleOwner
+	if found, ok := runOwner(r); ok {
+		owner = &found
+	} else if r.TemplateID == nil {
 		return nil
 	}
 	sp, err := o.db.Begin(ctx)
@@ -91,15 +97,16 @@ func runOwner(r jobs.RunGroupResult) (ruleOwner, bool) {
 	return ruleOwner{}, false
 }
 
-// chainedRunFinished reports a follow-up's run group under its chain
-// root's owner: the root schedule, the root webhook trigger or, for a
-// chain started by hand, the root template (the chain's first path
-// entry). A chain started by the system notifies nothing, as its first run
-// does not. The row is found by the run's parent group (its trigger_ref)
+// chainedRunFinished reports a follow-up's run group with its chain root's
+// owner: the root schedule, the root webhook trigger or, for a chain started
+// by hand, the root template (the chain's first path entry). A follow-up
+// without one — of a chain the system started, or whose row is missing —
+// still reaches its template's all-runs and the organization's run rules
+// (ruling R4). The row is found by the run's parent group (its trigger_ref)
 // and template, never by child_group_id, which the starter may not have
 // committed yet when a quick child run finishes.
 func (o *Outbox) chainedRunFinished(ctx context.Context, r jobs.RunGroupResult) error {
-	if r.TriggerRef == nil || r.TemplateID == nil {
+	if r.TemplateID == nil {
 		return nil
 	}
 	sp, err := o.db.Begin(ctx)
@@ -107,37 +114,47 @@ func (o *Outbox) chainedRunFinished(ctx context.Context, r jobs.RunGroupResult) 
 		return fmt.Errorf("begin notification savepoint: %w", err)
 	}
 	return o.inSavepoint(ctx, sp, func(q *gen.Queries) error {
+		if r.TriggerRef == nil {
+			return o.queueRunFinished(ctx, q, r, nil, nil)
+		}
 		row, err := q.GetFollowUpOfChainedRun(ctx, gen.GetFollowUpOfChainedRunParams{OrgID: r.OrgID, ParentGroupID: *r.TriggerRef, TemplateID: *r.TemplateID})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			return o.queueRunFinished(ctx, q, r, nil, nil)
 		}
 		if err != nil {
 			return fmt.Errorf("read follow-up of run group: %w", err)
 		}
-		if len(row.Path) == 0 {
-			return nil
-		}
-		var owner ruleOwner
-		switch {
-		case row.RootTrigger == jobs.TriggerSchedule && row.RootRef.Valid:
-			owner = ruleOwner{ownerSchedule, uuid.UUID(row.RootRef.Bytes)}
-		case row.RootTrigger == jobs.TriggerWebhook && row.RootRef.Valid:
-			owner = ruleOwner{ownerTrigger, uuid.UUID(row.RootRef.Bytes)}
-		case row.RootTrigger == jobs.TriggerManual:
-			owner = ruleOwner{ownerTemplate, row.Path[0]}
-		default:
-			return nil
-		}
-		return o.queueRunFinished(ctx, q, r, owner, &followUpRef{template: row.TemplateID, parent: row.Path[len(row.Path)-1]})
+		owner, fu := chainOwner(row)
+		return o.queueRunFinished(ctx, q, r, owner, fu)
 	})
+}
+
+// chainOwner is the owner of a follow-up's row (nil for a chain the system
+// started or a row without a path) and, when the row has a path, its
+// templates.
+func chainOwner(row gen.GetFollowUpOfChainedRunRow) (*ruleOwner, *followUpRef) {
+	if len(row.Path) == 0 {
+		return nil, nil
+	}
+	fu := &followUpRef{template: row.TemplateID, parent: row.Path[len(row.Path)-1]}
+	switch {
+	case row.RootTrigger == jobs.TriggerSchedule && row.RootRef.Valid:
+		return &ruleOwner{ownerSchedule, uuid.UUID(row.RootRef.Bytes)}, fu
+	case row.RootTrigger == jobs.TriggerWebhook && row.RootRef.Valid:
+		return &ruleOwner{ownerTrigger, uuid.UUID(row.RootRef.Bytes)}, fu
+	case row.RootTrigger == jobs.TriggerManual:
+		return &ruleOwner{ownerTemplate, row.Path[0]}, fu
+	}
+	return nil, fu
 }
 
 // followUpRef names the templates of a chained run.
 type followUpRef struct{ template, parent uuid.UUID }
 
-// queueRunFinished queues the run.finished event of r under owner's rules;
-// fu is set for a chained run.
-func (o *Outbox) queueRunFinished(ctx context.Context, q *gen.Queries, r jobs.RunGroupResult, owner ruleOwner, fu *followUpRef) error {
+// queueRunFinished queues the run.finished event of r for the union of its
+// sources' channels; owner is nil when the run has none, fu is set for a
+// chained run whose row has a path.
+func (o *Outbox) queueRunFinished(ctx context.Context, q *gen.Queries, r jobs.RunGroupResult, owner *ruleOwner, fu *followUpRef) error {
 	result := "succeeded"
 	switch r.Status {
 	case jobs.StatusFailed, jobs.StatusError:
@@ -145,38 +162,63 @@ func (o *Outbox) queueRunFinished(ctx context.Context, q *gen.Queries, r jobs.Ru
 	case jobs.StatusCancelled:
 		result = "cancelled"
 	}
+	cats := runCategories(result, r.HostsChanged)
+	channels, err := o.runChannels(ctx, q, r.OrgID, owner, r.TemplateID, categoryNames(cats))
+	if err != nil {
+		return fmt.Errorf("read notification rules: %w", err)
+	}
+	if len(channels) == 0 {
+		return nil
+	}
 	var runTemplate uuid.UUID
 	if r.TemplateID != nil {
 		runTemplate = *r.TemplateID
 	}
-	return o.enqueueOwned(ctx, q, r.OrgID, owner, runTemplate, "run:"+r.GroupID.String(), runCategories(result, r.HostsChanged), fu,
-		func(sc eventContext, cats []Category) Event {
-			run := &RunSummary{
-				ID: r.FirstJobID, Result: result, Trigger: string(owner.kind), Hosts: r.Hosts, HostsOK: r.HostsOK(), HostsChanged: r.HostsChanged,
-				HostsFailed: r.HostsFailed, HostsNoResult: r.HostsNoResult, HostsExcluded: r.HostsExcluded,
-				StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-			}
-			if r.StartedAt != nil && r.FinishedAt != nil {
-				run.DurationSeconds = int64(r.FinishedAt.Sub(*r.StartedAt).Round(time.Second) / time.Second)
-			}
-			at := o.now()
-			if r.FinishedAt != nil {
-				at = *r.FinishedAt
-			}
-			ev := Event{
-				Kind: EventRunFinished, At: at, Org: OrgRef{ID: r.OrgID, Slug: sc.OrgSlug, Name: sc.OrgName}, Categories: cats,
-				Template:   &NamedRef{ID: sc.TemplateID, Name: sc.TemplateName},
-				FollowUpOf: sc.followUpOf(fu),
-				Run:        run, URL: o.publicURL + "/o/" + sc.OrgSlug + "/runs/" + r.FirstJobID.String(),
-			}
-			switch owner.kind {
-			case ownerSchedule:
-				ev.Schedule = &NamedRef{ID: owner.id, Name: sc.ScheduleName}
-			case ownerTrigger:
-				ev.Trigger = &NamedRef{ID: owner.id, Name: sc.TriggerName}
-			}
-			return ev
-		})
+	sc, owner, err := o.runContext(ctx, q, r.OrgID, owner, runTemplate, fu)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read notification context: %w", err)
+	}
+	return o.insert(ctx, q, r.OrgID, "run:"+r.GroupID.String(), o.runEvent(r, result, cats, sc, owner, fu), channels)
+}
+
+// runEvent is the run.finished event of r. With an owner, run.trigger is
+// the owner's kind and a schedule or trigger owner is named; without one
+// it is the run's own trigger kind and neither is (ruling R4).
+func (o *Outbox) runEvent(r jobs.RunGroupResult, result string, cats []Category, sc eventContext, owner *ruleOwner, fu *followUpRef) Event {
+	trigger := r.Trigger
+	if owner != nil {
+		trigger = string(owner.kind)
+	}
+	run := &RunSummary{
+		ID: r.FirstJobID, Result: result, Trigger: trigger, Hosts: r.Hosts, HostsOK: r.HostsOK(), HostsChanged: r.HostsChanged,
+		HostsFailed: r.HostsFailed, HostsNoResult: r.HostsNoResult, HostsExcluded: r.HostsExcluded,
+		StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+	}
+	if r.StartedAt != nil && r.FinishedAt != nil {
+		run.DurationSeconds = int64(r.FinishedAt.Sub(*r.StartedAt).Round(time.Second) / time.Second)
+	}
+	at := o.now()
+	if r.FinishedAt != nil {
+		at = *r.FinishedAt
+	}
+	ev := Event{
+		Kind: EventRunFinished, At: at, Org: OrgRef{ID: r.OrgID, Slug: sc.OrgSlug, Name: sc.OrgName}, Categories: cats,
+		Template:   &NamedRef{ID: sc.TemplateID, Name: sc.TemplateName},
+		FollowUpOf: sc.followUpOf(fu),
+		Run:        run, URL: o.publicURL + "/o/" + sc.OrgSlug + "/runs/" + r.FirstJobID.String(),
+	}
+	if owner != nil {
+		switch owner.kind {
+		case ownerSchedule:
+			ev.Schedule = &NamedRef{ID: owner.id, Name: sc.ScheduleName}
+		case ownerTrigger:
+			ev.Trigger = &NamedRef{ID: owner.id, Name: sc.TriggerName}
+		}
+	}
+	return ev
 }
 
 // enqueueOwned queues ev for every enabled channel the owner's rules route
@@ -187,11 +229,7 @@ func (o *Outbox) queueRunFinished(ctx context.Context, q *gen.Queries, r jobs.Ru
 // the follow-up and parent templates.
 func (o *Outbox) enqueueOwned(ctx context.Context, q *gen.Queries, orgID uuid.UUID, owner ruleOwner, runTemplate uuid.UUID, key string, cats []Category, fu *followUpRef,
 	build func(sc eventContext, cats []Category) Event) error {
-	names := make([]string, len(cats))
-	for i, c := range cats {
-		names[i] = string(c)
-	}
-	channels, err := o.ruleChannels(ctx, q, orgID, owner, names)
+	channels, err := o.ruleChannels(ctx, q, orgID, owner, categoryNames(cats))
 	if err != nil {
 		return fmt.Errorf("read notification rules: %w", err)
 	}
