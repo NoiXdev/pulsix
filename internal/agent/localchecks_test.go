@@ -242,9 +242,11 @@ func TestLoopHeartbeatAppliesAnEditedLocalCheck(t *testing.T) {
 	n := len(heartbeats(stream))
 	tickerOf(t, lt.ticks, lt.cfg.HeartbeatInterval).c <- time.Now()
 	waitFor(t, 2*time.Second, func() bool { return len(heartbeats(stream)) > n })
-	if !before.stopped.Load() {
-		t.Fatal("the local check on its old interval is still running after the heartbeat's look")
-	}
+	// The look retires the old-interval check by signalling its goroutine,
+	// which stops its own ticker on the way out (Scheduler.stopLocked), so
+	// the stop lands just after the look, not inside it (backlog 3.166).
+	// Times out when the old-interval check is still running.
+	waitFor(t, 2*time.Second, before.stopped.Load)
 	after := tickerOf(t, lt.ticks, 150*time.Second)
 	assertLocalChecks(t, heartbeats(stream)[n].GetLocalChecks(),
 		[]*agentpb.LocalCheck{{Key: "local-cpu", Plugin: "cpu", ParamsJson: "{}", IntervalSeconds: 150}})
