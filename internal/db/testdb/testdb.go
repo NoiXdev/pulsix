@@ -53,12 +53,12 @@ func start() {
 	// (backlog 3.169), so the URL waits for the mapping.
 	url, errC = waitForMappedPort(ctx, func(ctx context.Context) (string, error) {
 		return c.ConnectionString(ctx, "sslmode=disable")
-	}, func(ctx context.Context) string {
+	}, func(ctx context.Context) (string, bool) {
 		st, err := c.State(ctx)
-		if err != nil {
-			return "state unknown: " + err.Error()
+		if err != nil { // unknown is not dead: keep waiting
+			return "state unknown: " + err.Error(), true
 		}
-		return fmt.Sprintf("%s, exit code %d", st.Status, st.ExitCode)
+		return fmt.Sprintf("%s, exit code %d", st.Status, st.ExitCode), st.Running
 	}, portWait, portPoll)
 	if errC != nil {
 		return

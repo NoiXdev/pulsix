@@ -15,6 +15,8 @@ const (
 	// in the container's port map, polling every portPoll.
 	portWait = 30 * time.Second
 	portPoll = 250 * time.Millisecond
+	// describeWait bounds the state lookup that goes into the error.
+	describeWait = 5 * time.Second
 )
 
 // isReaperRemoving reports the testcontainers reaper's transient state: the
@@ -55,21 +57,43 @@ func isPortNotMapped(err error) bool {
 
 // waitForMappedPort calls read (the container's connection string) until it
 // no longer fails for the missing database port, polling every poll for at
-// most wait. Any other error is returned at once. When the port never
-// appears, the error keeps the port message and adds the wait and the
-// container's state from describe, so a dead container reads as one.
-func waitForMappedPort(ctx context.Context, read func(context.Context) (string, error), describe func(context.Context) string, wait, poll time.Duration) (string, error) {
+// most wait. Any other error is returned at once. On every miss describe
+// reports the container's state, under its own describeWait deadline so a
+// daemon that stops answering cannot hang start: a container that is not
+// running has no port map and never will, so that fails at once. When the
+// port never appears, the error keeps the port message and adds the wait
+// and the state, also when the wait runs out inside a read (the read then
+// fails with its own deadline, not the port).
+func waitForMappedPort(ctx context.Context, read func(context.Context) (string, error), describe func(context.Context) (string, bool), wait, poll time.Duration) (string, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
+	var missed error // the last missing-port error
+	var state string
 	for {
 		u, err := read(waitCtx)
-		if !isPortNotMapped(err) {
+		switch {
+		case isPortNotMapped(err):
+			missed = err
+			var running bool
+			if state, running = describeBounded(ctx, describe); !running {
+				return "", fmt.Errorf("database port not mapped (container %s): %w", state, err)
+			}
+		case err != nil && missed != nil && waitCtx.Err() != nil:
+			// The wait ran out inside a read: still the port that failed.
+		default:
 			return u, err
 		}
 		select {
 		case <-waitCtx.Done():
-			return "", fmt.Errorf("database port still not mapped after %v (container %s): %w", wait, describe(ctx), err)
+			return "", fmt.Errorf("database port still not mapped after %v (container %s): %w", wait, state, missed)
 		case <-time.After(poll):
 		}
 	}
+}
+
+// describeBounded runs describe under describeWait.
+func describeBounded(ctx context.Context, describe func(context.Context) (string, bool)) (string, bool) {
+	dctx, cancel := context.WithTimeout(ctx, describeWait)
+	defer cancel()
+	return describe(dctx)
 }
