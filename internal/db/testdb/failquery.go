@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -35,6 +36,9 @@ type QueryFailer struct {
 	seen  int
 	fired bool
 	sql   string
+	// conn is the connection the failed statement was to run on.
+	conn *pgx.Conn
+	pid  uint32
 }
 
 // Fail arms the failer: the nth (1-based) execution of the query name
@@ -42,7 +46,7 @@ type QueryFailer struct {
 func (f *QueryFailer) Fail(name string, nth int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.name, f.any, f.nth, f.seen, f.fired = name, false, nth, 0, false
+	f.name, f.any, f.nth, f.seen, f.fired, f.conn, f.pid = name, false, nth, 0, false, nil, 0
 }
 
 // FailAny arms the failer for the nth (1-based) statement from now on,
@@ -52,7 +56,7 @@ func (f *QueryFailer) Fail(name string, nth int) {
 func (f *QueryFailer) FailAny(nth int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.name, f.any, f.nth, f.seen, f.fired = "", true, nth, 0, false
+	f.name, f.any, f.nth, f.seen, f.fired, f.conn, f.pid = "", true, nth, 0, false, nil, 0
 }
 
 // FailedSQL is the statement the failure armed last failed, "" before it
@@ -77,8 +81,8 @@ func (f *QueryFailer) Fired() bool {
 func (f *QueryFailer) Reset() { f.Fail("", 0) }
 
 // TraceQueryStart implements pgx.QueryTracer.
-func (f *QueryFailer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	return f.start(ctx, data.SQL)
+func (f *QueryFailer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	return f.start(ctx, conn, data.SQL)
 }
 
 // TraceQueryEnd implements pgx.QueryTracer.
@@ -87,12 +91,12 @@ func (f *QueryFailer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEn
 // TraceBatchStart implements pgx.BatchTracer: an org-scoped statement
 // outside a transaction travels in a batch with its BEGIN, set_config and
 // COMMIT (db.DB.Exec), and the whole batch fails when it holds the query.
-func (f *QueryFailer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+func (f *QueryFailer) TraceBatchStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
 	if data.Batch == nil {
 		return ctx
 	}
 	for _, q := range data.Batch.QueuedQueries {
-		if ended := f.start(ctx, q.SQL); ended != ctx {
+		if ended := f.start(ctx, conn, q.SQL); ended != ctx {
 			return ended
 		}
 	}
@@ -107,7 +111,7 @@ func (f *QueryFailer) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEn
 
 // start counts one execution of sql and answers an ended context when it
 // is the armed one.
-func (f *QueryFailer) start(ctx context.Context, sql string) context.Context {
+func (f *QueryFailer) start(ctx context.Context, conn *pgx.Conn, sql string) context.Context {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.any && (f.name == "" || !strings.HasPrefix(sql, "-- name: "+f.name+" ")) {
@@ -118,6 +122,10 @@ func (f *QueryFailer) start(ctx context.Context, sql string) context.Context {
 		return ctx
 	}
 	f.name, f.any, f.fired, f.sql = "", false, true, sql
+	f.conn, f.pid = conn, 0
+	if conn != nil {
+		f.pid = conn.PgConn().PID()
+	}
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
 	return ended
@@ -145,10 +153,50 @@ func (f *QueryFailer) Sweep(t testing.TB, setup func() func() error, check func(
 			}
 			return step - 1
 		}
+		f.awaitClosedSession(t)
 		check(step, err)
 		if step > 500 {
 			t.Fatalf("sweep: still failing after %d steps", step)
 		}
+	}
+}
+
+// awaitClosedSession returns once the server has ended the session of the
+// connection the last failure was to run on, when the operation closed that
+// connection. pgx closes the connection of a transaction whose COMMIT failed
+// (the statement never reached the server), and the server ends the session,
+// rolling the transaction back and releasing its locks, only when it reads
+// the close: on a loaded machine after the operation has returned. A check
+// that ran before then would meet the failed step's locks (an organization's
+// advisory lock made the next personal notification pass skip the
+// organization, flaky TestNotificationsSurviveADatabaseFailureAtEveryStep).
+func (f *QueryFailer) awaitClosedSession(t testing.TB) {
+	t.Helper()
+	f.mu.Lock()
+	conn, pid := f.conn, f.pid
+	f.mu.Unlock()
+	if conn == nil || pid == 0 || !conn.IsClosed() {
+		return
+	}
+	ctx := context.Background()
+	probe, err := pgx.ConnectConfig(ctx, conn.Config())
+	if err != nil {
+		t.Fatalf("sweep: connect to wait for session %d: %v", pid, err)
+	}
+	defer func() { _ = probe.Close(ctx) }()
+	deadline := time.Now().Add(time.Minute)
+	for {
+		var alive bool
+		if err := probe.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)`, pid).Scan(&alive); err != nil {
+			t.Fatalf("sweep: look for session %d: %v", pid, err)
+		}
+		if !alive {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sweep: the server has not ended session %d a minute after its connection closed", pid)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
