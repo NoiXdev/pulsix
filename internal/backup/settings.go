@@ -182,7 +182,8 @@ func (s *Service) SaveSettings(ctx context.Context, in Settings, secretKey *stri
 }
 
 // Test checks in's destination without saving anything: it writes, lists,
-// reads and deletes a probe object. secretKey works as in SaveSettings.
+// reads and deletes a probe object. secretKey works as in SaveSettings; the
+// stored secret is opened only when in's destination is S3.
 func (s *Service) Test(ctx context.Context, in Settings, secretKey *string) error {
 	old, err := s.loadBlob(ctx)
 	if err != nil {
@@ -191,7 +192,7 @@ func (s *Service) Test(ctx context.Context, in Settings, secretKey *string) erro
 	var secret string
 	if secretKey != nil {
 		secret = *secretKey
-	} else if secret, err = s.openSecret(old); err != nil {
+	} else if secret, err = s.secretFor(in.Destination, old); err != nil {
 		return unavailable(err)
 	}
 	if err := validate(in, secret != ""); err != nil {
@@ -277,15 +278,26 @@ func (s *Service) openSecret(b settingsBlob) (string, error) {
 	return string(plain), nil
 }
 
-// current returns the stored settings and the S3 secret in the clear. A
-// secret that does not open is ErrStorageUnavailable; a failure to load
-// the settings is not.
+// secretFor is the S3 secret in the clear when destination is S3, and ""
+// for any other destination, which never needs it: a stored secret that
+// does not open with this master key fails only the S3 destination
+// (backlog 2.162).
+func (s *Service) secretFor(destination string, b settingsBlob) (string, error) {
+	if destination != DestinationS3 {
+		return "", nil
+	}
+	return s.openSecret(b)
+}
+
+// current returns the stored settings and, for the S3 destination, the S3
+// secret in the clear. A secret that does not open is
+// ErrStorageUnavailable; a failure to load the settings is not.
 func (s *Service) current(ctx context.Context) (Settings, string, error) {
 	b, err := s.loadBlob(ctx)
 	if err != nil {
 		return Settings{}, "", err
 	}
-	secret, err := s.openSecret(b)
+	secret, err := s.secretFor(b.Destination, b)
 	if err != nil {
 		return Settings{}, "", unavailable(err)
 	}
@@ -293,7 +305,7 @@ func (s *Service) current(ctx context.Context) (Settings, string, error) {
 }
 
 // Destination opens the configured destination, with the stored S3
-// secret. The backup command uses it when no --to is given. A secret that
+// secret when that is S3. The backup command uses it when no --to is given. A secret that
 // does not open and a destination that cannot be built are
 // ErrStorageUnavailable (see current); a failure to load the settings is
 // not.

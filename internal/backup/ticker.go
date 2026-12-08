@@ -111,7 +111,7 @@ func (s *Service) runSlot(ctx context.Context, b settingsBlob) error {
 		return err // !inserted: another manager took the slot
 	}
 	set := b.settings()
-	secret, err := s.openSecret(b)
+	secret, err := s.secretFor(set.Destination, b)
 	var st Storage
 	if err == nil {
 		st, err = s.storageFor(set, secret)
