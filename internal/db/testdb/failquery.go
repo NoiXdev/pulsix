@@ -36,9 +36,13 @@ type QueryFailer struct {
 	seen  int
 	fired bool
 	sql   string
-	// conn is the connection the failed statement was to run on.
+	// conn is the connection the failed statement was to run on, pid its
+	// server backend and at when the failure happened (awaitSession). Each
+	// failure sets all three; Fail and FailAny clear them only so no stale
+	// connection is kept between runs.
 	conn *pgx.Conn
 	pid  uint32
+	at   time.Time
 }
 
 // Fail arms the failer: the nth (1-based) execution of the query name
@@ -122,7 +126,7 @@ func (f *QueryFailer) start(ctx context.Context, conn *pgx.Conn, sql string) con
 		return ctx
 	}
 	f.name, f.any, f.fired, f.sql = "", false, true, sql
-	f.conn, f.pid = conn, 0
+	f.conn, f.pid, f.at = conn, 0, time.Now()
 	if conn != nil {
 		f.pid = conn.PgConn().PID()
 	}
@@ -142,6 +146,12 @@ func (f *QueryFailer) start(ctx context.Context, conn *pgx.Conn, sql string) con
 // swallows (a best-effort step) passes check an error of nil.
 func (f *QueryFailer) Sweep(t testing.TB, setup func() func() error, check func(step int, err error)) int {
 	t.Helper()
+	var probe *pgx.Conn
+	defer func() {
+		if probe != nil {
+			_ = probe.Close(context.Background())
+		}
+	}()
 	for step := 1; ; step++ {
 		op := setup()
 		f.FailAny(step)
@@ -153,7 +163,7 @@ func (f *QueryFailer) Sweep(t testing.TB, setup func() func() error, check func(
 			}
 			return step - 1
 		}
-		f.awaitClosedSession(t)
+		probe = f.awaitSession(t, probe)
 		check(step, err)
 		if step > 500 {
 			t.Fatalf("sweep: still failing after %d steps", step)
@@ -161,40 +171,55 @@ func (f *QueryFailer) Sweep(t testing.TB, setup func() func() error, check func(
 	}
 }
 
-// awaitClosedSession returns once the server has ended the session of the
-// connection the last failure was to run on, when the operation closed that
-// connection. pgx closes the connection of a transaction whose COMMIT failed
-// (the statement never reached the server), and the server ends the session,
-// rolling the transaction back and releasing its locks, only when it reads
-// the close: on a loaded machine after the operation has returned. A check
-// that ran before then would meet the failed step's locks (an organization's
-// advisory lock made the next personal notification pass skip the
-// organization, flaky TestNotificationsSurviveADatabaseFailureAtEveryStep).
-func (f *QueryFailer) awaitClosedSession(t testing.TB) {
+// awaitSession returns once the server session of the connection the last
+// failure was to run on holds nothing of the failed step: it has ended, or
+// it is idle (no transaction, no statement). A failed COMMIT never reaches
+// the server; pgx closes that connection, and the server rolls the
+// transaction back and releases its locks only when it reads the close, on
+// a loaded machine after the operation has returned. A connection left in
+// a transaction goes back to pgxpool, which destroys it, closing it later in
+// a goroutine of its own. A check that ran before then would meet the
+// failed step's locks (an organization's advisory lock made the next
+// personal notification pass skip the organization: flaky
+// TestNotificationsSurviveADatabaseFailureAtEveryStep). A healthy pooled
+// connection is idle at once.
+//
+// probe is a connection of its own, off the pool, opened on first use from
+// the failed connection's settings and returned for the next step. The
+// session is matched by its pid and a start no later than a second after
+// the failure, so a new backend that reuses the pid is not waited for. Only
+// the failed statement's connection is watched; an operation that leaves a
+// second connection in a transaction is not covered.
+func (f *QueryFailer) awaitSession(t testing.TB, probe *pgx.Conn) *pgx.Conn {
 	t.Helper()
 	f.mu.Lock()
-	conn, pid := f.conn, f.pid
+	conn, pid, at := f.conn, f.pid, f.at
 	f.mu.Unlock()
-	if conn == nil || pid == 0 || !conn.IsClosed() {
-		return
+	if conn == nil || pid == 0 {
+		return probe
 	}
 	ctx := context.Background()
-	probe, err := pgx.ConnectConfig(ctx, conn.Config())
-	if err != nil {
-		t.Fatalf("sweep: connect to wait for session %d: %v", pid, err)
+	if probe == nil {
+		cfg := conn.Config()
+		cfg.Tracer = nil
+		var err error
+		if probe, err = pgx.ConnectConfig(ctx, cfg); err != nil {
+			t.Fatalf("sweep: connect to watch session %d: %v", pid, err)
+		}
 	}
-	defer func() { _ = probe.Close(ctx) }()
 	deadline := time.Now().Add(time.Minute)
 	for {
-		var alive bool
-		if err := probe.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = $1)`, pid).Scan(&alive); err != nil {
-			t.Fatalf("sweep: look for session %d: %v", pid, err)
+		var busy bool
+		if err := probe.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE pid = $1 AND backend_start <= $2 AND state IS DISTINCT FROM 'idle')`,
+			int32(pid), at.Add(time.Second)).Scan(&busy); err != nil { //nolint:gosec // a backend pid fits
+			t.Fatalf("sweep: watch session %d: %v", pid, err)
 		}
-		if !alive {
-			return
+		if !busy {
+			return probe
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("sweep: the server has not ended session %d a minute after its connection closed", pid)
+			t.Fatalf("sweep: session %d of the failed step still holds a transaction or a statement a minute later", pid)
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
