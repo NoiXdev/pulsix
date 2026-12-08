@@ -215,14 +215,17 @@ func RequestPage(ctx context.Context, path, link string) (string, error) {
 // exchangeHandoff sends link over conn and turns the agent's answer into
 // the page URL or a *HandoffError.
 //
-// A failed write does not decide: the agent answers a caller it refuses
-// without reading the request and closes (HandoffServer.handle), so a
-// caller that writes only after that meets a closed socket (a broken
-// pipe) while the refusal waits to be read (backlog 3.168). The answer
-// decides; with none, the read fails and the agent is unavailable.
+// A write that met a closed socket does not decide: the agent answers a
+// caller it refuses without reading the request and closes
+// (HandoffServer.handle), so a caller that writes only after that meets a
+// closed socket (a broken pipe) while the refusal waits to be read
+// (backlog 3.168). The answer decides; with none, the read fails and the
+// agent is unavailable. Any other write failure is unavailable at once.
 func exchangeHandoff(conn net.Conn, link string) (string, error) {
 	b, _ := json.Marshal(handoffRequest{Link: link})
-	_, _ = conn.Write(append(b, '\n'))
+	if _, err := conn.Write(append(b, '\n')); err != nil && !peerClosed(err) {
+		return "", &HandoffError{Code: CodeUnavailable}
+	}
 	line, err := bufio.NewReaderSize(io.LimitReader(conn, maxHandoffLine), maxHandoffLine).ReadBytes('\n')
 	var a handoffAnswer
 	if err != nil && !errors.Is(err, io.EOF) || json.Unmarshal(line, &a) != nil {
@@ -236,4 +239,10 @@ func exchangeHandoff(conn net.Conn, link string) (string, error) {
 		return "", &HandoffError{Code: code}
 	}
 	return a.URL, nil
+}
+
+// peerClosed reports a write that met the agent's side already closed: a
+// broken pipe, "socket is not connected" (macOS) or a reset.
+func peerClosed(err error) bool {
+	return errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ENOTCONN) || errors.Is(err, syscall.ECONNRESET)
 }

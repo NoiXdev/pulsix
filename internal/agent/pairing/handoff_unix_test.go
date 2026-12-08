@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -427,7 +428,12 @@ func TestRequestPageReadsARefusalSentBeforeTheRequest(t *testing.T) {
 		if err := srv.Close(); err != nil { // before the caller writes
 			t.Fatal(err)
 		}
-		_, err = exchangeHandoff(conn, goodLink)
+		rec := &writeRecorder{Conn: conn}
+		_, err = exchangeHandoff(rec, goodLink)
+		// The pin holds only if the write really met the closed socket.
+		if !peerClosed(rec.err) {
+			t.Fatalf("the request's write = %v, want it to meet the closed socket", rec.err)
+		}
 		return err
 	}
 	if err := exchange(`{"error":"` + CodeForbidden + `"}`); handoffCode(err) != CodeForbidden {
@@ -435,5 +441,60 @@ func TestRequestPageReadsARefusalSentBeforeTheRequest(t *testing.T) {
 	}
 	if err := exchange(""); handoffCode(err) != CodeUnavailable {
 		t.Fatalf("closed without an answer = %v, want %s", err, CodeUnavailable)
+	}
+}
+
+// writeRecorder keeps the error of the last write through it.
+type writeRecorder struct {
+	net.Conn
+	err error
+}
+
+func (w *writeRecorder) Write(b []byte) (int, error) {
+	n, err := w.Conn.Write(b)
+	w.err = err
+	return n, err
+}
+
+// TestRequestPageGivesUpOnAnotherWriteFailure: only a write that met the
+// agent's closed socket waits for its answer; any other write failure is
+// unavailable at once, not after the read's deadline.
+func TestRequestPageGivesUpOnAnotherWriteFailure(t *testing.T) {
+	path := shortSocket(t)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	srv, err := ln.AcceptUnix() // open, never answering
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = srv.Close() }()
+	_ = conn.SetWriteDeadline(time.Now().Add(-time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	_, err = exchangeHandoff(conn, goodLink)
+	if handoffCode(err) != CodeUnavailable || time.Since(start) > 2*time.Second {
+		t.Fatalf("write past its deadline = %v after %v, want unavailable at once", err, time.Since(start))
+	}
+}
+
+func TestPeerClosed(t *testing.T) {
+	for _, err := range []error{syscall.EPIPE, syscall.ENOTCONN, syscall.ECONNRESET,
+		&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)}} {
+		if !peerClosed(err) {
+			t.Errorf("peerClosed(%v) = false", err)
+		}
+	}
+	for _, err := range []error{nil, os.ErrDeadlineExceeded, net.ErrClosed, syscall.ENOBUFS} {
+		if peerClosed(err) {
+			t.Errorf("peerClosed(%v) = true", err)
+		}
 	}
 }
