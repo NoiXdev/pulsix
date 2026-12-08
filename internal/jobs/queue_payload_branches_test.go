@@ -16,20 +16,15 @@ import (
 	"github.com/noixdev/pulsix/internal/sshconf"
 )
 
-// seqRenderer answers its snapshots in turn and records each scope asked.
-type seqRenderer struct {
-	results []render.Inventory
-	errs    []error
-	scopes  *[]render.Scope
-}
+// secondRenderFails is scopeRecordingRenderer whose second snapshot fails.
+type secondRenderFails struct{ *scopeRecordingRenderer }
 
-func (s seqRenderer) Snapshot(_ context.Context, _ uuid.UUID, scope render.Scope) (render.Inventory, error) {
-	i := len(*s.scopes)
-	*s.scopes = append(*s.scopes, scope)
-	if i < len(s.errs) && s.errs[i] != nil {
-		return render.Inventory{}, s.errs[i]
+func (r secondRenderFails) Snapshot(ctx context.Context, org uuid.UUID, scope render.Scope) (render.Inventory, error) {
+	inv, err := r.scopeRecordingRenderer.Snapshot(ctx, org, scope)
+	if len(r.recorded()) == 2 {
+		return render.Inventory{}, errors.New("renderer down")
 	}
-	return s.results[min(i, len(s.results)-1)], nil
+	return inv, err
 }
 
 // failingPubs pins its bastions but cannot read their full public keys.
@@ -39,30 +34,16 @@ func (failingPubs) PinnedBastionPublicKeys(context.Context, uuid.UUID, []uuid.UU
 	return nil, errors.New("pub keys unavailable")
 }
 
-// fakeSealed is a job payload in the sealed-string form fakeBox opens.
-func fakeSealed(t *testing.T, v any) json.RawMessage {
-	t.Helper()
-	plain, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(base64.StdEncoding.EncodeToString(append([]byte("sealed:"), plain...)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 // TestBuildPayloadRunRefusesBrokenExtraVars: a template's extra vars or
 // schema that cannot be read fails the claim with what is wrong, before any
 // host is rendered.
 func TestBuildPayloadRunRefusesBrokenExtraVars(t *testing.T) {
 	org, templateID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	ov := fakeSealed(t, RunOverrides{ExtraVars: map[string]any{"release": "1.2"}})
+	ov := &RunOverrides{ExtraVars: map[string]any{"release": "1.2"}}
 	for name, tc := range map[string]struct {
-		tmpl    TemplateRow
-		payload json.RawMessage
-		want    string
+		tmpl TemplateRow
+		ov   *RunOverrides
+		want string
 	}{
 		"extra vars that are not an object": {
 			TemplateRow{ExtraVars: json.RawMessage(`[1,2]`)}, nil, "template extra vars: ",
@@ -76,16 +57,18 @@ func TestBuildPayloadRunRefusesBrokenExtraVars(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.tmpl.ID, tc.tmpl.PlaybookInline = templateID, "- hosts: all\n"
-			var scopes []render.Scope
-			q := newTestQueue(seqRenderer{results: []render.Inventory{{}}, scopes: &scopes}, fakeCreds{},
-				fakeTemplates{byID: map[uuid.UUID]TemplateRow{templateID: tc.tmpl}}, fakeBastions{})
-			job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: org, Kind: KindRun, TemplateID: &templateID, HostIDs: testHosts, Payload: tc.payload}
+			renderer := &scopeRecordingRenderer{}
+			q := newTestQueue(renderer, fakeCreds{}, fakeTemplates{byID: map[uuid.UUID]TemplateRow{templateID: tc.tmpl}}, fakeBastions{})
+			job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: org, Kind: KindRun, TemplateID: &templateID, HostIDs: testHosts}
+			if tc.ov != nil {
+				job.Payload = sealedOverride(t, q, job, *tc.ov)
+			}
 			err := q.buildPayload(context.Background(), job, &workerpb.Job{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("buildPayload = %v, want %q", err, tc.want)
 			}
-			if len(scopes) != 0 {
-				t.Fatalf("rendered %d snapshots for a claim refused on its extra vars", len(scopes))
+			if n := len(renderer.recorded()); n != 0 {
+				t.Fatalf("rendered %d snapshots for a claim refused on its extra vars", n)
 			}
 		})
 	}
@@ -131,13 +114,10 @@ func TestBuildPayloadRunDropsOnlyTheHostBehindAChangedBastion(t *testing.T) {
 	org, templateID := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	blockedHost, keptHost := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
 	changed, plainHop, keyedHop, hopCred := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
-	both := render.Inventory{Doc: map[string]any{"all": map[string]any{}}, Connections: map[string]render.Connection{
+	both := map[string]render.Connection{
 		"blocked": {HostID: blockedHost, Bastions: []uuid.UUID{changed}},
 		"kept":    {HostID: keptHost, Bastions: []uuid.UUID{plainHop, keyedHop}},
-	}}
-	keptOnly := render.Inventory{Doc: map[string]any{"all": map[string]any{}}, Connections: map[string]render.Connection{
-		"kept": {HostID: keptHost, Bastions: []uuid.UUID{plainHop, keyedHop}},
-	}}
+	}
 	templates := fakeTemplates{byID: map[uuid.UUID]TemplateRow{templateID: {ID: templateID, PlaybookInline: "- hosts: all\n"}}}
 	bastions := fakeBastions{byID: map[uuid.UUID]sshconf.Bastion{
 		plainHop: {ID: plainHop}, keyedHop: {ID: keyedHop, CredentialID: &hopCred},
@@ -145,14 +125,14 @@ func TestBuildPayloadRunDropsOnlyTheHostBehindAChangedBastion(t *testing.T) {
 	creds := fakeCreds{secrets: map[uuid.UUID]credentials.Secret{hopCred: {Password: "hop-pw"}}}
 	job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: org, Kind: KindRun, TemplateID: &templateID, HostIDs: []uuid.UUID{blockedHost, keptHost}}
 
-	var scopes []render.Scope
-	q := newTestQueue(seqRenderer{results: []render.Inventory{both, keptOnly}, scopes: &scopes}, creds, templates, bastions)
+	renderer := &scopeRecordingRenderer{all: both}
+	q := newTestQueue(renderer, creds, templates, bastions)
 	q.SetKeyPins(fakePins{changedBastions: map[uuid.UUID]bool{changed: true}})
 	out := &workerpb.Job{}
 	if err := q.buildPayload(context.Background(), job, out); err != nil {
 		t.Fatalf("buildPayload: %v", err)
 	}
-	if len(scopes) != 2 || len(scopes[1].HostIDs) != 1 || scopes[1].HostIDs[0] != keptHost {
+	if scopes := renderer.recorded(); len(scopes) != 2 || len(scopes[1].HostIDs) != 1 || scopes[1].HostIDs[0] != keptHost {
 		t.Fatalf("scopes rendered = %+v, want the second with the kept host alone", scopes)
 	}
 	if _, ok := out.Connections["blocked"]; ok || out.Connections["kept"] == "" {
@@ -169,9 +149,7 @@ func TestBuildPayloadRunDropsOnlyTheHostBehindAChangedBastion(t *testing.T) {
 		t.Fatalf("the keyed hop's credential does not ship: %v", out.Credentials)
 	}
 
-	scopes = nil
-	q = newTestQueue(seqRenderer{results: []render.Inventory{both}, errs: []error{nil, errors.New("renderer down")}, scopes: &scopes},
-		creds, templates, bastions)
+	q = newTestQueue(secondRenderFails{&scopeRecordingRenderer{all: both}}, creds, templates, bastions)
 	q.SetKeyPins(fakePins{changedBastions: map[uuid.UUID]bool{changed: true}})
 	if err := q.buildPayload(context.Background(), job, &workerpb.Job{}); err == nil || !strings.Contains(err.Error(), "render snapshot: renderer down") {
 		t.Fatalf("a failing second render = %v", err)

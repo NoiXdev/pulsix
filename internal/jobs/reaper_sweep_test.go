@@ -20,9 +20,11 @@ import (
 // reaper pass in turn (testdb.QueryFailer.Sweep) over one stale claim to
 // requeue, one stale claim that used up its attempts and one cancel the
 // worker never confirmed. Each run is a fresh organization. A failed
-// statement fails the pass with the cause, or is one the pass logs and
-// passes over; either way the next pass leaves the stale claim queued, the
-// exhausted job errored and the unconfirmed cancel failed.
+// statement fails the pass with the cause, except in the two clean-ups at
+// the pass's end (unreported run groups, expired kept overrides), which log
+// it and pass over it after the requeue and failures stand; either way the
+// next pass leaves the stale claim queued, the exhausted job errored and
+// the unconfirmed cancel failed.
 func TestReaperSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)

@@ -16,8 +16,9 @@ import (
 // the begin, the organization binding, the statement and the commit of a
 // read transaction, a write transaction, an instance transaction, an
 // org-scoped multi-row query and an org-scoped single statement. Each
-// failure reaches the caller with its cause, and a clean run reads what it
-// wrote.
+// failure reaches the caller with its cause, each clean run executes the
+// statements it always has, and the scoped query's clean run reads its own
+// organization's binding on every row.
 func TestScopedTransactionsReportAFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
@@ -46,6 +47,7 @@ func TestScopedTransactionsReportAFailureAtEveryStep(t *testing.T) {
 				return err
 			}
 			var ids []uuid.UUID
+			defer rows.Close()
 			for rows.Next() {
 				var id uuid.UUID
 				if err := rows.Scan(&id); err != nil {
@@ -66,9 +68,12 @@ func TestScopedTransactionsReportAFailureAtEveryStep(t *testing.T) {
 			return err
 		},
 	})
+	// Each helper's statements: the begin, the binding where there is an
+	// organization, the statement(s) and the commit.
+	want := map[string]int{"read transaction": 5, "write transaction": 5, "instance transaction": 3, "scoped query": 5, "scoped statement": 4}
 	for name, n := range steps {
-		if n < 3 {
-			t.Errorf("%s ran %d statements; the scenario broke", name, n)
+		if n != want[name] {
+			t.Errorf("%s ran %d statements, want %d; the scenario changed", name, n, want[name])
 		}
 	}
 }

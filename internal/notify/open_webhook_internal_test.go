@@ -12,6 +12,7 @@ import (
 
 // tagBox seals as "<aad>|<plain>" and refuses to open a value sealed under
 // another channel's aad, like the real box refuses one moved between rows.
+// The external tests use it as fakeBox (export_test.go).
 type tagBox struct{}
 
 func (tagBox) SealAAD(plain, aad []byte) ([]byte, error) {

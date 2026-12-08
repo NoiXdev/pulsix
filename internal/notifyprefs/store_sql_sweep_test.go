@@ -50,9 +50,12 @@ func TestStoreReportsADatabaseFailureAtEveryStep(t *testing.T) {
 			return st.SeedInstallation(context.Background(), []notifyprefs.Rule{{Layer: notifyprefs.LayerInstallation, Cell: cell, Enabled: true}})
 		},
 	})
+	// The statements each call runs: the scoped reads include their
+	// transaction's begin, binding and commit.
+	want := map[string]int{"for a person": 1, "memberships": 1, "groups": 1, "one group": 4, "defaults": 5, "for an organization": 5, "installation seed": 1}
 	for name, n := range steps {
-		if n == 0 {
-			t.Errorf("%s ran no statement", name)
+		if n != want[name] {
+			t.Errorf("%s ran %d statements, want %d; the scenario changed", name, n, want[name])
 		}
 	}
 }

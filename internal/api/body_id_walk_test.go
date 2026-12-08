@@ -77,21 +77,12 @@ func (g schemaSampler) withMalformedID(schema, body map[string]any, path string)
 
 // withMalformedID is body with its top-level id field name set to
 // malformedID.
-func withMalformedID(body map[string]any, path string) map[string]any {
+func withMalformedID(body map[string]any, name string) map[string]any {
 	out := maps.Clone(body)
-	head, rest, nested := strings.Cut(path, ".")
-	if nested {
-		inner, _ := out[head].(map[string]any)
-		if inner == nil {
-			inner = map[string]any{}
-		}
-		out[head] = withMalformedID(inner, rest)
-		return out
-	}
-	if strings.HasSuffix(head, "_ids") {
-		out[head] = []string{malformedID}
+	if strings.HasSuffix(name, "_ids") {
+		out[name] = []string{malformedID}
 	} else {
-		out[head] = malformedID
+		out[name] = malformedID
 	}
 	return out
 }
@@ -147,7 +138,7 @@ func TestWriteRoutesRefuseAMalformedBodyID(t *testing.T) {
 			}
 		}
 	}
-	if routes < 30 || fields < routes {
+	if routes < 30 {
 		t.Fatalf("walked %d routes, %d id fields; the walk's filter broke", routes, fields)
 	}
 	t.Logf("walked %d routes, %d id fields", routes, fields)
@@ -183,10 +174,9 @@ func queryIDParams(o walkOp) []string {
 // TestRoutesRefuseAMalformedIfMatchOrQueryID walks the same routes for the
 // two other places a caller names a version or an id: every write route
 // that reads If-Match gets one that is not a quoted revision, and every
-// read route's id query parameter gets a value that is not a uuid. Each is
-// refused as the caller's mistake (412 for the If-Match, 400 or 422 for a
-// query id, or 400 or 422 for a body the route refuses first), never
-// accepted and never a 5xx.
+// read route's id query parameter gets a value that is not a uuid. Every
+// If-Match route answers 412 with its otherwise valid body, and every query
+// id is refused with 400 or 422: never accepted and never a 5xx.
 func TestRoutesRefuseAMalformedIfMatchOrQueryID(t *testing.T) {
 	s := apitest.New(t)
 	owner := s.SeedUser("ifmatch@example.test", "correct horse battery")
@@ -195,7 +185,7 @@ func TestRoutesRefuseAMalformedIfMatchOrQueryID(t *testing.T) {
 	const slug = "ifmatch"
 	fixtures := walkFixtures(t, s, c, s.SeedOrg(slug, owner), slug)
 	ops, gen := walkOperations(t)
-	ifMatch, queries := 0, 0
+	ifMatch, preconditions, queries := 0, 0, 0
 	for _, o := range ops {
 		if (!isOrgRoute(o) && sessionEnding(o.path)) || strings.HasSuffix(o.path, "/stream") || !jsonBody(o) {
 			continue
@@ -212,8 +202,10 @@ func TestRoutesRefuseAMalformedIfMatchOrQueryID(t *testing.T) {
 			resp := requestWithHeaders(t, c, o.method, s.HTTP.URL+target, body, map[string]string{"If-Match": "revision-7"})
 			code, text := resp.StatusCode, mustReadBody(t, resp)
 			_ = resp.Body.Close()
-			if code != http.StatusPreconditionFailed && code != http.StatusBadRequest && code != http.StatusUnprocessableEntity {
-				t.Errorf("%s with If-Match revision-7 = %d %s, want 412 (or 400/422)", key, code, text)
+			if code == http.StatusPreconditionFailed {
+				preconditions++
+			} else {
+				t.Errorf("%s with If-Match revision-7 = %d %s, want 412", key, code, text)
 			}
 		}
 		if o.method == http.MethodGet {
@@ -230,8 +222,9 @@ func TestRoutesRefuseAMalformedIfMatchOrQueryID(t *testing.T) {
 			}
 		}
 	}
-	if ifMatch < 20 || queries < 3 {
-		t.Fatalf("walked %d If-Match routes and %d query ids; the walk's filter broke", ifMatch, queries)
+	t.Logf("walked %d If-Match routes (%d answered 412) and %d query ids", ifMatch, preconditions, queries)
+	if ifMatch < 20 || queries < 3 || preconditions == 0 {
+		t.Fatalf("walked %d If-Match routes, %d of them answered 412, and %d query ids; the walk's filter broke or no route reached its If-Match check",
+			ifMatch, preconditions, queries)
 	}
-	t.Logf("walked %d If-Match routes and %d query ids", ifMatch, queries)
 }

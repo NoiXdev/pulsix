@@ -12,3 +12,6 @@ func RenderWebhookBodyForTest(tmpl string, ev Event) ([]byte, error) {
 func CheckBodyTemplateForTest(tmpl string, jsonContentType bool) error {
 	return checkBodyTemplate(tmpl, jsonContentType)
 }
+
+// TagBox is the tests' sealer (tagBox), shared with the external tests.
+type TagBox = tagBox

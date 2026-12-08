@@ -3,6 +3,7 @@ package pkgchecktest_test
 import (
 	"crypto/x509"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/noixdev/pulsix/internal/agentdist/pkgcheck"
@@ -39,20 +40,24 @@ func TestBuildBreaksWhatItIsAskedTo(t *testing.T) {
 	inter, _ := x509.ParseCertificate(c.Intermediate)
 	trust.Roots.AddCert(root)
 	trust.Intermediates.AddCert(inter)
-	for name, edit := range map[string]func(*pt.Spec){
-		"toc checksum":          func(s *pt.Spec) { s.BreakTOCSum = true },
-		"scripts checksum":      func(s *pt.Spec) { s.BreakFileSum = true },
-		"distribution checksum": func(s *pt.Spec) { s.BreakDistributionSum = true },
-		"signature":             func(s *pt.Spec) { s.BreakSignature = true },
-		"self-signed leaf": func(s *pt.Spec) {
+	for name, tc := range map[string]struct {
+		edit func(*pt.Spec)
+		want string
+	}{
+		"toc checksum":          {func(s *pt.Spec) { s.BreakTOCSum = true }, "the table of contents does not match its checksum"},
+		"scripts checksum":      {func(s *pt.Spec) { s.BreakFileSum = true }, "pulsix-agent-component.pkg/Scripts does not match its checksum"},
+		"distribution checksum": {func(s *pt.Spec) { s.BreakDistributionSum = true }, "Distribution does not match its checksum"},
+		"signature":             {func(s *pt.Spec) { s.BreakSignature = true }, "the signature does not verify over the table of contents"},
+		"self-signed leaf": {func(s *pt.Spec) {
 			s.Cert = pt.Cert(t, "Developer ID Installer: Example (TEAM123456)", "TEAM123456")
-		},
+		}, "the signing certificate has no RSA key"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			spec := c.Spec(pt.Scripts("a", "b"))
-			edit(&spec)
-			if _, err := pkgcheck.Verify(pt.Build(spec), agents, pkgcheck.Policy{Team: "TEAM123456", Trust: trust}); !errors.Is(err, pkgcheck.ErrInvalid) {
-				t.Fatalf("Verify = %v, want ErrInvalid", err)
+			tc.edit(&spec)
+			_, err := pkgcheck.Verify(pt.Build(spec), agents, pkgcheck.Policy{Team: "TEAM123456", Trust: trust})
+			if !errors.Is(err, pkgcheck.ErrInvalid) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Verify = %v, want ErrInvalid with %q", err, tc.want)
 			}
 		})
 	}

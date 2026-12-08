@@ -20,19 +20,8 @@ var ctx = context.Background()
 
 // fakeBox "seals" by prefixing the AAD, so tests can see what was sealed
 // with which associated data, and refuses to open with the wrong one.
-type fakeBox struct{}
-
-func (fakeBox) SealAAD(plain, aad []byte) ([]byte, error) {
-	return append(append(append([]byte{}, aad...), '|'), plain...), nil
-}
-
-func (fakeBox) OpenAAD(sealed, aad []byte) ([]byte, error) {
-	prefix := append(append([]byte{}, aad...), '|')
-	if !bytes.HasPrefix(sealed, prefix) {
-		return nil, errors.New("wrong aad")
-	}
-	return sealed[len(prefix):], nil
-}
+// fakeBox seals as "<aad>|<plain>" and refuses another aad (tagBox).
+type fakeBox = notify.TagBox
 
 type fakeMail struct {
 	mu         sync.Mutex

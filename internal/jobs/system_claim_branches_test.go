@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -16,16 +15,6 @@ import (
 	"github.com/noixdev/pulsix/internal/pb/workerpb"
 	"github.com/noixdev/pulsix/internal/sshconf"
 )
-
-// sealFor seals plain for job with q's box, in the stored sealed-string form.
-func sealFor(t *testing.T, q *SQLQueue, job Job, plain []byte) json.RawMessage {
-	t.Helper()
-	sealed, err := q.box.SealAAD(plain, JobAAD(job.OrgID, job.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return json.RawMessage(`"` + base64.StdEncoding.EncodeToString(sealed) + `"`)
-}
 
 // TestBuildPayloadSystemKindsRefuseUnreadablePayloads: a bootstrap,
 // revocation or sync whose stored payload does not open, or opens to
@@ -53,7 +42,7 @@ func TestBuildPayloadSystemKindsRefuseUnreadablePayloads(t *testing.T) {
 		"bootstrap, not base64": {KindBootstrap, []uuid.UUID{hostID},
 			func(*SQLQueue, Job) json.RawMessage { return notBase64 }, "decode job payload"},
 		"bootstrap, not JSON": {KindBootstrap, []uuid.UUID{hostID},
-			func(q *SQLQueue, j Job) json.RawMessage { return sealFor(t, q, j, []byte("not json")) }, "kind payload"},
+			func(q *SQLQueue, j Job) json.RawMessage { return sealedPayload(t, q, j, "not json") }, "kind payload"},
 		"revocation, not base64": {KindRevokeKey, []uuid.UUID{hostID},
 			func(*SQLQueue, Job) json.RawMessage { return notBase64 }, "decode job payload"},
 		"sync, not base64": {KindSyncRepo, []uuid.UUID{},
@@ -86,7 +75,7 @@ func TestBuildPayloadRotateHostRefusesAChangedJumpHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: org, ZoneID: uuid.Must(uuid.NewV7()), Kind: KindRotateKey, HostIDs: []uuid.UUID{hostID}}
-	job.Payload = sealFor(t, q, job, raw)
+	job.Payload = sealedPayload(t, q, job, string(raw))
 	err = q.buildPayload(db.WithOrgScope(context.Background(), org), job, &workerpb.Job{})
 	if !errors.Is(err, ErrHostKeyChanged) || !strings.Contains(err.Error(), hopID.String()) {
 		t.Fatalf("buildPayload = %v, want the changed jump host refused", err)
@@ -117,7 +106,7 @@ func TestBuildPayloadRotateBastionTargetNeedsItsHopsFullKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 		job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: org, ZoneID: uuid.Must(uuid.NewV7()), Kind: KindRotateKey, HostIDs: []uuid.UUID{}}
-		job.Payload = sealFor(t, q, job, raw)
+		job.Payload = sealedPayload(t, q, job, string(raw))
 		out := &workerpb.Job{}
 		return out, q.buildPayload(db.WithOrgScope(context.Background(), org), job, out)
 	}

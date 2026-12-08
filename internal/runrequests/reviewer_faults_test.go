@@ -200,9 +200,9 @@ func faultyReviewer(w *reviewWorld, fail string) *runrequests.Reviewer {
 }
 
 // TestAReviewerStepThatFailsFailsTheChange: whichever source or store
-// call of the reviewer fails, the assistant's change fails with that cause
-// (and, where the reviewer adds one, the step it was on); the change's
-// transaction then rolls back whatever the reviewer had done.
+// call of the reviewer fails, the assistant's change fails with that cause:
+// named by the step where the reviewer names it, and the store's error
+// unchanged where the reviewer hands it back as it is (want "").
 func TestAReviewerStepThatFailsFailsTheChange(t *testing.T) {
 	type world func(w *reviewWorld) assistantchange.Change
 	template := func(w *reviewWorld) assistantchange.Change {
@@ -250,7 +250,7 @@ func TestAReviewerStepThatFailsFailsTheChange(t *testing.T) {
 		"who disabled a trigger":               {triggerOnly(false), "LastActor", "find who stopped trigger"},
 		"a trigger's template revision":        {triggerOnly(true), "Get", "read template"},
 		"a trigger's open review":              {triggerOnly(true), "OpenReview", ""},
-		"a trigger's activity entry":           {triggerOnly(true), "Record", ""},
+		"a trigger's activity entry":           {triggerOnly(true), "Record", "record the pause: "},
 		"a schedule's refreshed review":        {nil, "RefreshReview", ""},
 		"whether anything runs unattended":     {inventory, "HasAutomation", "look for schedules and triggers"},
 		"the templates a change may reach":     {inventory, "List", "list the templates an inventory change may reach"},
@@ -271,8 +271,8 @@ func TestAReviewerStepThatFailsFailsTheChange(t *testing.T) {
 				change = tc.world(w)
 			}
 			err := faultyReviewer(w, tc.fail).Changed(ctx, w.org, change)
-			if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Changed = %v, want the injected failure with %q", err, tc.want)
+			if !errors.Is(err, errInjected) || !strings.Contains(err.Error(), tc.want) || (tc.want == "" && err.Error() != errInjected.Error()) {
+				t.Fatalf("Changed = %v, want the injected failure with %q (unchanged when empty)", err, tc.want)
 			}
 		})
 	}
@@ -302,8 +302,8 @@ func TestAnInventoryChangeWithoutAReachIsRefused(t *testing.T) {
 	w.schedule("nightly", w.tmplA, false, "")
 	noReach := runrequests.NewReviewer(w.reviews, runrequests.ReviewSources{Templates: w, Schedules: w, Triggers: worldTriggers{w}, History: w}, w,
 		func() time.Time { return w.now }, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
-	if err := noReach.Changed(ctx, w.org, w.groupChange()); err == nil {
-		t.Fatal("an inventory change without a reach source succeeded")
+	if err := noReach.Changed(ctx, w.org, w.groupChange()); err == nil || !strings.Contains(err.Error(), "no inventory reach wired") {
+		t.Fatalf("Changed without a reach source = %v, want the missing source named", err)
 	}
 	c := w.groupChange()
 	c.Reach = nil
