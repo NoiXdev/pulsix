@@ -136,22 +136,25 @@ func (q *SQLQueue) guardClaim(ctx context.Context, job Job) (bool, error) {
 	return true, q.failGuarded(ctx, job, errApprovalUnsettled)
 }
 
-// failGuarded fails job as refused at claim with reason. Like every write
-// that ends a committed claim it runs on settleContext: a worker that hung
-// up as the guard refused must not leave the run claimed for the reaper.
+// failGuarded fails job as refused at claim with reason. A claim whose call
+// already ended writes nothing (callEnded, see settleUnbuilt): the reaper
+// takes the run back.
 func (q *SQLQueue) failGuarded(ctx context.Context, job Job, reason error) error {
-	ctx, cancel := settleContext(ctx)
-	defer cancel()
+	if ctx.Err() != nil {
+		return callEnded(ctx, job, "guard", reason)
+	}
 	if err := q.failJob(ctx, job.ID, claimRefusal(reason)); err != nil {
 		return fmt.Errorf("fail guarded job %s (guard: %v): %w", job.ID, reason, err)
 	}
 	return nil
 }
 
-// settleWithdrawn is failWithdrawn on settleContext (see failGuarded).
+// settleWithdrawn is failWithdrawn for a claim whose call has not ended
+// (see failGuarded).
 func (q *SQLQueue) settleWithdrawn(ctx context.Context, job Job) (bool, error) {
-	ctx, cancel := settleContext(ctx)
-	defer cancel()
+	if ctx.Err() != nil {
+		return false, callEnded(ctx, job, "guard", ErrApprovalWithdrawn)
+	}
 	return q.failWithdrawn(ctx, job)
 }
 

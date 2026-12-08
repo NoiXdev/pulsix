@@ -26,7 +26,8 @@ import (
 
 // flakyRenderer fails its first fails snapshots with err (every one when
 // fails < 0), then renders the empty inventory. cancel, when set, is
-// called before the failure: the caller hangs up during the build.
+// called before the failure (err, or else the ended call's own error): the
+// caller hangs up during the build.
 type flakyRenderer struct {
 	fails  int64
 	err    error
@@ -39,6 +40,9 @@ func (r *flakyRenderer) Snapshot(ctx context.Context, org uuid.UUID, scope rende
 	if r.fails < 0 || n <= r.fails {
 		if r.cancel != nil {
 			r.cancel()
+			if r.err != nil {
+				return render.Inventory{}, r.err
+			}
 			return render.Inventory{}, fmt.Errorf("read hosts: %w", ctx.Err())
 		}
 		return render.Inventory{}, r.err
@@ -189,21 +193,33 @@ func TestClaimStillFailsAnUnbuildableJobAtOnce(t *testing.T) {
 	}
 }
 
-// TestClaimRequeuesWhenTheCallerHangsUpDuringTheBuild: a worker whose claim
-// call ends while the payload is built never gets it; the job goes back to
-// the queue at once instead of waiting for the reaper, though the call's
-// context is gone.
-func TestClaimRequeuesWhenTheCallerHangsUpDuringTheBuild(t *testing.T) {
-	call, cancel := context.WithCancel(ctx)
-	defer cancel()
-	r := &flakyRenderer{fails: 1, cancel: cancel}
-	f := newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-hangup", r)
-	j := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
-	if c, err := f.claim(t, call); err != nil || c != nil {
-		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
-	}
-	if got := f.row(t, j.ID); got.status != "queued" || !got.claimedNull || got.attempts != 1 {
-		t.Fatalf("row = %+v, want queued after 1 attempt", got)
+// TestClaimLeavesAJobToTheReaperWhenTheCallerHangsUp: a claim whose call
+// ended while the payload was built writes nothing more, whatever the
+// build's error: the ended call is no database failure, and nothing that
+// ends a claim may outlive the call that made it (a stack shutting down
+// cancels it, backlog 2.160's e2e deadlock). The job stays claimed, its
+// payload never left the manager, and the reaper requeues it once the
+// claim is stale, as it does for any worker that went away.
+func TestClaimLeavesAJobToTheReaperWhenTheCallerHangsUp(t *testing.T) {
+	d := testdb.Open(t)
+	for name, cause := range map[string]error{
+		"the build met the ended call": nil,
+		"the build failed on its own":  errors.New("the inventory is broken"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			call, cancel := context.WithCancel(ctx)
+			defer cancel()
+			r := &flakyRenderer{fails: 1, cancel: cancel, err: cause}
+			f := newClaimRequeueFixture(t, d, "jobs-claim-hangup-"+strings.ReplaceAll(name, " ", "-"), r)
+			j := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
+			c, err := f.claim(t, call)
+			if c != nil || !errors.Is(err, context.Canceled) {
+				t.Fatalf("Claim = %v, %v; want the ended call", c, err)
+			}
+			if got := f.row(t, j.ID); got.status != "running" || got.claimedNull || got.attempts != 1 || got.errText != "" {
+				t.Fatalf("row = %+v, want it left claimed on attempt 1 for the reaper", got)
+			}
+		})
 	}
 }
 
@@ -254,20 +270,21 @@ func (r *revokeCounter) revoked() []uuid.UUID {
 	return slices.Clone(r.jobs)
 }
 
-// TestClaimGuardRefusalOutlivesTheCaller: a guard that refuses a run as
-// the worker's claim call ends still fails the run at once; the refusal
-// is written on a context of its own, not left to the reaper.
-func TestClaimGuardRefusalOutlivesTheCaller(t *testing.T) {
+// TestClaimGuardRefusalAfterTheCallerHungUpIsLeftToTheReaper: a guard
+// that refuses a run as the worker's claim call ends writes nothing; the
+// run stays claimed for the reaper, like any claim whose call ended.
+func TestClaimGuardRefusalAfterTheCallerHungUpIsLeftToTheReaper(t *testing.T) {
 	f := newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-guard-hangup", emptySources{})
 	call, cancel := context.WithCancel(ctx)
 	defer cancel()
 	f.queue.SetClaimGuard(&cancellingGuard{cancel: cancel, reason: errors.New("the run's request is not approved")})
 	j := f.enqueue(t, jobs.KindRun, nil)
-	if c, err := f.claim(t, call); err != nil || c != nil {
-		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
+	c, err := f.claim(t, call)
+	if c != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("Claim = %v, %v; want the ended call", c, err)
 	}
-	if got := f.row(t, j.ID); got.status != "error" || !strings.Contains(got.errText, "not approved") {
-		t.Fatalf("row = %+v, want the run refused", got)
+	if got := f.row(t, j.ID); got.status != "running" || got.attempts != 1 || got.errText != "" {
+		t.Fatalf("row = %+v, want it left claimed for the reaper", got)
 	}
 }
 

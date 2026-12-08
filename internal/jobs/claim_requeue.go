@@ -11,24 +11,22 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
-// claimSettleTimeout bounds the requeue or failure of a claim that could
-// not be completed. It runs detached from the claim call's context: a
-// worker that hung up during the build must not leave its job claimed
-// until the reaper notices.
-const claimSettleTimeout = 30 * time.Second
+// errClaimCallEnded marks a claim whose call ended (the worker hung up, or
+// the manager is shutting down) before it could be settled: nothing more is
+// written, and the reaper requeues the job once its claim is stale.
+var errClaimCallEnded = errors.New("the claim's call ended before the claim was settled; the reaper takes the job back")
 
-// settleContext is ctx detached from its cancellation and bounded by
-// claimSettleTimeout: the context every write that ends a committed claim
-// runs on (settleUnbuilt, guardClaim).
-func settleContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), claimSettleTimeout)
+// callEnded is the answer for a claim whose call ctx ended: the job is left
+// claimed and nothing is written, so no write that ends a claim outlives
+// the call that made it.
+func callEnded(ctx context.Context, job Job, step string, cause error) error {
+	return fmt.Errorf("job %s (%s: %v): %w: %w", job.ID, step, cause, errClaimCallEnded, ctx.Err())
 }
 
 // SetMaxAttempts sets how often a job may be claimed (PULSIX_JOB_MAX_ATTEMPTS,
@@ -49,14 +47,20 @@ func (q *SQLQueue) attemptLimit() int {
 // "payload", "record") failed with cause, and returns an error only when
 // that could not be written — the job then stays claimed for the reaper.
 //
-// A database failure (isStoreFailure) requeues the job while it has
-// attempts left, keeping its sealed payload and running no sink: it is not
-// a terminal transition, and the next claim builds it again. On the last
-// attempt it fails the job, saying it gave up. Any other cause fails the
-// job at once with the cause (failJob).
+// A claim whose call already ended writes nothing (callEnded): the ended
+// call is no database failure, its cause may be the ending itself, and a
+// write after it could outlive a manager's shutdown. The job stays claimed,
+// its payload never left the manager, and the reaper requeues it.
+//
+// Otherwise a database failure (isStoreFailure) requeues the job while it
+// has attempts left, keeping its sealed payload and running no sink: it is
+// not a terminal transition, and the next claim builds it again. On the
+// last attempt it fails the job, saying it gave up. Any other cause fails
+// the job at once with the cause (failJob).
 func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, cause error) error {
-	ctx, cancel := settleContext(ctx)
-	defer cancel()
+	if ctx.Err() != nil {
+		return callEnded(ctx, job, step, cause)
+	}
 	if !isStoreFailure(cause) {
 		if err := q.failJob(ctx, job.ID, cause); err != nil {
 			return fmt.Errorf("fail unbuildable job %s (%s: %v): %w", job.ID, step, cause, err)
