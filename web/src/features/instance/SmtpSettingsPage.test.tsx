@@ -220,6 +220,38 @@ describe('SmtpSettingsPage (I4: outgoing mail can be configured after setup)', (
     expect(await screen.findByText('535 authentication failed')).toBeInTheDocument();
   });
 
+  it('asks for the password again when the stored one does not open with the master key (backlog 2.161)', async () => {
+    const user = userEvent.setup();
+    let stale = true;
+    const saves: Array<Record<string, unknown>> = [];
+    mockApi({
+      'GET /api/v1/auth/me': ADMIN,
+      'GET /api/v1/admin/settings/smtp': () => ({
+        configured: true, host: 'smtp.acme.io', port: 2525, username: 'mailer', from: 'pulsix@acme.io', start_tls: true,
+        ...(stale ? { password_does_not_open: true } : {}),
+      }),
+      'PUT /api/v1/admin/settings/smtp': (req: MockRequest) => {
+        saves.push(req.body as Record<string, unknown>);
+        stale = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    renderPage();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The stored password can no longer be read: this instance's master key has changed since it was saved. Enter the password again and save the mail settings.",
+    );
+    // The other fields are still shown, so only the password is to retype.
+    expect(screen.getByLabelText('Host')).toHaveValue('smtp.acme.io');
+
+    await user.type(screen.getByLabelText('Password'), 'n3w');
+    await user.click(screen.getByRole('button', { name: /Save mail settings/ }));
+    expect(await screen.findByText('Mail settings saved')).toBeInTheDocument();
+    expect(saves[0]).toMatchObject({ password: 'n3w' });
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
   it('rejects invalid input inline before saving', async () => {
     const user = userEvent.setup();
     let saves = 0;

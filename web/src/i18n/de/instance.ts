@@ -37,6 +37,8 @@ export const deInstance: Messages['instance'] = {
     username: 'Benutzername',
     passwordHint:
       'Das gespeicherte Passwort wird nie angezeigt. Leer lassen, um es zu behalten; zum Ersetzen ein neues eingeben.',
+    passwordDoesNotOpen:
+      'Das gespeicherte Passwort lässt sich nicht mehr lesen: Der Master-Schlüssel dieser Instanz hat sich geändert, seit es gespeichert wurde. Gib das Passwort erneut ein und speichere die Mail-Einstellungen.',
     removeStoredAria: 'Gespeichertes Passwort entfernen',
     removeStored: 'Gespeichertes Passwort entfernen (für einen Server ohne Passwort)',
     fromAddress: 'Absenderadresse',

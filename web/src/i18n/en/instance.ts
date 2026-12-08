@@ -43,6 +43,8 @@ export const enInstance = {
     port: 'Port',
     username: 'Username',
     passwordHint: 'The stored password is never shown. Leave this empty to keep it; type a new one to replace it.',
+    passwordDoesNotOpen:
+      "The stored password can no longer be read: this instance's master key has changed since it was saved. Enter the password again and save the mail settings.",
     removeStoredAria: 'Remove the stored password',
     removeStored: 'Remove the stored password (for a server that needs none)',
     fromAddress: 'From address',

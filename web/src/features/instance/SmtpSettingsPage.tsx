@@ -20,7 +20,9 @@ import { SmtpServerCard } from './SmtpServerCard.tsx';
  *
  * It lives under an organization's Settings only for navigation; the
  * settings are instance-wide, which the page says. Two cards: the SMTP
- * server (SmtpServerCard) and a test e-mail.
+ * server (SmtpServerCard) and a test e-mail. Above them, a notice when the
+ * stored password no longer opens with the master key (the key changed
+ * since it was saved), asking for it again (backlog 2.161).
  */
 export function SmtpSettingsPage() {
   const toast = useToast();
@@ -42,6 +44,15 @@ export function SmtpSettingsPage() {
       description={smtp.hint}
       badge={current.configured ? <Pill tone="ok">{smtp.configured}</Pill> : <Pill tone="warn">{smtp.notConfigured}</Pill>}
     >
+      {current.password_does_not_open && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-card px-4 py-2.5 text-[13px] break-words text-destructive"
+        >
+          {smtp.passwordDoesNotOpen}
+        </div>
+      )}
+
       <SmtpServerCard
         configured={current.configured}
         initial={{

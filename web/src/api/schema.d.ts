@@ -11387,6 +11387,8 @@ export interface components {
             configured: boolean;
             from?: string;
             host?: string;
+            /** @description The stored password does not open with this instance's master key; enter it again */
+            password_does_not_open?: boolean;
             /** Format: int64 */
             port?: number;
             start_tls?: boolean;
