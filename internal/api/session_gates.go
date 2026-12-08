@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -246,7 +245,9 @@ func requireFreshFactor(ctx context.Context, deps Deps, p auth.Principal) error 
 	if !enrolled && !passwordIsFactor {
 		return nil
 	}
-	if !p.FactorFresh(time.Now()) {
+	// The proof's age is measured on the clock that stamped it, the
+	// session store's (backlog 2.163).
+	if !p.FactorFresh(deps.Sessions.Now()) {
 		return huma.Error403Forbidden(stepUpRequired)
 	}
 	return nil

@@ -3,10 +3,10 @@
 -- proven — the passkey login path creates exactly that — so it carries
 -- the proof's timestamp from the start (backlog 1.28). Without it a
 -- passkey user would never hold a fresh factor and could never reach the
--- account-security actions at all. mfa_at is the manager's time, set by
--- the caller for a complete session and NULL for a pending one, never the
--- database's now(): the step-up check compares it with the manager's clock
--- (backlog 2.163).
+-- account-security actions at all. mfa_at is now, the manager's time, and
+-- never the database's now(): the step-up check compares it with the
+-- manager's clock (backlog 2.163). The statement itself keeps a pending
+-- session's mfa_at NULL, whatever the caller passes.
 -- A session created complete is also a completed sign-in, so it stamps
 -- users.last_sign_in_at in the same statement (backlog 7.74); a pending one
 -- stamps nothing until MarkSessionMFAComplete completes it.
@@ -15,7 +15,8 @@
 -- pending once the account has a factor.
 WITH new_session AS (
     INSERT INTO sessions (id, user_id, secret_hash, mfa_complete, expires_at, mfa_at, password_only)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(secret_hash), sqlc.arg(mfa_complete), sqlc.arg(expires_at),
+        CASE WHEN sqlc.arg(mfa_complete)::boolean THEN sqlc.arg(now)::timestamptz END, sqlc.arg(password_only))
     RETURNING user_id, mfa_complete, password_only
 )
 -- A password-only session also marks the account

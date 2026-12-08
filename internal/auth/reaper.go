@@ -11,9 +11,10 @@
 // request, whose rows stay after they are used or expire.
 //
 // Deleting an expired session is safe: GetSession (the login lookup's own
-// query) never resolves a row with expires_at <= now(), so an expired
-// session is already unauthenticated at read time — the reaper never
-// invalidates a credential anyone could still use; it only bounds growth.
+// query) never resolves a row with expires_at at or before the manager's
+// time (backlog 2.163), so an expired session is already unauthenticated
+// at read time — the reaper never invalidates a credential anyone could
+// still use; it only bounds growth.
 // The 7-day retention grace keeps recently expired (and revoked) sessions
 // around for incident forensics (an operator auditing "who was logged in
 // on Monday evening") before they are purged, and it spreads the deletions

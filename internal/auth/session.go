@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/noixdev/pulsix/internal/db/gen"
 )
@@ -78,12 +77,20 @@ type Sessions struct {
 	now func() time.Time
 }
 
-// NewSessions builds the session store. now is the clock used to compute
-// ExpiresAt; pass time.Now in production and an injectable clock in tests so
-// expiry can be driven through the public API instead of only through the
-// SQL layer's own "expires_at > now()" clause.
+// NewSessions builds the session store. now is the manager's clock: it
+// writes a session's expiry and proof (mfa_at) and decides whether a session
+// is still live, never the database's now() (backlog 2.163). Pass time.Now
+// in production and an injectable clock in tests, so expiry and the step-up
+// window can be driven through the public API.
 func NewSessions(q *gen.Queries, now func() time.Time) *Sessions {
 	return &Sessions{q: q, now: now}
+}
+
+// Now is the clock the store was built with. The step-up check
+// (Principal.FactorFresh) must read it, so the proof's age is measured on the
+// clock that wrote it (backlog 2.163).
+func (s *Sessions) Now() time.Time {
+	return s.now()
 }
 
 // stamp is the manager's time as Postgres stores it (microseconds). Every
@@ -137,18 +144,14 @@ func (s *Sessions) create(ctx context.Context, userID uuid.UUID, mfaComplete, pa
 	}
 	// Postgres keeps microseconds: the expiry is cut to that before it is
 	// stored, so what this returns is what /auth/me later reads back.
+	// A session created complete has just proven its factor (or its
+	// password, while the factor is optional): CreateSession stamps its
+	// proof now, on the manager's clock (backlog 2.163).
 	now := s.stamp()
 	expiresAt := now.Add(SessionTTL)
-	// A session created complete has just proven its factor (or its
-	// password, while the factor is optional): its proof is stamped now,
-	// on the manager's clock (backlog 2.163).
-	var mfaAt pgtype.Timestamptz
-	if mfaComplete {
-		mfaAt = pgtype.Timestamptz{Time: now, Valid: true}
-	}
 	err = s.q.CreateSession(ctx, gen.CreateSessionParams{
 		ID: id, UserID: userID, SecretHash: sum, MfaComplete: mfaComplete,
-		ExpiresAt: expiresAt, MfaAt: mfaAt, PasswordOnly: passwordOnly,
+		ExpiresAt: expiresAt, Now: now, PasswordOnly: passwordOnly,
 	})
 	if err != nil {
 		return RenewedSession{}, fmt.Errorf("create session: %w", err)

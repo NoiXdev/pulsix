@@ -234,3 +234,32 @@ func TestSessionExpiryFollowsTheManagerClock(t *testing.T) {
 		}
 	}
 }
+
+// CreateSession keeps a pending session's proof NULL in the statement
+// itself, whatever time the caller passes: only a session created complete
+// carries one (backlog 2.163, fix round 1).
+func TestCreateSessionStampsOnlyACompleteSession(t *testing.T) {
+	d := testdb.Open(t)
+	q := gen.New(d)
+	ctx := context.Background()
+	at := time.Now().Add(-10 * time.Minute).Truncate(time.Microsecond)
+	for _, complete := range []bool{false, true} {
+		id := uuid.Must(uuid.NewV7())
+		if err := q.CreateSession(ctx, gen.CreateSessionParams{
+			ID: id, UserID: newClockUser(t, q), SecretHash: []byte("hash"), MfaComplete: complete,
+			ExpiresAt: at.Add(auth.SessionTTL), Now: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var mfaAt *time.Time
+		if err := d.Pool().QueryRow(ctx, `SELECT mfa_at FROM sessions WHERE id = $1`, id).Scan(&mfaAt); err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case !complete && mfaAt != nil:
+			t.Fatalf("pending session mfa_at = %v, want NULL", *mfaAt)
+		case complete && (mfaAt == nil || !mfaAt.Equal(at)):
+			t.Fatalf("complete session mfa_at = %v, want %v", mfaAt, at)
+		}
+	}
+}

@@ -153,7 +153,8 @@ func (q *Queries) CountUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID
 const createSession = `-- name: CreateSession :exec
 WITH new_session AS (
     INSERT INTO sessions (id, user_id, secret_hash, mfa_complete, expires_at, mfa_at, password_only)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    VALUES ($1, $2, $3, $4, $5,
+        CASE WHEN $4::boolean THEN $6::timestamptz END, $7)
     RETURNING user_id, mfa_complete, password_only
 )
 UPDATE users SET last_sign_in_at = now(),
@@ -169,23 +170,23 @@ WHERE users.id = new_session.user_id AND new_session.mfa_complete
 `
 
 type CreateSessionParams struct {
-	ID           uuid.UUID          `json:"id"`
-	UserID       uuid.UUID          `json:"user_id"`
-	SecretHash   []byte             `json:"secret_hash"`
-	MfaComplete  bool               `json:"mfa_complete"`
-	ExpiresAt    time.Time          `json:"expires_at"`
-	MfaAt        pgtype.Timestamptz `json:"mfa_at"`
-	PasswordOnly bool               `json:"password_only"`
+	ID           uuid.UUID `json:"id"`
+	UserID       uuid.UUID `json:"user_id"`
+	SecretHash   []byte    `json:"secret_hash"`
+	MfaComplete  bool      `json:"mfa_complete"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Now          time.Time `json:"now"`
+	PasswordOnly bool      `json:"password_only"`
 }
 
 // A session created already MFA-complete is one whose factor was just
 // proven — the passkey login path creates exactly that — so it carries
 // the proof's timestamp from the start (backlog 1.28). Without it a
 // passkey user would never hold a fresh factor and could never reach the
-// account-security actions at all. mfa_at is the manager's time, set by
-// the caller for a complete session and NULL for a pending one, never the
-// database's now(): the step-up check compares it with the manager's clock
-// (backlog 2.163).
+// account-security actions at all. mfa_at is now, the manager's time, and
+// never the database's now(): the step-up check compares it with the
+// manager's clock (backlog 2.163). The statement itself keeps a pending
+// session's mfa_at NULL, whatever the caller passes.
 // A session created complete is also a completed sign-in, so it stamps
 // users.last_sign_in_at in the same statement (backlog 7.74); a pending one
 // stamps nothing until MarkSessionMFAComplete completes it.
@@ -209,7 +210,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.SecretHash,
 		arg.MfaComplete,
 		arg.ExpiresAt,
-		arg.MfaAt,
+		arg.Now,
 		arg.PasswordOnly,
 	)
 	return err

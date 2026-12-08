@@ -170,6 +170,10 @@ type Server struct {
 	// StatusClockSkew moves the custom domain checks' clock ahead (in
 	// nanoseconds), so a test can pass the "Verify now" cooldown.
 	StatusClockSkew atomic.Int64
+	// SessionClockSkew moves the session store's clock (in nanoseconds,
+	// negative for behind) against the database's, so a test can run the
+	// manager's clock off the database host's (backlog 2.163).
+	SessionClockSkew atomic.Int64
 	// StatusWebHandler is the status pages' public handler, also when
 	// the main handler does not serve it.
 	StatusWebHandler *statusweb.Handler
@@ -753,7 +757,8 @@ func newServer(t *testing.T, d *db.DB, opts []Option) *Server {
 	// runs each statement inside the request's organization.
 	q := gen.New(d.Pool())
 	appQ := gen.New(d)
-	s := &Server{T: t, DB: d, Q: q, Sessions: auth.NewSessions(appQ, time.Now), Mail: &Mailer{}}
+	s := &Server{T: t, DB: d, Q: q, Mail: &Mailer{}}
+	s.Sessions = auth.NewSessions(appQ, func() time.Time { return time.Now().Add(time.Duration(s.SessionClockSkew.Load())) })
 
 	ts := httptest.NewUnstartedServer(nil)
 	_, port, err := net.SplitHostPort(ts.Listener.Addr().String())

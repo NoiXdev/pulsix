@@ -12,6 +12,7 @@ import (
 	"github.com/pquerna/otp/totp"
 
 	"github.com/noixdev/pulsix/internal/api/apitest"
+	"github.com/noixdev/pulsix/internal/auth"
 )
 
 // enrolTOTP takes the account through enrolment and confirmation, and
@@ -163,5 +164,28 @@ func TestStepUpRefreshesThroughTheVerifyEndpoint(t *testing.T) {
 	}
 	if resp := postJSON(t, c, s.HTTP.URL+"/api/v1/auth/passkeys/register/begin", struct{}{}); resp.StatusCode != http.StatusOK {
 		t.Fatalf("after re-proving: %d, want the window to be open again", resp.StatusCode)
+	}
+}
+
+// The step-up gate measures the proof's age on the session store's clock,
+// the one that stamped it, not on its own (backlog 2.163): with the
+// manager's clock ten minutes off the database's, a fresh proof opens the
+// account-security actions, and it closes a step-up window later on that
+// clock.
+func TestStepUpGateUsesTheSessionClock(t *testing.T) {
+	s := apitest.New(t)
+	uid := s.SeedUser("stepup-clock@example.test", "correct horse battery")
+	s.SeedOrg("stepup-clock-org", uid)
+	s.SeedPasskey(uid, "yubikey")
+	s.SessionClockSkew.Store(int64(-10 * time.Minute))
+	c := s.LoginAs(uid)
+
+	if resp := postJSON(t, c, s.HTTP.URL+"/api/v1/auth/passkeys/register/begin", struct{}{}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("register/begin with a proof fresh on the session clock: %d (%s)", resp.StatusCode, mustReadBody(t, resp))
+	}
+	s.SessionClockSkew.Store(int64(-10*time.Minute + auth.StepUpWindow))
+	resp := postJSON(t, c, s.HTTP.URL+"/api/v1/auth/passkeys/register/begin", struct{}{})
+	if body := mustReadBody(t, resp); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "step_up_required") {
+		t.Fatalf("register/begin a step-up window later on the session clock: %d (%s), want 403 step_up_required", resp.StatusCode, body)
 	}
 }
