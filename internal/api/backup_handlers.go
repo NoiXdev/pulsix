@@ -201,12 +201,15 @@ func registerBackupRoutes(hapi huma.API, deps Deps) {
 		switch {
 		case err == nil:
 			return &noContentOutput{}, nil
-		case errors.Is(err, backup.ErrInvalid):
-			return nil, mapBackupErr(ctx, err)
-		default:
+		case errors.Is(err, backup.ErrStorageUnavailable) && !errors.Is(err, backup.ErrInvalid):
 			// The point of the test is to show why the destination does
 			// not work: the storage's own error is the detail.
 			return nil, huma.Error422UnprocessableEntity(err.Error())
+		default:
+			// Invalid settings (422), or a failure to load the stored
+			// ones: the manager's, not the destination's, so the
+			// generic 500 (backlog 2.159).
+			return nil, mapBackupErr(ctx, err)
 		}
 	})
 
@@ -225,13 +228,14 @@ func registerBackupRoutes(hapi huma.API, deps Deps) {
 		}
 		nextRun, label, err := deps.Backups.Status(ctx)
 		switch {
-		case err != nil && listErr == nil:
-			return nil, mapBackupErr(ctx, err)
-		case err != nil:
+		case err == nil:
+		case listErr != nil && errors.Is(err, backup.ErrStorageUnavailable):
 			// With an unusable destination Status fails as List did; the
 			// storage error already says so, and the entries and the next
 			// run are still shown (Status computes it from the settings).
 			slog.WarnContext(ctx, "backup status without a usable destination", "err", err)
+		default:
+			return nil, mapBackupErr(ctx, err)
 		}
 		out.Body.NextRunAt, out.Body.DestinationLabel = nextRun, label
 		out.Body.Items = make([]backupItem, 0, len(entries))

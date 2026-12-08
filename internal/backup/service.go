@@ -21,8 +21,11 @@ var (
 	ErrBusy = errors.New("backup: another backup is running")
 	// ErrNotFound means the destination holds no backup of that name.
 	ErrNotFound = errors.New("backup: no such backup")
-	// ErrStorageUnavailable means the destination could not be listed; List
-	// still returns the recorded attempts with it.
+	// ErrStorageUnavailable marks a failure of the destination itself: it
+	// could not be built, its stored secret does not open, or it refused
+	// a probe or a listing. List still returns the recorded attempts with
+	// it. A failure to load the stored settings never carries it: that is
+	// the manager's failure, not the destination's (backlog 2.159).
 	ErrStorageUnavailable = errors.New("backup: the backup destination is unavailable")
 
 	errStopped = errors.New("backup: the backup service has stopped")

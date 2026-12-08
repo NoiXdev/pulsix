@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -515,5 +516,46 @@ func TestSMTPSettingsUpdateKeepsTheStoredPassword(t *testing.T) {
 	}
 	if got, err := s.Deps.Setup.LoadSMTP(ctx); err != nil || got.Password != "" {
 		t.Fatalf("password after an explicit empty value = %q, %v — it must be cleared", got.Password, err)
+	}
+}
+
+// TestSMTPSettingsTestShowsTheServersRefusal (backlog 2.159): the test
+// route's point is the SMTP server's own answer, so a server that refuses
+// the conversation is a 502 carrying its text. A local listener stands in
+// for the server and refuses with a 554 greeting.
+func TestSMTPSettingsTestShowsTheServersRefusal(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = conn.Write([]byte("554 no service for this test\r\n"))
+			_ = conn.Close()
+		}
+	}()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	s := apitest.New(t)
+	admin := s.SeedUser("smtp-refusal@example.test", "correct horse battery")
+	makeInstanceAdmin(t, s, admin)
+	c := s.LoginAs(admin)
+	put := requestJSON(t, c, http.MethodPut, s.HTTP.URL+"/api/v1/admin/settings/smtp", map[string]any{
+		"host": "127.0.0.1", "port": port, "username": "", "password": "", "from": "pulsix@example.test", "start_tls": false,
+	})
+	if put.StatusCode != http.StatusNoContent {
+		t.Fatalf("save smtp settings: status %d, body %s", put.StatusCode, mustReadBody(t, put))
+	}
+	_ = put.Body.Close()
+
+	resp := postJSON(t, c, s.HTTP.URL+"/api/v1/admin/settings/smtp/test", map[string]any{"to": "dest@example.test"})
+	body := mustReadBody(t, resp)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "no service for this test") {
+		t.Fatalf("smtp test against a refusing server: status %d, want 502 with the server's answer; body %s", resp.StatusCode, body)
 	}
 }

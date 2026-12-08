@@ -44,6 +44,20 @@ func sessionDeadline(ctx context.Context, now time.Time) time.Time {
 // error that wraps it.
 var ErrNotConfigured = errors.New("smtp is not configured")
 
+// ErrDelivery marks what Test got from the SMTP conversation itself (the
+// server could not be reached, refused the login, the sender or a
+// recipient, or the message), as opposed to a failure to load the stored
+// settings, which is the manager's. The mark does not change the error's
+// text: the settings API shows the server's answer as it is (backlog
+// 2.159).
+var ErrDelivery = errors.New("smtp delivery failed")
+
+// deliveryError marks err as ErrDelivery, keeping its text.
+type deliveryError struct{ err error }
+
+func (e deliveryError) Error() string   { return e.err.Error() }
+func (e deliveryError) Unwrap() []error { return []error{ErrDelivery, e.err} }
+
 // errHeaderInjection is returned when an address that goes into a header
 // line carries a line break.
 var errHeaderInjection = errors.New("smtp: address contains a line break")
@@ -164,13 +178,17 @@ func (m *SMTP) Configured(ctx context.Context) (bool, error) {
 // settings, and returns whatever error the SMTP conversation actually
 // produced (dial failure, authentication rejection, a 5xx from the
 // server, ...) so the settings UI can show the server's real response
-// rather than a generic failure.
+// rather than a generic failure. What the conversation returns is marked
+// ErrDelivery; a failure to load the settings is not.
 func (m *SMTP) Test(ctx context.Context, to string) error {
 	settings, err := m.load(ctx)
 	if err != nil {
 		return fmt.Errorf("load smtp settings: %w", err)
 	}
-	return deliver(ctx, settings, []string{to}, "Pulsix test e-mail", "This is a test message sent from your Pulsix instance's SMTP settings.", nil)
+	if err := deliver(ctx, settings, []string{to}, "Pulsix test e-mail", "This is a test message sent from your Pulsix instance's SMTP settings.", nil); err != nil {
+		return deliveryError{err: err}
+	}
+	return nil
 }
 
 // Discard is a Mailer that accepts and drops every message. It exists for

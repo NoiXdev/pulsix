@@ -24,8 +24,11 @@ import (
 type fakeStore struct {
 	mu sync.Mutex
 	// fail makes the named method return its error; panicOn makes it panic.
-	fail            map[string]error
-	panicOn         string
+	fail    map[string]error
+	panicOn string
+	// loadOK lets that many LoadSetting calls pass before its failure
+	// applies: a database that fails between two reads of one flow.
+	loadOK          int
 	settings        map[string][]byte
 	attempts        []backup.Attempt
 	notified        map[uuid.UUID]time.Time
@@ -49,7 +52,9 @@ func (f *fakeStore) failure(method string) error {
 func (f *fakeStore) LoadSetting(_ context.Context, key string) ([]byte, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.failure("LoadSetting"); err != nil {
+	if f.loadOK > 0 {
+		f.loadOK--
+	} else if err := f.failure("LoadSetting"); err != nil {
 		return nil, false, err
 	}
 	v, ok := f.settings[key]

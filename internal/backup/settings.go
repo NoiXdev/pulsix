@@ -192,16 +192,19 @@ func (s *Service) Test(ctx context.Context, in Settings, secretKey *string) erro
 	if secretKey != nil {
 		secret = *secretKey
 	} else if secret, err = s.openSecret(old); err != nil {
-		return err
+		return unavailable(err)
 	}
 	if err := validate(in, secret != ""); err != nil {
 		return err
 	}
 	st, err := s.storageFor(in, secret)
 	if err != nil {
-		return fmt.Errorf("backup destination: %w", err)
+		return unavailable(fmt.Errorf("backup destination: %w", err))
 	}
-	return Probe(ctx, st)
+	if err := Probe(ctx, st); err != nil {
+		return unavailable(err)
+	}
+	return nil
 }
 
 // validate checks in; secretSet tells whether an S3 secret is (or will be)
@@ -274,7 +277,9 @@ func (s *Service) openSecret(b settingsBlob) (string, error) {
 	return string(plain), nil
 }
 
-// current returns the stored settings and the S3 secret in the clear.
+// current returns the stored settings and the S3 secret in the clear. A
+// secret that does not open is ErrStorageUnavailable; a failure to load
+// the settings is not.
 func (s *Service) current(ctx context.Context) (Settings, string, error) {
 	b, err := s.loadBlob(ctx)
 	if err != nil {
@@ -282,13 +287,16 @@ func (s *Service) current(ctx context.Context) (Settings, string, error) {
 	}
 	secret, err := s.openSecret(b)
 	if err != nil {
-		return Settings{}, "", err
+		return Settings{}, "", unavailable(err)
 	}
 	return b.settings(), secret, nil
 }
 
 // Destination opens the configured destination, with the stored S3
-// secret. The backup command uses it when no --to is given.
+// secret. The backup command uses it when no --to is given. A secret that
+// does not open and a destination that cannot be built are
+// ErrStorageUnavailable (see current); a failure to load the settings is
+// not.
 func (s *Service) Destination(ctx context.Context) (Storage, error) {
 	set, secret, err := s.current(ctx)
 	if err != nil {
@@ -296,7 +304,18 @@ func (s *Service) Destination(ctx context.Context) (Storage, error) {
 	}
 	st, err := s.storageFor(set, secret)
 	if err != nil {
-		return nil, fmt.Errorf("backup destination: %w", err)
+		return nil, unavailable(fmt.Errorf("backup destination: %w", err))
 	}
 	return st, nil
 }
+
+// unavailableError marks err as the destination's own failure
+// (ErrStorageUnavailable) without changing its text, which the settings
+// test shows to the admin as it is.
+type unavailableError struct{ err error }
+
+func (e unavailableError) Error() string   { return e.err.Error() }
+func (e unavailableError) Unwrap() []error { return []error{ErrStorageUnavailable, e.err} }
+
+// unavailable marks err as ErrStorageUnavailable, keeping its text.
+func unavailable(err error) error { return unavailableError{err: err} }

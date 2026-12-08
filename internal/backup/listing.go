@@ -27,6 +27,8 @@ func (s *Service) List(ctx context.Context) ([]Entry, error) {
 	st, listErr := s.Destination(ctx)
 	if listErr == nil {
 		objs, listErr = st.List(ctx)
+	} else if !errors.Is(listErr, ErrStorageUnavailable) {
+		return nil, listErr
 	}
 	MarkVerified(objs, s.headerKey)
 	entries := merge(attempts, objs)
@@ -161,8 +163,11 @@ func (s *Service) Status(ctx context.Context) (nextRun *time.Time, destination s
 		nextRun = &slot
 	}
 	st, err := s.Destination(ctx)
-	if err != nil {
+	switch {
+	case errors.Is(err, ErrStorageUnavailable):
 		return nextRun, "", fmt.Errorf("%w: %w", ErrStorageUnavailable, err)
+	case err != nil:
+		return nil, "", err
 	}
 	return nextRun, st.Describe(), nil
 }

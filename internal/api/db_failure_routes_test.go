@@ -266,34 +266,14 @@ func walkETag(t *testing.T, c *http.Client, url string) string {
 	return `"1"`
 }
 
-// mislabelled are the routes of backlog 2.159: each shows a database
-// failure while loading the stored settings as the backup destination's or
-// the SMTP server's own failure, with the failure's text. The walk excuses
-// that text in the one field named here, and the settings tests' gateway
-// status (502), and keeps every other check on the route.
-// TestSettingsTestsHideADatabaseFailurePinsABug pins the bug itself.
-var mislabelled = map[string]struct {
-	field   string
-	gateway bool
-}{
-	"GET /api/v1/admin/backups":                {field: "storage_error"},
-	"POST /api/v1/admin/backups/settings/test": {field: "detail"},
-	"POST /api/v1/admin/settings/smtp/test":    {field: "detail", gateway: true},
-}
-
-// withoutField is text with the JSON object's top-level field removed;
-// text unchanged when it is not a JSON object.
-func withoutField(text, field string) string {
-	var body map[string]json.RawMessage
-	if json.Unmarshal([]byte(text), &body) != nil {
-		return text
-	}
-	delete(body, field)
-	out, err := json.Marshal(body)
-	if err != nil {
-		return text
-	}
-	return string(out)
+// settingsRoutes are the routes of backlog 2.159: each shows a destination's
+// own failure (the SMTP server's, the backup storage's) with its text, and
+// once showed a database failure loading the stored settings the same way.
+// TestSettingsTestsAnswerADatabaseFailureWithTheGeneric500 pins the fix.
+var settingsRoutes = map[string]bool{
+	"GET /api/v1/admin/backups":                true,
+	"POST /api/v1/admin/backups/settings/test": true,
+	"POST /api/v1/admin/settings/smtp/test":    true,
 }
 
 // panicked reports whether an answer is what a recovered panic leaves: the
@@ -405,18 +385,13 @@ func dbFailureWalk(t *testing.T, keep func(walkOp) bool, org func(s *apitest.Ser
 				return nil
 			}
 		}, func(step int, _ error) {
-			shown := text
-			excuse, known := mislabelled[key]
-			if known {
-				shown = withoutField(text, excuse.field)
-			}
 			if panicked(code, text) {
 				t.Errorf("%s, step %d failed (%.60s): a recovered panic: %d %q", key, step, failer.FailedSQL(), code, text)
 			}
-			if code >= 500 && code != http.StatusInternalServerError && code != http.StatusServiceUnavailable && (!known || !excuse.gateway) {
+			if code >= 500 && code != http.StatusInternalServerError && code != http.StatusServiceUnavailable {
 				t.Errorf("%s, step %d failed: %d %s", key, step, code, text)
 			}
-			if leaksDriverError(shown) {
+			if leaksDriverError(text) {
 				t.Errorf("%s, step %d failed: the answer shows the database error: %d %s", key, step, code, text)
 			}
 		})
@@ -521,15 +496,14 @@ func TestInstanceWriteRoutesSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 	}
 }
 
-// TestSettingsTestsHideADatabaseFailurePinsABug: the SMTP and backup
-// destination tests show the destination's own error by design, and the
-// backup list shows the destination's state in storage_error; a database
-// failure while loading the stored settings shows through as that error,
-// with its internal text (502 "load smtp settings: …", 422 "load backup
-// settings: …", storage_error "backup storage unavailable: load backup
-// settings: …"), instead of the generic 500.
-func TestSettingsTestsHideADatabaseFailurePinsABug(t *testing.T) {
-	t.Skip("bug: backlog 2.159 — a database failure loading the SMTP or backup settings is shown as the destination's error, with its text")
+// TestSettingsTestsAnswerADatabaseFailureWithTheGeneric500 (backlog 2.159):
+// the SMTP and backup destination tests show the destination's own error by
+// design, and the backup list shows the destination's state in
+// storage_error; a database failure while loading the stored settings is
+// not the destination's, so it answers the generic 500 without its text
+// (it was 502 "load smtp settings: …", 422 "load backup settings: …" and
+// storage_error "backup storage unavailable: load backup settings: …").
+func TestSettingsTestsAnswerADatabaseFailureWithTheGeneric500(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	s := apitest.NewFailing(t, failer)
 	admin := s.SeedUser("settings-test@example.test", "correct horse battery")
@@ -538,7 +512,7 @@ func TestSettingsTestsHideADatabaseFailurePinsABug(t *testing.T) {
 	ops, gen := walkOperations(t)
 	found := 0
 	for _, o := range ops {
-		if _, ok := mislabelled[o.method+" "+o.path]; !ok {
+		if !settingsRoutes[o.method+" "+o.path] {
 			continue
 		}
 		found++
@@ -551,16 +525,18 @@ func TestSettingsTestsHideADatabaseFailurePinsABug(t *testing.T) {
 				return nil
 			}
 		}, func(step int, _ error) {
-			if leaksDriverError(text) {
-				t.Errorf("%s %s, step %d failed: %d %s, want the generic 500", o.method, o.path, step, code, text)
+			// The session lookup fails closed (401); every other failed
+			// statement is the manager's, never the destination's.
+			if code != http.StatusInternalServerError && code != http.StatusUnauthorized || leaksDriverError(text) || strings.Contains(text, "storage_error\":\"") {
+				t.Errorf("%s %s, step %d failed (%.60s): %d %s, want the generic 500", o.method, o.path, step, failer.FailedSQL(), code, text)
 			}
 		})
 		if n == 0 {
 			t.Errorf("%s %s ran no statement", o.method, o.path)
 		}
 	}
-	if found != len(mislabelled) {
-		t.Fatalf("found %d of the %d routes; a path changed", found, len(mislabelled))
+	if found != len(settingsRoutes) {
+		t.Fatalf("found %d of the %d routes; a path changed", found, len(settingsRoutes))
 	}
 }
 

@@ -22,7 +22,8 @@ type BackupService interface {
 	Test(ctx context.Context, in backup.Settings, secretKey *string) error
 	// List returns the entries and, when the destination could not be
 	// listed, an error wrapping backup.ErrStorageUnavailable alongside the
-	// entries that are still known.
+	// entries that are still known. A failure to load the settings is
+	// returned without the mark.
 	List(ctx context.Context) ([]backup.Entry, error)
 	StartManual(ctx context.Context, actor uuid.UUID) (uuid.UUID, error)
 	Delete(ctx context.Context, name string) error

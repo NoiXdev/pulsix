@@ -266,21 +266,27 @@ func registerSMTPSettingsRoutes(hapi huma.API, deps Deps) {
 		if _, err := requireInstanceAdmin(ctx); err != nil {
 			return nil, err
 		}
-		if err := deps.Mailer.Test(ctx, in.Body.To); err != nil {
-			if errors.Is(err, mail.ErrNotConfigured) {
-				// SMTP was never configured: Mailer.Test fails at loading
-				// settings (setup.LoadSMTP returns ErrNotFound), before it
-				// ever dials anything. That is a state conflict on this
-				// instance — there is nothing to test yet — not a failure
-				// to reach an upstream server, so 409 reads better than
-				// 502 here.
-				return nil, huma.Error409Conflict("smtp is not configured")
-			}
+		err := deps.Mailer.Test(ctx, in.Body.To)
+		switch {
+		case err == nil:
+		case errors.Is(err, mail.ErrNotConfigured):
+			// SMTP was never configured: Mailer.Test fails at loading
+			// settings (setup.LoadSMTP returns ErrNotFound), before it
+			// ever dials anything. That is a state conflict on this
+			// instance — there is nothing to test yet — not a failure
+			// to reach an upstream server, so 409 reads better than
+			// 502 here.
+			return nil, huma.Error409Conflict("smtp is not configured")
+		case errors.Is(err, mail.ErrDelivery):
 			// The whole point of a "test" action is to surface the SMTP
 			// server's actual response (a rejected login, an unreachable
 			// host, ...) rather than a generic failure — see this route's
 			// own registration comment on registerSMTPSettingsRoutes.
 			return nil, huma.Error502BadGateway(err.Error())
+		default:
+			// Loading the stored settings failed: the manager's failure,
+			// not the server's, so the generic 500 (backlog 2.159).
+			return nil, mapSetupErr(ctx, err)
 		}
 		out := &smtpTestOutput{}
 		out.Body.Sent = true
