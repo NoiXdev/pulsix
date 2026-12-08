@@ -167,8 +167,13 @@ func (q *Queries) PutCeremony(ctx context.Context, arg PutCeremonyParams) error 
 }
 
 const takeCeremony = `-- name: TakeCeremony :one
-DELETE FROM webauthn_ceremonies WHERE id = $1 AND expires_at > now() RETURNING kind, user_id, data
+DELETE FROM webauthn_ceremonies WHERE id = $1 AND expires_at > $2::timestamptz RETURNING kind, user_id, data
 `
+
+type TakeCeremonyParams struct {
+	ID  uuid.UUID `json:"id"`
+	Now time.Time `json:"now"`
+}
 
 type TakeCeremonyRow struct {
 	Kind   string      `json:"kind"`
@@ -176,8 +181,10 @@ type TakeCeremonyRow struct {
 	Data   []byte      `json:"data"`
 }
 
-func (q *Queries) TakeCeremony(ctx context.Context, id uuid.UUID) (TakeCeremonyRow, error) {
-	row := q.db.QueryRow(ctx, takeCeremony, id)
+// now is the manager's time: expires_at was written from its clock
+// (PutCeremony), so it is checked against that clock too (backlog 2.163).
+func (q *Queries) TakeCeremony(ctx context.Context, arg TakeCeremonyParams) (TakeCeremonyRow, error) {
+	row := q.db.QueryRow(ctx, takeCeremony, arg.ID, arg.Now)
 	var i TakeCeremonyRow
 	err := row.Scan(&i.Kind, &i.UserID, &i.Data)
 	return i, err

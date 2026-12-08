@@ -31,8 +31,8 @@ func NewSQLTOTPStore(d *db.DB) *SQLTOTPStore {
 	return &SQLTOTPStore{q: gen.New(d), db: d}
 }
 
-func (s *SQLTOTPStore) UpsertTOTPSecret(ctx context.Context, userID uuid.UUID, secretSealed []byte) error {
-	if err := s.q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: userID, SecretSealed: secretSealed}); err != nil {
+func (s *SQLTOTPStore) UpsertTOTPSecret(ctx context.Context, userID uuid.UUID, secretSealed []byte, now time.Time) error {
+	if err := s.q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: userID, SecretSealed: secretSealed, Now: now}); err != nil {
 		return fmt.Errorf("store TOTP secret: %w", err)
 	}
 	return nil

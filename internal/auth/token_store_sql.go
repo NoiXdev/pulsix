@@ -144,17 +144,14 @@ func (s *SQLTokenStore) Revoke(ctx context.Context, orgID, id uuid.UUID) error {
 
 // TouchLastUsed writes last_used_at at most once per minute per token:
 // the UPDATE's own WHERE clause (tokens.sql, backlog 1.22) only matches
-// rows whose last_used_at is still NULL or older than the database's own
-// now() minus one minute, so repeated resolves inside the window affect
-// zero rows. The throttle lives in the statement rather than an in-process
-// map — it then holds identically across managers and needs no
-// synchronization here — and a zero-row outcome is success (the touch was
-// throttled), not an error. The caller-supplied at still supplies the
-// written value whenever the predicate admits a write. The comparison is
-// between a value this manager wrote and the database's own now(), so
-// what it needs is not one shared clock but bounded drift between them:
-// a manager running seconds ahead or behind still throttles to roughly a
-// minute, which is all the throttle promises.
+// rows whose last_used_at is still NULL or more than a minute older than
+// at, so repeated resolves inside the window affect zero rows. The
+// throttle lives in the statement rather than an in-process map — it needs
+// no synchronization across managers — and a zero-row outcome is success
+// (the touch was throttled), not an error. The window is measured on the
+// manager's clock that writes the value, never the database's now()
+// (backlog 2.163): before, a manager minutes ahead of the database
+// stretched the window by its skew.
 func (s *SQLTokenStore) TouchLastUsed(ctx context.Context, id uuid.UUID, at time.Time) error {
 	if err := s.q.TouchAPIToken(ctx, gen.TouchAPITokenParams{ID: id, LastUsedAt: pgtype.Timestamptz{Time: at, Valid: true}}); err != nil {
 		return fmt.Errorf("touch token: %w", err)

@@ -110,8 +110,8 @@ func (s *SQLPasskeyStore) PutCeremony(ctx context.Context, id uuid.UUID, kind st
 // TakeCeremony maps pgx.ErrNoRows — an unknown, already-taken, or expired
 // ceremony id, all of which the DELETE ... RETURNING query treats alike —
 // to ErrNotFound.
-func (s *SQLPasskeyStore) TakeCeremony(ctx context.Context, id uuid.UUID) (string, *uuid.UUID, []byte, error) {
-	row, err := s.q.TakeCeremony(ctx, id)
+func (s *SQLPasskeyStore) TakeCeremony(ctx context.Context, id uuid.UUID, now time.Time) (string, *uuid.UUID, []byte, error) {
+	row, err := s.q.TakeCeremony(ctx, gen.TakeCeremonyParams{ID: id, Now: now})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", nil, nil, ErrNotFound

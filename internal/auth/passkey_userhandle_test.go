@@ -72,7 +72,7 @@ func (s *tinyPasskeyStore) PutCeremony(_ context.Context, id uuid.UUID, kind str
 	s.ceremonies[id] = tinyCeremony{kind: kind, user: user, data: data}
 	return nil
 }
-func (s *tinyPasskeyStore) TakeCeremony(_ context.Context, id uuid.UUID) (string, *uuid.UUID, []byte, error) {
+func (s *tinyPasskeyStore) TakeCeremony(_ context.Context, id uuid.UUID, _ time.Time) (string, *uuid.UUID, []byte, error) {
 	c, ok := s.ceremonies[id]
 	if !ok {
 		return "", nil, nil, ErrNotFound

@@ -95,7 +95,9 @@ type TOTPSecretRow struct {
 // partway through must never leave confirmed_at set with no usable
 // recovery codes. The SQL adapter runs it as a single transaction.
 type TOTPStore interface {
-	UpsertTOTPSecret(ctx context.Context, userID uuid.UUID, secretSealed []byte) error
+	// UpsertTOTPSecret stores an enrolment's pending secret, begun at now
+	// (the manager's time, which the reaper's cutoff is measured on).
+	UpsertTOTPSecret(ctx context.Context, userID uuid.UUID, secretSealed []byte, now time.Time) error
 	// GetTOTPSecret returns ErrNoTOTPSecret if the user has no row, and
 	// must not swallow any other error into that same "absent" result:
 	// callers rely on being able to tell "not enrolled" apart from "the

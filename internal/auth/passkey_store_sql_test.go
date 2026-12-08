@@ -167,7 +167,7 @@ func TestSQLPasskeyStoreCeremonyIsSingleUse(t *testing.T) {
 		t.Fatalf("PutCeremony: %v", err)
 	}
 
-	kind, gotUser, gotData, err := store.TakeCeremony(ctx, id)
+	kind, gotUser, gotData, err := store.TakeCeremony(ctx, id, time.Now())
 	if err != nil {
 		t.Fatalf("TakeCeremony (first): %v", err)
 	}
@@ -175,7 +175,7 @@ func TestSQLPasskeyStoreCeremonyIsSingleUse(t *testing.T) {
 		t.Fatalf("TakeCeremony = kind=%q user=%v data=%s", kind, gotUser, gotData)
 	}
 
-	if _, _, _, err := store.TakeCeremony(ctx, id); !errors.Is(err, auth.ErrNotFound) {
+	if _, _, _, err := store.TakeCeremony(ctx, id, time.Now()); !errors.Is(err, auth.ErrNotFound) {
 		t.Fatalf("TakeCeremony (second): err = %v, want ErrNotFound", err)
 	}
 }
@@ -191,7 +191,7 @@ func TestSQLPasskeyStoreCeremonyExpires(t *testing.T) {
 		t.Fatalf("PutCeremony: %v", err)
 	}
 
-	if _, _, _, err := store.TakeCeremony(ctx, id); !errors.Is(err, auth.ErrNotFound) {
+	if _, _, _, err := store.TakeCeremony(ctx, id, time.Now()); !errors.Is(err, auth.ErrNotFound) {
 		t.Fatalf("TakeCeremony(expired) err = %v, want ErrNotFound", err)
 	}
 }
@@ -202,7 +202,7 @@ func TestSQLPasskeyStoreTakeCeremonyUnknownID(t *testing.T) {
 	q := gen.New(d.Pool())
 	store := auth.NewSQLPasskeyStore(q)
 
-	if _, _, _, err := store.TakeCeremony(ctx, uuid.Must(uuid.NewV7())); !errors.Is(err, auth.ErrNotFound) {
+	if _, _, _, err := store.TakeCeremony(ctx, uuid.Must(uuid.NewV7()), time.Now()); !errors.Is(err, auth.ErrNotFound) {
 		t.Fatalf("TakeCeremony(unknown) err = %v, want ErrNotFound", err)
 	}
 }
@@ -227,7 +227,7 @@ func TestSQLPasskeyStoreQueriesFailWithCanceledContext(t *testing.T) {
 	if _, err := store.FindUserByCredentialID(ctx, []byte("x")); err == nil {
 		t.Error("FindUserByCredentialID with a canceled context: want error")
 	}
-	if _, _, _, err := store.TakeCeremony(ctx, uuid.Must(uuid.NewV7())); err == nil {
+	if _, _, _, err := store.TakeCeremony(ctx, uuid.Must(uuid.NewV7()), time.Now()); err == nil {
 		t.Error("TakeCeremony with a canceled context: want error")
 	}
 }
@@ -246,7 +246,7 @@ func TestSQLPasskeyStoreLoginCeremonyHasNoUser(t *testing.T) {
 	if err := store.PutCeremony(ctx, id, "login", nil, []byte(`{}`), time.Now().Add(5*time.Minute)); err != nil {
 		t.Fatalf("PutCeremony: %v", err)
 	}
-	_, gotUser, _, err := store.TakeCeremony(ctx, id)
+	_, gotUser, _, err := store.TakeCeremony(ctx, id, time.Now())
 	if err != nil {
 		t.Fatalf("TakeCeremony: %v", err)
 	}

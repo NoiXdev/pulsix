@@ -21,7 +21,7 @@ func enrolledUser(t *testing.T, q *gen.Queries) uuid.UUID {
 	if _, err := q.CreateUser(ctx, gen.CreateUserParams{ID: uid, Email: uid.String() + "@example.test", DisplayName: "T"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: uid, SecretSealed: []byte("sealed")}); err != nil {
+	if err := q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: uid, SecretSealed: []byte("sealed"), Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return uid

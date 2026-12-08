@@ -68,8 +68,9 @@ type PasskeyStore interface {
 	PutCeremony(ctx context.Context, id uuid.UUID, kind string, userID *uuid.UUID, data []byte, expiresAt time.Time) error
 	// TakeCeremony deletes the ceremony as part of reading it, so a
 	// ceremony id can only ever be finished once. It returns ErrNotFound
-	// for an unknown, already-taken, or expired ceremony.
-	TakeCeremony(ctx context.Context, id uuid.UUID) (kind string, userID *uuid.UUID, data []byte, err error)
+	// for an unknown, already-taken, or expired ceremony; expired as of
+	// now, the manager's time its expiry was written from (backlog 2.163).
+	TakeCeremony(ctx context.Context, id uuid.UUID, now time.Time) (kind string, userID *uuid.UUID, data []byte, err error)
 }
 
 // LoginSessions is what a passkey login needs of the session store
@@ -185,7 +186,7 @@ func (p *Passkeys) saveCeremony(ctx context.Context, kind string, userID *uuid.U
 // checks it matches wantKind, so a registration ceremony id can never
 // complete a login and vice versa.
 func (p *Passkeys) takeCeremony(ctx context.Context, id uuid.UUID, wantKind string) (*uuid.UUID, *webauthn.SessionData, error) {
-	kind, userID, data, err := p.store.TakeCeremony(ctx, id)
+	kind, userID, data, err := p.store.TakeCeremony(ctx, id, p.now())
 	if err != nil {
 		return nil, nil, err
 	}

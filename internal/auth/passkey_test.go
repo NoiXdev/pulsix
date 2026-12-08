@@ -132,7 +132,7 @@ func (m *memPasskeyStore) PutCeremony(_ context.Context, id uuid.UUID, kind stri
 	m.ceremonies[id] = memCeremony{kind, user, data, exp}
 	return nil
 }
-func (m *memPasskeyStore) TakeCeremony(_ context.Context, id uuid.UUID) (string, *uuid.UUID, []byte, error) {
+func (m *memPasskeyStore) TakeCeremony(_ context.Context, id uuid.UUID, _ time.Time) (string, *uuid.UUID, []byte, error) {
 	c, ok := m.ceremonies[id]
 	delete(m.ceremonies, id)
 	if !ok || !c.expires.After(m.now()) {

@@ -15,7 +15,7 @@ func (t *TOTP) BeginEnrol(ctx context.Context, userID uuid.UUID, email, code str
 	if err != nil {
 		return "", "", err
 	}
-	if err := t.store.UpsertTOTPSecret(ctx, userID, sealed); err != nil {
+	if err := t.store.UpsertTOTPSecret(ctx, userID, sealed, t.now()); err != nil {
 		return "", "", err
 	}
 	return key.Secret(), key.URL(), nil

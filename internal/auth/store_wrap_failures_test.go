@@ -42,7 +42,7 @@ func TestFactorAndTokenStoresWrapDatabaseFailures(t *testing.T) {
 		{"DeleteCredential", "delete passkey: ", func() error { return passkeys.DeleteCredential(dead, id, id) }},
 		{"FindUserByCredentialID", "find passkey: ", func() error { _, err := passkeys.FindUserByCredentialID(dead, []byte("c")); return err }},
 		{"PutCeremony", "store ceremony: ", func() error { return passkeys.PutCeremony(dead, id, "login", nil, nil, now) }},
-		{"TakeCeremony", "take ceremony: ", func() error { _, _, _, err := passkeys.TakeCeremony(dead, id); return err }},
+		{"TakeCeremony", "take ceremony: ", func() error { _, _, _, err := passkeys.TakeCeremony(dead, id, time.Now()); return err }},
 
 		{"Insert", "insert token: ", func() error { return tokens.Insert(dead, auth.Token{ID: id, UserID: id, OrgID: id}, []byte("h")) }},
 		{"GetByHash", "get token by hash: ", func() error { _, _, err := tokens.GetByHash(dead, []byte("h"), now); return err }},
@@ -56,7 +56,7 @@ func TestFactorAndTokenStoresWrapDatabaseFailures(t *testing.T) {
 		{"PersonalUsable", "check personal token usable: ", func() error { _, err := tokens.PersonalUsable(dead, id, now); return err }},
 		{"TouchPersonalLastUsed", "touch personal token: ", func() error { return tokens.TouchPersonalLastUsed(dead, id) }},
 
-		{"UpsertTOTPSecret", "store TOTP secret: ", func() error { return totp.UpsertTOTPSecret(dead, id, []byte("s")) }},
+		{"UpsertTOTPSecret", "store TOTP secret: ", func() error { return totp.UpsertTOTPSecret(dead, id, []byte("s"), time.Now()) }},
 		{"GetTOTPSecret", "get TOTP secret: ", func() error { _, err := totp.GetTOTPSecret(dead, id); return err }},
 		{"SetTOTPLastStep", "set TOTP last step: ", func() error { _, err := totp.SetTOTPLastStep(dead, id, 1); return err }},
 		{"ClaimFactorAttempt", "claim factor attempt: ", func() error { _, err := totp.ClaimFactorAttempt(dead, id, now); return err }},
@@ -85,7 +85,7 @@ func TestTOTPStoreTransactionsNameTheFailingStep(t *testing.T) {
 	uid := seedUser(t, gen.New(d.Pool()), "totp-steps@example.test")
 	store := auth.NewSQLTOTPStore(d)
 	ctx := context.Background()
-	if err := store.UpsertTOTPSecret(ctx, uid, []byte("sealed")); err != nil {
+	if err := store.UpsertTOTPSecret(ctx, uid, []byte("sealed"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	codes := [][]byte{[]byte("a"), []byte("b")}

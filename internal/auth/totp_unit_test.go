@@ -85,7 +85,7 @@ func (f *fakeTOTPStore) GetTOTPSecret(context.Context, uuid.UUID) (auth.TOTPSecr
 	return f.secret, nil
 }
 
-func (f *fakeTOTPStore) UpsertTOTPSecret(_ context.Context, _ uuid.UUID, sealed []byte) error {
+func (f *fakeTOTPStore) UpsertTOTPSecret(_ context.Context, _ uuid.UUID, sealed []byte, _ time.Time) error {
 	f.upsertCalls++
 	if f.upsertErr != nil {
 		return f.upsertErr

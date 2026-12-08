@@ -18,7 +18,9 @@ DELETE FROM passkeys WHERE id = $1 AND user_id = $2;
 INSERT INTO webauthn_ceremonies (id, kind, user_id, data, expires_at) VALUES ($1, $2, $3, $4, $5);
 
 -- name: TakeCeremony :one
-DELETE FROM webauthn_ceremonies WHERE id = $1 AND expires_at > now() RETURNING kind, user_id, data;
+-- now is the manager's time: expires_at was written from its clock
+-- (PutCeremony), so it is checked against that clock too (backlog 2.163).
+DELETE FROM webauthn_ceremonies WHERE id = sqlc.arg(id) AND expires_at > sqlc.arg(now)::timestamptz RETURNING kind, user_id, data;
 
 -- name: DeleteExpiredCeremonies :execrows
 -- The auth reaper's ceremony pass (backlog 1.21, auth.Reaper): bounds the

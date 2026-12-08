@@ -211,11 +211,14 @@ DELETE FROM password_reset_tokens WHERE expires_at < @expired_before::timestampt
 -- nothing to keep: the same bytes seed secret_sealed too, and
 -- confirmed_at stays NULL, which is what makes it unusable until
 -- PromoteTOTPSecret runs.
+-- pending_created_at is now, the manager's time: the reaper sweeps it with a
+-- cutoff from the manager's clock (ClearAbandonedTOTPEnrolments, backlog
+-- 2.163).
 INSERT INTO totp_secrets (user_id, secret_sealed, pending_secret_sealed, pending_created_at)
-VALUES ($1, $2, $2, now())
+VALUES (sqlc.arg(user_id), sqlc.arg(secret_sealed), sqlc.arg(secret_sealed), sqlc.arg(now)::timestamptz)
 ON CONFLICT (user_id) DO UPDATE
 SET pending_secret_sealed = EXCLUDED.pending_secret_sealed,
-    pending_created_at = now(),
+    pending_created_at = EXCLUDED.pending_created_at,
     -- A row that was never confirmed carries no factor worth keeping, so
     -- its stale secret_sealed follows the pending one; a confirmed row's
     -- does not move until the new secret is proven.

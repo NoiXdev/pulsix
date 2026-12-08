@@ -277,7 +277,7 @@ func (e *Enrolment) BeginTOTP(ctx context.Context, userID, sessionID uuid.UUID, 
 		if err := e.sessions.LockLive(ctx, userID, sessionID); err != nil {
 			return sessionEnded("begin TOTP enrolment", err)
 		}
-		return e.totp.store.UpsertTOTPSecret(ctx, userID, sealed)
+		return e.totp.store.UpsertTOTPSecret(ctx, userID, sealed, e.totp.now())
 	})
 	if err != nil {
 		return "", "", err

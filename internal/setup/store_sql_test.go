@@ -143,7 +143,7 @@ func TestSQLStoreAdminMFAEnrolledReflectsConfirmedTOTP(t *testing.T) {
 		t.Fatal("AdminMFAEnrolled reported true before the admin has any second factor")
 	}
 
-	if err := q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: res.UserID, SecretSealed: []byte("sealed")}); err != nil {
+	if err := q.UpsertTOTPSecret(ctx, gen.UpsertTOTPSecretParams{UserID: res.UserID, SecretSealed: []byte("sealed"), Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	// ConfirmTOTP promotes the pending secret and reports how many rows it
