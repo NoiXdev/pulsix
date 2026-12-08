@@ -588,3 +588,77 @@ func TestSMTPSettingsTestNamesAPasswordThatDoesNotOpen(t *testing.T) {
 		}
 	}
 }
+
+// TestSMTPSettingsShowAPasswordThatDoesNotOpen (backlog 2.161): after a
+// restore under another master key the stored password does not open.
+// The settings read still shows every other field, with a flag the page
+// turns into a prompt to enter the password again; a save that keeps the
+// stored password answers the test's 422, and a save with a new password
+// fixes it.
+func TestSMTPSettingsShowAPasswordThatDoesNotOpen(t *testing.T) {
+	s := apitest.New(t)
+	admin := s.SeedUser("smtp-stale@example.test", "correct horse battery")
+	makeInstanceAdmin(t, s, admin)
+	c := s.LoginAs(admin)
+	if _, err := s.DB.Pool().Exec(context.Background(),
+		`INSERT INTO instance_settings (key, value) VALUES ('smtp', $1)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+		[]byte(`{"host":"smtp.example.test","port":2525,"username":"mailer","from":"pulsix@example.test","start_tls":true,"password_sealed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}`)); err != nil {
+		t.Fatal(err)
+	}
+	url := s.HTTP.URL + "/api/v1/admin/settings/smtp"
+
+	read := func() map[string]any {
+		t.Helper()
+		resp := requestJSON(t, c, http.MethodGet, url, nil)
+		body := mustReadBody(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET smtp settings: status %d, body %s", resp.StatusCode, body)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	got := read()
+	want := map[string]any{
+		"configured": true, "host": "smtp.example.test", "port": float64(2525), "username": "mailer",
+		"from": "pulsix@example.test", "start_tls": true, "password_does_not_open": true,
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("GET %s = %v, want %v (body %v)", k, got[k], v, got)
+		}
+	}
+	if _, ok := got["password"]; ok {
+		t.Errorf("GET returned a password field: %v", got)
+	}
+
+	keep := map[string]any{"host": "smtp2.example.test", "port": 2525, "username": "mailer", "from": "pulsix@example.test", "start_tls": true}
+	resp := requestJSON(t, c, http.MethodPut, url, keep)
+	body := mustReadBody(t, resp)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "open the stored SMTP password: it does not open with this master key") {
+		t.Fatalf("PUT keeping a password that does not open: status %d, want 422 naming the cause; body %s", resp.StatusCode, body)
+	}
+	for _, internal := range []string{"cipher", "authentication failed", "open smtp password"} {
+		if strings.Contains(body, internal) {
+			t.Fatalf("body %s shows the internal detail %q", body, internal)
+		}
+	}
+	if got := read(); got["host"] != "smtp.example.test" {
+		t.Fatalf("a refused PUT changed the stored host: %v", got)
+	}
+
+	keep["password"] = "n3w"
+	if resp := requestJSON(t, c, http.MethodPut, url, keep); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PUT with a new password: status %d, body %s", resp.StatusCode, mustReadBody(t, resp))
+	}
+	got = read()
+	if _, ok := got["password_does_not_open"]; ok || got["host"] != "smtp2.example.test" {
+		t.Fatalf("after a save with a new password: %v, want the new host and no flag", got)
+	}
+	if stored, err := s.Deps.Setup.LoadSMTP(context.Background()); err != nil || stored.Password != "n3w" {
+		t.Fatalf("stored password = %q, %v", stored.Password, err)
+	}
+}

@@ -129,6 +129,10 @@ func registerSetupRoutes(hapi huma.API, deps Deps) {
 	}, func(o *huma.Operation) { o.DefaultStatus = http.StatusCreated }, withAuthRateLimit(deps), withAudit("completeSetup", "setup"))
 }
 
+// smtpPasswordDoesNotOpen is the 422 detail of the SMTP test and of a save
+// that keeps a stored password that does not open with the master key.
+const smtpPasswordDoesNotOpen = "open the stored SMTP password: it does not open with this master key"
+
 // keepStoredPassword resolves a body whose password is absent against the
 // stored settings, so saving any other field leaves the secret alone. A
 // first save has nothing to keep (mail.ErrNotConfigured): the empty
@@ -142,6 +146,11 @@ func keepStoredPassword(ctx context.Context, deps Deps, body smtpSettingsBody) (
 	switch {
 	case errors.Is(err, mail.ErrNotConfigured):
 		return out, nil
+	case errors.Is(err, mail.ErrPasswordDoesNotOpen):
+		// Saving the unopenable password again would keep a mailer that
+		// cannot log in while the page says "saved"; the admin enters it
+		// again instead, which the settings page asks for (backlog 2.161).
+		return mail.SMTPSettings{}, huma.Error422UnprocessableEntity(smtpPasswordDoesNotOpen)
 	case err != nil:
 		return mail.SMTPSettings{}, mapSetupErr(ctx, err)
 	}
@@ -193,6 +202,10 @@ type smtpSettingsOutput struct {
 		Username   string `json:"username,omitempty"`
 		From       string `json:"from,omitempty"`
 		StartTLS   bool   `json:"start_tls,omitempty"`
+		// PasswordDoesNotOpen is set when the stored password does not
+		// open with the master key (a restore under another key): the
+		// admin has to enter it again (backlog 2.161).
+		PasswordDoesNotOpen bool `json:"password_does_not_open,omitempty" doc:"The stored password does not open with this instance's master key; enter it again"`
 	}
 }
 
@@ -227,16 +240,18 @@ func registerSMTPSettingsRoutes(hapi huma.API, deps Deps) {
 			return nil, err
 		}
 		out := &smtpSettingsOutput{}
-		settings, err := deps.Setup.LoadSMTP(ctx)
+		stored, err := deps.Setup.StoredSMTP(ctx)
 		switch {
 		case errors.Is(err, setup.ErrNotFound):
 			return out, nil
 		case err != nil:
 			return nil, mapSetupErr(ctx, err)
 		}
+		settings := stored.Settings
 		out.Body.Configured = true
 		out.Body.Host, out.Body.Port, out.Body.Username, out.Body.From, out.Body.StartTLS =
 			settings.Host, settings.Port, settings.Username, settings.From, settings.StartTLS
+		out.Body.PasswordDoesNotOpen = stored.PasswordDoesNotOpen
 		return out, nil
 	})
 
@@ -281,7 +296,7 @@ func registerSMTPSettingsRoutes(hapi huma.API, deps Deps) {
 			// The admin's to fix (save the password again), so named the
 			// way the backup destination test names its own secret that
 			// does not open: 422, without the cipher's detail.
-			return nil, huma.Error422UnprocessableEntity("open the stored SMTP password: it does not open with this master key")
+			return nil, huma.Error422UnprocessableEntity(smtpPasswordDoesNotOpen)
 		case errors.Is(err, mail.ErrDelivery):
 			// The whole point of a "test" action is to surface the SMTP
 			// server's actual response (a rejected login, an unreachable

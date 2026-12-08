@@ -455,25 +455,57 @@ func (s *Service) SaveSMTP(ctx context.Context, in mail.SMTPSettings) error {
 // state to its own callers. A stored password that does not open with the
 // master key is reported the same way, as mail.ErrPasswordDoesNotOpen.
 func (s *Service) LoadSMTP(ctx context.Context) (mail.SMTPSettings, error) {
-	data, err := s.store.LoadSetting(ctx, smtpSettingsKey)
-	if errors.Is(err, ErrNotFound) {
-		return mail.SMTPSettings{}, fmt.Errorf("%w: %w", ErrNotFound, mail.ErrNotConfigured)
-	}
+	blob, err := s.loadSMTPBlob(ctx)
 	if err != nil {
 		return mail.SMTPSettings{}, err
-	}
-	var blob smtpBlob
-	if err := json.Unmarshal(data, &blob); err != nil {
-		return mail.SMTPSettings{}, fmt.Errorf("unmarshal smtp settings: %w", err)
 	}
 	plain, err := s.box.Open(blob.PasswordSealed)
 	if err != nil {
 		return mail.SMTPSettings{}, fmt.Errorf("open smtp password: %w: %w", mail.ErrPasswordDoesNotOpen, err)
 	}
-	return mail.SMTPSettings{
-		Host: blob.Host, Port: blob.Port, Username: blob.Username, Password: string(plain),
-		From: blob.From, StartTLS: blob.StartTLS,
-	}, nil
+	out := blob.withoutPassword()
+	out.Password = string(plain)
+	return out, nil
+}
+
+// StoredSMTP is what the SMTP settings page reads: the stored settings
+// with Settings.Password always empty, and whether the stored password
+// does not open with the master key (a restore under another key).
+type StoredSMTP struct {
+	Settings            mail.SMTPSettings
+	PasswordDoesNotOpen bool
+}
+
+// StoredSMTP reads the stored settings for display. Unlike LoadSMTP it
+// never returns the password, so a password that does not open is a flag
+// rather than an error: the admin still sees the host, port and sender,
+// and is asked to enter the password again (backlog 2.161). Not
+// configured, a store failure and a damaged blob are errors as in
+// LoadSMTP.
+func (s *Service) StoredSMTP(ctx context.Context) (StoredSMTP, error) {
+	blob, err := s.loadSMTPBlob(ctx)
+	if err != nil {
+		return StoredSMTP{}, err
+	}
+	_, openErr := s.box.Open(blob.PasswordSealed)
+	return StoredSMTP{Settings: blob.withoutPassword(), PasswordDoesNotOpen: openErr != nil}, nil
+}
+
+// loadSMTPBlob reads and decodes the stored settings; never saved is
+// both ErrNotFound and mail.ErrNotConfigured (see LoadSMTP).
+func (s *Service) loadSMTPBlob(ctx context.Context) (smtpBlob, error) {
+	data, err := s.store.LoadSetting(ctx, smtpSettingsKey)
+	if errors.Is(err, ErrNotFound) {
+		return smtpBlob{}, fmt.Errorf("%w: %w", ErrNotFound, mail.ErrNotConfigured)
+	}
+	if err != nil {
+		return smtpBlob{}, err
+	}
+	var blob smtpBlob
+	if err := json.Unmarshal(data, &blob); err != nil {
+		return smtpBlob{}, fmt.Errorf("unmarshal smtp settings: %w", err)
+	}
+	return blob, nil
 }
 
 // smtpBlob is instance_settings' "smtp" value: every field in the clear
@@ -488,6 +520,11 @@ type smtpBlob struct {
 	PasswordSealed []byte `json:"password_sealed"`
 	From           string `json:"from"`
 	StartTLS       bool   `json:"start_tls"`
+}
+
+// withoutPassword is every field in the clear, the password left empty.
+func (b smtpBlob) withoutPassword() mail.SMTPSettings {
+	return mail.SMTPSettings{Host: b.Host, Port: b.Port, Username: b.Username, From: b.From, StartTLS: b.StartTLS}
 }
 
 // saveSMTP is the shared implementation behind Service.SaveSMTP and
