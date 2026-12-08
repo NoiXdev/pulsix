@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -159,7 +161,7 @@ func TestClaimFailsAJobWhoseBuildKeepsMeetingAStoreFailure(t *testing.T) {
 	if got.status != "error" || got.attempts != 2 || got.finishedNull || !got.payloadNull {
 		t.Fatalf("exhausted row = %+v, want error after 2 attempts, finished, payload wiped", got)
 	}
-	for _, part := range []string{"2 claims", "database", "terminating connection due to administrator command"} {
+	for _, part := range []string{"claimed 2 times without completing", "the database failed", "giving up", "terminating connection due to administrator command"} {
 		if !strings.Contains(got.errText, part) {
 			t.Fatalf("error %q does not say %q", got.errText, part)
 		}
@@ -212,6 +214,8 @@ func TestClaimGuardStoreFailureRequeues(t *testing.T) {
 	f := newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-guard-requeue", emptySources{})
 	guard := &refuseGuard{reason: fmt.Errorf("look up the run request: %w", context.DeadlineExceeded)}
 	f.queue.SetClaimGuard(guard)
+	tokens := &revokeCounter{}
+	f.queue.SetEnrollment(tokens, nil)
 	j := f.enqueue(t, jobs.KindRun, nil)
 	if c, err := f.claim(t, ctx); err != nil || c != nil {
 		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
@@ -219,26 +223,116 @@ func TestClaimGuardStoreFailureRequeues(t *testing.T) {
 	if got := f.row(t, j.ID); got.status != "queued" || got.attempts != 1 || got.errText != "" || guard.calls != 1 {
 		t.Fatalf("row = %+v after %d guard calls, want queued after 1 attempt without an error", got, guard.calls)
 	}
+	// The requeue revokes the run's unused enrollment tokens with it, as
+	// the reaper's requeue does: the next claim mints its own.
+	if got := tokens.revoked(); len(got) != 1 || got[0] != j.ID {
+		t.Fatalf("revoked the tokens of %v, want once for %s", got, j.ID)
+	}
+}
+
+// revokeCounter is an EnrollmentTokens that mints nothing and records
+// whose tokens were revoked.
+type revokeCounter struct {
+	mu   sync.Mutex
+	jobs []uuid.UUID
+}
+
+func (r *revokeCounter) MintJobTokens(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, []jobs.EnrollTarget, time.Time) ([]jobs.EnrollToken, error) {
+	return nil, errors.New("not minting")
+}
+
+func (r *revokeCounter) RevokeJobTokens(_ context.Context, _, jobID uuid.UUID) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.jobs = append(r.jobs, jobID)
+	return 0, nil
+}
+
+func (r *revokeCounter) revoked() []uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.jobs)
+}
+
+// TestClaimGuardRefusalOutlivesTheCaller: a guard that refuses a run as
+// the worker's claim call ends still fails the run at once; the refusal
+// is written on a context of its own, not left to the reaper.
+func TestClaimGuardRefusalOutlivesTheCaller(t *testing.T) {
+	f := newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-guard-hangup", emptySources{})
+	call, cancel := context.WithCancel(ctx)
+	defer cancel()
+	f.queue.SetClaimGuard(&cancellingGuard{cancel: cancel, reason: errors.New("the run's request is not approved")})
+	j := f.enqueue(t, jobs.KindRun, nil)
+	if c, err := f.claim(t, call); err != nil || c != nil {
+		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
+	}
+	if got := f.row(t, j.ID); got.status != "error" || !strings.Contains(got.errText, "not approved") {
+		t.Fatalf("row = %+v, want the run refused", got)
+	}
+}
+
+// cancellingGuard ends the claim call, then refuses with reason.
+type cancellingGuard struct {
+	cancel context.CancelFunc
+	reason error
+}
+
+func (g *cancellingGuard) CheckRunClaim(context.Context, uuid.UUID, uuid.UUID, jobs.ApprovedRun) error {
+	g.cancel()
+	return g.reason
+}
+
+func (g *cancellingGuard) ConfirmWithdrawn(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+	return true, nil
 }
 
 // TestClaimRequeueLeavesAJobThatMovedOn: a requeue applies only to the
-// claim that failed; a job a cancel (or another claim) moved while its
-// payload was built is left as it is, and the claim answers empty.
+// claim that failed. A job moved while its payload was built — cancelled,
+// or taken back by the reaper or a revocation and claimed by another
+// worker (its next attempt) — is left as it is, and the claim answers
+// empty: the late requeue must never take a live run from the worker that
+// now runs it.
 func TestClaimRequeueLeavesAJobThatMovedOn(t *testing.T) {
-	var f claimRequeueFixture
-	var id uuid.UUID
-	r := &movingRenderer{move: func() {
-		if _, err := f.d.Pool().Exec(context.Background(), `UPDATE jobs SET status = 'cancelling' WHERE id = $1`, id); err != nil {
-			t.Error(err)
-		}
-	}}
-	f = newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-requeue-moved", r)
-	id = f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`)).ID
-	if c, err := f.claim(t, ctx); err != nil || c != nil {
-		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
-	}
-	if got := f.row(t, id); got.status != "cancelling" || got.claimedNull || got.attempts != 1 {
-		t.Fatalf("row = %+v, want it left cancelling", got)
+	d := testdb.Open(t)
+	for name, tc := range map[string]struct {
+		move     string
+		status   string
+		attempts int
+		other    bool
+	}{
+		"cancelled": {`UPDATE jobs SET status = 'cancelling' WHERE id = $1 AND $2::uuid IS NOT NULL`, "cancelling", 1, false},
+		"re-claimed by another worker": {`UPDATE jobs SET status = 'running', attempts = attempts + 1, worker_id = $2,
+			claimed_at = now(), started_at = now() WHERE id = $1`, "running", 2, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var f claimRequeueFixture
+			var id, worker uuid.UUID
+			r := &movingRenderer{move: func() {
+				if _, err := f.d.Pool().Exec(context.Background(), tc.move, id, worker); err != nil {
+					t.Error(err)
+				}
+			}}
+			f = newClaimRequeueFixture(t, d, "jobs-claim-requeue-moved-"+strings.ReplaceAll(name, " ", "-"), r)
+			worker = uuid.Must(uuid.NewV7())
+			if _, err := d.Pool().Exec(ctx, `INSERT INTO workers (id, org_id, zone_id, name, cert_serial) VALUES ($1, $2, $3, 'w2', $4)`,
+				worker, f.org, f.zone, "serial-"+worker.String()); err != nil {
+				t.Fatal(err)
+			}
+			id = f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`)).ID
+			if c, err := f.claim(t, ctx); err != nil || c != nil {
+				t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
+			}
+			got := f.row(t, id)
+			if got.status != tc.status || got.claimedNull || got.attempts != tc.attempts || got.workerNull == tc.other {
+				t.Fatalf("row = %+v, want it left %s on attempt %d (another worker's: %v)", got, tc.status, tc.attempts, tc.other)
+			}
+			if tc.other {
+				var owner uuid.UUID
+				if err := d.Pool().QueryRow(ctx, `SELECT worker_id FROM jobs WHERE id = $1`, id).Scan(&owner); err != nil || owner != worker {
+					t.Fatalf("worker = %s, %v; want %s", owner, err, worker)
+				}
+			}
+		})
 	}
 }
 

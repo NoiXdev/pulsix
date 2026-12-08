@@ -8,6 +8,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -29,8 +30,10 @@ func TestIsStoreFailure(t *testing.T) {
 		"a closed connection":           {wrap(pgconn.ErrConnClosed), true},
 		"a refused connection":          {wrap(&pgconn.ConnectError{}), true},
 		"a network error":               {wrap(&net.OpError{Op: "read", Err: errors.New("connection reset by peer")}), true},
-		"a connection cut mid-message":  {wrap(io.ErrUnexpectedEOF), true},
-		"a connection closed by server": {wrap(io.EOF), true},
+		"a connection cut mid-message":  {wrap(driverError{io.ErrUnexpectedEOF}), true},
+		"a connection closed by server": {wrap(driverError{io.EOF}), true},
+		"a truncated JSON document":     {wrap(io.ErrUnexpectedEOF), false},
+		"an empty JSON document":        {wrap(io.EOF), false},
 		"a server shutting down":        {wrap(&pgconn.PgError{Code: "57P01"}), true},
 		"a broken connection":           {wrap(&pgconn.PgError{Code: "08006"}), true},
 		"a deadlock":                    {wrap(&pgconn.PgError{Code: "40P01"}), true},
@@ -52,6 +55,43 @@ func TestIsStoreFailure(t *testing.T) {
 				t.Fatalf("isStoreFailure(%v) = %v, want %v", tc.err, got, tc.want)
 			}
 		})
+	}
+}
+
+// driverError is an error the database driver wraps a connection's read
+// failure in (pgconn's own error types carry SafeToRetry).
+type driverError struct{ err error }
+
+func (e driverError) Error() string     { return "failed to receive message: " + e.err.Error() }
+func (e driverError) Unwrap() error     { return e.err }
+func (e driverError) SafeToRetry() bool { return false }
+
+// TestRunOverridesThatDoNotDecodeAreNoStoreFailure: a stored override
+// payload cut short ends the JSON decoder with an end of input, which is an
+// unbuildable payload, not a database failure: the job fails at once
+// instead of being requeued until its attempts run out.
+func TestRunOverridesThatDoNotDecodeAreNoStoreFailure(t *testing.T) {
+	q := newTestQueue(fakeRenderer{}, fakeCreds{}, fakeTemplates{}, fakeBastions{})
+	for _, plain := range []string{`{"limit": "web`, `   `} {
+		job := Job{ID: uuid.Must(uuid.NewV7()), OrgID: uuid.Must(uuid.NewV7()), Kind: KindRun}
+		job.Payload = sealedPayload(t, q, job, plain)
+		_, err := q.runOverrides(job)
+		if !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			t.Fatalf("runOverrides(%q) = %v, want an end of input", plain, err)
+		}
+		if isStoreFailure(err) {
+			t.Fatalf("runOverrides(%q) = %v counts as a database failure", plain, err)
+		}
+	}
+}
+
+// TestClaimedTimes: the give-up message reads right at a limit of one.
+func TestClaimedTimes(t *testing.T) {
+	if got := claimedTimes(1); got != "once" {
+		t.Fatalf("claimedTimes(1) = %q", got)
+	}
+	if got := claimedTimes(3); got != "3 times" {
+		t.Fatalf("claimedTimes(3) = %q", got)
 	}
 }
 

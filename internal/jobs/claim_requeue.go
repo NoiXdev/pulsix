@@ -24,6 +24,13 @@ import (
 // until the reaper notices.
 const claimSettleTimeout = 30 * time.Second
 
+// settleContext is ctx detached from its cancellation and bounded by
+// claimSettleTimeout: the context every write that ends a committed claim
+// runs on (settleUnbuilt, guardClaim).
+func settleContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), claimSettleTimeout)
+}
+
 // SetMaxAttempts sets how often a job may be claimed (PULSIX_JOB_MAX_ATTEMPTS,
 // the limit the reaper and the revocation requeue use): a claim whose build
 // meets a database failure on the last attempt fails the job instead of
@@ -48,7 +55,7 @@ func (q *SQLQueue) attemptLimit() int {
 // attempt it fails the job, saying it gave up. Any other cause fails the
 // job at once with the cause (failJob).
 func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, cause error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claimSettleTimeout)
+	ctx, cancel := settleContext(ctx)
 	defer cancel()
 	if !isStoreFailure(cause) {
 		if err := q.failJob(ctx, job.ID, cause); err != nil {
@@ -57,7 +64,7 @@ func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, caus
 		return nil
 	}
 	if limit := q.attemptLimit(); job.Attempts >= limit {
-		exhausted := fmt.Errorf("the job could not be prepared in %d claims because the database failed each time; giving up (the last failure: %w)", job.Attempts, cause)
+		exhausted := fmt.Errorf("the job was claimed %s without completing, and its last claim could not be prepared because the database failed; giving up (%w)", claimedTimes(job.Attempts), cause)
 		if err := q.failJob(ctx, job.ID, exhausted); err != nil {
 			return fmt.Errorf("fail exhausted job %s (%s: %v): %w", job.ID, step, cause, err)
 		}
@@ -72,6 +79,16 @@ func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, caus
 			"job", job.ID, "org", job.OrgID, "attempt", job.Attempts, "step", step, "err", cause)
 	}
 	return nil
+}
+
+// claimedTimes spells how often a job was claimed: "once", "2 times".
+// The attempts count every claim, whatever ended it (a vanished or
+// revoked worker as well as a database failure).
+func claimedTimes(n int) string {
+	if n == 1 {
+		return "once"
+	}
+	return fmt.Sprintf("%d times", n)
 }
 
 // requeueUnbuilt gives job back to the queue in one transaction bound to
@@ -107,7 +124,8 @@ func (q *SQLQueue) requeueUnbuilt(ctx context.Context, job Job) (bool, error) {
 
 // isStoreFailure reports whether err comes from a database failure a later
 // claim may not meet again: a timeout or cancellation, a lost, closed or
-// refused connection, or a server error of a transient class (transientSQLState).
+// refused connection (an end of input only inside a driver error), or a
+// server error of a transient class (transientSQLState).
 // Anything else — a missing row, a permanent refusal, a payload that cannot
 // be built — is not: the safe answer for an error it does not recognise is
 // false, which fails the job as before.
@@ -133,7 +151,15 @@ func isStoreFailure(err error) bool {
 	if errors.As(err, &netErr) {
 		return true
 	}
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+	// A cut connection reaches the caller as an end of input inside the
+	// driver's own error. The same end of input from a JSON decoder (a
+	// stored payload that does not decode) is an unbuildable payload, so
+	// it counts only inside a driver error.
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		var driverErr interface{ SafeToRetry() bool }
+		return errors.As(err, &driverErr)
+	}
+	return false
 }
 
 // transientSQLState reports whether a server error's SQLSTATE class is one
