@@ -123,7 +123,9 @@ type Config struct {
 	// JobMaxAttempts is how often a job may be claimed before the reaper
 	// fails a stale claim instead of requeuing it (PULSIX_JOB_MAX_ATTEMPTS,
 	// a positive integer; default DefaultJobMaxAttempts). It stops a job
-	// whose claim a worker can never complete from looping forever.
+	// whose claim a worker can never complete from looping forever, and
+	// bounds the requeue of a claim whose build met a database failure
+	// (backlog 2.160).
 	JobMaxAttempts int
 	// ScheduleTick is how often the schedule ticker looks for due
 	// schedules (PULSIX_SCHEDULE_TICK, default 15s, minimum 5s). Twice the

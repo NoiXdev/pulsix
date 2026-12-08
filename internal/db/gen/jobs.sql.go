@@ -2093,6 +2093,30 @@ func (q *Queries) RequeueStaleJob(ctx context.Context, arg RequeueStaleJobParams
 	return result.RowsAffected(), nil
 }
 
+const requeueUnbuiltJob = `-- name: RequeueUnbuiltJob :execrows
+UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL
+WHERE id = $1 AND status = 'running' AND attempts = $2::integer
+`
+
+type RequeueUnbuiltJobParams struct {
+	ID       uuid.UUID `json:"id"`
+	Attempts int32     `json:"attempts"`
+}
+
+// Backlog 2.160: a claim whose payload build met a database failure gives
+// the job back to the queue, as the reaper does for a stale claim — the
+// claim stays counted in attempts, the sealed payload and error stay. Only
+// the claim that failed: the job must still be running on that claim's
+// attempt; a job a cancel, a revocation or the reaper moved meanwhile is
+// left to them (0 rows).
+func (q *Queries) RequeueUnbuiltJob(ctx context.Context, arg RequeueUnbuiltJobParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requeueUnbuiltJob, arg.ID, arg.Attempts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requeueWorkerJobs = `-- name: RequeueWorkerJobs :many
 UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL,
     error = $1::text

@@ -455,6 +455,16 @@ WHERE id = @id AND status IN ('claimed', 'running') AND claimed_at < @stale_befo
   AND NOT (id = ANY(@live::uuid[]))
   AND attempts < @max_attempts::integer;
 
+-- name: RequeueUnbuiltJob :execrows
+-- Backlog 2.160: a claim whose payload build met a database failure gives
+-- the job back to the queue, as the reaper does for a stale claim — the
+-- claim stays counted in attempts, the sealed payload and error stay. Only
+-- the claim that failed: the job must still be running on that claim's
+-- attempt; a job a cancel, a revocation or the reaper moved meanwhile is
+-- left to them (0 rows).
+UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL
+WHERE id = @id AND status = 'running' AND attempts = @attempts::integer;
+
 -- name: ListExhaustedStaleJobs :many
 -- Reaper pass 1b (org-unscoped): stale claims that used up their
 -- attempts. The reaper fails each through the queue's terminal transition

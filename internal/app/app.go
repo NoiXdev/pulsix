@@ -584,6 +584,9 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 	playbooksStore := playbooks.NewSQLStore(appDB)
 	templateLookup := NewTemplateLookup(templateStore, playbooksStore, box)
 	jobsQueue := jobs.NewSQLQueue(appDB, box, renderer, credsSvc, templateLookup, sshSvc, time.Now, rand.Reader)
+	// A claim whose build meets a database failure is requeued until the
+	// job used up the attempts the reaper also counts (backlog 2.160).
+	jobsQueue.SetMaxAttempts(cfg.JobMaxAttempts)
 	resolver := jobs.NewScopeResolver(inventorySvc, inventorySvc, hostsSvc)
 	jobsSvc := jobs.NewService(jobs.NewSQLStore(appDB), jobsQueue, templateLookup, resolver, hostsSvc, hostsSvc, box, time.Now, rand.Reader)
 	// Job chaining: the planner records a run's follow-ups at launch.

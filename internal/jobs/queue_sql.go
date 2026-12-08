@@ -139,6 +139,9 @@ type SQLQueue struct {
 	// agents, and activity reports both (SetEnrollment, enroll_tokens.go).
 	enroll   EnrollmentTokens
 	activity ActivityRecorder
+	// maxAttempts bounds the requeue of a claim whose build met a database
+	// failure (SetMaxAttempts, claim_requeue.go); 0 is DefaultMaxAttempts.
+	maxAttempts int
 }
 
 // SetSyncSink injects the sink RecordSyncResult calls flow through on the
@@ -253,7 +256,8 @@ func NewSQLQueue(d *db.DB, box Sealer, renderer SnapshotSource, creds Credential
 // payload that cannot be built (a broken inventory, a missing credential)
 // fails the job with the reason instead of shipping a partial one, and the
 // claim reports an empty queue — the worker polls again and gets the next
-// job.
+// job. A build that met a database failure instead gives the job back to
+// the queue while it has attempts left (settleUnbuilt, backlog 2.160).
 //
 // An in-process claim never takes a check-mode or pinned job: nobody
 // behind it has said it honours the check flag or checks out a commit.
@@ -346,17 +350,13 @@ func (q *SQLQueue) claim(ctx context.Context, workerID pgtype.UUID, orgID uuid.U
 		if errors.Is(err, errClaimMoved) {
 			return nil, nil
 		}
-		if failErr := q.failJob(ctx, job.ID, err); failErr != nil {
-			return nil, fmt.Errorf("fail unbuildable job %s (payload: %v): %w", job.ID, err, failErr)
-		}
-		return nil, nil
+		// A database failure requeues the job, anything else fails it
+		// (backlog 2.160); the claim answers empty either way.
+		return nil, q.settleUnbuilt(ctx, job, "payload", err)
 	}
 	if job.Kind == KindSyncRepo {
 		if err := q.recordSyncedRef(db.WithOrgScope(ctx, job.OrgID), job, claim.Job.GetKindPayload()); err != nil {
-			if failErr := q.failJob(ctx, job.ID, err); failErr != nil {
-				return nil, fmt.Errorf("fail sync job %s (record: %v): %w", job.ID, err, failErr)
-			}
-			return nil, nil
+			return nil, q.settleUnbuilt(ctx, job, "record", err)
 		}
 	}
 	// A revocation that committed while the payload was being built

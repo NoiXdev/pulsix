@@ -118,6 +118,11 @@ func (q *SQLQueue) guardClaim(ctx context.Context, job Job) (bool, error) {
 			return false, nil
 		}
 		if !errors.Is(err, ErrApprovalWithdrawn) {
+			// A database failure of the guard's read requeues the job
+			// (backlog 2.160); it is no refusal.
+			if isStoreFailure(err) {
+				return true, q.settleUnbuilt(ctx, job, "guard", err)
+			}
 			if failErr := q.failJob(ctx, job.ID, claimRefusal(err)); failErr != nil {
 				return false, fmt.Errorf("fail guarded job %s (guard: %v): %w", job.ID, err, failErr)
 			}

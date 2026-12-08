@@ -19,8 +19,11 @@ import (
 // used by a host and a jump host is rotated, and every job of the group
 // (rotations, verifications, revocations) is claimed and finished as
 // succeeded. Each run is a fresh organization. A failed statement fails
-// its call with the cause, or is one the finish logs and passes over; then
-// the run goes on and no job is left queued or running.
+// its call with the cause, or is one the run passes over: the finish logs
+// it, or the claim whose payload build met it requeues the job (backlog
+// 2.160) and a later claim builds it. Then the run goes on, and every job
+// ends succeeded — none is left queued or running, and none failed for
+// the database's sake.
 func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
@@ -41,8 +44,8 @@ func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 			if _, err := f.w.credsSvc.Rotate(f.w.scoped, f.w.org, f.cred.ID, nil); err != nil {
 				return err
 			}
-			// A claim whose payload could not be built fails its job and
-			// answers nil; the queue is empty only after two nil claims.
+			// A claim whose payload build met the failure requeues its job
+			// and answers nil; the queue is empty only after two nil claims.
 			idle := 0
 			for range 30 {
 				c, err := f.w.queue.Claim(ctx, f.w.org, []uuid.UUID{zone}, "v1")
@@ -67,7 +70,7 @@ func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
 		}
 		if err == nil {
-			assertNoJobLeftOpen(t, d, org, step, failer.FailedSQL())
+			assertEveryJobSucceeded(t, d, org, step, failer.FailedSQL())
 		}
 	})
 	if steps < 40 {
@@ -79,7 +82,8 @@ func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 // everyday jobs on one managed host reached through a jump host: a
 // template run, a connection test and an ad hoc command are each queued,
 // claimed, given events and finished, then read back. Each run is a fresh
-// organization.
+// organization, and every job of a run whose failure was passed over
+// ends succeeded (see above).
 func TestRunsSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 	failer := &testdb.QueryFailer{}
 	d := testdb.OpenTraced(t, failer)
@@ -155,7 +159,7 @@ func TestRunsSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 			t.Errorf("step %d failed (%.80s): %v does not carry the failure", step, failer.FailedSQL(), err)
 		}
 		if err == nil {
-			assertNoJobLeftOpen(t, d, org, step, failer.FailedSQL())
+			assertEveryJobSucceeded(t, d, org, step, failer.FailedSQL())
 		}
 	})
 	if steps < 40 {
@@ -163,13 +167,15 @@ func TestRunsSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 	}
 }
 
-// assertNoJobLeftOpen fails the test when a job of org is still queued or
-// running after a run whose failure was passed over: the run claimed and
-// finished everything it could.
-func assertNoJobLeftOpen(t *testing.T, d *db.DB, org uuid.UUID, step int, failed string) {
+// assertEveryJobSucceeded fails the test when a job of org did not
+// succeed after a run whose failure was passed over: the run claimed and
+// finished everything, and a claim whose build met the failure requeued
+// its job instead of failing it (backlog 2.160).
+func assertEveryJobSucceeded(t *testing.T, d *db.DB, org uuid.UUID, step int, failed string) {
 	t.Helper()
-	var open int
-	if err := d.Pool().QueryRow(context.Background(), `SELECT count(*) FROM jobs WHERE org_id = $1 AND status IN ('queued', 'running')`, org).Scan(&open); err != nil || open != 0 {
-		t.Errorf("step %d failed (%.80s) and was passed over, but %d jobs are still queued or running (%v)", step, failed, open, err)
+	var other []string
+	if err := d.Pool().QueryRow(context.Background(), `SELECT COALESCE(array_agg(kind || ' ' || status || ': ' || COALESCE(error, '')), '{}') FROM jobs
+		WHERE org_id = $1 AND status <> 'succeeded'`, org).Scan(&other); err != nil || len(other) != 0 {
+		t.Errorf("step %d failed (%.80s) and was passed over, but jobs did not succeed: %q (%v)", step, failed, other, err)
 	}
 }
