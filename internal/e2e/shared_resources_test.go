@@ -370,7 +370,7 @@ func TestSharedRepositoryEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.Close)
+	closeManagerLast(t, a)
 
 	go func() { _ = a.GRPC.Serve(grpcLis) }()
 	t.Cleanup(func() {

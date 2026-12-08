@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,9 +68,8 @@ func TestAssistantEndToEnd(t *testing.T) {
 	// The seed phase writes through a database handle of its own; it is
 	// opened before the stack, so its truncate runs after the stack shut
 	// down (openBeforeStack).
-	stopped := &atomic.Bool{}
-	d := openBeforeStack(t, stopped)
-	s := wireScenario(t, ctx, cancel, wiring{opts: []app.Option{app.WithChainTick(chainTick)}, stopped: stopped})
+	d := openBeforeStack(t)
+	s := wireScenario(t, ctx, cancel, wiring{opts: []app.Option{app.WithChainTick(chainTick)}})
 	a := &assistantSuite{s: s, root: t, ctx: ctx, db: d, called: map[string]bool{}}
 
 	// Each phase builds on the one before, so a failed phase stops the run.

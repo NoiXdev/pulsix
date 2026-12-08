@@ -33,7 +33,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
-	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/oncall"
 )
@@ -52,6 +51,9 @@ type escalationAlertListOut struct {
 func TestEscalationEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Opened before the manager, so its truncate runs after the manager
+	// closed (openBeforeStack).
+	d := openBeforeStack(t)
 	w := wireAgentManager(t, ctx, netip.MustParsePrefix("127.0.0.0/8"))
 	prefix := "/api/v1/orgs/" + w.org
 
@@ -125,7 +127,6 @@ func TestEscalationEndToEnd(t *testing.T) {
 	channelStep1ID := uuid.MustParse(chStep1.Channel.ID)
 	channelStep2ID := uuid.MustParse(chStep2.Channel.ID)
 
-	d := testdb.Open(t)
 	store := alertroutes.NewSQLStore(d)
 	outbox := notify.NewOutbox(d, "http://e2e-escalation.test", time.Now, nil, nil)
 	var now time.Time

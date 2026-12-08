@@ -22,7 +22,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
-	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/oncall"
 )
@@ -39,6 +38,9 @@ type oncallRotationCreatedOut struct {
 func TestOncallEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Opened before the manager, so its truncate runs after the manager
+	// closed (openBeforeStack).
+	d := openBeforeStack(t)
 	w := wireAgentManager(t, ctx, netip.MustParsePrefix("127.0.0.0/8"))
 	prefix := "/api/v1/orgs/" + w.org
 
@@ -101,7 +103,6 @@ func TestOncallEndToEnd(t *testing.T) {
 	channelFirstID := uuid.MustParse(chFirst.Channel.ID)
 	channelSecondID := uuid.MustParse(chSecond.Channel.ID)
 
-	d := testdb.Open(t)
 	store := alertroutes.NewSQLStore(d)
 	outbox := notify.NewOutbox(d, "http://e2e-oncall.test", time.Now, nil, nil)
 	var now time.Time

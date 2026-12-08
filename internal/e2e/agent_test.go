@@ -114,7 +114,7 @@ func wireAgentManagerWith(t *testing.T, ctx context.Context, opts []app.Option, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.Close)
+	closeManagerLast(t, a)
 	go func() { _ = a.GRPC.Serve(grpcLis) }()
 	t.Cleanup(func() {
 		stopped := make(chan struct{})

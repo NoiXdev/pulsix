@@ -14,7 +14,7 @@
 // ticker with no injectable clock (see internal/app's own comment on
 // stopAlertNotify) and no app.Option reaches it, so a test cannot speed
 // it up. This scenario therefore opens its own *db.DB against the same
-// shared test database (testdb.Open — the exact call
+// shared test database (testdb.Open, through openBeforeStack — the exact call
 // internal/alertroutes's own follow_test.go already makes, for the same
 // reason) and builds its own Follower, ticked once, directly, on demand.
 // This does not race the real one in any way that matters: both would
@@ -42,7 +42,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
-	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/oncall"
 )
@@ -144,6 +143,9 @@ type alertListOut struct {
 func TestAlertRoutesEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Opened before the manager, so its truncate runs after the manager
+	// closed (openBeforeStack).
+	d := openBeforeStack(t)
 	w := wireAgentManager(t, ctx, netip.MustParsePrefix("127.0.0.0/8"))
 	prefix := "/api/v1/orgs/" + w.org
 
@@ -205,7 +207,6 @@ func TestAlertRoutesEndToEnd(t *testing.T) {
 	orgID := uuid.MustParse(orgOut.Org.ID)
 	channelID := uuid.MustParse(ch.Channel.ID)
 
-	d := testdb.Open(t)
 	store := alertroutes.NewSQLStore(d)
 	outbox := notify.NewOutbox(d, "http://e2e-alert-routes.test", time.Now, nil, nil)
 	follower := alertroutes.NewFollower(d, store, noGroupsReader{}, oncall.NewSQLStore(d), outbox,

@@ -51,7 +51,6 @@ import (
 
 	"github.com/noixdev/pulsix/internal/alertroutes"
 	"github.com/noixdev/pulsix/internal/db"
-	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/oncall"
 )
@@ -206,6 +205,9 @@ func awaitAlertClosed(t *testing.T, w agentWorld, hostID, alertID string, within
 func TestAlertResolveNotificationEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Opened before the manager, so its truncate runs after the manager
+	// closed (openBeforeStack).
+	d := openBeforeStack(t)
 	w := wireAgentManager(t, ctx, netip.MustParsePrefix("127.0.0.0/8"))
 	prefix := "/api/v1/orgs/" + w.org
 
@@ -260,7 +262,6 @@ func TestAlertResolveNotificationEndToEnd(t *testing.T) {
 	}
 	w.api.do(http.MethodGet, prefix, nil, &orgOut)
 	orgID := uuid.MustParse(orgOut.Org.ID)
-	d := testdb.Open(t)
 	outbox := notify.NewOutbox(d, "http://e2e-resolve.test", time.Now, nil, nil)
 	follower := alertroutes.NewFollower(d, alertroutes.NewSQLStore(d), noGroupsReader{}, oncall.NewSQLStore(d), outbox,
 		"http://e2e-resolve.test", time.Now, nil)
