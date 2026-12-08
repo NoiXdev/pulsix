@@ -148,7 +148,7 @@ func (q *Queries) CountUnusedRecoveryCodes(ctx context.Context, userID uuid.UUID
 const createSession = `-- name: CreateSession :exec
 WITH new_session AS (
     INSERT INTO sessions (id, user_id, secret_hash, mfa_complete, expires_at, mfa_at, password_only)
-    VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 THEN now() ELSE NULL END, $6)
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
     RETURNING user_id, mfa_complete, password_only
 )
 UPDATE users SET last_sign_in_at = now(),
@@ -164,19 +164,23 @@ WHERE users.id = new_session.user_id AND new_session.mfa_complete
 `
 
 type CreateSessionParams struct {
-	ID           uuid.UUID `json:"id"`
-	UserID       uuid.UUID `json:"user_id"`
-	SecretHash   []byte    `json:"secret_hash"`
-	MfaComplete  bool      `json:"mfa_complete"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	PasswordOnly bool      `json:"password_only"`
+	ID           uuid.UUID          `json:"id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	SecretHash   []byte             `json:"secret_hash"`
+	MfaComplete  bool               `json:"mfa_complete"`
+	ExpiresAt    time.Time          `json:"expires_at"`
+	MfaAt        pgtype.Timestamptz `json:"mfa_at"`
+	PasswordOnly bool               `json:"password_only"`
 }
 
 // A session created already MFA-complete is one whose factor was just
 // proven — the passkey login path creates exactly that — so it carries
 // the proof's timestamp from the start (backlog 1.28). Without it a
 // passkey user would never hold a fresh factor and could never reach the
-// account-security actions at all.
+// account-security actions at all. mfa_at is the manager's time, set by
+// the caller for a complete session and NULL for a pending one, never the
+// database's now(): the step-up check compares it with the manager's clock
+// (backlog 2.163).
 // A session created complete is also a completed sign-in, so it stamps
 // users.last_sign_in_at in the same statement (backlog 7.74); a pending one
 // stamps nothing until MarkSessionMFAComplete completes it.
@@ -200,6 +204,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 		arg.SecretHash,
 		arg.MfaComplete,
 		arg.ExpiresAt,
+		arg.MfaAt,
 		arg.PasswordOnly,
 	)
 	return err
@@ -463,21 +468,22 @@ func (q *Queries) MarkLockPINPrompted(ctx context.Context, userID uuid.UUID) err
 const markSessionMFAComplete = `-- name: MarkSessionMFAComplete :execrows
 WITH previous AS (
     SELECT s.id, s.user_id,
-        (s.mfa_complete AND NOT ($2::boolean AND s.password_only AND (
+        (s.mfa_complete AND NOT ($3::boolean AND s.password_only AND (
             EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
             OR EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)))) AS mfa_complete
     FROM sessions s
-    WHERE s.id = $3 AND s.revoked_at IS NULL AND s.expires_at > now()
+    WHERE s.id = $4 AND s.revoked_at IS NULL AND s.expires_at > now()
     FOR UPDATE
 ), stamp AS (
     UPDATE users SET last_sign_in_at = now()
     WHERE users.id IN (SELECT user_id FROM previous WHERE NOT mfa_complete)
 )
-UPDATE sessions SET mfa_complete = true, mfa_at = now(), secret_hash = $1, password_only = false
+UPDATE sessions SET mfa_complete = true, mfa_at = $1::timestamptz, secret_hash = $2, password_only = false
 WHERE sessions.id = (SELECT previous.id FROM previous)
 `
 
 type MarkSessionMFACompleteParams struct {
+	Now             time.Time `json:"now"`
 	SecretHash      []byte    `json:"secret_hash"`
 	StampSuperseded bool      `json:"stamp_superseded"`
 	ID              uuid.UUID `json:"id"`
@@ -489,7 +495,9 @@ type MarkSessionMFACompleteParams struct {
 // mfa_at is stamped on every call, not only the first: the same endpoints
 // that complete a pending session are what an already-complete one
 // re-proves its factor through, and that re-proof is the whole point of
-// the freshness window (backlog 1.28).
+// the freshness window (backlog 1.28). The stamp is the manager's time
+// (now), not the database's now(): the step-up check compares it with the
+// manager's clock (backlog 2.163).
 // secret_hash is replaced too (backlog 7.19): the cookie a session had
 // before its second factor must not be the one that carries it afterwards.
 // last_sign_in_at is stamped only when the session was not yet complete
@@ -516,7 +524,12 @@ type MarkSessionMFACompleteParams struct {
 // password_only is cleared: a factor was just proven, so the session no
 // longer rests on the password alone (PULSIX_MFA_OPTIONAL).
 func (q *Queries) MarkSessionMFAComplete(ctx context.Context, arg MarkSessionMFACompleteParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markSessionMFAComplete, arg.SecretHash, arg.StampSuperseded, arg.ID)
+	result, err := q.db.Exec(ctx, markSessionMFAComplete,
+		arg.Now,
+		arg.SecretHash,
+		arg.StampSuperseded,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -524,13 +537,14 @@ func (q *Queries) MarkSessionMFAComplete(ctx context.Context, arg MarkSessionMFA
 }
 
 const refreshPasswordProof = `-- name: RefreshPasswordProof :execrows
-UPDATE sessions s SET mfa_at = now(), secret_hash = $1, password_only = true
-WHERE s.id = $2 AND s.revoked_at IS NULL AND s.expires_at > now() AND s.mfa_complete
+UPDATE sessions s SET mfa_at = $1::timestamptz, secret_hash = $2, password_only = true
+WHERE s.id = $3 AND s.revoked_at IS NULL AND s.expires_at > now() AND s.mfa_complete
   AND NOT EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)
 `
 
 type RefreshPasswordProofParams struct {
+	Now        time.Time `json:"now"`
 	SecretHash []byte    `json:"secret_hash"`
 	ID         uuid.UUID `json:"id"`
 }
@@ -539,13 +553,14 @@ type RefreshPasswordProofParams struct {
 // a complete session of an account without a second factor re-proves its
 // password, which stands in for the factor. It refreshes mfa_at and replaces
 // the secret like MarkSessionMFAComplete, and keeps the session
-// password-only. The account's lack of a factor is checked in this same
-// statement, so a factor that is visible when it runs refuses it (zero rows)
-// and nothing is refreshed; one that commits afterwards supersedes the
-// session through GetSession's password_superseded. A revoked or expired
-// session, or a pending one, matches nothing as well.
+// password-only; now is the manager's time, as there. The account's lack
+// of a factor is checked in this same statement, so a factor that is
+// visible when it runs refuses it (zero rows) and nothing is refreshed; one
+// that commits afterwards supersedes the session through GetSession's
+// password_superseded. A revoked or expired session, or a pending one,
+// matches nothing as well.
 func (q *Queries) RefreshPasswordProof(ctx context.Context, arg RefreshPasswordProofParams) (int64, error) {
-	result, err := q.db.Exec(ctx, refreshPasswordProof, arg.SecretHash, arg.ID)
+	result, err := q.db.Exec(ctx, refreshPasswordProof, arg.Now, arg.SecretHash, arg.ID)
 	if err != nil {
 		return 0, err
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/noixdev/pulsix/internal/db/gen"
 )
@@ -85,6 +86,15 @@ func NewSessions(q *gen.Queries, now func() time.Time) *Sessions {
 	return &Sessions{q: q, now: now}
 }
 
+// stamp is the manager's time as Postgres stores it (microseconds). Every
+// instant a session row is compared with on this clock — its proof
+// (mfa_at), its expiry — is written from here, never from the database's
+// now(): a database host whose clock is minutes off the manager's would
+// otherwise close the step-up window early or stretch it (backlog 2.163).
+func (s *Sessions) stamp() time.Time {
+	return s.now().Truncate(time.Microsecond)
+}
+
 // Create inserts a session and returns the cookie value "<id>.<secret>".
 func (s *Sessions) Create(ctx context.Context, userID uuid.UUID, mfaComplete bool) (uuid.UUID, string, error) {
 	r, err := s.create(ctx, userID, mfaComplete, false)
@@ -121,10 +131,18 @@ func (s *Sessions) create(ctx context.Context, userID uuid.UUID, mfaComplete, pa
 	}
 	// Postgres keeps microseconds: the expiry is cut to that before it is
 	// stored, so what this returns is what /auth/me later reads back.
-	expiresAt := s.now().Add(SessionTTL).Truncate(time.Microsecond)
+	now := s.stamp()
+	expiresAt := now.Add(SessionTTL)
+	// A session created complete has just proven its factor (or its
+	// password, while the factor is optional): its proof is stamped now,
+	// on the manager's clock (backlog 2.163).
+	var mfaAt pgtype.Timestamptz
+	if mfaComplete {
+		mfaAt = pgtype.Timestamptz{Time: now, Valid: true}
+	}
 	err = s.q.CreateSession(ctx, gen.CreateSessionParams{
 		ID: id, UserID: userID, SecretHash: sum, MfaComplete: mfaComplete,
-		ExpiresAt: expiresAt, PasswordOnly: passwordOnly,
+		ExpiresAt: expiresAt, MfaAt: mfaAt, PasswordOnly: passwordOnly,
 	})
 	if err != nil {
 		return RenewedSession{}, fmt.Errorf("create session: %w", err)
@@ -275,7 +293,7 @@ func (s *Sessions) markComplete(ctx context.Context, id uuid.UUID, stampSupersed
 	if err != nil {
 		return "", err
 	}
-	n, err := s.q.MarkSessionMFAComplete(ctx, gen.MarkSessionMFACompleteParams{ID: id, SecretHash: sum, StampSuperseded: stampSuperseded})
+	n, err := s.q.MarkSessionMFAComplete(ctx, gen.MarkSessionMFACompleteParams{ID: id, SecretHash: sum, StampSuperseded: stampSuperseded, Now: s.stamp()})
 	if err != nil {
 		return "", fmt.Errorf("complete session: %w", err)
 	}
