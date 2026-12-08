@@ -209,10 +209,20 @@ func RequestPage(ctx context.Context, path, link string) (string, error) {
 	} else {
 		_ = conn.SetDeadline(time.Now().Add(handoffTimeout))
 	}
+	return exchangeHandoff(conn, link)
+}
+
+// exchangeHandoff sends link over conn and turns the agent's answer into
+// the page URL or a *HandoffError.
+//
+// A failed write does not decide: the agent answers a caller it refuses
+// without reading the request and closes (HandoffServer.handle), so a
+// caller that writes only after that meets a closed socket (a broken
+// pipe) while the refusal waits to be read (backlog 3.168). The answer
+// decides; with none, the read fails and the agent is unavailable.
+func exchangeHandoff(conn net.Conn, link string) (string, error) {
 	b, _ := json.Marshal(handoffRequest{Link: link})
-	if _, err := conn.Write(append(b, '\n')); err != nil {
-		return "", &HandoffError{Code: CodeUnavailable}
-	}
+	_, _ = conn.Write(append(b, '\n'))
 	line, err := bufio.NewReaderSize(io.LimitReader(conn, maxHandoffLine), maxHandoffLine).ReadBytes('\n')
 	var a handoffAnswer
 	if err != nil && !errors.Is(err, io.EOF) || json.Unmarshal(line, &a) != nil {

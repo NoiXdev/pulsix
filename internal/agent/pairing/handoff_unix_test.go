@@ -395,3 +395,45 @@ func TestListenHandoffPathRefusals(t *testing.T) {
 		t.Fatalf("long path = %v", err)
 	}
 }
+
+// TestRequestPageReadsARefusalSentBeforeTheRequest: the agent refuses a
+// caller without reading its request and closes, so under load the
+// caller's write can meet a closed socket (a broken pipe); the refusal
+// already sent still decides, not "unavailable" (backlog 3.168). An
+// agent that closes without answering stays unavailable.
+func TestRequestPageReadsARefusalSentBeforeTheRequest(t *testing.T) {
+	path := shortSocket(t)
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	exchange := func(answer string) error {
+		t.Helper()
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		srv, err := ln.AcceptUnix()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer != "" {
+			if _, err := srv.Write([]byte(answer + "\n")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := srv.Close(); err != nil { // before the caller writes
+			t.Fatal(err)
+		}
+		_, err = exchangeHandoff(conn, goodLink)
+		return err
+	}
+	if err := exchange(`{"error":"` + CodeForbidden + `"}`); handoffCode(err) != CodeForbidden {
+		t.Fatalf("refused before the request = %v, want %s", err, CodeForbidden)
+	}
+	if err := exchange(""); handoffCode(err) != CodeUnavailable {
+		t.Fatalf("closed without an answer = %v, want %s", err, CodeUnavailable)
+	}
+}
