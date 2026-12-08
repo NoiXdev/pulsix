@@ -15,8 +15,9 @@ import (
 const malformedID = "not-a-uuid"
 
 // bodyIDFields are the paths of a body schema's id fields: properties named
-// *_id (a string) or *_ids (an array), at the top level and one object
-// level down ("target.host_id").
+// *_id (a string) or *_ids (an array), at the top level and one level
+// down, in an object ("target.host_id") or a list of objects
+// ("vault_identities[].credential_id").
 func (g schemaSampler) bodyIDFields(schema map[string]any, prefix string, depth int) []string {
 	if ref, ok := schema["$ref"].(string); ok {
 		return g.bodyIDFields(g.components[strings.TrimPrefix(ref, "#/components/schemas/")].(map[string]any), prefix, depth)
@@ -31,6 +32,10 @@ func (g schemaSampler) bodyIDFields(schema map[string]any, prefix string, depth 
 			out = append(out, prefix+name)
 		case depth == 0 && schemaType(prop) == "object":
 			out = append(out, g.bodyIDFields(prop, prefix+name+".", depth+1)...)
+		case depth == 0 && schemaType(prop) == "array":
+			if items, ok := prop["items"].(map[string]any); ok {
+				out = append(out, g.bodyIDFields(items, prefix+name+"[].", depth+1)...)
+			}
 		}
 	}
 	sort.Strings(out)
@@ -38,7 +43,40 @@ func (g schemaSampler) bodyIDFields(schema map[string]any, prefix string, depth 
 }
 
 // withMalformedID is body with the id field at path (bodyIDFields) set to
-// malformedID, the objects on the way created when the body has none.
+// malformedID, the objects on the way created when the body has none; a
+// list of objects ("vault_identities[].credential_id") gets one sampled
+// element carrying it.
+func (g schemaSampler) withMalformedID(schema, body map[string]any, path string) map[string]any {
+	if ref, ok := schema["$ref"].(string); ok {
+		schema = g.components[strings.TrimPrefix(ref, "#/components/schemas/")].(map[string]any)
+	}
+	props, _ := schema["properties"].(map[string]any)
+	head, rest, nested := strings.Cut(path, ".")
+	if list, ok := strings.CutSuffix(head, "[]"); ok && nested {
+		out := maps.Clone(body)
+		items, _ := props[list].(map[string]any)["items"].(map[string]any)
+		item, _ := g.sample(items).(map[string]any)
+		if item == nil {
+			item = map[string]any{}
+		}
+		out[list] = []any{g.withMalformedID(items, item, rest)}
+		return out
+	}
+	if nested {
+		inner, _ := body[head].(map[string]any)
+		if inner == nil {
+			inner = map[string]any{}
+		}
+		out := maps.Clone(body)
+		sub, _ := props[head].(map[string]any)
+		out[head] = g.withMalformedID(sub, inner, rest)
+		return out
+	}
+	return withMalformedID(body, path)
+}
+
+// withMalformedID is body with its top-level id field name set to
+// malformedID.
 func withMalformedID(body map[string]any, path string) map[string]any {
 	out := maps.Clone(body)
 	head, rest, nested := strings.Cut(path, ".")
@@ -100,7 +138,7 @@ func TestWriteRoutesRefuseAMalformedBodyID(t *testing.T) {
 		routes++
 		for _, p := range paths {
 			fields++
-			code, text := walkCall(t, c, o.method, s.HTTP.URL+target, withMalformedID(valid, p))
+			code, text := walkCall(t, c, o.method, s.HTTP.URL+target, gen.withMalformedID(schema, valid, p))
 			if code != http.StatusBadRequest && code != http.StatusUnprocessableEntity {
 				t.Errorf("%s with %s %q = %d %s, want 400 or 422", key, p, malformedID, code, text)
 			}
