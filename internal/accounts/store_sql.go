@@ -136,8 +136,8 @@ func accountOf(r gen.ListAccountsRow) AccountRecord {
 }
 
 // GetAccount implements Store.
-func (s *SQLStore) GetAccount(ctx context.Context, id uuid.UUID) (AccountDetailRecord, error) {
-	r, err := s.q.GetAccount(ctx, id)
+func (s *SQLStore) GetAccount(ctx context.Context, id uuid.UUID, now time.Time) (AccountDetailRecord, error) {
+	r, err := s.q.GetAccount(ctx, gen.GetAccountParams{ID: id, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AccountDetailRecord{}, ErrNotFound
 	}

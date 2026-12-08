@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
 func (w *resetWorld) activeSessions(t *testing.T, uid uuid.UUID) int64 {
 	t.Helper()
-	row, err := w.q.GetAccount(ctx, uid)
+	row, err := w.q.GetAccount(ctx, gen.GetAccountParams{ID: uid, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

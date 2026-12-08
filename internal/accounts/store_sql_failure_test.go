@@ -45,7 +45,7 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 			_, _, err := store.ListAccountsPage(dead, "", page(accounts.SortName, true))
 			return err
 		}},
-		{"GetAccount", "get account: ", func() error { _, err := store.GetAccount(dead, id); return err }},
+		{"GetAccount", "get account: ", func() error { _, err := store.GetAccount(dead, id, time.Now()); return err }},
 		{"ListMemberships", "list memberships: ", func() error { _, err := store.ListMemberships(dead, id, id); return err }},
 		{"LockAccount", "lock account: ", func() error { _, err := store.LockAccount(dead, id); return err }},
 		{"HasSecondFactor", "read second factors: ", func() error { _, err := store.HasSecondFactor(dead, id); return err }},

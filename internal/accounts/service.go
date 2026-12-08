@@ -99,8 +99,10 @@ type Store interface {
 	// in all (backlog 3.97). ErrInvalidInput for a sort key outside the
 	// Sort* set.
 	ListAccountsPage(ctx context.Context, query string, p paging.Page) ([]AccountRecord, int, error)
-	// GetAccount reads one account; ErrNotFound for an unknown id.
-	GetAccount(ctx context.Context, id uuid.UUID) (AccountDetailRecord, error)
+	// GetAccount reads one account; ErrNotFound for an unknown id. Its
+	// sessions count as active while they are unexpired as of now, the
+	// manager's time their expiry was written from (backlog 2.163).
+	GetAccount(ctx context.Context, id uuid.UUID, now time.Time) (AccountDetailRecord, error)
 	// ListMemberships returns the organizations userID belongs to, each
 	// marked with whether actor belongs to it too.
 	ListMemberships(ctx context.Context, userID, actor uuid.UUID) ([]Membership, error)

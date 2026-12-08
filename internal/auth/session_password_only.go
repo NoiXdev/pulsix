@@ -67,7 +67,7 @@ type enrollingSession struct {
 // session (removing the last one is refused, and a reset ends the sessions),
 // so the peek can only err towards the stronger lock.
 func (s *Sessions) lockLiveForEnrolment(ctx context.Context, userID, sessionID uuid.UUID) (enrollingSession, error) {
-	if _, err := s.q.GetSession(ctx, sessionID); errors.Is(err, pgx.ErrNoRows) {
+	if _, err := s.getSession(ctx, sessionID); errors.Is(err, pgx.ErrNoRows) {
 		return enrollingSession{}, ErrNotFound
 	} else if err != nil {
 		return enrollingSession{}, fmt.Errorf("look up session: %w", err)
@@ -83,7 +83,7 @@ func (s *Sessions) lockLiveForEnrolment(ctx context.Context, userID, sessionID u
 	if err := lock(ctx, userID); err != nil {
 		return enrollingSession{}, err
 	}
-	row, err := s.q.GetSession(ctx, sessionID)
+	row, err := s.getSession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return enrollingSession{}, ErrNotFound
 	}
@@ -130,7 +130,7 @@ func (s *Sessions) TakePasswordOnlySignin(ctx context.Context, userID uuid.UUID)
 // enrolled meanwhile, which holds that row exclusively until it commits, is
 // seen.
 func (s *Sessions) RequireComplete(ctx context.Context, userID, sessionID uuid.UUID) error {
-	row, err := s.q.GetSession(ctx, sessionID)
+	row, err := s.getSession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrUnauthenticated
 	}

@@ -28,6 +28,7 @@ type fakeStore struct {
 	pageTotal   int
 	pageErr     error
 	detail      *accounts.AccountDetailRecord
+	detailNow   time.Time
 	memberships []accounts.Membership
 	memberCalls []memberCall
 
@@ -168,7 +169,8 @@ type pageCall struct {
 	page  paging.Page
 }
 
-func (f *fakeStore) GetAccount(_ context.Context, _ uuid.UUID) (accounts.AccountDetailRecord, error) {
+func (f *fakeStore) GetAccount(_ context.Context, _ uuid.UUID, now time.Time) (accounts.AccountDetailRecord, error) {
+	f.detailNow = now
 	if f.detail == nil {
 		return accounts.AccountDetailRecord{}, accounts.ErrNotFound
 	}

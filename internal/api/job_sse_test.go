@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/db/gen"
 	"github.com/noixdev/pulsix/internal/jobs"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
@@ -335,7 +336,7 @@ func TestJobStreamEndsWhenAccessEnds(t *testing.T) {
 				`SELECT id FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, userID).Scan(&sid); err != nil {
 				t.Fatal(err)
 			}
-			if n, err := f.s.Q.LockSession(context.Background(), sid); err != nil || n != 1 {
+			if n, err := f.s.Q.LockSession(context.Background(), gen.LockSessionParams{ID: sid, Now: time.Now()}); err != nil || n != 1 {
 				t.Fatalf("lock session: %d rows, %v", n, err)
 			}
 		},

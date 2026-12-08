@@ -40,7 +40,7 @@ func TestLookupCarriesLockAndExpiry(t *testing.T) {
 	if p.Locked {
 		t.Fatal("fresh session reported locked")
 	}
-	row, err := q.GetSession(ctx, id)
+	row, err := q.GetSession(ctx, gen.GetSessionParams{ID: id, Now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestLookupCarriesLockAndExpiry(t *testing.T) {
 		t.Fatalf("ExpiresAt = %v, want %v", p.ExpiresAt, row.ExpiresAt)
 	}
 
-	if n, err := q.LockSession(ctx, id); err != nil || n != 1 {
+	if n, err := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); err != nil || n != 1 {
 		t.Fatalf("LockSession = %d, %v", n, err)
 	}
 	p, err = s.Lookup(ctx, cookie)
@@ -93,7 +93,7 @@ func TestStillValidRefusesLockedSession(t *testing.T) {
 	if _, err := s.StillValid(ctx, id); err != nil {
 		t.Fatalf("unlocked: %v", err)
 	}
-	if _, err := q.LockSession(ctx, id); err != nil {
+	if _, err := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.StillValid(ctx, id); !errors.Is(err, auth.ErrSessionLocked) {
@@ -110,13 +110,13 @@ func TestStillValidRefusesLockedSession(t *testing.T) {
 func TestLockSessionOnlyAffectsLiveUnlockedSessions(t *testing.T) {
 	ctx, q, s, _, id, _ := newLockFixture(t)
 
-	if n, _ := q.LockSession(ctx, id); n != 1 {
+	if n, _ := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); n != 1 {
 		t.Fatalf("first lock affected %d rows", n)
 	}
-	if n, _ := q.LockSession(ctx, id); n != 0 {
+	if n, _ := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); n != 0 {
 		t.Fatalf("locking a locked session affected %d rows, want 0", n)
 	}
-	if n, _ := q.LockSession(ctx, uuid.Must(uuid.NewV7())); n != 0 {
+	if n, _ := q.LockSession(ctx, gen.LockSessionParams{ID: uuid.Must(uuid.NewV7()), Now: time.Now()}); n != 0 {
 		t.Fatalf("unknown session affected %d rows", n)
 	}
 
@@ -128,12 +128,12 @@ func TestLockSessionOnlyAffectsLiveUnlockedSessions(t *testing.T) {
 	if err := s.Revoke(ctx, revoked); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := q.LockSession(ctx, revoked); n != 0 {
+	if n, _ := q.LockSession(ctx, gen.LockSessionParams{ID: revoked, Now: time.Now()}); n != 0 {
 		t.Fatalf("revoked session affected %d rows", n)
 	}
 	expired := auth.NewSessions(q, func() time.Time { return time.Now().Add(-2 * auth.SessionTTL) })
 	expID, _, _ := expired.Create(ctx, uid2, true)
-	if n, _ := q.LockSession(ctx, expID); n != 0 {
+	if n, _ := q.LockSession(ctx, gen.LockSessionParams{ID: expID, Now: time.Now()}); n != 0 {
 		t.Fatalf("expired session affected %d rows", n)
 	}
 }
@@ -141,19 +141,19 @@ func TestLockSessionOnlyAffectsLiveUnlockedSessions(t *testing.T) {
 func TestClaimUnlockAttemptIsBoundedAndAtomic(t *testing.T) {
 	ctx, q, _, _, id, _ := newLockFixture(t)
 
-	if _, err := q.ClaimUnlockAttempt(ctx, id); err == nil {
+	if _, err := q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()}); err == nil {
 		t.Fatal("claim on an unlocked session must return no row")
 	}
-	if _, err := q.LockSession(ctx, id); err != nil {
+	if _, err := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	for want := int32(1); want <= 5; want++ {
-		got, err := q.ClaimUnlockAttempt(ctx, id)
+		got, err := q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()})
 		if err != nil || got != want {
 			t.Fatalf("claim %d = %d, %v", want, got, err)
 		}
 	}
-	if _, err := q.ClaimUnlockAttempt(ctx, id); err == nil {
+	if _, err := q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()}); err == nil {
 		t.Fatal("sixth claim must return no row")
 	}
 
@@ -161,12 +161,15 @@ func TestClaimUnlockAttemptIsBoundedAndAtomic(t *testing.T) {
 	if n, _ := q.UnlockSession(ctx, id); n != 1 {
 		t.Fatal("unlock failed")
 	}
-	if _, err := q.LockSession(ctx, id); err != nil {
+	if _, err := q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	results := make(chan error, 20)
 	for i := 0; i < 20; i++ {
-		go func() { _, err := q.ClaimUnlockAttempt(ctx, id); results <- err }()
+		go func() {
+			_, err := q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()})
+			results <- err
+		}()
 	}
 	ok := 0
 	for i := 0; i < 20; i++ {
@@ -181,13 +184,13 @@ func TestClaimUnlockAttemptIsBoundedAndAtomic(t *testing.T) {
 
 func TestUnlockSessionResetsFailures(t *testing.T) {
 	ctx, q, _, _, id, _ := newLockFixture(t)
-	_, _ = q.LockSession(ctx, id)
-	_, _ = q.ClaimUnlockAttempt(ctx, id)
+	_, _ = q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()})
+	_, _ = q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()})
 	if n, err := q.UnlockSession(ctx, id); err != nil || n != 1 {
 		t.Fatalf("UnlockSession = %d, %v", n, err)
 	}
-	_, _ = q.LockSession(ctx, id)
-	got, err := q.ClaimUnlockAttempt(ctx, id)
+	_, _ = q.LockSession(ctx, gen.LockSessionParams{ID: id, Now: time.Now()})
+	got, err := q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: id, Now: time.Now()})
 	if err != nil || got != 1 {
 		t.Fatalf("first claim after relock = %d, %v; want 1", got, err)
 	}

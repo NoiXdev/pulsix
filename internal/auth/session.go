@@ -95,6 +95,12 @@ func (s *Sessions) stamp() time.Time {
 	return s.now().Truncate(time.Microsecond)
 }
 
+// getSession reads a live session as of the manager's time: its expiry was
+// written from this clock, so it is checked against it (backlog 2.163).
+func (s *Sessions) getSession(ctx context.Context, id uuid.UUID) (gen.GetSessionRow, error) {
+	return s.q.GetSession(ctx, gen.GetSessionParams{ID: id, Now: s.now()})
+}
+
 // Create inserts a session and returns the cookie value "<id>.<secret>".
 func (s *Sessions) Create(ctx context.Context, userID uuid.UUID, mfaComplete bool) (uuid.UUID, string, error) {
 	r, err := s.create(ctx, userID, mfaComplete, false)
@@ -177,7 +183,7 @@ func (s *Sessions) Replace(ctx context.Context, userID, oldID uuid.UUID, passwor
 	if err := s.LockLive(ctx, userID, oldID); err != nil {
 		return RenewedSession{}, err
 	}
-	n, err := s.q.RevokeReplacedSession(ctx, gen.RevokeReplacedSessionParams{ID: oldID, UserID: userID})
+	n, err := s.q.RevokeReplacedSession(ctx, gen.RevokeReplacedSessionParams{ID: oldID, UserID: userID, Now: s.now()})
 	if err != nil {
 		return RenewedSession{}, fmt.Errorf("end the replaced session: %w", err)
 	}
@@ -226,7 +232,7 @@ func (s *Sessions) Lookup(ctx context.Context, cookie string) (Principal, error)
 	if err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
-	row, err := s.q.GetSession(ctx, id)
+	row, err := s.getSession(ctx, id)
 	if err != nil {
 		return Principal{}, ErrUnauthenticated
 	}
@@ -255,7 +261,7 @@ func (s *Sessions) Lookup(ctx context.Context, cookie string) (Principal, error)
 // (backlog 7.22). A session that no longer resolves is ErrUnauthenticated;
 // a locked session is ErrSessionLocked; any other error is the store's.
 func (s *Sessions) StillValid(ctx context.Context, id uuid.UUID) (mfaComplete bool, err error) {
-	row, err := s.q.GetSession(ctx, id)
+	row, err := s.getSession(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrUnauthenticated
 	}
@@ -327,7 +333,7 @@ func (s *Sessions) LockLive(ctx context.Context, userID, sessionID uuid.UUID) er
 	if err := s.LockAccount(ctx, userID); err != nil {
 		return err
 	}
-	row, err := s.q.GetSession(ctx, sessionID)
+	row, err := s.getSession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

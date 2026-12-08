@@ -3,6 +3,7 @@ package screenlock
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,9 +12,18 @@ import (
 )
 
 // SQLStore is the sqlc-backed Store.
-type SQLStore struct{ q *gen.Queries }
+type SQLStore struct {
+	q   *gen.Queries
+	now func() time.Time
+}
 
-func NewSQLStore(q *gen.Queries) *SQLStore { return &SQLStore{q: q} }
+// NewSQLStore builds the store. now is the manager's clock: a session's
+// expiry is written from it (auth.Sessions), so whether a session is still
+// live is checked against it, never against the database's now() (backlog
+// 2.163). Pass time.Now in production.
+func NewSQLStore(q *gen.Queries, now func() time.Time) *SQLStore {
+	return &SQLStore{q: q, now: now}
+}
 
 func (s *SQLStore) PINState(ctx context.Context, userID uuid.UUID) (string, *int, bool, error) {
 	row, err := s.q.GetLockPIN(ctx, userID)
@@ -46,12 +56,12 @@ func (s *SQLStore) MarkPrompted(ctx context.Context, userID uuid.UUID) error {
 }
 
 func (s *SQLStore) LockSession(ctx context.Context, sessionID uuid.UUID) (bool, error) {
-	n, err := s.q.LockSession(ctx, sessionID)
+	n, err := s.q.LockSession(ctx, gen.LockSessionParams{ID: sessionID, Now: s.now()})
 	return n > 0, err
 }
 
 func (s *SQLStore) ClaimAttempt(ctx context.Context, sessionID uuid.UUID) (int, bool, error) {
-	n, err := s.q.ClaimUnlockAttempt(ctx, sessionID)
+	n, err := s.q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: sessionID, Now: s.now()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -67,7 +77,7 @@ func (s *SQLStore) UnlockSession(ctx context.Context, sessionID uuid.UUID) error
 }
 
 func (s *SQLStore) SessionState(ctx context.Context, sessionID uuid.UUID) (SessionState, bool, error) {
-	row, err := s.q.GetSession(ctx, sessionID)
+	row, err := s.q.GetSession(ctx, gen.GetSessionParams{ID: sessionID, Now: s.now()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return SessionState{}, false, nil
 	}

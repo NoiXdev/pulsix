@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/auth"
+	"github.com/noixdev/pulsix/internal/db/gen"
 )
 
 // openSession opens an MFA-complete session for uid with its proof aged
@@ -97,7 +98,7 @@ func TestRenewSessionRefusesASessionItCannotReplace(t *testing.T) {
 			return w.seedAccount(t, "renew-other@example.test")
 		}},
 		{"locked", func(t *testing.T, w *resetWorld, uid, sid uuid.UUID) uuid.UUID {
-			if _, err := w.q.LockSession(ctx, sid); err != nil {
+			if _, err := w.q.LockSession(ctx, gen.LockSessionParams{ID: sid, Now: time.Now()}); err != nil {
 				t.Fatal(err)
 			}
 			return uid
@@ -132,7 +133,7 @@ func TestRenewSessionLeavesALockedSessionAlone(t *testing.T) {
 	w := newResetWorld(t)
 	uid := w.seedAccount(t, "renew-locked@example.test")
 	sid, cookie := w.openSession(t, uid)
-	if _, err := w.q.LockSession(ctx, sid); err != nil {
+	if _, err := w.q.LockSession(ctx, gen.LockSessionParams{ID: sid, Now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.enrol.RenewSession(ctx, uid, sid); !errors.Is(err, auth.ErrNotFound) {

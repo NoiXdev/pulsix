@@ -179,7 +179,7 @@ func (s *Service) GetUser(ctx context.Context, actorIsAdmin bool, actor, id uuid
 	if !actorIsAdmin {
 		return UserDetail{}, ErrForbidden
 	}
-	rec, err := s.store.GetAccount(ctx, id)
+	rec, err := s.store.GetAccount(ctx, id, s.now())
 	if err != nil {
 		return UserDetail{}, fmt.Errorf("get account: %w", err)
 	}

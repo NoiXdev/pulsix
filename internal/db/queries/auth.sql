@@ -54,13 +54,17 @@ WHERE users.id = new_session.user_id AND new_session.mfa_complete;
 -- on every lookup, so an enrolment in any other session, committed at any
 -- moment after this session was opened or refreshed, takes effect on this
 -- session's very next request.
+-- now is the manager's time, not the database's now(): expires_at is written
+-- from the manager's clock (Sessions.Create), so it is checked against that
+-- clock too, as the token lookups do (backlog 2.163). Every query below that
+-- asks whether a session is live takes now for the same reason.
 SELECT s.*, u.instance_admin, u.must_change_password,
     (s.password_only AND (
         EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)
     ))::boolean AS password_superseded
 FROM sessions s JOIN users u ON u.id = s.user_id
-WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.disabled_at IS NULL;
+WHERE s.id = sqlc.arg(id) AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz AND u.disabled_at IS NULL;
 
 -- name: MarkSessionMFAComplete :execrows
 -- :execrows, not :exec — completing the second factor is a security state
@@ -101,7 +105,7 @@ WITH previous AS (
             EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
             OR EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)))) AS mfa_complete
     FROM sessions s
-    WHERE s.id = sqlc.arg(id) AND s.revoked_at IS NULL AND s.expires_at > now()
+    WHERE s.id = sqlc.arg(id) AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz
     FOR UPDATE
 ), stamp AS (
     UPDATE users SET last_sign_in_at = now()
@@ -124,7 +128,7 @@ WHERE sessions.id = (SELECT previous.id FROM previous);
 -- password_superseded. A revoked or expired session, or a pending one,
 -- matches nothing as well.
 UPDATE sessions s SET mfa_at = sqlc.arg(now)::timestamptz, secret_hash = sqlc.arg(secret_hash), password_only = true
-WHERE s.id = sqlc.arg(id) AND s.revoked_at IS NULL AND s.expires_at > now() AND s.mfa_complete
+WHERE s.id = sqlc.arg(id) AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz AND s.mfa_complete
   AND NOT EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id);
 
@@ -176,11 +180,12 @@ UPDATE sessions s SET revoked_at = now() WHERE s.id = $1;
 -- so a session is replaced at most once. A locked session is never
 -- replaced: a renewal must not keep a locked screen's session alive.
 UPDATE sessions SET revoked_at = now()
-WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() AND locked_at IS NULL;
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND revoked_at IS NULL
+  AND expires_at > sqlc.arg(now)::timestamptz AND locked_at IS NULL;
 
 -- name: DeleteExpiredSessions :execrows
 -- The auth reaper's session pass (backlog 1.21, auth.Reaper). GetSession's
--- expires_at > now() clause already makes an expired row unauthenticated
+-- expires_at > now clause already makes an expired row unauthenticated
 -- at read time — the reaper exists to bound the table's growth, not for
 -- correctness — so a row is retained for a 7-day grace past its expiry
 -- (auth.SessionRetentionGrace: a fixed forensic window, not a security
@@ -288,7 +293,7 @@ WHERE pending_created_at IS NOT NULL AND pending_created_at < @started_before::t
 -- already-locked sessions are untouched, so zero rows means there was nothing
 -- to lock. unlock_failures restarts at zero for the new lock.
 UPDATE sessions SET locked_at = now(), unlock_failures = 0
-WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() AND locked_at IS NULL;
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz AND locked_at IS NULL;
 
 -- name: ClaimUnlockAttempt :one
 -- Counts one unlock attempt and returns the new count. The check and the
@@ -296,8 +301,8 @@ WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() AND locked_at IS NUL
 -- count past 5. No row: the session is not locked or has used all its
 -- attempts.
 UPDATE sessions SET unlock_failures = unlock_failures + 1
-WHERE id = $1 AND locked_at IS NOT NULL AND unlock_failures < 5
-  AND revoked_at IS NULL AND expires_at > now()
+WHERE id = sqlc.arg(id) AND locked_at IS NOT NULL AND unlock_failures < 5
+  AND revoked_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz
 RETURNING unlock_failures;
 
 -- name: UnlockSession :execrows

@@ -895,7 +895,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		slog.ErrorContext(ctx, "seed the personal notification defaults", "err", err)
 	}
 	handler, err := api.New(api.Deps{
-		Sessions: sessions, Auth: authSvc, TOTP: totp, Passkeys: passkeys, Tokens: tokens, Enrolment: enrolment, ScreenLock: screenlock.NewService(screenlock.NewSQLStore(q)), Preferences: preferences.NewService(preferences.NewSQLStore(q)),
+		Sessions: sessions, Auth: authSvc, TOTP: totp, Passkeys: passkeys, Tokens: tokens, Enrolment: enrolment, ScreenLock: screenlock.NewService(screenlock.NewSQLStore(q, time.Now)), Preferences: preferences.NewService(preferences.NewSQLStore(q)),
 		NotifyPrefs: notifyPrefsSvc, Inbox: personalnotify.NewInbox(personalnotify.NewSQLStore(appDB), time.Now),
 		PersonalMails: personalnotify.NewMailLog(personalnotify.NewSQLStore(appDB)),
 		Push:          pushSvc, PersonalPushes: personalnotify.NewPushLog(personalnotify.NewSQLStore(appDB)),

@@ -988,7 +988,7 @@ func newServer(t *testing.T, d *db.DB, opts []Option) *Server {
 		Sessions: s.Sessions, Auth: auth.NewService(auth.NewSQLStore(appQ), s.Sessions, auth.AnyEnabled(totp, passkeys), time.Now), TOTP: totp, Passkeys: passkeys,
 		Tokens:         auth.NewTokens(auth.NewSQLTokenStore(d), time.Now),
 		Enrolment:      auth.NewEnrolment(totp, passkeys, s.Sessions, d),
-		ScreenLock:     screenlock.NewService(screenlock.NewSQLStore(appQ)),
+		ScreenLock:     screenlock.NewService(screenlock.NewSQLStore(appQ, time.Now)),
 		Preferences:    preferences.NewService(preferences.NewSQLStore(appQ)),
 		NotifyPrefs:    notifyPrefs,
 		Inbox:          personalnotify.NewInbox(personalnotify.NewSQLStore(d), nil),

@@ -39,7 +39,7 @@ func newSQLFixture(t *testing.T) sqlFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sqlFixture{q, screenlock.NewService(screenlock.NewSQLStore(q)), sess, uid, sid, cookie, d.Pool()}
+	return sqlFixture{q, screenlock.NewService(screenlock.NewSQLStore(q, time.Now)), sess, uid, sid, cookie, d.Pool()}
 }
 
 func TestSQLStoreEndToEnd(t *testing.T) {
@@ -151,7 +151,7 @@ func TestSQLStoreExhaustedButUnrevokedIsRevoked(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range screenlock.MaxUnlockFailures {
-		if _, err := f.q.ClaimUnlockAttempt(ctx, f.sid); err != nil {
+		if _, err := f.q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: f.sid, Now: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,7 +201,7 @@ func TestUnlockClaimsAttemptsAtomically(t *testing.T) {
 	if _, err := f.sess.Lookup(ctx, f.cookie); err == nil {
 		t.Fatal("session still valid")
 	}
-	if _, err := f.q.ClaimUnlockAttempt(ctx, f.sid); err == nil {
+	if _, err := f.q.ClaimUnlockAttempt(ctx, gen.ClaimUnlockAttemptParams{ID: f.sid, Now: time.Now()}); err == nil {
 		t.Fatal("a sixth claim succeeded")
 	}
 }
@@ -210,7 +210,7 @@ func TestSQLStoreSurfacesDatabaseErrors(t *testing.T) {
 	f := newSQLFixture(t)
 	dead, cancel := context.WithCancel(ctx)
 	cancel()
-	st := screenlock.NewSQLStore(f.q)
+	st := screenlock.NewSQLStore(f.q, time.Now)
 	if _, _, _, err := st.PINState(dead, f.uid); err == nil {
 		t.Error("PINState")
 	}
@@ -265,5 +265,53 @@ func TestSQLStoreRecordsDigitsAndFlagsLegacy(t *testing.T) {
 	var digits *int16
 	if err := f.pool.QueryRow(ctx, `SELECT lock_pin_digits FROM users WHERE id = $1`, f.uid).Scan(&digits); err != nil || digits != nil {
 		t.Fatalf("digits after remove = %v, %v", digits, err)
+	}
+}
+
+// A session's expiry is written from the manager's clock, so the screen
+// lock checks it against that clock, not the database's now() (backlog
+// 2.163): a session the manager's clock has expired is not locked, counted
+// or reported, while one it calls live is, even after the database's clock
+// passed its expiry.
+func TestSQLStoreFollowsTheManagerClock(t *testing.T) {
+	f := newSQLFixture(t)
+	later := func() time.Time { return time.Now().Add(auth.SessionTTL + time.Minute) }
+
+	// Locked on the real clock, then seen from a manager whose clock has
+	// passed the session's expiry.
+	if ok, err := screenlock.NewSQLStore(f.q, time.Now).LockSession(ctx, f.sid); err != nil || !ok {
+		t.Fatalf("LockSession now = %v, %v", ok, err)
+	}
+	expired := screenlock.NewSQLStore(f.q, later)
+	if _, ok, err := expired.ClaimAttempt(ctx, f.sid); err != nil || ok {
+		t.Fatalf("ClaimAttempt on an expired session = %v, %v; want no claim", ok, err)
+	}
+	if _, found, err := expired.SessionState(ctx, f.sid); err != nil || found {
+		t.Fatalf("SessionState of an expired session = %v, %v; want not found", found, err)
+	}
+	sid2, _, err := f.sess.Create(ctx, f.uid, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := expired.LockSession(ctx, sid2); err != nil || ok {
+		t.Fatalf("LockSession of an expired session = %v, %v; want nothing locked", ok, err)
+	}
+
+	// A manager whose clock is behind: its session expired an hour ago on
+	// the database's clock, and is live on its own.
+	earlier := func() time.Time { return time.Now().Add(-auth.SessionTTL - time.Hour) }
+	sid3, _, err := auth.NewSessions(f.q, earlier).Create(ctx, f.uid, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := screenlock.NewSQLStore(f.q, earlier)
+	if ok, err := live.LockSession(ctx, sid3); err != nil || !ok {
+		t.Fatalf("LockSession of a live session = %v, %v", ok, err)
+	}
+	if n, ok, err := live.ClaimAttempt(ctx, sid3); err != nil || !ok || n != 1 {
+		t.Fatalf("ClaimAttempt of a live session = %d, %v, %v", n, ok, err)
+	}
+	if st, found, err := live.SessionState(ctx, sid3); err != nil || !found || !st.Locked || st.Failures != 1 {
+		t.Fatalf("SessionState of a live session = %+v, %v, %v", st, found, err)
 	}
 }

@@ -355,7 +355,7 @@ func TestSQLStoreAccountReads(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := store.GetAccount(ctx, alice)
+		got, err := store.GetAccount(ctx, alice, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -364,8 +364,21 @@ func TestSQLStoreAccountReads(t *testing.T) {
 			!got.HasSecondFactor || got.TempPasswordExpiresAt != nil || got.DisabledAt != nil {
 			t.Fatalf("GetAccount(alice) = %+v", got)
 		}
-		if _, err := store.GetAccount(ctx, uuid.Must(uuid.NewV7())); !errors.Is(err, accounts.ErrNotFound) {
+		if _, err := store.GetAccount(ctx, uuid.Must(uuid.NewV7()), time.Now()); !errors.Is(err, accounts.ErrNotFound) {
 			t.Fatalf("GetAccount(unknown) err = %v, want ErrNotFound", err)
+		}
+
+		// The count follows the manager's clock, which the sessions' expiry
+		// was written from, not the database's (backlog 2.163): past the
+		// live session's lifetime nothing counts, and an hour back the
+		// session that expired a moment ago on the database's clock counts.
+		later, err := store.GetAccount(ctx, alice, time.Now().Add(auth.SessionTTL+time.Minute))
+		if err != nil || later.ActiveSessions != 0 {
+			t.Fatalf("active sessions a lifetime later = %d, %v; want 0", later.ActiveSessions, err)
+		}
+		earlier, err := store.GetAccount(ctx, alice, time.Now().Add(-time.Hour))
+		if err != nil || earlier.ActiveSessions != 2 {
+			t.Fatalf("active sessions an hour earlier = %d, %v; want 2", earlier.ActiveSessions, err)
 		}
 	})
 
@@ -373,7 +386,7 @@ func TestSQLStoreAccountReads(t *testing.T) {
 		if _, err := d.Pool().Exec(ctx, `INSERT INTO totp_secrets (user_id, secret_sealed) VALUES ($1, 'sealed')`, bob); err != nil {
 			t.Fatal(err)
 		}
-		got, err := store.GetAccount(ctx, bob)
+		got, err := store.GetAccount(ctx, bob, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

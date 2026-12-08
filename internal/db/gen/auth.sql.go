@@ -55,16 +55,21 @@ func (q *Queries) ClaimFactorAttempt(ctx context.Context, arg ClaimFactorAttempt
 const claimUnlockAttempt = `-- name: ClaimUnlockAttempt :one
 UPDATE sessions SET unlock_failures = unlock_failures + 1
 WHERE id = $1 AND locked_at IS NOT NULL AND unlock_failures < 5
-  AND revoked_at IS NULL AND expires_at > now()
+  AND revoked_at IS NULL AND expires_at > $2::timestamptz
 RETURNING unlock_failures
 `
+
+type ClaimUnlockAttemptParams struct {
+	ID  uuid.UUID `json:"id"`
+	Now time.Time `json:"now"`
+}
 
 // Counts one unlock attempt and returns the new count. The check and the
 // increment are one statement, so concurrent wrong PINs can never push the
 // count past 5. No row: the session is not locked or has used all its
 // attempts.
-func (q *Queries) ClaimUnlockAttempt(ctx context.Context, id uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, claimUnlockAttempt, id)
+func (q *Queries) ClaimUnlockAttempt(ctx context.Context, arg ClaimUnlockAttemptParams) (int32, error) {
+	row := q.db.QueryRow(ctx, claimUnlockAttempt, arg.ID, arg.Now)
 	var unlock_failures int32
 	err := row.Scan(&unlock_failures)
 	return unlock_failures, err
@@ -232,7 +237,7 @@ DELETE FROM sessions WHERE expires_at < $1::timestamptz
 `
 
 // The auth reaper's session pass (backlog 1.21, auth.Reaper). GetSession's
-// expires_at > now() clause already makes an expired row unauthenticated
+// expires_at > now clause already makes an expired row unauthenticated
 // at read time — the reaper exists to bound the table's growth, not for
 // correctness — so a row is retained for a 7-day grace past its expiry
 // (auth.SessionRetentionGrace: a fixed forensic window, not a security
@@ -282,8 +287,13 @@ SELECT s.id, s.user_id, s.secret_hash, s.mfa_complete, s.created_at, s.expires_a
         OR EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)
     ))::boolean AS password_superseded
 FROM sessions s JOIN users u ON u.id = s.user_id
-WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.disabled_at IS NULL
+WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2::timestamptz AND u.disabled_at IS NULL
 `
+
+type GetSessionParams struct {
+	ID  uuid.UUID `json:"id"`
+	Now time.Time `json:"now"`
+}
 
 type GetSessionRow struct {
 	ID                 uuid.UUID          `json:"id"`
@@ -316,8 +326,12 @@ type GetSessionRow struct {
 // on every lookup, so an enrolment in any other session, committed at any
 // moment after this session was opened or refreshed, takes effect on this
 // session's very next request.
-func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (GetSessionRow, error) {
-	row := q.db.QueryRow(ctx, getSession, id)
+// now is the manager's time, not the database's now(): expires_at is written
+// from the manager's clock (Sessions.Create), so it is checked against that
+// clock too, as the token lookups do (backlog 2.163). Every query below that
+// asks whether a session is live takes now for the same reason.
+func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
+	row := q.db.QueryRow(ctx, getSession, arg.ID, arg.Now)
 	var i GetSessionRow
 	err := row.Scan(
 		&i.ID,
@@ -393,14 +407,19 @@ func (q *Queries) InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCode
 
 const lockSession = `-- name: LockSession :execrows
 UPDATE sessions SET locked_at = now(), unlock_failures = 0
-WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() AND locked_at IS NULL
+WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2::timestamptz AND locked_at IS NULL
 `
+
+type LockSessionParams struct {
+	ID  uuid.UUID `json:"id"`
+	Now time.Time `json:"now"`
+}
 
 // Locks one live, unlocked session (backlog 3.93). Revoked, expired and
 // already-locked sessions are untouched, so zero rows means there was nothing
 // to lock. unlock_failures restarts at zero for the new lock.
-func (q *Queries) LockSession(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, lockSession, id)
+func (q *Queries) LockSession(ctx context.Context, arg LockSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, lockSession, arg.ID, arg.Now)
 	if err != nil {
 		return 0, err
 	}
@@ -472,7 +491,7 @@ WITH previous AS (
             EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
             OR EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)))) AS mfa_complete
     FROM sessions s
-    WHERE s.id = $4 AND s.revoked_at IS NULL AND s.expires_at > now()
+    WHERE s.id = $4 AND s.revoked_at IS NULL AND s.expires_at > $1::timestamptz
     FOR UPDATE
 ), stamp AS (
     UPDATE users SET last_sign_in_at = now()
@@ -538,7 +557,7 @@ func (q *Queries) MarkSessionMFAComplete(ctx context.Context, arg MarkSessionMFA
 
 const refreshPasswordProof = `-- name: RefreshPasswordProof :execrows
 UPDATE sessions s SET mfa_at = $1::timestamptz, secret_hash = $2, password_only = true
-WHERE s.id = $3 AND s.revoked_at IS NULL AND s.expires_at > now() AND s.mfa_complete
+WHERE s.id = $3 AND s.revoked_at IS NULL AND s.expires_at > $1::timestamptz AND s.mfa_complete
   AND NOT EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = s.user_id AND t.confirmed_at IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM passkeys pk WHERE pk.user_id = s.user_id)
 `
@@ -588,12 +607,14 @@ func (q *Queries) ReplaceRecoveryCodes(ctx context.Context, userID uuid.UUID) er
 
 const revokeReplacedSession = `-- name: RevokeReplacedSession :execrows
 UPDATE sessions SET revoked_at = now()
-WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now() AND locked_at IS NULL
+WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL
+  AND expires_at > $3::timestamptz AND locked_at IS NULL
 `
 
 type RevokeReplacedSessionParams struct {
 	ID     uuid.UUID `json:"id"`
 	UserID uuid.UUID `json:"user_id"`
+	Now    time.Time `json:"now"`
 }
 
 // Ends the session a renewal replaces (backlog 3.94), and only while it is
@@ -603,7 +624,7 @@ type RevokeReplacedSessionParams struct {
 // so a session is replaced at most once. A locked session is never
 // replaced: a renewal must not keep a locked screen's session alive.
 func (q *Queries) RevokeReplacedSession(ctx context.Context, arg RevokeReplacedSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeReplacedSession, arg.ID, arg.UserID)
+	result, err := q.db.Exec(ctx, revokeReplacedSession, arg.ID, arg.UserID, arg.Now)
 	if err != nil {
 		return 0, err
 	}

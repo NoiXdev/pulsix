@@ -118,20 +118,21 @@ WHERE (sqlc.arg(query)::text = ''
 -- is the authenticator app (an enrolment that was begun and never confirmed
 -- is none); recovery codes count only while unspent; a session counts
 -- while it is complete, unrevoked and unexpired — the ones GetSession would
--- still resolve to a signed-in principal.
+-- still resolve to a signed-in principal, as of now, the manager's time
+-- (backlog 2.163).
 SELECT
   u.id, u.email, u.display_name, u.instance_admin, u.disabled_at, u.created_at,
   (u.password_hash IS NOT NULL)::boolean AS has_password, u.must_change_password, u.temp_password_expires_at, u.last_sign_in_at,
   EXISTS (SELECT 1 FROM totp_secrets t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp,
   (SELECT count(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys,
   (SELECT count(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery_codes_left,
-  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.mfa_complete AND s.revoked_at IS NULL AND s.expires_at > now()
+  (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.mfa_complete AND s.revoked_at IS NULL AND s.expires_at > sqlc.arg(now)::timestamptz
      AND NOT (s.password_only AND (
        EXISTS (SELECT 1 FROM totp_secrets st WHERE st.user_id = s.user_id AND st.confirmed_at IS NOT NULL)
        OR EXISTS (SELECT 1 FROM passkeys sp WHERE sp.user_id = s.user_id)))) AS active_sessions,
   (SELECT count(*) FROM org_memberships m WHERE m.user_id = u.id) AS org_count
 FROM users u
-WHERE u.id = $1;
+WHERE u.id = sqlc.arg(id);
 
 -- name: ListAccountMemberships :many
 -- The organizations user_id belongs to, with their role, and whether

@@ -150,6 +150,11 @@ func TestGetUser(t *testing.T) {
 	if len(got.Memberships) != 1 || got.Memberships[0] != memberships[0] {
 		t.Fatalf("memberships = %+v", got.Memberships)
 	}
+	// Active sessions are counted as of the service's clock, the one their
+	// expiry was written from (backlog 2.163).
+	if !store.detailNow.Equal(testNow) {
+		t.Fatalf("GetAccount asked as of %v, want the service's clock %v", store.detailNow, testNow)
+	}
 	if len(store.memberCalls) != 1 || store.memberCalls[0] != (memberCall{id, actor}) {
 		t.Fatalf("ListMemberships calls = %+v, want one for the user, seen by the actor", store.memberCalls)
 	}

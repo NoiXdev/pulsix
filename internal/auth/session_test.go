@@ -108,9 +108,9 @@ func TestSessionLookupRejectsDisabledUser(t *testing.T) {
 }
 
 // TestSessionExpiry drives session expiry through the public API by
-// injecting a clock set in the past, rather than relying only on the SQL
-// layer's own "expires_at > now()" clause, which previously had no test
-// coverage at all (Finding 4, fix round 1).
+// moving the injected clock past the session's lifetime (Finding 4, fix
+// round 1). The expiry is checked against that clock, not the database's
+// own now() (backlog 2.163).
 func TestSessionExpiry(t *testing.T) {
 	d := testdb.Open(t)
 	ctx := context.Background()
@@ -120,15 +120,16 @@ func TestSessionExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A session created with a clock this far in the past has already
-	// expired by the time Create sets ExpiresAt = now() + SessionTTL,
-	// since SessionTTL (12h) is much shorter than 48h.
-	past := func() time.Time { return time.Now().Add(-48 * time.Hour) }
-	s := auth.NewSessions(q, past)
+	clock := newMutableClock(time.Now())
+	s := auth.NewSessions(q, clock.Now)
 	_, cookie, err := s.Create(ctx, uid, true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.Lookup(ctx, cookie); err != nil {
+		t.Fatalf("lookup before expiry: %v", err)
+	}
+	clock.Advance(auth.SessionTTL)
 	if _, err := s.Lookup(ctx, cookie); err == nil {
 		t.Fatal("expired session accepted")
 	}

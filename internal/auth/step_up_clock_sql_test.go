@@ -7,6 +7,7 @@ package auth_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -24,10 +25,10 @@ func skewedClock(skew time.Duration) func() time.Time {
 	return func() time.Time { return time.Now().Add(skew) }
 }
 
-func newClockUser(t *testing.T, q *gen.Queries, email string) uuid.UUID {
+func newClockUser(t *testing.T, q *gen.Queries) uuid.UUID {
 	t.Helper()
 	uid := uuid.Must(uuid.NewV7())
-	if _, err := q.CreateUser(context.Background(), gen.CreateUserParams{ID: uid, Email: email, DisplayName: "Clock"}); err != nil {
+	if _, err := q.CreateUser(context.Background(), gen.CreateUserParams{ID: uid, Email: "clock-" + uid.String() + "@example.test", DisplayName: "Clock"}); err != nil {
 		t.Fatal(err)
 	}
 	return uid
@@ -113,11 +114,11 @@ func TestStepUpWindowFollowsTheManagerClock(t *testing.T) {
 	d := testdb.Open(t)
 	q := gen.New(d)
 	for _, skew := range []time.Duration{10 * time.Minute, -10 * time.Minute} {
-		for i, path := range paths {
+		for _, path := range paths {
 			t.Run(skew.String()+"/"+path.name, func(t *testing.T) {
 				clock := skewedClock(skew)
 				s := auth.NewSessions(q, clock)
-				uid := newClockUser(t, q, "step-up-clock-"+skew.String()+"-"+string(rune('a'+i))+"@example.test")
+				uid := newClockUser(t, q)
 				before := clock()
 				cookie := path.prove(t, s, d, uid)
 				after := clock()
@@ -137,6 +138,97 @@ func TestStepUpWindowFollowsTheManagerClock(t *testing.T) {
 				}
 				if p.FactorFresh(after.Add(auth.StepUpWindow)) {
 					t.Fatalf("proof at %v is still fresh a step-up window later on the manager's clock", *p.MFAAt)
+				}
+			})
+		}
+	}
+}
+
+// A session's expiry is written from the manager's clock (SessionTTL past
+// creation), so it is checked against that clock too: a session the
+// manager's clock has expired is refused while the database's now() still
+// calls it live, and one it calls live is honoured while the database's
+// clock has passed its expiry.
+func TestSessionExpiryFollowsTheManagerClock(t *testing.T) {
+	type op struct {
+		name         string
+		passwordOnly bool
+		// call runs the operation against session id (cookie) and reports
+		// its error.
+		call func(s *auth.Sessions, q *gen.Queries, clock *mutableClock, uid, id uuid.UUID, cookie string) error
+		// expired is the error the operation answers for an expired session.
+		expired error
+	}
+	ops := []op{
+		{"Lookup", false, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, _, _ uuid.UUID, cookie string) error {
+			_, err := s.Lookup(context.Background(), cookie)
+			return err
+		}, auth.ErrUnauthenticated},
+		{"StillValid", false, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, _, id uuid.UUID, _ string) error {
+			_, err := s.StillValid(context.Background(), id)
+			return err
+		}, auth.ErrUnauthenticated},
+		{"LockLive", false, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, uid, id uuid.UUID, _ string) error {
+			return s.LockLive(context.Background(), uid, id)
+		}, auth.ErrNotFound},
+		{"MarkMFAComplete", false, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, _, id uuid.UUID, _ string) error {
+			_, err := s.MarkMFAComplete(context.Background(), id)
+			return err
+		}, auth.ErrNotFound},
+		{"RefreshPasswordProof", true, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, _, id uuid.UUID, _ string) error {
+			_, err := s.RefreshPasswordProof(context.Background(), id)
+			return err
+		}, auth.ErrPasswordNotTheFactor},
+		{"Replace", false, func(s *auth.Sessions, _ *gen.Queries, _ *mutableClock, uid, id uuid.UUID, _ string) error {
+			_, err := s.Replace(context.Background(), uid, id, false)
+			return err
+		}, auth.ErrNotFound},
+		{"RevokeReplacedSession", false, func(_ *auth.Sessions, q *gen.Queries, clock *mutableClock, uid, id uuid.UUID, _ string) error {
+			n, err := q.RevokeReplacedSession(context.Background(), gen.RevokeReplacedSessionParams{ID: id, UserID: uid, Now: clock.Now()})
+			if err == nil && n == 0 {
+				err = auth.ErrNotFound
+			}
+			return err
+		}, auth.ErrNotFound},
+	}
+	d := testdb.Open(t)
+	q := gen.New(d)
+	for _, managerExpired := range []bool{true, false} {
+		for _, o := range ops {
+			name := "manager live, database expired/" + o.name
+			if managerExpired {
+				name = "manager expired, database live/" + o.name
+			}
+			t.Run(name, func(t *testing.T) {
+				// The database's clock is the real one. The manager's either
+				// starts there and moves past the session's lifetime, or
+				// starts so far behind that the session it opens has already
+				// expired on the database's clock.
+				clock := newMutableClock(time.Now().Add(-auth.SessionTTL - time.Hour))
+				if managerExpired {
+					clock = newMutableClock(time.Now())
+				}
+				s := auth.NewSessions(q, clock.Now)
+				uid := newClockUser(t, q)
+				create := func(ctx context.Context, uid uuid.UUID) (uuid.UUID, string, error) {
+					return s.Create(ctx, uid, true)
+				}
+				if o.passwordOnly {
+					create = s.CreatePasswordOnly
+				}
+				id, cookie, err := create(context.Background(), uid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if managerExpired {
+					clock.Advance(auth.SessionTTL + time.Minute)
+				}
+				err = o.call(s, q, clock, uid, id, cookie)
+				if managerExpired && !errors.Is(err, o.expired) {
+					t.Fatalf("%s on a session the manager's clock has expired: %v, want %v", o.name, err, o.expired)
+				}
+				if !managerExpired && err != nil {
+					t.Fatalf("%s on a session the manager's clock calls live: %v", o.name, err)
 				}
 			})
 		}
