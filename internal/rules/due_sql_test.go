@@ -1877,7 +1877,11 @@ func TestHostPastItsOwnDeadlineIsPostponedAndTheBatchGoesOn(t *testing.T) {
 	setCursor(t, d, orgB, healthy, 0, -time.Hour, -time.Minute)
 
 	store := rules.NewEvalSQLStore(d, blockingChecks{block: map[uuid.UUID]bool{slow: true}}, items.NewSQLStore(d), testAgentWindow, discard())
-	store.SetHostDeadline(500 * time.Millisecond)
+	// The deadline is every host's, the healthy one's too: 500 ms was
+	// short enough for a loaded machine to postpone the healthy host as
+	// well (Tick evaluated 0 hosts). The slow host only ever waits for it,
+	// so a longer one costs the test time, not strength.
+	store.SetHostDeadline(3 * time.Second)
 	tk := rules.NewTicker(store, &fakeSink{}, rules.WithTickerLogger(discard()))
 
 	n, err := tk.Tick(context.Background())
