@@ -193,6 +193,11 @@ func TestClaimStillFailsAnUnbuildableJobAtOnce(t *testing.T) {
 	}
 }
 
+// claimCallEnded is the text of the answer of a claim whose call ended
+// before it was settled: the claim checked the call and wrote nothing, not
+// merely failed a write on the ended context.
+const claimCallEnded = "the claim's call ended before the claim was settled; the reaper takes the job back"
+
 // TestClaimLeavesAJobToTheReaperWhenTheCallerHangsUp: a claim whose call
 // ended while the payload was built writes nothing more, whatever the
 // build's error: the ended call is no database failure, and nothing that
@@ -213,8 +218,8 @@ func TestClaimLeavesAJobToTheReaperWhenTheCallerHangsUp(t *testing.T) {
 			f := newClaimRequeueFixture(t, d, "jobs-claim-hangup-"+strings.ReplaceAll(name, " ", "-"), r)
 			j := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
 			c, err := f.claim(t, call)
-			if c != nil || !errors.Is(err, context.Canceled) {
-				t.Fatalf("Claim = %v, %v; want the ended call", c, err)
+			if c != nil || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), claimCallEnded) {
+				t.Fatalf("Claim = %v, %v; want the ended call, settled by nothing", c, err)
 			}
 			if got := f.row(t, j.ID); got.status != "running" || got.claimedNull || got.attempts != 1 || got.errText != "" {
 				t.Fatalf("row = %+v, want it left claimed on attempt 1 for the reaper", got)
@@ -280,8 +285,8 @@ func TestClaimGuardRefusalAfterTheCallerHungUpIsLeftToTheReaper(t *testing.T) {
 	f.queue.SetClaimGuard(&cancellingGuard{cancel: cancel, reason: errors.New("the run's request is not approved")})
 	j := f.enqueue(t, jobs.KindRun, nil)
 	c, err := f.claim(t, call)
-	if c != nil || !errors.Is(err, context.Canceled) {
-		t.Fatalf("Claim = %v, %v; want the ended call", c, err)
+	if c != nil || !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), claimCallEnded) {
+		t.Fatalf("Claim = %v, %v; want the ended call, settled by nothing", c, err)
 	}
 	if got := f.row(t, j.ID); got.status != "running" || got.attempts != 1 || got.errText != "" {
 		t.Fatalf("row = %+v, want it left claimed for the reaper", got)
