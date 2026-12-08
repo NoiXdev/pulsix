@@ -48,7 +48,18 @@ func start() {
 		errC = err
 		return
 	}
-	url, errC = c.ConnectionString(ctx, "sslmode=disable")
+	// Ready by its log is not yet published: under load Docker Desktop has
+	// shown a ready container without the database port in its port map
+	// (backlog 3.169), so the URL waits for the mapping.
+	url, errC = waitForMappedPort(ctx, func(ctx context.Context) (string, error) {
+		return c.ConnectionString(ctx, "sslmode=disable")
+	}, func(ctx context.Context) string {
+		st, err := c.State(ctx)
+		if err != nil {
+			return "state unknown: " + err.Error()
+		}
+		return fmt.Sprintf("%s, exit code %d", st.Status, st.ExitCode)
+	}, portWait, portPoll)
 	if errC != nil {
 		return
 	}
