@@ -119,7 +119,7 @@ func (ten *sharedTenant) put(path string, body, out any) { ten.api.do(http.Metho
 // route; this scenario's point is the credential boundary, not the routing
 // one ansible_test.go already covers end to end) and a worker claim loop
 // enrolled for exactly this organization, dialing the one shared manager.
-func setupSharedTenant(t *testing.T, ctx context.Context, cancel context.CancelFunc, api *apiClient, org string, masterKey [32]byte, managerAddr, runnerBin, ansibleBin string) *sharedTenant {
+func setupSharedTenant(t *testing.T, ctx context.Context, cancel context.CancelFunc, api *apiClient, org, dbURL string, masterKey [32]byte, managerAddr, runnerBin, ansibleBin string) *sharedTenant {
 	t.Helper()
 	ten := &sharedTenant{t: t, api: api, org: org}
 	prefix := ten.prefix()
@@ -173,7 +173,7 @@ func setupSharedTenant(t *testing.T, ctx context.Context, cancel context.CancelF
 		t.Fatalf("%s's host ssh credential = %q, want %q", org, sshOut.SSH.CredentialID, ten.hostLoginCred)
 	}
 
-	identity := enrollWithCLI(t, ctx, masterKey, org)
+	identity := enrollWithCLI(t, ctx, dbURL, masterKey, org)
 	workerCfg := worker.Config{
 		ManagerAddr:      managerAddr,
 		CertPath:         identity.CertPath,
@@ -443,8 +443,8 @@ func TestSharedRepositoryEndToEnd(t *testing.T) {
 
 	// --- each organization's own, real infrastructure ---------------------
 	runnerBin, ansibleBin := resolveRunner(t)
-	tenantA := setupSharedTenant(t, ctx, cancel, admin, "org-a", masterKey, managerAddr, runnerBin, ansibleBin)
-	tenantB := setupSharedTenant(t, ctx, cancel, ownerB, "org-b", masterKey, managerAddr, runnerBin, ansibleBin)
+	tenantA := setupSharedTenant(t, ctx, cancel, admin, "org-a", cfg.DatabaseURL, masterKey, managerAddr, runnerBin, ansibleBin)
+	tenantB := setupSharedTenant(t, ctx, cancel, ownerB, "org-b", cfg.DatabaseURL, masterKey, managerAddr, runnerBin, ansibleBin)
 
 	// --- one git server for the one shared url, authorizing BOTH
 	// organizations' own, different deploy keys ---------------------------

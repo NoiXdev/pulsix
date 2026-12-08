@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 
 	"github.com/noixdev/pulsix/internal/app"
 	"github.com/noixdev/pulsix/internal/config"
+	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/pb/workerpb"
 	"github.com/noixdev/pulsix/internal/setup"
@@ -156,6 +158,30 @@ type wiring struct {
 	// notifyAllow sets PULSIX_NOTIFY_ALLOW_CIDRS (v0.2d): the notification
 	// gate admits its loopback webhook receiver.
 	notifyAllow []netip.Prefix
+	// stopped, when set, is set once the manager has closed, the last of
+	// the stack's cleanups: openBeforeStack checks it.
+	stopped *atomic.Bool
+}
+
+// openBeforeStack opens a database handle for a scenario test. Call it
+// before wireScenario: testdb truncates every table when the handle's test
+// ends, and that TRUNCATE must run after the stack has shut down. Run while
+// the manager's loops and the worker's claim loop still query, it deadlocks
+// with any statement that locks two tables against its name order (the
+// worker's claim locks workers then jobs, the follow-up starter
+// run_follow_ups then jobs), and the test fails on its cleanup (backlog
+// 2.160's e2e deadlock). stopped is the wiring's flag: a handle opened after
+// the stack fails the test before its truncate runs, every time, instead of
+// racing it.
+func openBeforeStack(t *testing.T, stopped *atomic.Bool) *db.DB {
+	t.Helper()
+	d := testdb.Open(t)
+	t.Cleanup(func() {
+		if !stopped.Load() {
+			t.Error("the test database would be truncated while the manager still runs: open it before wireScenario")
+		}
+	})
+	return d
 }
 
 // wireScenario builds everything the drive steps use: the fully wired
@@ -198,7 +224,14 @@ func wireScenario(t *testing.T, ctx context.Context, cancel context.CancelFunc, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(a.Close)
+	// The manager closes last of the stack: the servers and the worker
+	// loop, registered after it, stop before it.
+	t.Cleanup(func() {
+		a.Close()
+		if w.stopped != nil {
+			w.stopped.Store(true)
+		}
+	})
 
 	// The worker gRPC endpoint: app.Build built it because GRPCListen was
 	// set; the harness serves it on its own loopback listener — the same
@@ -270,7 +303,7 @@ func wireScenario(t *testing.T, ctx context.Context, cancel context.CancelFunc, 
 	if w.tokenWorker {
 		identity = s.enrollWithToken(ctx, managerAddr)
 	} else {
-		identity = enrollWithCLI(t, ctx, masterKey, org)
+		identity = enrollWithCLI(t, ctx, cfg.DatabaseURL, masterKey, org)
 	}
 
 	// --- The three generated credentials, over the API --------------------
@@ -351,9 +384,12 @@ func wireScenario(t *testing.T, ctx context.Context, cancel context.CancelFunc, 
 // instance CA (the same one Build's gRPC server verifies against) and
 // registers the serial — the exact output the worker binary is configured
 // from.
-func enrollWithCLI(t *testing.T, ctx context.Context, masterKey [32]byte, org string) worker.Config {
+func enrollWithCLI(t *testing.T, ctx context.Context, dbURL string, masterKey [32]byte, org string) worker.Config {
 	t.Helper()
-	enrollCfg := config.Config{DatabaseURL: testdb.URL(t), MasterKey: masterKey, GRPCListen: "localhost:0"}
+	// dbURL is the manager's own: a testdb.URL call here would register a
+	// truncate that runs before the manager it was started after shuts
+	// down (see openBeforeStack).
+	enrollCfg := config.Config{DatabaseURL: dbURL, MasterKey: masterKey, GRPCListen: "localhost:0"}
 	var enroll strings.Builder
 	if err := app.RunWorkerAdd(ctx, enrollCfg, app.WorkerAddOptions{ZoneSlug: "default", OrgSlug: org, Name: "e2e-worker"}, &enroll, io.Discard); err != nil {
 		t.Fatalf("worker add: %v", err)

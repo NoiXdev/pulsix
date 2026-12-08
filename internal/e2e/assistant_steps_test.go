@@ -20,7 +20,6 @@ import (
 	"github.com/noixdev/pulsix/internal/alerts"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/db"
-	"github.com/noixdev/pulsix/internal/db/testdb"
 	"github.com/noixdev/pulsix/internal/rules"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
@@ -251,7 +250,7 @@ func (a *assistantSuite) seed() {
 func (a *assistantSuite) seedAgentAndAlert() {
 	s := a.s
 	s.t.Helper()
-	d := testdb.Open(a.root)
+	d := a.db
 	host := uuid.MustParse(s.hostID)
 	orgID := a.seeded.orgID
 	now := time.Now().UTC()

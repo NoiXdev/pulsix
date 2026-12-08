@@ -12,10 +12,12 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/noixdev/pulsix/internal/app"
+	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/tenancy"
 )
 
@@ -28,10 +30,13 @@ type toolOutput struct {
 // assistantSuite is the state the phases of TestAssistantEndToEnd share.
 type assistantSuite struct {
 	s *scenario
-	// root is the test itself: what must outlive one phase (the database
-	// handle) is opened on it, not on the phase's subtest.
+	// root is the test itself: what must outlive one phase is made on it,
+	// not on the phase's subtest.
 	root *testing.T
 	ctx  context.Context
+	// db is the suite's own database handle, opened before the stack
+	// (openBeforeStack).
+	db *db.DB
 
 	// called names every tool record invoked, and outputs holds each
 	// result: record is what the every_tool and run_request phases call
@@ -61,8 +66,13 @@ func TestAssistantEndToEnd(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	s := wireScenario(t, ctx, cancel, wiring{opts: []app.Option{app.WithChainTick(chainTick)}})
-	a := &assistantSuite{s: s, root: t, ctx: ctx, called: map[string]bool{}}
+	// The seed phase writes through a database handle of its own; it is
+	// opened before the stack, so its truncate runs after the stack shut
+	// down (openBeforeStack).
+	stopped := &atomic.Bool{}
+	d := openBeforeStack(t, stopped)
+	s := wireScenario(t, ctx, cancel, wiring{opts: []app.Option{app.WithChainTick(chainTick)}, stopped: stopped})
+	a := &assistantSuite{s: s, root: t, ctx: ctx, db: d, called: map[string]bool{}}
 
 	// Each phase builds on the one before, so a failed phase stops the run.
 	phases := []struct {
