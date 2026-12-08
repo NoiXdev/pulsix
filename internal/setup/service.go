@@ -452,7 +452,8 @@ func (s *Service) SaveSMTP(ctx context.Context, in mail.SMTPSettings) error {
 // in — it returns an error that is both ErrNotFound (via Store.LoadSetting)
 // and mail.ErrNotConfigured, so the settings API can answer "not configured
 // yet" and the mailer it is wired into (mail.NewSMTP) can report the same
-// state to its own callers.
+// state to its own callers. A stored password that does not open with the
+// master key is reported the same way, as mail.ErrPasswordDoesNotOpen.
 func (s *Service) LoadSMTP(ctx context.Context) (mail.SMTPSettings, error) {
 	data, err := s.store.LoadSetting(ctx, smtpSettingsKey)
 	if errors.Is(err, ErrNotFound) {
@@ -467,7 +468,7 @@ func (s *Service) LoadSMTP(ctx context.Context) (mail.SMTPSettings, error) {
 	}
 	plain, err := s.box.Open(blob.PasswordSealed)
 	if err != nil {
-		return mail.SMTPSettings{}, fmt.Errorf("open smtp password: %w", err)
+		return mail.SMTPSettings{}, fmt.Errorf("open smtp password: %w: %w", mail.ErrPasswordDoesNotOpen, err)
 	}
 	return mail.SMTPSettings{
 		Host: blob.Host, Port: blob.Port, Username: blob.Username, Password: string(plain),

@@ -559,3 +559,32 @@ func TestSMTPSettingsTestShowsTheServersRefusal(t *testing.T) {
 		t.Fatalf("smtp test against a refusing server: status %d, want 502 with the server's answer; body %s", resp.StatusCode, body)
 	}
 }
+
+// TestSMTPSettingsTestNamesAPasswordThatDoesNotOpen (backlog 2.159 fix
+// round 1): stored settings whose password does not open with the master
+// key (a restore under another key) are the admin's to fix, so the test
+// answers what the backup destination test answers for its own secret: a
+// 422 naming the cause, without the cipher's detail.
+func TestSMTPSettingsTestNamesAPasswordThatDoesNotOpen(t *testing.T) {
+	s := apitest.New(t)
+	admin := s.SeedUser("smtp-sealed@example.test", "correct horse battery")
+	makeInstanceAdmin(t, s, admin)
+	c := s.LoginAs(admin)
+	if _, err := s.DB.Pool().Exec(context.Background(),
+		`INSERT INTO instance_settings (key, value) VALUES ('smtp', $1)
+		 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+		[]byte(`{"host":"127.0.0.1","port":1,"from":"pulsix@example.test","password_sealed":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	resp := postJSON(t, c, s.HTTP.URL+"/api/v1/admin/settings/smtp/test", map[string]any{"to": "dest@example.test"})
+	body := mustReadBody(t, resp)
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "open the stored SMTP password: it does not open with this master key") {
+		t.Fatalf("smtp test with a password that does not open: status %d, want 422 naming the cause; body %s", resp.StatusCode, body)
+	}
+	for _, internal := range []string{"cipher", "authentication failed", "open smtp password"} {
+		if strings.Contains(body, internal) {
+			t.Fatalf("body %s shows the internal detail %q", body, internal)
+		}
+	}
+}

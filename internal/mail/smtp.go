@@ -44,6 +44,15 @@ func sessionDeadline(ctx context.Context, now time.Time) time.Time {
 // error that wraps it.
 var ErrNotConfigured = errors.New("smtp is not configured")
 
+// ErrPasswordDoesNotOpen means the stored SMTP password does not open with
+// this instance's master key (settings restored under another key, for
+// example). Like ErrNotConfigured, a settings loader passed to NewSMTP
+// reports it by returning an error that wraps it. It is the admin's to fix
+// by saving the password again, so the settings API names it; it is not
+// the SMTP server's failure, and not a database failure either (backlog
+// 2.159).
+var ErrPasswordDoesNotOpen = errors.New("the stored SMTP password does not open with this master key")
+
 // ErrDelivery marks what Test got from the SMTP conversation itself (the
 // server could not be reached, refused the login, the sender or a
 // recipient, or the message), as opposed to a failure to load the stored

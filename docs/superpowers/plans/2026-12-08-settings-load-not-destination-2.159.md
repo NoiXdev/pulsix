@@ -18,12 +18,12 @@
 - **R2 Text-preserving marker types instead of `fmt.Errorf("%w: %w", sentinel, err)`** — the 502 and 422 details stay byte-for-byte what they are today, without stripping prefixes in the handler — cost if wrong: two tiny types.
 - **R3 Reuse `backup.ErrStorageUnavailable` as the destination mark** (doc comment widened) rather than a second sentinel — List already uses it for exactly this meaning — cost if wrong: `find` (Delete, Open, download) now carries the mark too; `mapBackupErr` has no case for it, so those routes still answer 500.
 - **R4 A stored S3 secret that does not open with the master key stays a destination failure (422, `storage_error`)** — today's explicit, admin-actionable text ("it does not open with this master key"), and `TestUnreadableStoredSettings` pins it; it is not a database failure — cost if wrong: none for 2.159.
-- **R5 Every SMTP settings-load failure (database, damaged blob, password that does not open) answers 500** — `LoadSMTP` does not tell them apart and none of them is the SMTP server's answer; "not configured" stays 409 — cost if wrong: an admin with a wrong master key sees "internal error" on the test and finds the cause in the log.
+- **R5 An SMTP settings-load failure answers 500, except a stored password that does not open with the master key** — `setup.LoadSMTP` wraps that one in the new `mail.ErrPasswordDoesNotOpen` (reported through the loader like `ErrNotConfigured`), and the SMTP test answers it as the backup test answers its own secret that does not open: 422 "open the stored SMTP password: it does not open with this master key", without the cipher's detail (review minor 1, fix round 1). A database failure or a damaged blob stays the generic 500; "not configured" stays 409 — cost if wrong: none beyond the wording.
 - **R6 No `docs/upgrades.md` change, user docs none** — only an error's status and text change.
 
 ## Review Focus
 - A database failure on each of the three routes: generic 500, no driver text (`TestSettingsTestsHideADatabaseFailure`, the route walks without excuses).
-- Real destination failures keep their answers: broken folder → 422 naming the folder (`TestBackupSettingsTest`), unlistable folder and unbuildable S3 → `storage_error` (`backup_lifecycle_test.go`), SMTP refusal → 502 with the server's text (`TestSMTPSettingsTestShowsTheServersRefusal`), not configured → 409.
+- Real destination failures keep their answers: broken folder → 422 naming the folder (`TestBackupSettingsTest`), unlistable folder and unbuildable S3 → `storage_error` (`backup_lifecycle_test.go`), SMTP refusal → 502 with the server's text (`TestSMTPSettingsTestShowsTheServersRefusal`), not configured → 409, a password that does not open → 422 naming it (`TestSMTPSettingsTestNamesAPasswordThatDoesNotOpen`).
 - Service marks: `TestTestMarksOnlyTheConversationsFailures` (mail), `TestOnlyDestinationFailuresAreStorageUnavailable` (backup).
 
 ## Tasks

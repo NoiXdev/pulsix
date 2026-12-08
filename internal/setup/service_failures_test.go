@@ -86,16 +86,19 @@ func TestStatusAndSettingsReadsNameTheFailingStep(t *testing.T) {
 		t.Fatalf("status mfa = %v", err)
 	}
 
+	// Only a password that does not open is mail.ErrPasswordDoesNotOpen
+	// (backlog 2.159): the settings API names that cause, and answers a
+	// store failure or a damaged blob with the generic 500.
 	st.failNext["LoadSetting"] = errSetupStore
-	if _, err := svc.LoadSMTP(ctx); !errors.Is(err, errSetupStore) {
+	if _, err := svc.LoadSMTP(ctx); !errors.Is(err, errSetupStore) || errors.Is(err, mail.ErrPasswordDoesNotOpen) {
 		t.Fatalf("smtp read = %v", err)
 	}
 	st.settings["smtp"] = []byte("not json")
-	if _, err := svc.LoadSMTP(ctx); err == nil || !strings.HasPrefix(err.Error(), "unmarshal smtp settings: ") {
+	if _, err := svc.LoadSMTP(ctx); err == nil || !strings.HasPrefix(err.Error(), "unmarshal smtp settings: ") || errors.Is(err, mail.ErrPasswordDoesNotOpen) {
 		t.Fatalf("smtp not json = %v", err)
 	}
 	st.settings["smtp"] = []byte(`{"host":"h","password_sealed":"AAAA"}`)
-	if _, err := svc.LoadSMTP(ctx); err == nil || !strings.HasPrefix(err.Error(), "open smtp password: ") {
-		t.Fatalf("smtp sealed password that does not open = %v", err)
+	if _, err := svc.LoadSMTP(ctx); err == nil || !strings.HasPrefix(err.Error(), "open smtp password: ") || !errors.Is(err, mail.ErrPasswordDoesNotOpen) {
+		t.Fatalf("smtp sealed password that does not open = %v, want mail.ErrPasswordDoesNotOpen", err)
 	}
 }

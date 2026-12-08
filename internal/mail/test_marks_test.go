@@ -93,3 +93,17 @@ func TestTestSendsTheTestMessage(t *testing.T) {
 		t.Fatalf("recorded = %+v, want the one test message", got)
 	}
 }
+
+// TestTestPassesOnAPasswordThatDoesNotOpen (backlog 2.159 fix round 1): a
+// loader that reports a stored password that does not open with the
+// master key (ErrPasswordDoesNotOpen) reaches Test's caller as that, and
+// not as the server's failure, so the settings API can name the cause.
+func TestTestPassesOnAPasswordThatDoesNotOpen(t *testing.T) {
+	m := mail.NewSMTP(func(context.Context) (mail.SMTPSettings, error) {
+		return mail.SMTPSettings{}, fmt.Errorf("open smtp password: %w: %w", mail.ErrPasswordDoesNotOpen, errors.New("cipher: message authentication failed"))
+	})
+	err := m.Test(context.Background(), "dest@example.test")
+	if !errors.Is(err, mail.ErrPasswordDoesNotOpen) || errors.Is(err, mail.ErrDelivery) {
+		t.Fatalf("Test = %v, want ErrPasswordDoesNotOpen and not ErrDelivery", err)
+	}
+}

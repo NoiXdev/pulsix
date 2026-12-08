@@ -277,6 +277,11 @@ func registerSMTPSettingsRoutes(hapi huma.API, deps Deps) {
 			// to reach an upstream server, so 409 reads better than
 			// 502 here.
 			return nil, huma.Error409Conflict("smtp is not configured")
+		case errors.Is(err, mail.ErrPasswordDoesNotOpen):
+			// The admin's to fix (save the password again), so named the
+			// way the backup destination test names its own secret that
+			// does not open: 422, without the cipher's detail.
+			return nil, huma.Error422UnprocessableEntity("open the stored SMTP password: it does not open with this master key")
 		case errors.Is(err, mail.ErrDelivery):
 			// The whole point of a "test" action is to surface the SMTP
 			// server's actual response (a rejected login, an unreachable
