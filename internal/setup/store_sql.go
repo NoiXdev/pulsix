@@ -79,11 +79,19 @@ func (s *SQLStore) InTx(ctx context.Context, fn func(Store) error) error {
 }
 
 func (s *SQLStore) AdminExists(ctx context.Context) (bool, error) {
-	return s.q.InstanceAdminExists(ctx)
+	exists, err := s.q.InstanceAdminExists(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check instance administrator: %w", err)
+	}
+	return exists, nil
 }
 
 func (s *SQLStore) AdminMFAEnrolled(ctx context.Context) (bool, error) {
-	return s.q.InstanceAdminMFAEnrolled(ctx)
+	enrolled, err := s.q.InstanceAdminMFAEnrolled(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check administrator second factor: %w", err)
+	}
+	return enrolled, nil
 }
 
 func (s *SQLStore) CreateAdmin(ctx context.Context, u AdminUser) error {
@@ -91,20 +99,32 @@ func (s *SQLStore) CreateAdmin(ctx context.Context, u AdminUser) error {
 	_, err := s.q.CreateInstanceAdmin(ctx, gen.CreateInstanceAdminParams{
 		ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, PasswordHash: &hash,
 	})
-	return err
+	if err != nil {
+		return fmt.Errorf("create instance administrator: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) CreateOrg(ctx context.Context, o tenancy.Org) error {
 	_, err := s.q.CreateOrganization(ctx, gen.CreateOrganizationParams{ID: o.ID, Slug: o.Slug, Name: o.Name})
-	return err
+	if err != nil {
+		return fmt.Errorf("create organization: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) AddMembership(ctx context.Context, orgID, userID uuid.UUID, role tenancy.Role) error {
-	return s.q.AddMembership(ctx, gen.AddMembershipParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
+	if err := s.q.AddMembership(ctx, gen.AddMembershipParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)}); err != nil {
+		return fmt.Errorf("add membership: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) SaveSetting(ctx context.Context, key string, value []byte) error {
-	return s.q.UpsertInstanceSetting(ctx, gen.UpsertInstanceSettingParams{Key: key, Value: value})
+	if err := s.q.UpsertInstanceSetting(ctx, gen.UpsertInstanceSettingParams{Key: key, Value: value}); err != nil {
+		return fmt.Errorf("save instance setting: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) LoadSetting(ctx context.Context, key string) ([]byte, error) {
@@ -113,7 +133,7 @@ func (s *SQLStore) LoadSetting(ctx context.Context, key string) ([]byte, error) 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrNotFound
 		}
-		return nil, err
+		return nil, fmt.Errorf("get instance setting: %w", err)
 	}
 	return row.Value, nil
 }
