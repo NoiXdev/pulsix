@@ -99,7 +99,7 @@ func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, caus
 		return nil
 	}
 	delay := requeueDelay(job.Attempts)
-	notBefore := q.now().Add(delay)
+	notBefore := q.now().Add(delay).Truncate(time.Microsecond)
 	requeued, err := q.requeueUnbuilt(ctx, job, notBefore)
 	if err != nil {
 		return fmt.Errorf("requeue job %s (%s: %v): %w", job.ID, step, cause, err)
@@ -201,8 +201,9 @@ func isStoreFailure(err error) bool {
 // operator intervention (admin shutdown, query cancelled, cannot connect
 // now) and 58 system error; and two codes of otherwise permanent classes
 // (backlog 2.164): 25006 read-only transaction (a node demoted by a
-// failover still answering) and 55P03 lock not available (a lock or
-// statement timeout under load).
+// failover still answering) and 55P03 lock not available (a lock_timeout,
+// or NOWAIT, under load; a statement_timeout is 57014, already in class
+// 57).
 func transientSQLState(code string) bool {
 	if len(code) < 2 {
 		return false

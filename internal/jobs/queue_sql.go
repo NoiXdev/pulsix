@@ -314,13 +314,15 @@ func (q *SQLQueue) claim(ctx context.Context, workerID pgtype.UUID, orgID uuid.U
 			return nil, nil
 		}
 	}
-	// Now is the manager's clock: a job requeued with a backoff (backlog
-	// 2.164) is claimable once it has passed, measured on the clock that
-	// wrote it.
+	// Now is the manager's clock, at the database's precision: a job
+	// requeued with a backoff (backlog 2.164) is claimable once it has
+	// passed, measured on the clock that wrote it, and the claim's
+	// claimed_at and started_at carry it, so the reaper measures a claim's
+	// age on the clock its cutoff comes from (2.164 fix round 1).
 	row, err := gen.New(tx).ClaimJob(ctx, gen.ClaimJobParams{
 		WorkerID: workerID, CancelStopsPlay: cancelStopsPlay, OrgID: orgID, ZoneIds: zones,
 		SupportsCheckMode: caps.SupportsCheckMode, SupportsPinnedCommit: caps.SupportsPinnedCommit,
-		Now: q.now(),
+		Now: q.now().Truncate(time.Microsecond),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

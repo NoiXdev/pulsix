@@ -52,9 +52,9 @@ FROM generate_series(1, 20000) AS g`, org, zones); err != nil {
 	if _, err := owner.Pool().Exec(ctx, `ANALYZE jobs`); err != nil {
 		t.Fatal(err)
 	}
-	// gen.ClaimJobParams order: worker, cancel stops play, org, zones,
-	// check mode, pinned commit, the manager's now.
-	args := fmt.Sprintf(`NULL, NULL, '%s', '{%s}', false, false, '%s'`, org, zones[0], time.Now().UTC().Format(time.RFC3339Nano))
+	// gen.ClaimJobParams order: worker, the manager's now, cancel stops
+	// play, org, zones, check mode, pinned commit.
+	args := fmt.Sprintf(`NULL, '%s', NULL, '%s', '{%s}', false, false`, time.Now().UTC().Format(time.RFC3339Nano), org, zones[0])
 	plan, _ := explainGeneric(t, app, org, generatedQuery(t, "claimJob"), args, false)
 	if !planUsesIndex(plan, "jobs_claim_idx") {
 		pretty, _ := json.MarshalIndent(plan, "", " ")

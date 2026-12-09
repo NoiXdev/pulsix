@@ -97,14 +97,15 @@ func (q *Queries) CancelQueuedDependents(ctx context.Context, arg CancelQueuedDe
 }
 
 const claimJob = `-- name: ClaimJob :one
-UPDATE jobs SET status = 'running', worker_id = $1::uuid, claimed_at = now(), started_at = now(),
-    attempts = attempts + 1, cancel_stops_play = $2::boolean, not_before = NULL
+UPDATE jobs SET status = 'running', worker_id = $1::uuid,
+    claimed_at = $2::timestamptz, started_at = $2::timestamptz,
+    attempts = attempts + 1, cancel_stops_play = $3::boolean, not_before = NULL
 WHERE id = (
   SELECT j.id FROM jobs AS j
-  WHERE j.status = 'queued' AND j.org_id = $3::uuid AND j.zone_id = ANY($4::uuid[])
-    AND (NOT j.check_mode OR $5::boolean)
-    AND (j.pinned_commit IS NULL OR $6::boolean)
-    AND (j.not_before IS NULL OR j.not_before <= $7::timestamptz)
+  WHERE j.status = 'queued' AND j.org_id = $4::uuid AND j.zone_id = ANY($5::uuid[])
+    AND (NOT j.check_mode OR $6::boolean)
+    AND (j.pinned_commit IS NULL OR $7::boolean)
+    AND (j.not_before IS NULL OR j.not_before <= $2::timestamptz)
     -- A dependent job waits until its dependency SUCCEEDED (any other end
     -- cancels it in the dependency's terminal transition).
     AND (j.depends_on IS NULL OR EXISTS (
@@ -119,12 +120,12 @@ RETURNING id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, c
 
 type ClaimJobParams struct {
 	WorkerID             pgtype.UUID `json:"worker_id"`
+	Now                  time.Time   `json:"now"`
 	CancelStopsPlay      *bool       `json:"cancel_stops_play"`
 	OrgID                uuid.UUID   `json:"org_id"`
 	ZoneIds              []uuid.UUID `json:"zone_ids"`
 	SupportsCheckMode    bool        `json:"supports_check_mode"`
 	SupportsPinnedCommit bool        `json:"supports_pinned_commit"`
-	Now                  time.Time   `json:"now"`
 }
 
 // THE org-unscoped claim (plan Global Constraints): runs on the raw pool,
@@ -152,16 +153,19 @@ type ClaimJobParams struct {
 // not_before is a requeue's backoff (backlog 2.164, migration 00170),
 // compared with the claiming manager's own time (now), never the
 // database's: the requeue wrote it from the manager's clock. The claim
-// clears it, so it only ever means a pending backoff.
+// clears it, so it only ever means a pending backoff. claimed_at and
+// started_at are stamped from the same manager time (2.164 fix round 1):
+// the reaper's staleness cutoff and the cancel deadline's fallback compare
+// claimed_at with the manager's clock.
 func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error) {
 	row := q.db.QueryRow(ctx, claimJob,
 		arg.WorkerID,
+		arg.Now,
 		arg.CancelStopsPlay,
 		arg.OrgID,
 		arg.ZoneIds,
 		arg.SupportsCheckMode,
 		arg.SupportsPinnedCommit,
-		arg.Now,
 	)
 	var i Job
 	err := row.Scan(

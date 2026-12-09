@@ -123,3 +123,53 @@ func (g *movingGuard) CheckRunClaim(context.Context, uuid.UUID, uuid.UUID, jobs.
 func (g *movingGuard) ConfirmWithdrawn(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 	return g.confirm, nil
 }
+
+// TestSyncRecordIsBoundToItsAttempt: the record of what a sync's claim
+// sends the worker to fetch (recordSyncedRef) is written only while the
+// job is still on that claim's attempt (2.164 fix round 1). A claim that
+// lost its job while it was being built — another claim took it and
+// recorded its own ref — must not overwrite the other claim's record, or
+// that sync's finish would store its sources against a ref it did not
+// fetch.
+func TestSyncRecordIsBoundToItsAttempt(t *testing.T) {
+	var f claimRequeueFixture
+	var id, other uuid.UUID
+	repoID := uuid.Must(uuid.NewV7())
+	repo := &movingRepo{ref: jobs.RepoRef{ID: repoID, URL: "https://git.example.com/acme/infra.git", Branch: "main"}, move: func() {
+		if _, err := f.d.Pool().Exec(context.Background(), `UPDATE jobs SET status = 'running', attempts = attempts + 1,
+			worker_id = $2, claimed_at = now(), started_at = now(),
+			payload = jsonb_set(payload, '{synced_ref}', to_jsonb('the other claim'::text)) WHERE id = $1`, id, other); err != nil {
+			t.Error(err)
+		}
+	}}
+	f = newClaimRequeueFixture(t, testdb.Open(t), "jobs-sync-record-moved-on", emptySources{})
+	f.queue.SetRepoSource(repo)
+	other = seedWorker(t, f)
+	id = f.enqueue(t, jobs.KindSyncRepo, json.RawMessage(`{"repo_id":"`+repoID.String()+`"}`)).ID
+
+	if _, err := f.claim(t, ctx); err != nil {
+		t.Fatalf("Claim = %v", err)
+	}
+	var ref string
+	if err := f.d.Pool().QueryRow(ctx, `SELECT COALESCE(payload->>'synced_ref', '') FROM jobs WHERE id = $1`, id).Scan(&ref); err != nil {
+		t.Fatal(err)
+	}
+	if ref != "the other claim" {
+		t.Fatalf("synced_ref = %q, want the other claim's record kept", ref)
+	}
+}
+
+// movingRepo runs move once, then resolves to ref.
+type movingRepo struct {
+	ref   jobs.RepoRef
+	move  func()
+	moved bool
+}
+
+func (r *movingRepo) Get(context.Context, uuid.UUID, uuid.UUID) (jobs.RepoRef, error) {
+	if !r.moved {
+		r.moved = true
+		r.move()
+	}
+	return r.ref, nil
+}

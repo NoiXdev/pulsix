@@ -407,8 +407,12 @@ SELECT EXISTS (SELECT 1 FROM workers WHERE id = sqlc.arg(id) AND status = 'activ
 -- not_before is a requeue's backoff (backlog 2.164, migration 00170),
 -- compared with the claiming manager's own time (now), never the
 -- database's: the requeue wrote it from the manager's clock. The claim
--- clears it, so it only ever means a pending backoff.
-UPDATE jobs SET status = 'running', worker_id = sqlc.narg(worker_id)::uuid, claimed_at = now(), started_at = now(),
+-- clears it, so it only ever means a pending backoff. claimed_at and
+-- started_at are stamped from the same manager time (2.164 fix round 1):
+-- the reaper's staleness cutoff and the cancel deadline's fallback compare
+-- claimed_at with the manager's clock.
+UPDATE jobs SET status = 'running', worker_id = sqlc.narg(worker_id)::uuid,
+    claimed_at = sqlc.arg(now)::timestamptz, started_at = sqlc.arg(now)::timestamptz,
     attempts = attempts + 1, cancel_stops_play = sqlc.narg(cancel_stops_play)::boolean, not_before = NULL
 WHERE id = (
   SELECT j.id FROM jobs AS j

@@ -176,10 +176,13 @@ func (q *SQLQueue) recordSyncedRef(ctx context.Context, job Job, kindPayload str
 	}
 	ref := SyncedRef(sent.Repo.URL, sent.Repo.Branch, sent.Repo.Subpath)
 	// A job no longer running (cancelled in between) records nothing: its
-	// finish stores no sources.
+	// finish stores no sources. Nor does a job no longer on this claim's
+	// attempt (2.164 fix round 1): another claim took it and records what
+	// it sends, which this late write must not overwrite.
 	if _, err := q.db.Exec(ctx,
 		`UPDATE jobs SET payload = jsonb_set(payload, '{synced_ref}', to_jsonb($2::text))
-		 WHERE id = $1 AND status = 'running' AND jsonb_typeof(payload) = 'object'`, job.ID, ref); err != nil {
+		 WHERE id = $1 AND status = 'running' AND attempts = $3 AND jsonb_typeof(payload) = 'object'`,
+		job.ID, ref, job.Attempts); err != nil {
 		return fmt.Errorf("record what sync %s fetches: %w", job.ID, err)
 	}
 	return nil
