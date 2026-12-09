@@ -179,6 +179,9 @@ func (t Template) bindOne(p Param, v string) (arg, reason string) {
 	if t.batch && strings.ContainsAny(v, batchUnsafe) {
 		return "", `must not contain any of " % ^ & | < > ! ( ) , ; = for a batch program`
 	}
+	if t.batch && batchDoubled(v) {
+		return "", `must not end in '\' when it holds a space, for a batch program`
+	}
 	return p.Rule.check(v, t.windows)
 }
 
@@ -190,6 +193,16 @@ func argument(name string) string { return `argument "` + name + `"` }
 // (only for space, tab and '"') escapes none of them. CR and LF fail the
 // shape already.
 const batchUnsafe = `"%^&|<>!(),;=`
+
+// batchDoubled reports a value Go's Windows quoting would hand a batch
+// program altered (backlog 3.135): one holding a space or tab is wrapped
+// in quotes, and the backslashes before the closing quote are doubled for
+// the C runtime, which halves them again; cmd.exe does not, so the batch
+// file would see every trailing '\' twice. The other backslashes Go
+// doubles stand before a '"', which batchUnsafe refuses.
+func batchDoubled(v string) bool {
+	return strings.ContainsAny(v, " \t") && strings.HasSuffix(v, `\`)
+}
 
 // batchProgram reports a program Windows runs through cmd.exe, or cmd.exe
 // itself: its base name, case and trailing dots and spaces ignored (as

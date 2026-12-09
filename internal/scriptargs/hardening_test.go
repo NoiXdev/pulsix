@@ -111,6 +111,37 @@ func TestBindBatchRefusesEveryMetacharacter(t *testing.T) {
 	}
 }
 
+// TestBindBatchTrailingBackslashAfterSpace (backlog 3.135): Go quotes a
+// value holding a space as "…" and doubles the backslashes before its
+// closing quote, which the C runtime halves again but cmd.exe does not,
+// so a batch file would get C:\Program Files\App\\. Such a value is
+// refused for a batch program; without a space Go adds no quotes and
+// nothing is doubled, and any other program gets it unchanged.
+func TestBindBatchTrailingBackslashAfterSpace(t *testing.T) {
+	for _, prog := range []string{`C:\checks\check.bat`, `C:\checks\check.CMD`, `C:\Windows\System32\cmd.exe`} {
+		tmpl := oneArg(t, prog, pattern(t, ".+", scriptargs.PatternOptions{}))
+		for _, v := range []string{`C:\Program Files\App\`, `a b\\`, ` \`} {
+			if err := bindErr(tmpl, v); err == nil || !strings.Contains(err.Error(), `argument "a" must not end in '\' when it holds a space, for a batch program`) {
+				t.Errorf("%s: Bind(%q) = %v, want the trailing backslash refusal", prog, v, err)
+			}
+		}
+		for _, v := range []string{`C:\data\`, `C:\Program Files\App`, `a\ b`} {
+			if err := bindErr(tmpl, v); err != nil {
+				t.Errorf("%s: Bind(%q) = %v, want it passed", prog, v, err)
+			}
+		}
+	}
+	exe := oneArg(t, `C:\checks\check.exe`, pattern(t, ".+", scriptargs.PatternOptions{}))
+	if err := bindErr(exe, `C:\Program Files\App\`); err != nil {
+		t.Errorf("exe: Bind = %v, want it passed", err)
+	}
+	if _, err := scriptargs.NewTemplate([]string{`C:\x.bat`, "{a}"}, map[string]scriptargs.Param{
+		"a": {Rule: pattern(t, ".+", scriptargs.PatternOptions{}), Default: `C:\Program Files\App\`, HasDefault: true},
+	}); err == nil {
+		t.Error("a batch default with a space and a trailing backslash was accepted")
+	}
+}
+
 // TestBindLeadingSlashOnWindows: a value starting with '/' is a switch to
 // many Windows programs, so a Windows program's pattern refuses it as it
 // refuses '-'; a Unix program takes it as a path.

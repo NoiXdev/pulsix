@@ -339,6 +339,14 @@ values and runs the command as written. An older manager refuses `args` when a
 check is saved and passes stored ones through unchanged. Nothing is migrated and
 the agent protocol is unchanged.
 
+From backlog 3.135 the agent refuses, for a `.bat`, `.cmd` or `cmd.exe` program, a
+value that holds a space and ends in `\` (`C:\Program Files\App\`): Windows
+handed it to the batch file with that last backslash doubled. A check sending such
+a value now reports the command as unknown instead of running it; drop the
+trailing backslash. **A `default:` of that shape for a batch command refuses the
+whole `agent.yaml` on the updated agent**, as every invalid default does, so fix
+such a default before updating the agent. Nothing else changes.
+
 Local checks in `agent.yaml` (backlog 3.5a) skew both ways. **The `checks:` key is
 stricter for an older agent.** An agent older than this release does not know the
 key and refuses the whole file, so a host whose `agent.yaml` gains `checks:` also
