@@ -106,7 +106,7 @@ func interval(d time.Duration) pgtype.Interval {
 func (s *SQLStore) ClaimToAnnounce(ctx context.Context, now time.Time, limit int) ([]Ref, error) {
 	rows, err := s.q.ClaimRunRequestsToAnnounce(ctx, gen.ClaimRunRequestsToAnnounceParams{Now: now, Lim: int32(limit)}) //nolint:gosec // a small constant
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("claim run requests to announce: %w", err)
 	}
 	out := make([]Ref, len(rows))
 	for i, r := range rows {
@@ -119,7 +119,7 @@ func (s *SQLStore) ClaimToAnnounce(ctx context.Context, now time.Time, limit int
 func (s *SQLStore) ClaimToClose(ctx context.Context, now time.Time, settle time.Duration, limit int) ([]Ref, error) {
 	rows, err := s.q.ClaimRunRequestsToClose(ctx, gen.ClaimRunRequestsToCloseParams{Now: now, Settle: interval(settle), Lim: int32(limit)}) //nolint:gosec // a small constant
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("claim run requests to close: %w", err)
 	}
 	out := make([]Ref, len(rows))
 	for i, r := range rows {
@@ -135,7 +135,7 @@ func (s *SQLStore) ClaimClose(ctx context.Context, orgID, id uuid.UUID, now time
 		return false, false, "", nil
 	}
 	if err != nil {
-		return false, false, "", err
+		return false, false, "", fmt.Errorf("claim run request close: %w", err)
 	}
 	return true, row.Announced, runrequests.Status(row.Status), nil
 }
@@ -151,7 +151,7 @@ func (s *SQLStore) Names(ctx context.Context, orgID uuid.UUID, template, request
 		OrgID: orgID, TemplateID: db.NullUUID(template), RequestedBy: db.NullUUID(requestedBy), DecidedBy: db.NullUUID(decidedBy),
 	})
 	if err != nil {
-		return Names{}, err
+		return Names{}, fmt.Errorf("read run request notice names: %w", err)
 	}
 	return Names{OrgSlug: row.OrgSlug, OrgName: row.OrgName, Template: row.TemplateName, RequestedBy: row.RequestedByName, DecidedBy: row.DecidedByName}, nil
 }
@@ -165,7 +165,7 @@ func (s *SQLStore) InOrgTx(ctx context.Context, orgID uuid.UUID, fn func(tx pgx.
 func (s *SQLStore) LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID, now time.Time) (string, bool, error) {
 	row, err := gen.New(tx).LockRunRequestForNotice(ctx, gen.LockRunRequestForNoticeParams{OrgID: orgID, ID: id, Now: now})
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("lock run request for notice: %w", err)
 	}
 	return row.Status, row.Open, nil
 }
