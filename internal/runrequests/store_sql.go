@@ -80,13 +80,17 @@ func insertRow(ctx context.Context, q *gen.Queries, r Request) error {
 		v := int32(min(r.ExpiresInMinutes, MaxExpiresInMinutes)) //nolint:gosec // bounded just now
 		expiresIn = &v
 	}
-	return q.InsertRunRequest(ctx, gen.InsertRunRequestParams{
+	err = q.InsertRunRequest(ctx, gen.InsertRunRequestParams{
 		ID: r.ID, OrgID: r.OrgID, Kind: string(r.Kind), TemplateID: templateUUID(r.TemplateID), TemplateRevision: r.TemplateRevision,
 		HostID: pgUUID(r.HostID), JobID: pgUUID(r.JobID), Reason: r.Reason,
 		RequestedByUser: r.RequestedByUser, RequestedByToken: pgUUID(r.RequestedByToken),
 		Status: string(cmp.Or(r.Status, StatusPending)), ExpiresAt: pgTime(r.ExpiresAt), CreatedAt: r.CreatedAt, Overrides: overrides,
 		SyncJobID: pgUUID(r.SyncJobID), ExpiresInMinutes: expiresIn, Payload: payload, TargetID: pgUUID(r.TargetID),
 	})
+	if err != nil {
+		return fmt.Errorf("insert run request: %w", err)
+	}
+	return nil
 }
 
 // Get implements Store.
@@ -173,7 +177,7 @@ func (s *SQLStore) Decide(ctx context.Context, orgID, id uuid.UUID, to Status, b
 		ApprovedFingerprint: fp, PinnedCommit: pin, EnrollHostIds: approved.EnrollHostIDs, ApprovedFollowUps: bound,
 	})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("decide run request: %w", err)
 	}
 	return n == 1, nil
 }
@@ -185,7 +189,10 @@ func (s *SQLStore) InTx(ctx context.Context, orgID uuid.UUID, fn func(ctx contex
 
 // RevertToPending implements Store.
 func (s *SQLStore) RevertToPending(ctx context.Context, orgID, id uuid.UUID) error {
-	return s.q.RevertRunRequest(ctx, gen.RevertRunRequestParams{OrgID: orgID, ID: id})
+	if err := s.q.RevertRunRequest(ctx, gen.RevertRunRequestParams{OrgID: orgID, ID: id}); err != nil {
+		return fmt.Errorf("revert run request to pending: %w", err)
+	}
+	return nil
 }
 
 // ByRunGroup implements Store.
