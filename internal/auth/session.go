@@ -63,12 +63,24 @@ type Principal struct {
 // not an account takeover waiting to happen.
 const StepUpWindow = 5 * time.Minute
 
+// StepUpClockTolerance is how far in the future a proof may be dated and
+// still count as fresh: managers with synced clocks differ by far less.
+// Beyond it FactorFresh fails closed, so a clock stepped back, or a second
+// manager behind the one that stamped the proof, cannot stretch the window
+// by the skew (backlog 2.165).
+const StepUpClockTolerance = 30 * time.Second
+
 // FactorFresh reports whether this session proved a second factor recently
 // enough for an account-security action. A session that never proved one
 // is never fresh — including a bearer token principal, which has no
-// session and therefore no factor to have proven.
+// session and therefore no factor to have proven. A proof dated more than
+// StepUpClockTolerance after now is not fresh either.
 func (p Principal) FactorFresh(now time.Time) bool {
-	return p.MFAAt != nil && now.Sub(*p.MFAAt) < StepUpWindow
+	if p.MFAAt == nil {
+		return false
+	}
+	age := now.Sub(*p.MFAAt)
+	return age >= -StepUpClockTolerance && age < StepUpWindow
 }
 
 // Sessions stores cookie sessions as id + hashed secret.
