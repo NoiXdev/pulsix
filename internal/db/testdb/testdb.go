@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	neturl "net/url"
@@ -37,7 +36,15 @@ var (
 
 func start() {
 	ctx := context.Background()
+	// Register with the session's reaper, before the container exists, a
+	// filter for the label the container gets, so a reaper removes it once
+	// the binary ends, also when the session's reaper was shutting down
+	// (backlog 3.170). Registered first, it also covers a start that fails
+	// later (the port wait) and a binary killed during the start.
 	guardID := newGuardID()
+	if errC = guardContainer(ctx, testcontainers.ReadConfig().RyukDisabled, testcontainers.SessionID(), guardID); errC != nil {
+		return
+	}
 	var c *postgres.PostgresContainer
 	err := startWithRetry(func() error {
 		var runErr error
@@ -64,13 +71,6 @@ func start() {
 		return fmt.Sprintf("%s, exit code %d", st.Status, st.ExitCode), st.Running
 	}, portWait, portPoll)
 	if errC != nil {
-		return
-	}
-	// Make sure a reaper removes the container once the binary ends, also
-	// when testcontainers' own handshake met a reaper shutting down (backlog
-	// 3.170). Without one, the container goes now rather than never.
-	if errC = guardContainer(ctx, c.SessionID(), guardID); errC != nil {
-		errC = errors.Join(errC, testcontainers.TerminateContainer(c))
 		return
 	}
 
