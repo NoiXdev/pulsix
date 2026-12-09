@@ -2002,8 +2002,16 @@ after the claiming manager's own time (never the database's) and clears it on th
 no other requeue writes it. A backup carries the column; a restore keeps it, and a restored backoff
 simply runs out. **Skew:** sqlc lists the columns, so an older manager reads and writes `jobs` as
 before: it claims a job that waits out a backoff at once and requeues without one (the behaviour
-before this release), which costs the job its backoff but nothing else. No need to stop every
-manager first. A downgrade in place leaves the column unused.
+before this release), which costs the job its backoff but nothing else. Its claim does not clear
+`not_before` either, so a job it claimed and whose worker is then lost can come back from the
+reaper with that stale value and wait it out once more on a new manager (at most 5 min). The
+claim's binding of its own failures to its attempt (a late failure no longer ends a run another
+worker took over) holds only for claims a new manager made: an older manager's failure write is
+unbound, so the gap stays open until every manager is upgraded. The new claim also stamps
+`claimed_at` and `started_at` from the manager's clock instead of the database's (the reaper's
+60 s staleness and the cancel deadline compare them with the manager's clock); an older manager
+keeps stamping the database's time, which differs only by the clock skew between the two hosts.
+No need to stop every manager first. A downgrade in place leaves the column unused.
 
 ## Behaviour changes to check after an upgrade
 
@@ -2011,11 +2019,14 @@ manager first. A downgrade in place leaves the column unused.
   migration 00170):** it stays queued for 30 s after the first such claim, then 1 min, doubling
   up to 5 min, instead of being taken again at the next worker poll. With the default
   `PULSIX_JOB_MAX_ATTEMPTS` of 3 a job now outlasts about a minute and a half of database
-  trouble (a failover, a pool exhausted under load) instead of about 6 s; each further attempt
-  adds its delay. The manager log's warning "a database failure stopped a claim; the job is
+  trouble that still lets the manager write the requeue (flapping connections, a pool exhausted
+  under load, lock timeouts) instead of about 6 s; each further attempt adds its delay. During a
+  full outage (the requeue cannot be written either) the job stays claimed and the reaper takes
+  it back after 60 s, as before. The manager log's warning "a database failure stopped a claim; the job is
   queued again after a backoff" names the delay (`retry_in`) and the time (`not_before`). A
   read-only transaction (a demoted node right after a failover) and a lock timeout now count as
-  such failures, so they requeue the job instead of failing it at once.
+  such failures, so they requeue the job instead of failing it at once, as far as the requeue can
+  be written. A job's claim and start times are now the manager's clock, not the database's.
 
 - **Run failure notifications (backlog 2.157, migration 00169):** members who may read runs
   now get the in-app "Run failed" notice by default (push and e-mail stay off); a member, an
