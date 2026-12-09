@@ -37,7 +37,7 @@ func TestSQLStoreNamesEveryFailingStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	enroll := func() error {
-		_, err := store.Enroll(ctx, e.ID, time.Now(), func(got workers.Enrollment, _ []byte) (workers.Worker, workers.Certificate, error) {
+		_, err := store.Enroll(ctx, e.ID, time.Now, func(got workers.Enrollment, _ []byte) (workers.Worker, workers.Certificate, error) {
 			id, serial := uuid.Must(uuid.NewV7()), big.NewInt(7002)
 			return workers.Worker{ID: id, OrgID: org, ZoneID: zone, Name: got.Name, CertSerial: serial, Status: workers.StatusActive},
 				workers.Certificate{Serial: serial, OrgID: org, WorkerID: id, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}, nil

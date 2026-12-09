@@ -61,7 +61,7 @@ func TestEnrollUnderATakenNameIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	serial := big.NewInt(9002)
-	_, err = store.Enroll(ctx, e.ID, time.Now(), func(got workers.Enrollment, _ []byte) (workers.Worker, workers.Certificate, error) {
+	_, err = store.Enroll(ctx, e.ID, time.Now, func(got workers.Enrollment, _ []byte) (workers.Worker, workers.Certificate, error) {
 		id := uuid.Must(uuid.NewV7())
 		return workers.Worker{ID: id, OrgID: org, ZoneID: zone, Name: got.Name, CertSerial: serial, Status: workers.StatusActive},
 			workers.Certificate{Serial: serial, OrgID: org, WorkerID: id, NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour)}, nil
@@ -106,7 +106,7 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 		}},
 		{"ListEnrollments", "list enrollments: ", func() error { _, err := store.ListEnrollments(dead, org, time.Now()); return err }},
 		{"DeleteEnrollment", "delete enrollment: ", func() error { return store.DeleteEnrollment(dead, org, id) }},
-		{"Enroll", "find enrollment: ", func() error { _, err := store.Enroll(dead, id, time.Now(), nil); return err }},
+		{"Enroll", "find enrollment: ", func() error { _, err := store.Enroll(dead, id, time.Now, nil); return err }},
 		{"AdoptCertificate", "begin org-scoped transaction: ", func() error {
 			_, err := store.AdoptCertificate(dead, "x", cert, func(workers.AdoptionState) error { return nil })
 			return err

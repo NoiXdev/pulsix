@@ -105,9 +105,9 @@ type Store interface {
 	ListEnrollments(ctx context.Context, orgID uuid.UUID, now time.Time) ([]Enrollment, error)
 	DeleteEnrollment(ctx context.Context, orgID, id uuid.UUID) error
 	// Enroll locks the enrolment, runs fn and marks it used if it is still
-	// unused and unexpired at now, the manager's time that wrote the expiry
-	// (backlog 2.165).
-	Enroll(ctx context.Context, id uuid.UUID, now time.Time, fn func(e Enrollment, secretHash []byte) (Worker, Certificate, error)) (Worker, error)
+	// unused and unexpired at now(), the manager's clock that wrote the
+	// expiry, read under the row lock after fn (backlog 2.165).
+	Enroll(ctx context.Context, id uuid.UUID, now func() time.Time, fn func(e Enrollment, secretHash []byte) (Worker, Certificate, error)) (Worker, error)
 	// RestoreWindow reads the last restore's window, outside any org scope
 	// and without a lock; nil when no usable restore marker exists.
 	RestoreWindow(ctx context.Context) (*restoremark.Window, error)

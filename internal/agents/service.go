@@ -286,10 +286,12 @@ type Store interface {
 	// Claim locks the token row for orgID, runs fn and, on success,
 	// consumes one use with a conditional UPDATE in the same transaction;
 	// 0 affected rows (exhausted / expired at now / withdrawn / unknown) is
-	// ErrTokenInvalid. now is the manager's time, the clock that wrote the
-	// expiry (backlog 2.165). fn receives the transaction-bound context, so
-	// host work it does through other stores joins the claim's atomicity.
-	Claim(ctx context.Context, orgID, id uuid.UUID, now time.Time, fn func(ctx context.Context, t Token, secretHash []byte) error) error
+	// ErrTokenInvalid. now is the manager's clock, the one that wrote the
+	// expiry (backlog 2.165); the store reads it under the row lock, after
+	// fn, so a claim that waited for the lock is judged at the time it
+	// consumes the use. fn receives the transaction-bound context, so host
+	// work it does through other stores joins the claim's atomicity.
+	Claim(ctx context.Context, orgID, id uuid.UUID, now func() time.Time, fn func(ctx context.Context, t Token, secretHash []byte) error) error
 	// Register replaces the host's active agent in one transaction: the
 	// previous serial is revoked, the row upserted.
 	Register(ctx context.Context, a Agent) error
@@ -545,10 +547,13 @@ func (s *Service) ClaimToken(ctx context.Context, orgID uuid.UUID, token enrollt
 	created := false
 	resolvedName := ""
 	var rollout *RolloutDevice
-	now := s.now()
-	err := s.store.Claim(ctx, orgID, token.ID, now, func(ctx context.Context, t Token, secretHash []byte) error {
+	// The expiry is judged under the row lock: here on the closure's own
+	// reading of the clock, and by the store's guard on a reading taken
+	// after the closure, so a claim that waited for another's lock cannot
+	// consume a use past the expiry (backlog 2.165 fix round 1).
+	err := s.store.Claim(ctx, orgID, token.ID, s.now, func(ctx context.Context, t Token, secretHash []byte) error {
 		sum := sha256.Sum256(token.Secret)
-		if subtle.ConstantTimeCompare(sum[:], secretHash) != 1 || t.UsedAt != nil || !now.Before(t.ExpiresAt) {
+		if subtle.ConstantTimeCompare(sum[:], secretHash) != 1 || t.UsedAt != nil || !s.now().Before(t.ExpiresAt) {
 			return ErrTokenInvalid
 		}
 		if t.RolloutLinkID != nil {

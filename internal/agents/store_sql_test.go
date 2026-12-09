@@ -302,7 +302,7 @@ func TestAgentTokenGuardByClaimTime(t *testing.T) {
 	store := agents.NewSQLStore(d)
 
 	forgetfulClaim := func(id uuid.UUID) error {
-		return store.Claim(ctx, org, id, time.Now(), func(ctx context.Context, t agents.Token, _ []byte) error {
+		return store.Claim(ctx, org, id, time.Now, func(ctx context.Context, t agents.Token, _ []byte) error {
 			_ = t
 			return nil
 		})
