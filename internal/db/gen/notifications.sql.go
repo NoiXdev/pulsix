@@ -475,7 +475,7 @@ const insertNotificationDelivery = `-- name: InsertNotificationDelivery :execrow
 INSERT INTO notification_deliveries (id, org_id, channel_id, event_key, event_kind, payload, status, attempts,
   next_attempt_at, last_error, created_at, sent_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-  $9, $10, $11, $12)
+  now() + GREATEST($9::timestamptz - $10::timestamptz, interval '0'), $11, $10, $12)
 ON CONFLICT (org_id, event_key, channel_id) DO NOTHING
 `
 
@@ -489,13 +489,21 @@ type InsertNotificationDeliveryParams struct {
 	Status        string             `json:"status"`
 	Attempts      int32              `json:"attempts"`
 	NextAttemptAt time.Time          `json:"next_attempt_at"`
-	LastError     string             `json:"last_error"`
 	CreatedAt     time.Time          `json:"created_at"`
+	LastError     string             `json:"last_error"`
 	SentAt        pgtype.Timestamptz `json:"sent_at"`
 }
 
 // ON CONFLICT: the (org, event, channel) idempotency key — a retried
 // source (a finish retry, a re-decided schedule row) enqueues nothing new.
+// The writer decides when the delivery is due on its own clock
+// (next_attempt_at, at or after created_at, both from that clock), but
+// the claim compares next_attempt_at with the database's clock, which also
+// measures the lease and the retries (backlog 2.80). So the row stores the
+// database's now plus the writer's delay, never the writer's instant: a
+// manager whose clock is off the database's neither delays every message
+// by the skew nor sends a held one early (backlog 2.165 fix round 1). A
+// next_attempt_at before created_at is due at once.
 func (q *Queries) InsertNotificationDelivery(ctx context.Context, arg InsertNotificationDeliveryParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertNotificationDelivery,
 		arg.ID,
@@ -507,8 +515,8 @@ func (q *Queries) InsertNotificationDelivery(ctx context.Context, arg InsertNoti
 		arg.Status,
 		arg.Attempts,
 		arg.NextAttemptAt,
-		arg.LastError,
 		arg.CreatedAt,
+		arg.LastError,
 		arg.SentAt,
 	)
 	if err != nil {

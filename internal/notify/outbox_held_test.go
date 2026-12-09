@@ -18,7 +18,11 @@ import (
 // reporting whether each had been attempted — and leaves a leased one.
 func TestOutboxEnqueueAtHoldsAndWithdraws(t *testing.T) {
 	w := newOutboxWorld(t, "outbox-held")
-	later := time.Now().Add(6 * time.Hour)
+	// Six hours after the outbox's clock (newOutboxWorldOn's): the row is
+	// due six hours after the database's now (backlog 2.165 fix round 1).
+	managerNow := time.Date(2026, 9, 22, 8, 0, 0, 0, time.UTC)
+	later := managerNow.Add(6 * time.Hour)
+	want := dbNow(t, w.d).Add(6 * time.Hour)
 	ev := notify.Event{Kind: notify.EventRunRequestWaiting, At: time.Now(), Org: notify.OrgRef{ID: w.org, Slug: "outbox-held", Name: "Held"}}
 	inTx := func(fn func(tx pgx.Tx) error) {
 		t.Helper()
@@ -33,8 +37,8 @@ func TestOutboxEnqueueAtHoldsAndWithdraws(t *testing.T) {
 	if err := w.d.Pool().QueryRow(ctx, `SELECT next_attempt_at FROM notification_deliveries WHERE org_id = $1 AND channel_id = $2`, w.org, w.chA.ID).Scan(&due); err != nil {
 		t.Fatal(err)
 	}
-	if d := due.Sub(later); d < -time.Millisecond || d > time.Millisecond {
-		t.Fatalf("next attempt %v, want about %v", due, later)
+	if d := due.Sub(want); d < 0 || d > 10*time.Second {
+		t.Fatalf("next attempt %v, want about %v", due, want)
 	}
 	// Nothing is due yet, so the dispatcher's claim takes neither.
 	claimed, err := notify.NewDeliverySQLStore(w.d).Claim(context.Background(), time.Minute, 10)
@@ -73,7 +77,7 @@ func TestOutboxEnqueueAtHoldsAndWithdraws(t *testing.T) {
 
 	// A delivery a manager is sending (an unexpired lease) stays.
 	inTx(func(tx pgx.Tx) error {
-		return w.outbox.EnqueueAt(ctx, tx, w.org, "rr:leased", ev, []uuid.UUID{w.chA.ID}, time.Now())
+		return w.outbox.EnqueueAt(ctx, tx, w.org, "rr:leased", ev, []uuid.UUID{w.chA.ID}, managerNow)
 	})
 	if _, err := w.d.Pool().Exec(ctx, `UPDATE notification_deliveries SET locked_until = now() + interval '1 minute', attempts = 1 WHERE org_id = $1 AND event_key = 'rr:leased'`, w.org); err != nil {
 		t.Fatal(err)

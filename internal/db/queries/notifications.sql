@@ -22,10 +22,18 @@ DELETE FROM notification_channels WHERE org_id = @org_id AND id = @id;
 -- name: InsertNotificationDelivery :execrows
 -- ON CONFLICT: the (org, event, channel) idempotency key — a retried
 -- source (a finish retry, a re-decided schedule row) enqueues nothing new.
+-- The writer decides when the delivery is due on its own clock
+-- (next_attempt_at, at or after created_at, both from that clock), but
+-- the claim compares next_attempt_at with the database's clock, which also
+-- measures the lease and the retries (backlog 2.80). So the row stores the
+-- database's now plus the writer's delay, never the writer's instant: a
+-- manager whose clock is off the database's neither delays every message
+-- by the skew nor sends a held one early (backlog 2.165 fix round 1). A
+-- next_attempt_at before created_at is due at once.
 INSERT INTO notification_deliveries (id, org_id, channel_id, event_key, event_kind, payload, status, attempts,
   next_attempt_at, last_error, created_at, sent_at)
 VALUES (@id, @org_id, @channel_id, @event_key, @event_kind, @payload, @status, @attempts,
-  @next_attempt_at, @last_error, @created_at, sqlc.narg(sent_at))
+  now() + GREATEST(sqlc.arg(next_attempt_at)::timestamptz - sqlc.arg(created_at)::timestamptz, interval '0'), @last_error, sqlc.arg(created_at), sqlc.narg(sent_at))
 ON CONFLICT (org_id, event_key, channel_id) DO NOTHING;
 
 -- name: ListNotificationDeliveries :many
