@@ -39,7 +39,7 @@ func TestQueueCommitFailuresAreNamed(t *testing.T) {
 			}
 			return tx.Commit(bg)
 		}},
-		{"run failed", "commit run failed notice: ", func(org uuid.UUID) error {
+		{"run failed", "release run failed notice savepoint: ", func(org uuid.UUID) error {
 			return q.RunGroupFinished(bg, jobs.RunGroupResult{OrgID: org, FirstJobID: uuid.Must(uuid.NewV7()), Status: jobs.StatusFailed})
 		}},
 	} {

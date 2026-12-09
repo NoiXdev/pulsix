@@ -89,7 +89,7 @@ func (q *Queue) RunGroupFinished(ctx context.Context, r jobs.RunGroupResult) err
 		return fmt.Errorf("queue run failed notice: %w", err)
 	}
 	if err := sp.Commit(ctx); err != nil {
-		return fmt.Errorf("commit run failed notice: %w", err)
+		return fmt.Errorf("release run failed notice savepoint: %w", err)
 	}
 	return nil
 }
