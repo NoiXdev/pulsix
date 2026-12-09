@@ -22,7 +22,7 @@ func TestDeliverySQLStoreSurfacesDatabaseFailures(t *testing.T) {
 
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"Claim", "claim notification deliveries: ", func() error { _, err := st.Claim(dead, time.Minute, 10); return err }},

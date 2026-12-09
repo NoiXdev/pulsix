@@ -41,7 +41,7 @@ func TestSettleStoreSurfacesDatabaseFailures(t *testing.T) {
 	fire := func(context.Context, triggers.DueRun) triggers.Firing { return triggers.Firing{} }
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"Collect", "begin org-scoped transaction: ", func() error {

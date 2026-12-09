@@ -134,7 +134,7 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	now := time.Now()
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"PauseForReview", "pause schedule for review: ", func() error { _, _, err := st.PauseForReview(dead, org, id); return err }},

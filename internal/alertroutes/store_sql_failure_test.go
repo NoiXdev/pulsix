@@ -41,7 +41,7 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	in := alertroutes.Input{Name: "x", Scope: alertroutes.ScopeOrg}
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"Create", "begin create route: ", func() error { _, err := s.Create(dead, org, id, in, time.Now()); return err }},

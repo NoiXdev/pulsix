@@ -70,7 +70,7 @@ func TestStoreSurfacesDatabaseFailures(t *testing.T) {
 	in := oncall.Input{Name: "x", PeriodDays: 7, Anchor: now, Timezone: "UTC"}
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"Create", "begin create rotation: ", func() error { _, err := s.Create(dead, org, id, in, now); return err }},

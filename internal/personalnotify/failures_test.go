@@ -122,7 +122,7 @@ func TestMailAndPushStoresSurfaceDatabaseFailures(t *testing.T) {
 
 	tests := []struct {
 		name string
-		want string // the store's own wrap prefix; "" where it returns the driver's error as is
+		want string // the store's own wrap prefix
 		call func() error
 	}{
 		{"mail Claim", "claim personal mails: ", func() error { _, err := mails.Claim(dead, time.Minute, 8); return err }},
