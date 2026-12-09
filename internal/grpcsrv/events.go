@@ -68,13 +68,33 @@ func (s *Server) RunEvents(stream workerpb.WorkerService_RunEventsServer) error 
 	// next to the Recv loop — so the cancel poll sends directly.
 	done := make(chan struct{})
 	defer close(done)
-	go s.pollCancels(ctx, jobID, stream, done)
+	// Both goroutines run outside the interceptor chain, so each recovers
+	// its own panic (guard) and ends the stream with Internal; a panic
+	// here would otherwise stop the manager.
+	pollErr := make(chan error, 1)
+	go func() {
+		pollErr <- s.guard(runEventsMethod, func() error { s.pollCancels(ctx, jobID, stream, done); return nil })
+	}()
 
 	recvErr := make(chan error, 1)
-	go func() { recvErr <- s.receiveEvents(ctx, jobID, stream, tracked) }()
+	go func() {
+		recvErr <- s.guard(runEventsMethod, func() error { return s.receiveEvents(ctx, jobID, stream, tracked) })
+	}()
 	select {
 	case err := <-recvErr:
 		return err
+	case err := <-pollErr:
+		if err != nil {
+			return err
+		}
+		// pollCancels returned normally (directive sent or stream over):
+		// the stream's end is the receive loop's to decide.
+		select {
+		case err := <-recvErr:
+			return err
+		case <-tracked.revoked:
+			return status.Error(codes.Unauthenticated, "worker revoked")
+		}
 	case <-tracked.revoked:
 		return status.Error(codes.Unauthenticated, "worker revoked")
 	}

@@ -38,6 +38,7 @@ import (
 	"github.com/noixdev/pulsix/internal/chain"
 	"github.com/noixdev/pulsix/internal/checks"
 	"github.com/noixdev/pulsix/internal/clientip"
+	"github.com/noixdev/pulsix/internal/clock"
 	"github.com/noixdev/pulsix/internal/config"
 	"github.com/noixdev/pulsix/internal/credentials"
 	"github.com/noixdev/pulsix/internal/crypto"
@@ -849,7 +850,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		ChangeReviews: runrequests.NewSQLStore(appDB), Now: time.Now,
 	})
 	runRequestsSvc := runrequests.NewService(runrequests.NewSQLStore(appDB), runRequestResolver, runRequestResolver, runRequestResolver,
-		runRequestResolver, runRequestResolver, time.Now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
+		runRequestResolver, runRequestResolver, clock.Checked("runrequests", time.Now), func() uuid.UUID { return uuid.Must(uuid.NewV7()) })
 	// A request made with sync_first waits for its repository's sync: the
 	// sync's terminal transition moves it, in the same transaction.
 	jobsQueue.SetSyncWaiters(runRequestsSvc)

@@ -76,6 +76,8 @@ type fakeWorkerStore struct {
 	onLookup func()
 	// lookupErr, enrollErr, addCertErr and adoptErr inject store faults.
 	lookupErr, enrollErr, addCertErr, adoptErr error
+	// lookupPanic, when set, makes the certificate lookup panic with it.
+	lookupPanic string
 	// restoreWindow is the restore marker RestoreWindow returns; nil is a
 	// database no restore ever touched.
 	restoreWindow *restoremark.Window
@@ -119,6 +121,9 @@ func (f *fakeWorkerStore) LookupSerial(_ context.Context, serial *big.Int) (work
 	defer f.mu.Unlock()
 	if serial == nil {
 		return workers.Worker{}, workers.Certificate{}, workers.ErrNotFound
+	}
+	if f.lookupPanic != "" {
+		panic(f.lookupPanic)
 	}
 	if f.lookupErr != nil {
 		return workers.Worker{}, workers.Certificate{}, f.lookupErr

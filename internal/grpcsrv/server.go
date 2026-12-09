@@ -182,7 +182,7 @@ func New(ctx context.Context, deps Deps) (*grpc.Server, error) {
 }
 
 // newGRPCServer builds the *grpc.Server: mTLS credentials, the
-// authenticate interceptor on both call shapes, and the WorkerService.
+// recovery and authenticate interceptors on both call shapes, and the WorkerService.
 func (s *Server) newGRPCServer() *grpc.Server {
 	gs := grpc.NewServer(
 		grpc.Creds(s.deps.tls),
@@ -190,8 +190,11 @@ func (s *Server) newGRPCServer() *grpc.Server {
 		// carry whole inventory snapshots, far past gRPC's 4 MiB default.
 		grpc.MaxSendMsgSize(workerpb.MaxManagerToWorkerBytes),
 		grpc.MaxRecvMsgSize(workerpb.MaxWorkerToManagerBytes),
-		grpc.ChainUnaryInterceptor(s.authUnaryInterceptor),
-		grpc.ChainStreamInterceptor(s.authStreamInterceptor),
+		// Recovery first: the outermost interceptor sees a panic from the
+		// auth interceptors' own code (registry lookups, certificate
+		// checks) as well as from every handler.
+		grpc.ChainUnaryInterceptor(s.recoverUnaryInterceptor, s.authUnaryInterceptor),
+		grpc.ChainStreamInterceptor(s.recoverStreamInterceptor, s.authStreamInterceptor),
 		// Backstop for a stale certificate on a long-lived connection; see
 		// maxConnectionAge's own comment. No MaxConnectionAgeGrace: gRPC's
 		// default lets an in-flight RunEvents stream run to completion.
