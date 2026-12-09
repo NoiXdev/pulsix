@@ -311,7 +311,7 @@ func TestSQLScanCatchUp(t *testing.T) {
 			t.Fatalf("decide %v: %v %v", c.id, ok, err)
 		}
 	}
-	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired); err != nil {
+	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET expires_at = $2 WHERE id = $1`, expired, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	w.tick(t)
@@ -338,10 +338,13 @@ func TestSQLScanCatchUp(t *testing.T) {
 }
 
 // TestSQLExpiryFollowUpWithALaggingManagerClock pins review finding 1: a
-// manager whose clock runs a minute behind the database still follows up a
-// request the database judges expired, as expired.
+// manager whose clock runs a minute behind the database follows up a
+// request expired on its clock as expired — the claim's selection and the
+// status it reports are judged at one instant, the manager's (backlog
+// 2.165; TestNoticeClaimsFollowTheManagerClock skews both ways).
 func TestSQLExpiryFollowUpWithALaggingManagerClock(t *testing.T) {
-	w := newSQLWorld(t, "rrn-lag", func() time.Time { return time.Now().Add(-time.Minute) })
+	lagging := func() time.Time { return time.Now().Add(-time.Minute) }
+	w := newSQLWorld(t, "rrn-lag", lagging)
 	if _, err := w.settings.Set(w.ctx, w.org, requestnotify.Input{Channels: []uuid.UUID{w.chA}}); err != nil {
 		t.Fatal(err)
 	}
@@ -350,9 +353,8 @@ func TestSQLExpiryFollowUpWithALaggingManagerClock(t *testing.T) {
 	if _, err := w.d.Pool().Exec(bg, `UPDATE notification_deliveries SET status = 'sent', attempts = 1, sent_at = now() WHERE org_id = $1`, w.org); err != nil {
 		t.Fatal(err)
 	}
-	// Expired ten seconds ago by the database's clock; fifty seconds ahead
-	// by the manager's.
-	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET expires_at = now() - interval '10 seconds' WHERE id = $1`, id); err != nil {
+	// Expired ten seconds ago by the manager's clock.
+	if _, err := w.d.Pool().Exec(bg, `UPDATE run_requests SET expires_at = $2 WHERE id = $1`, id, lagging().Add(-10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	w.tick(t)

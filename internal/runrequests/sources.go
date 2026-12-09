@@ -2,6 +2,7 @@ package runrequests
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -118,9 +119,9 @@ type (
 		AcceptReviewAt(ctx context.Context, orgID, id uuid.UUID, revision int64) (schedules.Schedule, error)
 	}
 	// ChangeReviews lists the open reviews an assistant's change of a
-	// template or repository opened (runrequests.SQLStore).
+	// template or repository opened, open at now (runrequests.SQLStore).
 	ChangeReviews interface {
-		OpenChangeReviews(ctx context.Context, orgID uuid.UUID, templateID, repoID *uuid.UUID) ([]OpenChangeReview, error)
+		OpenChangeReviews(ctx context.Context, orgID uuid.UUID, templateID, repoID *uuid.UUID, now time.Time) ([]OpenChangeReview, error)
 	}
 	// TriggerSource reads, checks and writes webhook triggers for trigger
 	// requests (triggers.Service). Its writes return the new secret, which
@@ -199,4 +200,7 @@ type Sources struct {
 	// ChangeReviews names the open change reviews in schedule and
 	// trigger request pictures (spec 2026-11-25 C2); nil names none.
 	ChangeReviews ChangeReviews
+	// Now is the manager's clock, which judges whether a change review is
+	// still open (backlog 2.165); nil is time.Now.
+	Now func() time.Time
 }

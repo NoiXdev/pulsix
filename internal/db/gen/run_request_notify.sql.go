@@ -7,6 +7,7 @@ package gen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -16,12 +17,13 @@ const claimRunRequestClose = `-- name: ClaimRunRequestClose :one
 UPDATE run_requests SET notified_closed_at = now()
 WHERE org_id = $1 AND id = $2 AND notified_closed_at IS NULL
 RETURNING (notified_waiting_at IS NOT NULL)::boolean AS announced,
-  (CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END)::text AS status
+  (CASE WHEN status = 'pending' AND expires_at <= $3::timestamptz THEN 'expired' ELSE status END)::text AS status
 `
 
 type ClaimRunRequestCloseParams struct {
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
+	Now   time.Time `json:"now"`
 }
 
 type ClaimRunRequestCloseRow struct {
@@ -33,7 +35,7 @@ type ClaimRunRequestCloseRow struct {
 // it was claimed already. announced is false for a request that was never
 // announced (nothing to follow up; the claim still marks it).
 func (q *Queries) ClaimRunRequestClose(ctx context.Context, arg ClaimRunRequestCloseParams) (ClaimRunRequestCloseRow, error) {
-	row := q.db.QueryRow(ctx, claimRunRequestClose, arg.OrgID, arg.ID)
+	row := q.db.QueryRow(ctx, claimRunRequestClose, arg.OrgID, arg.ID, arg.Now)
 	var i ClaimRunRequestCloseRow
 	err := row.Scan(&i.Announced, &i.Status)
 	return i, err
@@ -43,13 +45,18 @@ const claimRunRequestsToAnnounce = `-- name: ClaimRunRequestsToAnnounce :many
 UPDATE run_requests AS r SET notified_waiting_at = now()
 WHERE r.id IN (
   SELECT p.id FROM run_requests AS p
-  WHERE p.status = 'pending' AND p.notified_waiting_at IS NULL AND p.expires_at > now()
+  WHERE p.status = 'pending' AND p.notified_waiting_at IS NULL AND p.expires_at > $1::timestamptz
   ORDER BY p.created_at
-  LIMIT $1
+  LIMIT $2
   FOR UPDATE SKIP LOCKED
 )
 RETURNING r.org_id, r.id
 `
+
+type ClaimRunRequestsToAnnounceParams struct {
+	Now time.Time `json:"now"`
+	Lim int32     `json:"lim"`
+}
 
 type ClaimRunRequestsToAnnounceRow struct {
 	OrgID uuid.UUID `json:"org_id"`
@@ -57,12 +64,15 @@ type ClaimRunRequestsToAnnounceRow struct {
 }
 
 // The notifier's first scan, across every organization (no org scope: the
-// bypass policy): pending requests not yet announced and not yet expired.
+// bypass policy): pending requests not yet announced and not yet expired at
+// now. now is the manager's time: expires_at and decided_at are written
+// from the manager's clock, so every judgement in this file is made on it,
+// never on the database's now() (backlog 2.165).
 // The claim marks them in the same statement, so a request is taken up
 // once however many managers scan; SKIP LOCKED keeps them from waiting on
 // each other or on a decision in flight.
-func (q *Queries) ClaimRunRequestsToAnnounce(ctx context.Context, lim int32) ([]ClaimRunRequestsToAnnounceRow, error) {
-	rows, err := q.db.Query(ctx, claimRunRequestsToAnnounce, lim)
+func (q *Queries) ClaimRunRequestsToAnnounce(ctx context.Context, arg ClaimRunRequestsToAnnounceParams) ([]ClaimRunRequestsToAnnounceRow, error) {
+	rows, err := q.db.Query(ctx, claimRunRequestsToAnnounce, arg.Now, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -87,17 +97,18 @@ WHERE r.id IN (
   SELECT p.id FROM run_requests AS p
   WHERE p.notified_waiting_at IS NOT NULL AND p.notified_closed_at IS NULL
     AND (p.status = 'rejected'
-      OR (p.status = 'approved' AND (p.kind NOT IN ('run', 'retry_failed') OR p.decided_at <= now() - $1::interval))
-      OR (p.status = 'pending' AND p.expires_at <= now()))
+      OR (p.status = 'approved' AND (p.kind NOT IN ('run', 'retry_failed') OR p.decided_at <= $1::timestamptz - $2::interval))
+      OR (p.status = 'pending' AND p.expires_at <= $1::timestamptz))
   ORDER BY p.expires_at
-  LIMIT $2
+  LIMIT $3
   FOR UPDATE SKIP LOCKED
 )
 RETURNING r.org_id, r.id,
-  (CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN 'expired' ELSE r.status END)::text AS status
+  (CASE WHEN r.status = 'pending' AND r.expires_at <= $1::timestamptz THEN 'expired' ELSE r.status END)::text AS status
 `
 
 type ClaimRunRequestsToCloseParams struct {
+	Now    time.Time       `json:"now"`
 	Settle pgtype.Interval `json:"settle"`
 	Lim    int32           `json:"lim"`
 }
@@ -113,11 +124,11 @@ type ClaimRunRequestsToCloseRow struct {
 // retry only once it stood for settle, because a failed enqueue puts it
 // back to pending (the direct path after a successful approval claims it
 // before that); other kinds never go back. A pending request ends when it
-// expires. status is the end as the database's clock judges it (expired
-// for a pending request past its expiry), so the notifier never asks a
-// manager clock that lags behind the database again (review finding 1).
+// expires. status is the end as this statement judges it at now (expired
+// for a pending request past its expiry), so the selection and the status
+// the notifier reports come from one instant (review finding 1).
 func (q *Queries) ClaimRunRequestsToClose(ctx context.Context, arg ClaimRunRequestsToCloseParams) ([]ClaimRunRequestsToCloseRow, error) {
-	rows, err := q.db.Query(ctx, claimRunRequestsToClose, arg.Settle, arg.Lim)
+	rows, err := q.db.Query(ctx, claimRunRequestsToClose, arg.Now, arg.Settle, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -233,12 +244,13 @@ func (q *Queries) ListRunRequestNotifyChannels(ctx context.Context, orgID uuid.U
 }
 
 const lockRunRequestForNotice = `-- name: LockRunRequestForNotice :one
-SELECT status, (expires_at IS NOT NULL AND expires_at > now())::boolean AS open FROM run_requests
-WHERE org_id = $1 AND id = $2
+SELECT status, (expires_at IS NOT NULL AND expires_at > $1::timestamptz)::boolean AS open FROM run_requests
+WHERE org_id = $2 AND id = $3
 FOR SHARE
 `
 
 type LockRunRequestForNoticeParams struct {
+	Now   time.Time `json:"now"`
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
 }
@@ -251,9 +263,9 @@ type LockRunRequestForNoticeRow struct {
 // The request's state, read under a share lock the transaction holds to its
 // end: a decision on it waits for the announcement being queued, and an
 // announcement queued after a decision sees it. open is whether it has not
-// expired by the database's clock.
+// expired at now.
 func (q *Queries) LockRunRequestForNotice(ctx context.Context, arg LockRunRequestForNoticeParams) (LockRunRequestForNoticeRow, error) {
-	row := q.db.QueryRow(ctx, lockRunRequestForNotice, arg.OrgID, arg.ID)
+	row := q.db.QueryRow(ctx, lockRunRequestForNotice, arg.Now, arg.OrgID, arg.ID)
 	var i LockRunRequestForNoticeRow
 	err := row.Scan(&i.Status, &i.Open)
 	return i, err

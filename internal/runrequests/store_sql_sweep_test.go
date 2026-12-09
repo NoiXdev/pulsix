@@ -83,7 +83,10 @@ func TestSQLStoreReportsEveryStatementFailure(t *testing.T) {
 			_, err := store.LatestReview(f.ctx, f.org, runrequests.KindScheduleReview, target)
 			return ignoreNotFound(err)
 		},
-		"OpenChangeReviews": func() error { _, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil); return err },
+		"OpenChangeReviews": func() error {
+			_, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil, time.Now())
+			return err
+		},
 		"CloseReviews": func() error {
 			return store.CloseReviews(f.ctx, f.org, runrequests.KindScheduleReview, target, runrequests.StatusApproved, f.user, now)
 		},

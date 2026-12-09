@@ -210,7 +210,9 @@ ORDER BY created_at DESC, id DESC LIMIT 1;
 -- items that run the template, and those whose changes name the template,
 -- a template it starts through follow-ups (along any chain), the playbook
 -- of one of them or that playbook's repository; for a repository sync
--- trigger, those naming the repository. Each with its item's name.
+-- trigger, those naming the repository. Each with its item's name. Open
+-- is pending and unexpired at now, the manager's time that wrote the
+-- expiry (backlog 2.165).
 WITH RECURSIVE reached(id) AS (
   SELECT sqlc.narg(template_id)::uuid WHERE sqlc.narg(template_id)::uuid IS NOT NULL
   UNION
@@ -232,7 +234,7 @@ SELECT rr.id, rr.kind, COALESCE(s.name, j.name, '')::text AS item_name FROM run_
 LEFT JOIN schedules s ON rr.kind = 'schedule_review' AND s.org_id = rr.org_id AND s.id = rr.target_id
 LEFT JOIN job_triggers j ON rr.kind = 'trigger_review' AND j.org_id = rr.org_id AND j.id = rr.target_id
 WHERE rr.org_id = sqlc.arg(org_id) AND rr.kind IN ('schedule_review', 'trigger_review')
-  AND rr.status = 'pending' AND rr.expires_at > now()
+  AND rr.status = 'pending' AND rr.expires_at > sqlc.arg(now)::timestamptz
   AND (rr.template_id = sqlc.narg(template_id)::uuid
     OR EXISTS (SELECT 1 FROM subjects sb
                WHERE rr.payload->'changes' @> jsonb_build_array(jsonb_build_object('subject', sb.subject, 'id', sb.id))))

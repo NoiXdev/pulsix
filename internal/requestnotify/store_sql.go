@@ -103,8 +103,8 @@ func interval(d time.Duration) pgtype.Interval {
 }
 
 // ClaimToAnnounce implements NoticeStore.
-func (s *SQLStore) ClaimToAnnounce(ctx context.Context, limit int) ([]Ref, error) {
-	rows, err := s.q.ClaimRunRequestsToAnnounce(ctx, int32(limit)) //nolint:gosec // a small constant
+func (s *SQLStore) ClaimToAnnounce(ctx context.Context, now time.Time, limit int) ([]Ref, error) {
+	rows, err := s.q.ClaimRunRequestsToAnnounce(ctx, gen.ClaimRunRequestsToAnnounceParams{Now: now, Lim: int32(limit)}) //nolint:gosec // a small constant
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +116,8 @@ func (s *SQLStore) ClaimToAnnounce(ctx context.Context, limit int) ([]Ref, error
 }
 
 // ClaimToClose implements NoticeStore.
-func (s *SQLStore) ClaimToClose(ctx context.Context, settle time.Duration, limit int) ([]Ref, error) {
-	rows, err := s.q.ClaimRunRequestsToClose(ctx, gen.ClaimRunRequestsToCloseParams{Settle: interval(settle), Lim: int32(limit)}) //nolint:gosec // a small constant
+func (s *SQLStore) ClaimToClose(ctx context.Context, now time.Time, settle time.Duration, limit int) ([]Ref, error) {
+	rows, err := s.q.ClaimRunRequestsToClose(ctx, gen.ClaimRunRequestsToCloseParams{Now: now, Settle: interval(settle), Lim: int32(limit)}) //nolint:gosec // a small constant
 	if err != nil {
 		return nil, err
 	}
@@ -129,8 +129,8 @@ func (s *SQLStore) ClaimToClose(ctx context.Context, settle time.Duration, limit
 }
 
 // ClaimClose implements NoticeStore.
-func (s *SQLStore) ClaimClose(ctx context.Context, orgID, id uuid.UUID) (claimed, announced bool, status runrequests.Status, err error) {
-	row, err := s.q.ClaimRunRequestClose(db.WithOrgScope(ctx, orgID), gen.ClaimRunRequestCloseParams{OrgID: orgID, ID: id})
+func (s *SQLStore) ClaimClose(ctx context.Context, orgID, id uuid.UUID, now time.Time) (claimed, announced bool, status runrequests.Status, err error) {
+	row, err := s.q.ClaimRunRequestClose(db.WithOrgScope(ctx, orgID), gen.ClaimRunRequestCloseParams{OrgID: orgID, ID: id, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, "", nil
 	}
@@ -162,8 +162,8 @@ func (s *SQLStore) InOrgTx(ctx context.Context, orgID uuid.UUID, fn func(tx pgx.
 }
 
 // LockStatus implements NoticeStore.
-func (s *SQLStore) LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID) (string, bool, error) {
-	row, err := gen.New(tx).LockRunRequestForNotice(ctx, gen.LockRunRequestForNoticeParams{OrgID: orgID, ID: id})
+func (s *SQLStore) LockStatus(ctx context.Context, tx pgx.Tx, orgID, id uuid.UUID, now time.Time) (string, bool, error) {
+	row, err := gen.New(tx).LockRunRequestForNotice(ctx, gen.LockRunRequestForNoticeParams{OrgID: orgID, ID: id, Now: now})
 	if err != nil {
 		return "", false, err
 	}

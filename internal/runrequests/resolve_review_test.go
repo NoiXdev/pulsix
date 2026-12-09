@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -208,7 +209,7 @@ func TestReviewOfAnItemAPersonStopped(t *testing.T) {
 // fakeChangeReviews answers the open change reviews by template or repo.
 type fakeChangeReviews map[uuid.UUID][]uuid.UUID
 
-func (f fakeChangeReviews) OpenChangeReviews(_ context.Context, _ uuid.UUID, templateID, repoID *uuid.UUID) ([]runrequests.OpenChangeReview, error) {
+func (f fakeChangeReviews) OpenChangeReviews(_ context.Context, _ uuid.UUID, templateID, repoID *uuid.UUID, _ time.Time) ([]runrequests.OpenChangeReview, error) {
 	var out []runrequests.OpenChangeReview
 	for _, key := range []*uuid.UUID{templateID, repoID} {
 		if key != nil {
@@ -258,5 +259,48 @@ func TestRequestPicturesNameOpenChangeReviews(t *testing.T) {
 	}
 	if len(tp.Trigger.OpenChangeReviews) != 1 {
 		t.Fatalf("trigger picture = %+v", tp.Trigger)
+	}
+}
+
+// clockedChangeReviews records the time it is asked at.
+type clockedChangeReviews struct{ asked *time.Time }
+
+func (c clockedChangeReviews) OpenChangeReviews(_ context.Context, _ uuid.UUID, _, _ *uuid.UUID, now time.Time) ([]runrequests.OpenChangeReview, error) {
+	*c.asked = now
+	return nil, nil
+}
+
+// TestPictureAsksOpenChangeReviewsAtTheManagerTime: the open change
+// reviews are those open on the resolver's clock (Sources.Now), time.Now
+// without one (backlog 2.165).
+func TestPictureAsksOpenChangeReviewsAtTheManagerTime(t *testing.T) {
+	ctx := context.Background()
+	skewed := time.Now().Add(-3 * time.Hour)
+	for _, tc := range []struct {
+		name  string
+		clock func() time.Time
+		want  func(time.Time) bool
+	}{
+		{"injected clock", func() time.Time { return skewed }, func(at time.Time) bool { return at.Equal(skewed) }},
+		{"no clock", nil, func(at time.Time) bool { return time.Since(at).Abs() < time.Minute }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var asked time.Time
+			w := newScheduleWorld()
+			res := runrequests.NewResolver(runrequests.Sources{
+				Templates: w.tmpls, Playbooks: w.pbs, Repos: w.repos, Jobs: w.jobs, Hosts: w.hosts, SSH: w.ssh,
+				Credentials: w.creds, Vars: w.inv, VarsKey: w.key, Settings: w.settings, FollowUpRuns: w.rows, Overrides: w.ovr,
+				Commits: w.commits, SyncJobs: w.syncs, RepoSyncs: w.repoSyncs, InventorySecrets: w.invSecrets, PlaybookVars: w.pbVars,
+				Agents: w.agents, Schedules: w.scheds, ChangeReviews: clockedChangeReviews{&asked}, Now: tc.clock,
+			})
+			target := w.sched
+			if _, err := res.Picture(ctx, id(), runrequests.Request{ID: id(), Kind: runrequests.KindSchedule, TemplateID: w.s, TargetID: &target,
+				Schedule: &runrequests.ScheduleChange{Action: runrequests.ScheduleResume}}); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.want(asked) {
+				t.Fatalf("asked at %v", asked)
+			}
+		})
 	}
 }

@@ -32,14 +32,17 @@ INSERT INTO run_request_notify_channels (org_id, channel_id) VALUES (@org_id, @c
 
 -- name: ClaimRunRequestsToAnnounce :many
 -- The notifier's first scan, across every organization (no org scope: the
--- bypass policy): pending requests not yet announced and not yet expired.
+-- bypass policy): pending requests not yet announced and not yet expired at
+-- now. now is the manager's time: expires_at and decided_at are written
+-- from the manager's clock, so every judgement in this file is made on it,
+-- never on the database's now() (backlog 2.165).
 -- The claim marks them in the same statement, so a request is taken up
 -- once however many managers scan; SKIP LOCKED keeps them from waiting on
 -- each other or on a decision in flight.
 UPDATE run_requests AS r SET notified_waiting_at = now()
 WHERE r.id IN (
   SELECT p.id FROM run_requests AS p
-  WHERE p.status = 'pending' AND p.notified_waiting_at IS NULL AND p.expires_at > now()
+  WHERE p.status = 'pending' AND p.notified_waiting_at IS NULL AND p.expires_at > sqlc.arg(now)::timestamptz
   ORDER BY p.created_at
   LIMIT @lim
   FOR UPDATE SKIP LOCKED
@@ -52,22 +55,22 @@ RETURNING r.org_id, r.id;
 -- retry only once it stood for settle, because a failed enqueue puts it
 -- back to pending (the direct path after a successful approval claims it
 -- before that); other kinds never go back. A pending request ends when it
--- expires. status is the end as the database's clock judges it (expired
--- for a pending request past its expiry), so the notifier never asks a
--- manager clock that lags behind the database again (review finding 1).
+-- expires. status is the end as this statement judges it at now (expired
+-- for a pending request past its expiry), so the selection and the status
+-- the notifier reports come from one instant (review finding 1).
 UPDATE run_requests AS r SET notified_closed_at = now()
 WHERE r.id IN (
   SELECT p.id FROM run_requests AS p
   WHERE p.notified_waiting_at IS NOT NULL AND p.notified_closed_at IS NULL
     AND (p.status = 'rejected'
-      OR (p.status = 'approved' AND (p.kind NOT IN ('run', 'retry_failed') OR p.decided_at <= now() - @settle::interval))
-      OR (p.status = 'pending' AND p.expires_at <= now()))
+      OR (p.status = 'approved' AND (p.kind NOT IN ('run', 'retry_failed') OR p.decided_at <= sqlc.arg(now)::timestamptz - @settle::interval))
+      OR (p.status = 'pending' AND p.expires_at <= sqlc.arg(now)::timestamptz))
   ORDER BY p.expires_at
   LIMIT @lim
   FOR UPDATE SKIP LOCKED
 )
 RETURNING r.org_id, r.id,
-  (CASE WHEN r.status = 'pending' AND r.expires_at <= now() THEN 'expired' ELSE r.status END)::text AS status;
+  (CASE WHEN r.status = 'pending' AND r.expires_at <= sqlc.arg(now)::timestamptz THEN 'expired' ELSE r.status END)::text AS status;
 
 -- name: ClaimRunRequestClose :one
 -- The direct path after a decision: claims one request's follow-up unless
@@ -76,14 +79,14 @@ RETURNING r.org_id, r.id,
 UPDATE run_requests SET notified_closed_at = now()
 WHERE org_id = @org_id AND id = @id AND notified_closed_at IS NULL
 RETURNING (notified_waiting_at IS NOT NULL)::boolean AS announced,
-  (CASE WHEN status = 'pending' AND expires_at <= now() THEN 'expired' ELSE status END)::text AS status;
+  (CASE WHEN status = 'pending' AND expires_at <= sqlc.arg(now)::timestamptz THEN 'expired' ELSE status END)::text AS status;
 
 -- name: LockRunRequestForNotice :one
 -- The request's state, read under a share lock the transaction holds to its
 -- end: a decision on it waits for the announcement being queued, and an
 -- announcement queued after a decision sees it. open is whether it has not
--- expired by the database's clock.
-SELECT status, (expires_at IS NOT NULL AND expires_at > now())::boolean AS open FROM run_requests
+-- expired at now.
+SELECT status, (expires_at IS NOT NULL AND expires_at > sqlc.arg(now)::timestamptz)::boolean AS open FROM run_requests
 WHERE org_id = @org_id AND id = @id
 FOR SHARE;
 

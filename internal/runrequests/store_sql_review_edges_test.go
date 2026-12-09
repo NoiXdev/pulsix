@@ -71,7 +71,7 @@ func TestSQLStoreReviewsSurfaceDatabaseFailures(t *testing.T) {
 			_, err := store.LatestReview(dead, org, runrequests.KindScheduleReview, target)
 			return err
 		}},
-		{"OpenChangeReviews", "list open change reviews: ", func() error { _, err := store.OpenChangeReviews(dead, org, &target, nil); return err }},
+		{"OpenChangeReviews", "list open change reviews: ", func() error { _, err := store.OpenChangeReviews(dead, org, &target, nil, time.Now()); return err }},
 		{"CloseReviews", "close reviews: ", func() error {
 			return store.CloseReviews(dead, org, runrequests.KindScheduleReview, target, runrequests.StatusRejected, uuid.Nil, now)
 		}},

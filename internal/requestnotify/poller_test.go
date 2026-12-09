@@ -20,7 +20,7 @@ type scanStore struct {
 	panic bool
 }
 
-func (s *scanStore) ClaimToAnnounce(ctx context.Context, limit int) ([]Ref, error) {
+func (s *scanStore) ClaimToAnnounce(ctx context.Context, now time.Time, limit int) ([]Ref, error) {
 	s.mu.Lock()
 	s.scans++
 	s.mu.Unlock()
@@ -30,7 +30,7 @@ func (s *scanStore) ClaimToAnnounce(ctx context.Context, limit int) ([]Ref, erro
 	if s.err != nil {
 		return nil, s.err
 	}
-	return s.fakeNotices.ClaimToAnnounce(ctx, limit)
+	return s.fakeNotices.ClaimToAnnounce(ctx, now, limit)
 }
 
 // lockedLog is a log sink the scan's goroutine and the test share.

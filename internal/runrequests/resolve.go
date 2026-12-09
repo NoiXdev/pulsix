@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -25,6 +26,14 @@ type Resolver struct{ src Sources }
 
 // NewResolver wires the resolver.
 func NewResolver(src Sources) *Resolver { return &Resolver{src: src} }
+
+// now is the manager's time (Sources.Now, time.Now without one).
+func (r *Resolver) now() time.Time {
+	if r.src.Now == nil {
+		return time.Now()
+	}
+	return r.src.Now()
+}
 
 // ValidateRun implements Validator: the template exists, and a run of it
 // started now would reach a host: its scope under its own limit selects

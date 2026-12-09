@@ -37,19 +37,19 @@ type fakeNotices struct {
 	settingsReads int
 }
 
-func (f *fakeNotices) ClaimToAnnounce(context.Context, int) ([]Ref, error) {
+func (f *fakeNotices) ClaimToAnnounce(context.Context, time.Time, int) ([]Ref, error) {
 	out := f.announce
 	f.announce = nil
 	return out, nil
 }
 
-func (f *fakeNotices) ClaimToClose(context.Context, time.Duration, int) ([]Ref, error) {
+func (f *fakeNotices) ClaimToClose(context.Context, time.Time, time.Duration, int) ([]Ref, error) {
 	out := f.closing
 	f.closing = nil
 	return out, nil
 }
 
-func (f *fakeNotices) ClaimClose(context.Context, uuid.UUID, uuid.UUID) (bool, bool, runrequests.Status, error) {
+func (f *fakeNotices) ClaimClose(context.Context, uuid.UUID, uuid.UUID, time.Time) (bool, bool, runrequests.Status, error) {
 	return f.closeClaimed, f.closeAnnounced, runrequests.Status(f.closeStatus), nil
 }
 
@@ -70,7 +70,7 @@ func (f *fakeNotices) InOrgTx(ctx context.Context, _ uuid.UUID, fn func(tx pgx.T
 	return fn(nil)
 }
 
-func (f *fakeNotices) LockStatus(context.Context, pgx.Tx, uuid.UUID, uuid.UUID) (string, bool, error) {
+func (f *fakeNotices) LockStatus(context.Context, pgx.Tx, uuid.UUID, uuid.UUID, time.Time) (string, bool, error) {
 	return f.status, f.open, nil
 }
 

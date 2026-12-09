@@ -71,7 +71,7 @@ func (r *Resolver) openChangeReviews(ctx context.Context, orgID uuid.UUID, templ
 	if r.src.ChangeReviews == nil || (templateID == nil && repoID == nil) {
 		return nil, nil
 	}
-	list, err := r.src.ChangeReviews.OpenChangeReviews(ctx, orgID, templateID, repoID)
+	list, err := r.src.ChangeReviews.OpenChangeReviews(ctx, orgID, templateID, repoID, r.now())
 	if err != nil {
 		return nil, fmt.Errorf("list open change reviews: %w", err)
 	}

@@ -101,11 +101,11 @@ func TestSQLStoreReviews(t *testing.T) {
 	if err := store.Insert(f.ctx, r2); err != nil {
 		t.Fatal(err)
 	}
-	if open, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil); err != nil || len(open) != 1 || open[0].ID != r2.ID {
+	if open, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil, time.Now()); err != nil || len(open) != 1 || open[0].ID != r2.ID {
 		t.Fatalf("open change reviews = %v %v", open, err)
 	}
 	other := uuid.Must(uuid.NewV7())
-	if open, err := store.OpenChangeReviews(f.ctx, f.org, &other, &other); err != nil || len(open) != 0 {
+	if open, err := store.OpenChangeReviews(f.ctx, f.org, &other, &other, time.Now()); err != nil || len(open) != 0 {
 		t.Fatalf("none = %v %v", open, err)
 	}
 	// Closing again, or without a person (uuid.Nil), is harmless.
@@ -152,14 +152,52 @@ func TestSQLStoreOpenChangeReviewsFollowTheTemplate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	open, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil)
+	open, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil, time.Now())
 	if err != nil || len(open) != 2 || open[0].ID != byFollowUp.ID || open[0].Name != "nightly" || open[0].Item != runrequests.ReviewItemSchedule {
 		t.Fatalf("open = %+v %v", open, err)
 	}
 	// From the follow-up's side, the template that starts it is no change
 	// of what it runs.
 	other := uuid.Must(uuid.NewV7())
-	if open, err := store.OpenChangeReviews(f.ctx, f.org, &other, nil); err != nil || len(open) != 0 {
+	if open, err := store.OpenChangeReviews(f.ctx, f.org, &other, nil, time.Now()); err != nil || len(open) != 0 {
 		t.Fatalf("none = %+v %v", open, err)
+	}
+}
+
+// TestOpenChangeReviewsFollowTheManagerClock: a review's expiry is written
+// from the manager's clock, so the open change reviews a picture names are
+// those still open on that clock, never the database's now() (backlog
+// 2.165): one created by a manager behind the database is open while its
+// clock says so, one of a manager ahead is gone once its clock passes it.
+func TestOpenChangeReviewsFollowTheManagerClock(t *testing.T) {
+	d := testdb.Open(t)
+	f := newSQLFixture(t, d, "runreq-review-clock")
+	store := runrequests.NewSQLStore(d)
+	for _, tc := range []struct {
+		name    string
+		created time.Time
+		asked   time.Duration // the manager's time of the question after the creation
+		open    bool
+	}{
+		{"manager behind, open on its clock", time.Now().Add(-runrequests.ReviewTTL - time.Hour), time.Minute, true},
+		{"manager ahead, expired on its clock", time.Now().Add(time.Hour), runrequests.ReviewTTL, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := f.review(uuid.Must(uuid.NewV7()), nil, tc.created)
+			if err := store.Insert(f.ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			open, err := store.OpenChangeReviews(f.ctx, f.org, &f.template, nil, tc.created.Add(tc.asked))
+			if err != nil {
+				t.Fatal(err)
+			}
+			listed := len(open) == 1 && open[0].ID == r.ID
+			if listed != tc.open || len(open) > 1 {
+				t.Fatalf("open = %+v, want listed %v", open, tc.open)
+			}
+			if err := store.CloseReviews(f.ctx, f.org, runrequests.KindScheduleReview, *r.TargetID, runrequests.StatusRejected, uuid.Nil, tc.created); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

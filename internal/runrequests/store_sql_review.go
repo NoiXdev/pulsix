@@ -61,9 +61,9 @@ func (s *SQLStore) LatestReview(ctx context.Context, orgID uuid.UUID, kind Kind,
 
 // OpenChangeReviews implements ChangeReviews: the open reviews an
 // assistant's change of what the template (or the repository) runs opened,
-// with their items' names.
-func (s *SQLStore) OpenChangeReviews(ctx context.Context, orgID uuid.UUID, templateID, repoID *uuid.UUID) ([]OpenChangeReview, error) {
-	rows, err := s.q.ListOpenChangeReviews(ctx, gen.ListOpenChangeReviewsParams{OrgID: orgID, TemplateID: pgUUID(templateID), RepoID: pgUUID(repoID)})
+// with their items' names, open at now.
+func (s *SQLStore) OpenChangeReviews(ctx context.Context, orgID uuid.UUID, templateID, repoID *uuid.UUID, now time.Time) ([]OpenChangeReview, error) {
+	rows, err := s.q.ListOpenChangeReviews(ctx, gen.ListOpenChangeReviewsParams{OrgID: orgID, TemplateID: pgUUID(templateID), RepoID: pgUUID(repoID), Now: now})
 	if err != nil {
 		return nil, fmt.Errorf("list open change reviews: %w", err)
 	}
