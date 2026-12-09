@@ -47,7 +47,10 @@ func (q *Queue) EnqueueTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, n Not
 		_ = sp.Rollback(ctx)
 		return err
 	}
-	return sp.Commit(ctx)
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("release personal notice savepoint: %w", err)
+	}
+	return nil
 }
 
 func enqueue(ctx context.Context, q *gen.Queries, orgID uuid.UUID, n Notice) error {
@@ -85,7 +88,10 @@ func (q *Queue) RunGroupFinished(ctx context.Context, r jobs.RunGroupResult) err
 	}); err != nil {
 		return fmt.Errorf("queue run failed notice: %w", err)
 	}
-	return sp.Commit(ctx)
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("commit run failed notice: %w", err)
+	}
+	return nil
 }
 
 var _ jobs.RunGroupSink = (*Queue)(nil)
