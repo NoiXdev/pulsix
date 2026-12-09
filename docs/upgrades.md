@@ -341,11 +341,14 @@ the agent protocol is unchanged.
 
 From backlog 3.135 the agent refuses, for a `.bat`, `.cmd` or `cmd.exe` program, a
 value that holds a space and ends in `\` (`C:\Program Files\App\`): Windows
-handed it to the batch file with that last backslash doubled. A check sending such
-a value now reports the command as unknown instead of running it; drop the
+handed it to the batch file with its trailing backslashes doubled. A check sending
+such a value now reports the command as unknown instead of running it; drop the
 trailing backslash. **A `default:` of that shape for a batch command refuses the
 whole `agent.yaml` on the updated agent**, as every invalid default does, so fix
-such a default before updating the agent. Nothing else changes.
+such a default before updating the agent. An argument written literally in `run:`
+or in a list-form command is not refused (that would refuse whole files that load
+today) and still reaches a batch program with its trailing backslashes doubled, as
+it always has; write it without the trailing backslash. Nothing else changes.
 
 Local checks in `agent.yaml` (backlog 3.5a) skew both ways. **The `checks:` key is
 stricter for an older agent.** An agent older than this release does not know the
