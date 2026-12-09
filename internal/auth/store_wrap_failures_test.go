@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +66,8 @@ func TestFactorAndTokenStoresWrapDatabaseFailures(t *testing.T) {
 		{"DeleteTOTP", "delete TOTP: ", func() error { return totp.DeleteTOTP(dead, id) }},
 		{"CountUnusedRecoveryCodes", "count recovery codes: ", func() error { _, err := totp.CountUnusedRecoveryCodes(dead, id); return err }},
 		{"UseRecoveryCode", "use recovery code: ", func() error { _, err := totp.UseRecoveryCode(dead, id, []byte("h")); return err }},
-		{"ReplaceRecoveryCodesWith", "begin: ", func() error { return totp.ReplaceRecoveryCodesWith(dead, id, nil) }},
-		{"ConfirmEnrol", "begin: ", func() error { return totp.ConfirmEnrol(dead, id, nil) }},
+		{"ReplaceRecoveryCodesWith", "begin TOTP transaction: ", func() error { return totp.ReplaceRecoveryCodesWith(dead, id, nil) }},
+		{"ConfirmEnrol", "begin TOTP transaction: ", func() error { return totp.ConfirmEnrol(dead, id, nil) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if err := c.call(); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), c.want) {
@@ -112,5 +113,43 @@ func TestTOTPStoreTransactionsNameTheFailingStep(t *testing.T) {
 	}
 	if row, err := store.GetTOTPSecret(ctx, uid); err != nil || row.Confirmed {
 		t.Fatalf("secret after the failed steps = %+v, %v; want it unconfirmed", row, err)
+	}
+}
+
+// TestTOTPStoreCommitFailuresAreNamed fails each statement of the confirm
+// and the recovery-code swap in turn (testdb.QueryFailer.Sweep); the last
+// statement of each is its COMMIT, which comes back behind the text naming
+// what it was for, with the cause reachable, and nothing stays changed.
+func TestTOTPStoreCommitFailuresAreNamed(t *testing.T) {
+	failer := &testdb.QueryFailer{}
+	d := testdb.OpenTraced(t, failer)
+	store := auth.NewSQLTOTPStore(d)
+	ctx := context.Background()
+	codes := [][]byte{[]byte("a"), []byte("b")}
+	for _, c := range []struct {
+		name, want string
+		op         func(uid uuid.UUID) error
+	}{
+		{"confirm", "commit TOTP confirmation: ", func(uid uuid.UUID) error { return store.ConfirmEnrol(ctx, uid, codes) }},
+		{"swap", "commit recovery code replacement: ", func(uid uuid.UUID) error { return store.ReplaceRecoveryCodesWith(ctx, uid, codes) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := 0
+			var last error
+			steps := failer.Sweep(t, func() func() error {
+				n++
+				uid := seedUser(t, gen.New(d.Pool()), fmt.Sprintf("totp-commit-%s-%d@example.test", c.name, n))
+				if err := store.UpsertTOTPSecret(ctx, uid, []byte("sealed"), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				return func() error { return c.op(uid) }
+			}, func(step int, err error) { last = err })
+			if steps < 4 {
+				t.Fatalf("the clean run executed %d statements; the scenario broke", steps)
+			}
+			if !errors.Is(last, context.Canceled) || !strings.HasPrefix(last.Error(), c.want) {
+				t.Fatalf("the last statement failed with %v, want the commit behind %q", last, c.want)
+			}
+		})
 	}
 }

@@ -134,7 +134,7 @@ func (s *SQLTOTPStore) UseRecoveryCode(ctx context.Context, userID uuid.UUID, co
 func (s *SQLTOTPStore) ReplaceRecoveryCodesWith(ctx context.Context, userID uuid.UUID, recoveryCodeHashes [][]byte) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return fmt.Errorf("begin TOTP transaction: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once Commit succeeds; the error path is returned below.
 
@@ -147,13 +147,16 @@ func (s *SQLTOTPStore) ReplaceRecoveryCodesWith(ctx context.Context, userID uuid
 			return fmt.Errorf("insert recovery code: %w", err)
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit recovery code replacement: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLTOTPStore) ConfirmEnrol(ctx context.Context, userID uuid.UUID, recoveryCodeHashes [][]byte) error {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return fmt.Errorf("begin TOTP transaction: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op once Commit succeeds; the error path is what matters and is already returned below.
 
@@ -175,5 +178,8 @@ func (s *SQLTOTPStore) ConfirmEnrol(ctx context.Context, userID uuid.UUID, recov
 			return fmt.Errorf("insert recovery code: %w", err)
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit TOTP confirmation: %w", err)
+	}
+	return nil
 }
