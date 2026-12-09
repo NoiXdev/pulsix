@@ -118,7 +118,11 @@ func (s *SQLStore) PutSettings(ctx context.Context, orgID uuid.UUID, in Input) e
 
 // Candidates implements NoticeStore.
 func (s *SQLStore) Candidates(ctx context.Context, limit int) ([]uuid.UUID, error) {
-	return s.q.DeviceNotifyCandidates(ctx, int32(limit)) //nolint:gosec // a small constant
+	ids, err := s.q.DeviceNotifyCandidates(ctx, int32(limit)) //nolint:gosec // a small constant
+	if err != nil {
+		return nil, fmt.Errorf("list device notification candidates: %w", err)
+	}
+	return ids, nil
 }
 
 // InOrgTx implements NoticeStore.
@@ -145,19 +149,29 @@ func (s *SQLStore) LockState(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (S
 // Counts implements NoticeStore.
 func (s *SQLStore) Counts(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (int, int, error) {
 	r, err := gen.New(tx).CountDeviceNotifyWaiting(ctx, orgID)
-	return int(r.Waiting), int(r.Unannounced), err
+	if err != nil {
+		return 0, 0, fmt.Errorf("count waiting devices: %w", err)
+	}
+	return int(r.Waiting), int(r.Unannounced), nil
 }
 
 // MarkAnnounced implements NoticeStore.
 func (s *SQLStore) MarkAnnounced(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) error {
-	return gen.New(tx).MarkDevicesAnnounced(ctx, orgID)
+	if err := gen.New(tx).MarkDevicesAnnounced(ctx, orgID); err != nil {
+		return fmt.Errorf("mark devices announced: %w", err)
+	}
+	return nil
 }
 
 // SaveState implements NoticeStore.
 func (s *SQLStore) SaveState(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, st State) error {
-	return gen.New(tx).UpdateDeviceNotifyState(ctx, gen.UpdateDeviceNotifyStateParams{
+	err := gen.New(tx).UpdateDeviceNotifyState(ctx, gen.UpdateDeviceNotifyStateParams{
 		OrgID: orgID, Seq: int32(st.Seq), FirstSeq: int32(st.FirstSeq), Open: st.Open, AnnouncedAt: db.NullTime(st.AnnouncedAt), //nolint:gosec // counts of messages
 	})
+	if err != nil {
+		return fmt.Errorf("save device notification state: %w", err)
+	}
+	return nil
 }
 
 // SettingsIn implements NoticeStore.
@@ -168,5 +182,8 @@ func (s *SQLStore) SettingsIn(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (
 // OrgNames implements NoticeStore.
 func (s *SQLStore) OrgNames(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (string, string, error) {
 	r, err := gen.New(tx).DeviceNotifyOrgNames(ctx, orgID)
-	return r.Slug, r.Name, err
+	if err != nil {
+		return "", "", fmt.Errorf("read organization names: %w", err)
+	}
+	return r.Slug, r.Name, nil
 }
