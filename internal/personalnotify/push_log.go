@@ -98,7 +98,7 @@ func (s *SQLStore) ListPushes(ctx context.Context, user uuid.UUID, allowed []org
 		UserID: user, OrgIds: orgs, Events: events, Lim: int32(limit), //nolint:gosec // MailLogLimit
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal pushes: %w", err)
 	}
 	out := make([]loggedPush, len(rows))
 	for i, r := range rows {

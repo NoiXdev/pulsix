@@ -113,7 +113,7 @@ func (s *SQLStore) ListMails(ctx context.Context, user uuid.UUID, allowed []orgE
 		UserID: user, OrgIds: orgs, Events: events, Lim: int32(limit), //nolint:gosec // MailLogLimit
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal mails: %w", err)
 	}
 	out := make([]loggedMail, len(rows))
 	for i, r := range rows {
@@ -135,7 +135,7 @@ func (s *SQLStore) ListMails(ctx context.Context, user uuid.UUID, allowed []orgE
 func (s *SQLStore) MailLanguage(ctx context.Context, user uuid.UUID) (string, error) {
 	r, err := s.q.PersonalMailLanguage(ctx, user)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("read personal mail language: %w", err)
 	}
 	return locale.Resolve(r.Locale, r.DefaultLocale), nil
 }
