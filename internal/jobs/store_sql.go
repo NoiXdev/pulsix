@@ -194,7 +194,7 @@ func (s *SQLStore) StartedRunGroup(ctx context.Context, orgID uuid.UUID, idempot
 func (s *SQLStore) GetJob(ctx context.Context, orgID, id uuid.UUID) (Job, error) {
 	row, err := s.q.GetJob(ctx, gen.GetJobParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return Job{}, mapErr(err)
+		return Job{}, mapErr("get job", err)
 	}
 	return toJobDetail(row), nil
 }
@@ -299,7 +299,7 @@ func (s *SQLStore) CreateSyncJobOnce(ctx context.Context, j Job, payload json.Ra
 		case err == nil:
 			row, err := q.GetJob(ctx, gen.GetJobParams{OrgID: j.OrgID, ID: id})
 			if err != nil {
-				return mapErr(err)
+				return mapErr("read the repository's queued sync job", err)
 			}
 			out, existing = toJobDetail(row), true
 			return nil

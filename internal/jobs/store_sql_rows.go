@@ -6,6 +6,7 @@ package jobs
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
@@ -38,11 +39,11 @@ func decodeDryRun(raw []byte) *DryRun {
 	return &d
 }
 
-func mapErr(err error) error {
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func toJob(r gen.Job) Job {
