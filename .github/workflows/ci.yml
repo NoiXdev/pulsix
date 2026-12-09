@@ -188,8 +188,13 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.4" }
       # -race needs cgo, which uses the runner's preinstalled MinGW gcc.
+      # PULSIX_TEST_REQUIRE_GCC: the script plugin's real-process test of
+      # check values (backlog 3.135) compiles a C program with that gcc;
+      # here a missing gcc fails it instead of passing by skipping.
       - name: Agent unit tests
         run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/...
+        env:
+          PULSIX_TEST_REQUIRE_GCC: "1"
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
