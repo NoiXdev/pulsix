@@ -489,21 +489,28 @@ func (q *Queries) LookupWorkerSerial(ctx context.Context, serial string) (Lookup
 
 const markWorkerEnrollmentUsed = `-- name: MarkWorkerEnrollmentUsed :execrows
 UPDATE worker_enrollments SET used_at = now(), worker_id = $1
-WHERE org_id = $2 AND id = $3 AND used_at IS NULL AND expires_at > now()
+WHERE org_id = $2 AND id = $3 AND used_at IS NULL AND expires_at > $4::timestamptz
 `
 
 type MarkWorkerEnrollmentUsedParams struct {
 	WorkerID pgtype.UUID `json:"worker_id"`
 	OrgID    uuid.UUID   `json:"org_id"`
 	ID       uuid.UUID   `json:"id"`
+	Now      time.Time   `json:"now"`
 }
 
-// The single-use guard: unused and unexpired by the database's own clock,
-// not the caller's. 0 affected rows means the enrollment was already used,
+// The single-use guard: unused and unexpired at now, the manager's time
+// that also wrote expires_at (backlog 2.165), checked by this conditional
+// UPDATE rather than by the caller's closure. 0 affected rows means the enrollment was already used,
 // has expired or does not exist for this org; the caller treats that as a
 // refusal and rolls the whole redeem transaction back.
 func (q *Queries) MarkWorkerEnrollmentUsed(ctx context.Context, arg MarkWorkerEnrollmentUsedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markWorkerEnrollmentUsed, arg.WorkerID, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, markWorkerEnrollmentUsed,
+		arg.WorkerID,
+		arg.OrgID,
+		arg.ID,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}

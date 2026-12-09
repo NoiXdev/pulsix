@@ -20,18 +20,20 @@ UPDATE agent_enrollments SET
 WHERE org_id = $1 AND id = $2
   AND used_at IS NULL
   AND uses < max_uses
-  AND expires_at > now()
+  AND expires_at > $3::timestamptz
 `
 
 type ConsumeAgentEnrollmentUseParams struct {
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
+	Now   time.Time `json:"now"`
 }
 
 // The use-count guard (the agent counterpart of MarkWorkerEnrollmentUsed,
 // generalized to multi-use): 1 affected row means this claim consumed a
-// use; 0 means the enrollment is exhausted, expired (by the database's own
-// clock), withdrawn or unknown. For a multi-use token uses increments and
+// use; 0 means the enrollment is exhausted, expired at now (the manager's
+// time, the clock that wrote expires_at; backlog 2.165), withdrawn or
+// unknown. For a multi-use token uses increments and
 // the row stays claimable until max_uses is reached; the single-use token
 // is just max_uses = 1, where that same statement flips used_at. One
 // conditional UPDATE inside the claim transaction — never a read-checked
@@ -39,7 +41,7 @@ type ConsumeAgentEnrollmentUseParams struct {
 // succeeding: the second claim's UPDATE sees the first's committed use and
 // matches 0 rows.
 func (q *Queries) ConsumeAgentEnrollmentUse(ctx context.Context, arg ConsumeAgentEnrollmentUseParams) (int64, error) {
-	result, err := q.db.Exec(ctx, consumeAgentEnrollmentUse, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, consumeAgentEnrollmentUse, arg.OrgID, arg.ID, arg.Now)
 	if err != nil {
 		return 0, err
 	}

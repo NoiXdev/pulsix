@@ -290,11 +290,11 @@ func TestAgentTokenUseCountRace(t *testing.T) {
 	}
 }
 
-// TestAgentTokenGuardByDatabaseClock: the conditional UPDATE judges the
+// TestAgentTokenGuardByClaimTime: the conditional UPDATE judges the
 // expiry itself, so a claim through a closure that never checks the
 // expiry still cannot redeem an already-expired token, and two concurrent
 // claims through such a forgetful closure cannot double-consume.
-func TestAgentTokenGuardByDatabaseClock(t *testing.T) {
+func TestAgentTokenGuardByClaimTime(t *testing.T) {
 	d := testdb.Open(t)
 	q := gen.New(d.Pool())
 	org := seedOrg(t, q, "agent-clock")
@@ -302,7 +302,7 @@ func TestAgentTokenGuardByDatabaseClock(t *testing.T) {
 	store := agents.NewSQLStore(d)
 
 	forgetfulClaim := func(id uuid.UUID) error {
-		return store.Claim(ctx, org, id, func(ctx context.Context, t agents.Token, _ []byte) error {
+		return store.Claim(ctx, org, id, time.Now(), func(ctx context.Context, t agents.Token, _ []byte) error {
 			_ = t
 			return nil
 		})
@@ -320,7 +320,7 @@ func TestAgentTokenGuardByDatabaseClock(t *testing.T) {
 		return id
 	}
 
-	t.Run("expired by the database clock", func(t *testing.T) {
+	t.Run("expired at the claim time", func(t *testing.T) {
 		if err := forgetfulClaim(seedToken(-time.Minute)); !errors.Is(err, agents.ErrTokenInvalid) {
 			t.Fatalf("expired (forgetful closure): %v", err)
 		}
@@ -356,7 +356,7 @@ func TestAgentTokenGuardByDatabaseClock(t *testing.T) {
 }
 
 // TestAgentTokenMultiUseCounts: a multi-use token is claimable exactly
-// max_uses times, judged by the database's own clock.
+// max_uses times.
 func TestAgentTokenMultiUse(t *testing.T) {
 	svc, _, d, org, zone := newAgentWorld(t, "agent-multi")
 	tok, err := svc.CreateToken(db.WithOrgScope(ctx, org), org, agents.TokenInput{ZoneID: zone, MaxUses: 3, ExpiresAt: time.Now().Add(time.Hour)})

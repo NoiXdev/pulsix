@@ -148,9 +148,10 @@ func (s *Service) WithdrawEnrollment(ctx context.Context, orgID, id uuid.UUID) e
 // written in one transaction (the store runs fn while holding the row).
 func (s *Service) Enroll(ctx context.Context, in EnrollInput) (EnrollResult, error) {
 	var certPEM []byte
-	w, err := s.store.Enroll(ctx, in.TokenID, func(e Enrollment, secretHash []byte) (Worker, Certificate, error) {
+	now := s.now()
+	w, err := s.store.Enroll(ctx, in.TokenID, now, func(e Enrollment, secretHash []byte) (Worker, Certificate, error) {
 		sum := sha256.Sum256(in.Secret)
-		if subtle.ConstantTimeCompare(sum[:], secretHash) != 1 || e.UsedAt != nil || !s.now().Before(e.ExpiresAt) {
+		if subtle.ConstantTimeCompare(sum[:], secretHash) != 1 || e.UsedAt != nil || !now.Before(e.ExpiresAt) {
 			return Worker{}, Certificate{}, ErrEnrollmentRefused
 		}
 		pemBytes, crt, err := s.signer.SignCSR(in.CSRPEM, e.OrgID, e.ZoneID, e.Name)

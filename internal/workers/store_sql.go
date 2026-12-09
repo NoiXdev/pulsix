@@ -167,7 +167,7 @@ func (s *SQLStore) DeleteEnrollment(ctx context.Context, orgID, id uuid.UUID) er
 // Enroll locks the enrollment row, runs fn and, when it succeeds, writes
 // worker, certificate and the used mark — one transaction. A concurrent
 // second redeem blocks on the row lock and then sees used_at set.
-func (s *SQLStore) Enroll(ctx context.Context, id uuid.UUID, fn func(e Enrollment, secretHash []byte) (Worker, Certificate, error)) (Worker, error) {
+func (s *SQLStore) Enroll(ctx context.Context, id uuid.UUID, now time.Time, fn func(e Enrollment, secretHash []byte) (Worker, Certificate, error)) (Worker, error) {
 	orgID, err := s.q.GetWorkerEnrollmentOrg(ctx, id) // unscoped: the id is the lookup key
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Worker{}, ErrNotFound
@@ -201,11 +201,11 @@ func (s *SQLStore) Enroll(ctx context.Context, id uuid.UUID, fn func(e Enrollmen
 			return fmt.Errorf("insert certificate: %w", err)
 		}
 		// The single-use guard: a conditional UPDATE, not the closure
-		// above. 0 rows means another redeem (or a lapsed expiry, judged
-		// by the database's own now()) won the race after the lock was
+		// above. 0 rows means another redeem (or an expiry lapsed at now,
+		// the manager's time) won the race after the lock was
 		// taken but before this statement ran; the whole transaction —
 		// including the worker and certificate just inserted — rolls back.
-		n, err := s.q.MarkWorkerEnrollmentUsed(ctx, gen.MarkWorkerEnrollmentUsedParams{OrgID: orgID, ID: id, WorkerID: db.NullUUID(&w.ID)})
+		n, err := s.q.MarkWorkerEnrollmentUsed(ctx, gen.MarkWorkerEnrollmentUsedParams{OrgID: orgID, ID: id, WorkerID: db.NullUUID(&w.ID), Now: now})
 		if err != nil {
 			return fmt.Errorf("mark enrollment used: %w", err)
 		}

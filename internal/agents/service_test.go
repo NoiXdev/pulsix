@@ -210,7 +210,7 @@ func (f *fakeStore) RevokeJobTokens(_ context.Context, orgID, jobID uuid.UUID) (
 // directly (ErrNotFound stays reserved for the host-side failures), fn
 // runs, then one use is consumed with the same "0 rows → refusal"
 // semantics the conditional UPDATE carries.
-func (f *fakeStore) Claim(_ context.Context, orgID, id uuid.UUID, fn func(context.Context, agents.Token, []byte) error) error {
+func (f *fakeStore) Claim(_ context.Context, orgID, id uuid.UUID, _ time.Time, fn func(context.Context, agents.Token, []byte) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.init()

@@ -64,12 +64,13 @@ SELECT org_id FROM worker_enrollments WHERE id = sqlc.arg(id);
 SELECT * FROM worker_enrollments WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) FOR UPDATE;
 
 -- name: MarkWorkerEnrollmentUsed :execrows
--- The single-use guard: unused and unexpired by the database's own clock,
--- not the caller's. 0 affected rows means the enrollment was already used,
+-- The single-use guard: unused and unexpired at now, the manager's time
+-- that also wrote expires_at (backlog 2.165), checked by this conditional
+-- UPDATE rather than by the caller's closure. 0 affected rows means the enrollment was already used,
 -- has expired or does not exist for this org; the caller treats that as a
 -- refusal and rolls the whole redeem transaction back.
 UPDATE worker_enrollments SET used_at = now(), worker_id = sqlc.narg(worker_id)
-WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND used_at IS NULL AND expires_at > now();
+WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id) AND used_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz;
 
 -- name: GetWorker :one
 SELECT * FROM workers WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id);

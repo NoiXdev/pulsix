@@ -123,7 +123,7 @@ func (f *fakeWorkerStore) DeleteEnrollment(context.Context, uuid.UUID, uuid.UUID
 	return workers.ErrNotFound
 }
 
-func (f *fakeWorkerStore) Enroll(_ context.Context, id uuid.UUID, fn func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
+func (f *fakeWorkerStore) Enroll(_ context.Context, id uuid.UUID, _ time.Time, fn func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.enrollments[id]

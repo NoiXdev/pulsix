@@ -199,7 +199,7 @@ func (f *fakeWorkerStore) DeleteEnrollment(context.Context, uuid.UUID, uuid.UUID
 	return workers.ErrNotFound
 }
 
-func (f *fakeWorkerStore) Enroll(_ context.Context, id uuid.UUID, fn func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
+func (f *fakeWorkerStore) Enroll(_ context.Context, id uuid.UUID, _ time.Time, fn func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.enrollErr != nil {
@@ -364,7 +364,7 @@ func (f *fakeAgentStore) EnrollmentOrg(context.Context, uuid.UUID) (uuid.UUID, e
 	return uuid.Nil, agents.ErrTokenInvalid
 }
 
-func (f *fakeAgentStore) Claim(context.Context, uuid.UUID, uuid.UUID, func(context.Context, agents.Token, []byte) error) error {
+func (f *fakeAgentStore) Claim(context.Context, uuid.UUID, uuid.UUID, time.Time, func(context.Context, agents.Token, []byte) error) error {
 	return agents.ErrTokenInvalid
 }
 

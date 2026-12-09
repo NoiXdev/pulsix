@@ -109,12 +109,13 @@ func (s *SQLStore) EnrollmentOrg(ctx context.Context, id uuid.UUID) (uuid.UUID, 
 // Claim locks the enrollment row for orgID, runs fn and, when it succeeds,
 // consumes one use with the store's conditional UPDATE — one transaction. A
 // concurrent second claim blocks on the row lock and then finds the guard
-// unmatchable (exhausted, or expired by the database's own now()). fn
+// unmatchable (exhausted, or expired at now, the manager's time that wrote
+// the expiry; backlog 2.165). fn
 // receives the transaction-bound context so host work it does through
 // other stores joins this transaction's atomicity. An unknown token, or
 // one that belongs to another organization, is ErrTokenInvalid directly —
 // ErrNotFound stays reserved for the claim's host-side failures.
-func (s *SQLStore) Claim(ctx context.Context, orgID, id uuid.UUID, fn func(ctx context.Context, t Token, secretHash []byte) error) error {
+func (s *SQLStore) Claim(ctx context.Context, orgID, id uuid.UUID, now time.Time, fn func(ctx context.Context, t Token, secretHash []byte) error) error {
 	rowOrg, err := s.q.GetAgentEnrollmentOrg(ctx, id) // unscoped: the id is the lookup key
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrTokenInvalid
@@ -142,11 +143,11 @@ func (s *SQLStore) Claim(ctx context.Context, orgID, id uuid.UUID, fn func(ctx c
 		}
 		// The use-count guard: a conditional UPDATE, not the closure
 		// above. 0 rows means another claim consumed the last use (or the
-		// expiry lapsed, judged by the database's own clock) after the
-		// lock was taken but before this statement ran; the whole
+		// expiry lapsed at now) after the lock was taken but before this
+		// statement ran; the whole
 		// transaction — including any host the provisioner just created —
 		// rolls back.
-		n, err := s.q.ConsumeAgentEnrollmentUse(ctx, gen.ConsumeAgentEnrollmentUseParams{OrgID: orgID, ID: id})
+		n, err := s.q.ConsumeAgentEnrollmentUse(ctx, gen.ConsumeAgentEnrollmentUseParams{OrgID: orgID, ID: id, Now: now})
 		if err != nil {
 			return fmt.Errorf("consume enrollment use: %w", err)
 		}

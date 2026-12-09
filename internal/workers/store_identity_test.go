@@ -39,7 +39,7 @@ func TestEnrollIsSingleUseUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := store.Enroll(ctx, e.ID, func(got workers.Enrollment, h []byte) (workers.Worker, workers.Certificate, error) {
+			_, err := store.Enroll(ctx, e.ID, time.Now(), func(got workers.Enrollment, h []byte) (workers.Worker, workers.Certificate, error) {
 				if got.UsedAt != nil || !bytes.Equal(h, hash[:]) {
 					return workers.Worker{}, workers.Certificate{}, workers.ErrEnrollmentRefused
 				}
@@ -69,7 +69,7 @@ func TestEnrollIsSingleUseUnderConcurrency(t *testing.T) {
 	if err := store.DeleteEnrollment(db.WithOrgScope(ctx, org), org, e.ID); !errors.Is(err, workers.ErrNotFound) {
 		t.Fatalf("a used enrollment cannot be withdrawn: %v", err)
 	}
-	if _, err := store.Enroll(ctx, uuid.Must(uuid.NewV7()), nil); !errors.Is(err, workers.ErrNotFound) {
+	if _, err := store.Enroll(ctx, uuid.Must(uuid.NewV7()), time.Now(), nil); !errors.Is(err, workers.ErrNotFound) {
 		t.Fatalf("unknown enrollment: %v", err)
 	}
 }
@@ -77,7 +77,7 @@ func TestEnrollIsSingleUseUnderConcurrency(t *testing.T) {
 // TestMarkEnrollmentUsedIsAtomic proves the single-use guard lives in the
 // database's conditional UPDATE, not in the caller's closure: a closure
 // that never looks at got.UsedAt or the expiry still cannot redeem an
-// already-used or (by the database's own clock) expired enrollment, and of
+// already-used or (at the redeem time) expired enrollment, and of
 // two concurrent redeems through such a forgetful closure exactly one
 // succeeds. Each redeem names its worker uniquely so a UNIQUE(org_id,
 // name) violation can never masquerade as the guard under test.
@@ -107,15 +107,15 @@ func TestMarkEnrollmentUsedIsAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Enroll(ctx, e.ID, forgetfulRedeem(big.NewInt(7001))); err != nil {
+		if _, err := store.Enroll(ctx, e.ID, time.Now(), forgetfulRedeem(big.NewInt(7001))); err != nil {
 			t.Fatalf("first redeem: %v", err)
 		}
-		if _, err := store.Enroll(ctx, e.ID, forgetfulRedeem(big.NewInt(7002))); !errors.Is(err, workers.ErrEnrollmentRefused) {
+		if _, err := store.Enroll(ctx, e.ID, time.Now(), forgetfulRedeem(big.NewInt(7002))); !errors.Is(err, workers.ErrEnrollmentRefused) {
 			t.Fatalf("redeem of an already-used enrollment (forgetful closure) = %v, want ErrEnrollmentRefused", err)
 		}
 	})
 
-	t.Run("expired by the database clock", func(t *testing.T) {
+	t.Run("expired at the redeem time", func(t *testing.T) {
 		secret := bytes.Repeat([]byte{6}, 32)
 		hash := sha256.Sum256(secret)
 		// ExpiresAt is already in the past; the closure below never checks
@@ -124,7 +124,7 @@ func TestMarkEnrollmentUsedIsAtomic(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.Enroll(ctx, e.ID, forgetfulRedeem(big.NewInt(7003))); !errors.Is(err, workers.ErrEnrollmentRefused) {
+		if _, err := store.Enroll(ctx, e.ID, time.Now(), forgetfulRedeem(big.NewInt(7003))); !errors.Is(err, workers.ErrEnrollmentRefused) {
 			t.Fatalf("redeem of an expired enrollment (forgetful closure) = %v, want ErrEnrollmentRefused", err)
 		}
 	})
@@ -144,7 +144,7 @@ func TestMarkEnrollmentUsedIsAtomic(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, err := store.Enroll(ctx, e.ID, forgetfulRedeem(serial))
+				_, err := store.Enroll(ctx, e.ID, time.Now(), forgetfulRedeem(serial))
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
@@ -218,7 +218,7 @@ func TestEnrollmentOutlivesDeletedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w, err := store.Enroll(ctx, e.ID, func(got workers.Enrollment, h []byte) (workers.Worker, workers.Certificate, error) {
+	w, err := store.Enroll(ctx, e.ID, time.Now(), func(got workers.Enrollment, h []byte) (workers.Worker, workers.Certificate, error) {
 		id := uuid.Must(uuid.NewV7())
 		serial := big.NewInt(8001)
 		return workers.Worker{ID: id, OrgID: org, ZoneID: zone, Name: got.Name, CertSerial: serial, Status: workers.StatusActive},

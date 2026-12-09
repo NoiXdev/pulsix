@@ -54,9 +54,9 @@ func TestSQLStoreNamesEveryFailingStatement(t *testing.T) {
 		{"DeleteAgentEnrollment", "delete enrollment: ", func() error { return store.RevokeToken(scoped, org, tok.ID) }},
 		{"DeleteUnusedJobAgentEnrollments", "revoke job enrollments: ", func() error { _, err := store.RevokeJobTokens(scoped, org, uuid.New()); return err }},
 		{"GetAgentEnrollmentOrg", "find enrollment: ", func() error { _, err := store.EnrollmentOrg(context.Background(), tok.ID); return err }},
-		{"GetAgentEnrollmentOrg", "find enrollment: ", func() error { return store.Claim(scoped, org, tok.ID, claim) }},
-		{"LockAgentEnrollment", "lock enrollment: ", func() error { return store.Claim(scoped, org, tok.ID, claim) }},
-		{"ConsumeAgentEnrollmentUse", "consume enrollment use: ", func() error { return store.Claim(scoped, org, tok.ID, claim) }},
+		{"GetAgentEnrollmentOrg", "find enrollment: ", func() error { return store.Claim(scoped, org, tok.ID, time.Now(), claim) }},
+		{"LockAgentEnrollment", "lock enrollment: ", func() error { return store.Claim(scoped, org, tok.ID, time.Now(), claim) }},
+		{"ConsumeAgentEnrollmentUse", "consume enrollment use: ", func() error { return store.Claim(scoped, org, tok.ID, time.Now(), claim) }},
 		{"LockLiveAgentCertificate", "lock renewed agent certificate: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
 		{"UpsertHostAgent", "upsert agent: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
 		{"RevokeAgentCertificates", "revoke previous agent certificate: ", func() error { return store.Renew(scoped, renewed, "serial-1") }},
@@ -106,7 +106,7 @@ func TestClaimOfAnotherOrganizationsTokenIsInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	called := false
-	err = store.Claim(db.WithOrgScope(context.Background(), other), other, tok.ID, func(context.Context, agents.Token, []byte) error {
+	err = store.Claim(db.WithOrgScope(context.Background(), other), other, tok.ID, time.Now(), func(context.Context, agents.Token, []byte) error {
 		called = true
 		return nil
 	})

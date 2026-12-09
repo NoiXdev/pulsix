@@ -31,8 +31,9 @@ SELECT * FROM agent_enrollments WHERE org_id = sqlc.arg(org_id) AND id = sqlc.ar
 -- name: ConsumeAgentEnrollmentUse :execrows
 -- The use-count guard (the agent counterpart of MarkWorkerEnrollmentUsed,
 -- generalized to multi-use): 1 affected row means this claim consumed a
--- use; 0 means the enrollment is exhausted, expired (by the database's own
--- clock), withdrawn or unknown. For a multi-use token uses increments and
+-- use; 0 means the enrollment is exhausted, expired at now (the manager's
+-- time, the clock that wrote expires_at; backlog 2.165), withdrawn or
+-- unknown. For a multi-use token uses increments and
 -- the row stays claimable until max_uses is reached; the single-use token
 -- is just max_uses = 1, where that same statement flips used_at. One
 -- conditional UPDATE inside the claim transaction — never a read-checked
@@ -45,7 +46,7 @@ UPDATE agent_enrollments SET
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
   AND used_at IS NULL
   AND uses < max_uses
-  AND expires_at > now();
+  AND expires_at > sqlc.arg(now)::timestamptz;
 
 -- name: GetHostAgent :one
 -- One host's agent for its detail card, with the same certificate window

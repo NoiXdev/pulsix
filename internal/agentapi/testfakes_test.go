@@ -206,7 +206,7 @@ func (f *fakeAgentStore) EnrollmentOrg(_ context.Context, id uuid.UUID) (uuid.UU
 	return t.OrgID, nil
 }
 
-func (f *fakeAgentStore) Claim(_ context.Context, orgID, id uuid.UUID, fn func(context.Context, agents.Token, []byte) error) error {
+func (f *fakeAgentStore) Claim(_ context.Context, orgID, id uuid.UUID, _ time.Time, fn func(context.Context, agents.Token, []byte) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	t, ok := f.tokens[id]
@@ -797,7 +797,7 @@ func (s *stubWorkerStore) ListEnrollments(context.Context, uuid.UUID, time.Time)
 func (s *stubWorkerStore) DeleteEnrollment(context.Context, uuid.UUID, uuid.UUID) error {
 	return workers.ErrNotFound
 }
-func (s *stubWorkerStore) Enroll(context.Context, uuid.UUID, func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
+func (s *stubWorkerStore) Enroll(context.Context, uuid.UUID, time.Time, func(workers.Enrollment, []byte) (workers.Worker, workers.Certificate, error)) (workers.Worker, error) {
 	return workers.Worker{}, workers.ErrNotFound
 }
 func (s *stubWorkerStore) RestoreWindow(context.Context) (*restoremark.Window, error) {
