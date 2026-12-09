@@ -86,14 +86,14 @@ func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, caus
 		return callEnded(ctx, job, step, cause)
 	}
 	if !isStoreFailure(cause) {
-		if err := q.failJob(ctx, job.ID, cause); err != nil {
+		if err := q.failJob(ctx, job, cause); err != nil {
 			return fmt.Errorf("fail unbuildable job %s (%s: %v): %w", job.ID, step, cause, err)
 		}
 		return nil
 	}
 	if limit := q.attemptLimit(); job.Attempts >= limit {
 		exhausted := fmt.Errorf("the job was claimed %s without completing, and its last claim could not be prepared because the database failed; giving up (%w)", claimedTimes(job.Attempts), cause)
-		if err := q.failJob(ctx, job.ID, exhausted); err != nil {
+		if err := q.failJob(ctx, job, exhausted); err != nil {
 			return fmt.Errorf("fail exhausted job %s (%s: %v): %w", job.ID, step, cause, err)
 		}
 		return nil

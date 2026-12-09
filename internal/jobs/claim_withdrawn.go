@@ -143,7 +143,7 @@ func (q *SQLQueue) failGuarded(ctx context.Context, job Job, reason error) error
 	if ctx.Err() != nil {
 		return callEnded(ctx, job, "guard", reason)
 	}
-	if err := q.failJob(ctx, job.ID, claimRefusal(reason)); err != nil {
+	if err := q.failJob(ctx, job, claimRefusal(reason)); err != nil {
 		return fmt.Errorf("fail guarded job %s (guard: %v): %w", job.ID, reason, err)
 	}
 	return nil
@@ -161,7 +161,9 @@ func (q *SQLQueue) settleWithdrawn(ctx context.Context, job Job) (bool, error) {
 // failWithdrawn fails job as WithdrawnAtClaimError if the guard confirms,
 // inside the failing transaction and under the request's lock, that its
 // approval is still withdrawn; confirmed reports that. Unconfirmed, it
-// writes nothing.
+// writes nothing. Like failJob it touches the job only while it is on this
+// claim's attempt (backlog 2.164); a confirmed refusal of a job another
+// claim took meanwhile writes nothing either, and the claim answers empty.
 //
 // The request's lock is taken first in that transaction, before terminate
 // takes the run group lock and writes the job row: the lock order is the
@@ -171,7 +173,7 @@ func (q *SQLQueue) settleWithdrawn(ctx context.Context, job Job) (bool, error) {
 func (q *SQLQueue) failWithdrawn(ctx context.Context, job Job) (confirmed bool, err error) {
 	_, err = q.terminate(ctx, terminalTransition{
 		jobID: job.ID, status: StatusError, errText: WithdrawnAtClaimError,
-		from: []Status{StatusRunning},
+		from: []Status{StatusRunning}, attempt: job.Attempts,
 		precondition: func(ctx context.Context) (bool, error) {
 			ok, err := q.claimGuard.ConfirmWithdrawn(ctx, job.OrgID, job.RunGroupID)
 			confirmed = ok

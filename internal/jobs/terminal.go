@@ -39,6 +39,12 @@ type terminalTransition struct {
 	// worker binds the transition to the claiming worker (nil: the
 	// manager's own transition, any worker_id matches).
 	worker *uuid.UUID
+	// attempt binds the transition to one claim (backlog 2.164): the
+	// status write also requires attempts = attempt, so a claim's late
+	// failure leaves a job that a later claim took. 0: unbound. Only
+	// the plain status write takes it; the reaper's exhaustion write
+	// (staleBefore) has its own re-check.
+	attempt int
 	// staleBefore and minAttempts arm the exhaustion transition's
 	// staleness re-check (backlog 2.53): when staleBefore is set, the
 	// status write itself additionally requires claimed_at <
@@ -129,8 +135,9 @@ func (q *SQLQueue) terminate(ctx context.Context, t terminalTransition) (bool, e
 			tag, err := q.db.Exec(ctx,
 				`UPDATE jobs SET status = $2, stats = COALESCE($3::jsonb, stats), error = $4, finished_at = $5
 				 WHERE id = $1 AND status = ANY($6::text[])
-				   AND ($7::uuid IS NULL OR worker_id = $7::uuid)`,
-				t.jobID, string(t.status), stats, t.errText, q.now(), from, t.worker)
+				   AND ($7::uuid IS NULL OR worker_id = $7::uuid)
+				   AND ($8::integer = 0 OR attempts = $8::integer)`,
+				t.jobID, string(t.status), stats, t.errText, q.now(), from, t.worker, t.attempt)
 			if err != nil {
 				return fmt.Errorf("finish job: %w", err)
 			}

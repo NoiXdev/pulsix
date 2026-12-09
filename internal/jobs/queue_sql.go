@@ -479,10 +479,14 @@ func (q *SQLQueue) newToken() (string, error) {
 // other (see terminate): the sealed payload is wiped and the sinks run, so
 // an unbuildable bootstrap or rotation job neither keeps its secret at rest
 // nor leaves its rotation group unfinalized.
-func (q *SQLQueue) failJob(ctx context.Context, jobID uuid.UUID, cause error) error {
+//
+// The write is bound to the claim's attempt (backlog 2.164): a job a
+// revocation or the reaper took back and another claim took meanwhile is
+// that claim's, and failing it would end a live run; it is left alone.
+func (q *SQLQueue) failJob(ctx context.Context, job Job, cause error) error {
 	_, err := q.terminate(ctx, terminalTransition{
-		jobID: jobID, status: StatusError, errText: cause.Error(),
-		from: []Status{StatusRunning},
+		jobID: job.ID, status: StatusError, errText: cause.Error(),
+		from: []Status{StatusRunning}, attempt: job.Attempts,
 	})
 	if err != nil {
 		return fmt.Errorf("mark job errored: %w", err)
