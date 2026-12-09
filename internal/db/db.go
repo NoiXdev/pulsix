@@ -281,7 +281,10 @@ func (d *DB) WithOrg(ctx context.Context, orgID uuid.UUID, fn func(pgx.Tx) error
 		if err := fn(sp); err != nil {
 			return err
 		}
-		return sp.Commit(ctx)
+		if err := sp.Commit(ctx); err != nil {
+			return fmt.Errorf("release savepoint: %w", err)
+		}
+		return nil
 	}
 	tx, err := d.beginOrg(ctx, orgID)
 	if err != nil {
@@ -291,5 +294,8 @@ func (d *DB) WithOrg(ctx context.Context, orgID uuid.UUID, fn func(pgx.Tx) error
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit org-scoped transaction: %w", err)
+	}
+	return nil
 }

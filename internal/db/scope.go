@@ -85,7 +85,10 @@ func (d *DB) WithReadTx(ctx context.Context, orgID uuid.UUID, fn func(ctx contex
 	if err := fn(context.WithValue(ctx, boundTxKey{}, boundTx{tx: tx})); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit read transaction: %w", err)
+	}
+	return nil
 }
 
 // WithWriteTx runs fn against a context bound to one read-write
