@@ -1993,7 +1993,29 @@ for a follow-up run without an owner. **Skew:** an older manager ignores `runs` 
 `org_run_notifications` and reports as before, and its template `PUT` writes rows without `runs`,
 that is `manual`. Stop every manager before the new one starts, as for 2.72.
 
+A requeue's backoff after a database failure at claim (backlog 2.164) adds migration 00170 and no
+proto change. `jobs` gains `not_before` (timestamptz, NULL; catalog only, nothing backfilled). A
+job that a claim gives back to the queue because building its payload met a database failure
+(backlog 2.160) carries the manager's time plus a delay there: 30 s after the first failed claim,
+doubling with each further one, at most 5 min. The claim passes over a job whose `not_before` is
+after the claiming manager's own time (never the database's) and clears it on the job it claims;
+no other requeue writes it. A backup carries the column; a restore keeps it, and a restored backoff
+simply runs out. **Skew:** sqlc lists the columns, so an older manager reads and writes `jobs` as
+before: it claims a job that waits out a backoff at once and requeues without one (the behaviour
+before this release), which costs the job its backoff but nothing else. No need to stop every
+manager first. A downgrade in place leaves the column unused.
+
 ## Behaviour changes to check after an upgrade
+
+- **A job whose claim met a database failure waits before it is tried again (backlog 2.164,
+  migration 00170):** it stays queued for 30 s after the first such claim, then 1 min, doubling
+  up to 5 min, instead of being taken again at the next worker poll. With the default
+  `PULSIX_JOB_MAX_ATTEMPTS` of 3 a job now outlasts about a minute and a half of database
+  trouble (a failover, a pool exhausted under load) instead of about 6 s; each further attempt
+  adds its delay. The manager log's warning "a database failure stopped a claim; the job is
+  queued again after a backoff" names the delay (`retry_in`) and the time (`not_before`). A
+  read-only transaction (a demoted node right after a failover) and a lock timeout now count as
+  such failures, so they requeue the job instead of failing it at once.
 
 - **Run failure notifications (backlog 2.157, migration 00169):** members who may read runs
   now get the in-app "Run failed" notice by default (push and e-mail stay off); a member, an
