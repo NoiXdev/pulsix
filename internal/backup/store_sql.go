@@ -54,14 +54,17 @@ func (s *SQLStore) LoadSetting(ctx context.Context, key string) ([]byte, bool, e
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("get instance setting: %w", err)
 	}
 	return row.Value, true, nil
 }
 
 // SaveSetting implements Store.
 func (s *SQLStore) SaveSetting(ctx context.Context, key string, value []byte) error {
-	return s.q.UpsertInstanceSetting(ctx, gen.UpsertInstanceSettingParams{Key: key, Value: value})
+	if err := s.q.UpsertInstanceSetting(ctx, gen.UpsertInstanceSettingParams{Key: key, Value: value}); err != nil {
+		return fmt.Errorf("save instance setting: %w", err)
+	}
+	return nil
 }
 
 // TryLock implements Store with pg_try_advisory_lock on a session pinned
@@ -100,17 +103,29 @@ func unlock(conn *pgxpool.Conn) {
 
 // AnyRunning implements Store.
 func (s *SQLStore) AnyRunning(ctx context.Context) (bool, error) {
-	return s.q.AnyBackupRunning(ctx)
+	running, err := s.q.AnyBackupRunning(ctx)
+	if err != nil {
+		return false, fmt.Errorf("check running backups: %w", err)
+	}
+	return running, nil
 }
 
 // AbandonRunning implements Store.
 func (s *SQLStore) AbandonRunning(ctx context.Context, at time.Time, reason string) (int64, error) {
-	return s.q.AbandonRunningBackupRuns(ctx, gen.AbandonRunningBackupRunsParams{FinishedAt: db.NullTime(&at), Error: &reason})
+	n, err := s.q.AbandonRunningBackupRuns(ctx, gen.AbandonRunningBackupRunsParams{FinishedAt: db.NullTime(&at), Error: &reason})
+	if err != nil {
+		return 0, fmt.Errorf("abandon running backups: %w", err)
+	}
+	return n, nil
 }
 
 // SlotClaimed implements Store.
 func (s *SQLStore) SlotClaimed(ctx context.Context, slot time.Time) (bool, error) {
-	return s.q.BackupSlotClaimed(ctx, db.NullTime(&slot))
+	claimed, err := s.q.BackupSlotClaimed(ctx, db.NullTime(&slot))
+	if err != nil {
+		return false, fmt.Errorf("check backup slot: %w", err)
+	}
+	return claimed, nil
 }
 
 // InsertAttempt implements Store; the partial unique index on a scheduled
@@ -123,7 +138,7 @@ func (s *SQLStore) InsertAttempt(ctx context.Context, a NewAttempt) (uuid.UUID, 
 		return uuid.Nil, false, nil
 	}
 	if err != nil {
-		return uuid.Nil, false, err
+		return uuid.Nil, false, fmt.Errorf("insert backup attempt: %w", err)
 	}
 	return id, true, nil
 }
@@ -134,16 +149,20 @@ func (s *SQLStore) FinishAttempt(ctx context.Context, id uuid.UUID, f Finish) er
 	if f.State == StateSucceeded {
 		size = &f.Size
 	}
-	return s.q.FinishBackupRun(ctx, gen.FinishBackupRunParams{
+	err := s.q.FinishBackupRun(ctx, gen.FinishBackupRunParams{
 		ID: id, State: f.State, FinishedAt: db.NullTime(&f.At), SizeBytes: size, Error: nonEmpty(f.Error),
 	})
+	if err != nil {
+		return fmt.Errorf("finish backup attempt: %w", err)
+	}
+	return nil
 }
 
 // RecentAttempts implements Store.
 func (s *SQLStore) RecentAttempts(ctx context.Context, limit int) ([]Attempt, error) {
 	rows, err := s.q.ListRecentBackupRuns(ctx, int32(min(limit, 1<<20))) //nolint:gosec // bounded just above
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list recent backup attempts: %w", err)
 	}
 	out := make([]Attempt, 0, len(rows))
 	for _, r := range rows {
@@ -162,7 +181,7 @@ func (s *SQLStore) RecentAttempts(ctx context.Context, limit int) ([]Attempt, er
 func (s *SQLStore) InterruptedSlots(ctx context.Context, before time.Time) ([]InterruptedSlot, error) {
 	rows, err := s.q.ListInterruptedBackupSlots(ctx, gen.ListInterruptedBackupSlotsParams{Before: db.NullTime(&before), RestoredReason: reasonRestored})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list interrupted backup slots: %w", err)
 	}
 	out := make([]InterruptedSlot, 0, len(rows))
 	for _, r := range rows {
@@ -175,13 +194,20 @@ func (s *SQLStore) InterruptedSlots(ctx context.Context, before time.Time) ([]In
 // marked yet, so of several managers exactly one marks it.
 func (s *SQLStore) MarkNotified(ctx context.Context, id uuid.UUID, at time.Time) (bool, error) {
 	n, err := s.q.MarkBackupRunNotified(ctx, gen.MarkBackupRunNotifiedParams{ID: id, NotifiedAt: db.NullTime(&at)})
-	return n == 1, err
+	if err != nil {
+		return false, fmt.Errorf("mark backup notified: %w", err)
+	}
+	return n == 1, nil
 }
 
 // InstanceAdminEmails returns the address of every enabled instance
 // administrator, for the failure mail.
 func (s *SQLStore) InstanceAdminEmails(ctx context.Context) ([]string, error) {
-	return s.q.ListInstanceAdminEmails(ctx)
+	emails, err := s.q.ListInstanceAdminEmails(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list instance administrator emails: %w", err)
+	}
+	return emails, nil
 }
 
 func nonEmpty(s string) *string {
