@@ -231,7 +231,10 @@ func sweepGroup(ctx context.Context, tx pgx.Tx, k groupKey, now time.Time) error
 		_ = sp.Rollback(context.WithoutCancel(ctx))
 		return err
 	}
-	return sp.Commit(ctx)
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("release sweep savepoint: %w", err)
+	}
+	return nil
 }
 
 // ListForGroup returns the follow-ups of a run group in configured order.
