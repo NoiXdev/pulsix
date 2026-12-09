@@ -66,7 +66,15 @@ func (s *SQLStore) ReplaceKeys(ctx context.Context, old, public, sealed []byte) 
 	if err := q.DeleteAllPushSubscriptions(ctx); err != nil {
 		return false, fmt.Errorf("drop the subscriptions of the old key: %w", err)
 	}
-	return true, tx.Commit(ctx)
+	return true, commit(ctx, tx, "replacement of the key pair")
+}
+
+// commit commits tx, naming what it was for when the commit fails.
+func commit(ctx context.Context, tx pgx.Tx, what string) error {
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit the %s: %w", what, err)
+	}
+	return nil
 }
 
 // List implements Store.
@@ -145,7 +153,7 @@ func (s *SQLStore) register(ctx context.Context, user, session uuid.UUID, r Regi
 		}); err != nil {
 			return fmt.Errorf("refresh the browser: %w", err)
 		}
-		return tx.Commit(ctx)
+		return commit(ctx, tx, "browser registration")
 	default:
 		if _, err := q.DeletePushSubscriptionByID(ctx, cur.ID); err != nil {
 			return fmt.Errorf("take the browser over: %w", err)
@@ -168,7 +176,7 @@ func (s *SQLStore) register(ctx context.Context, user, session uuid.UUID, r Regi
 	if ins == 0 {
 		return errRaced
 	}
-	return tx.Commit(ctx)
+	return commit(ctx, tx, "browser registration")
 }
 
 // Confirm implements Store: with the stored keys presented, the caller's
@@ -194,12 +202,12 @@ func (s *SQLStore) Confirm(ctx context.Context, user, session uuid.UUID, r Regis
 		if _, err := q.RefreshPushSubscription(ctx, gen.RefreshPushSubscriptionParams{SessionID: session, ID: cur.ID, UserID: user}); err != nil {
 			return false, fmt.Errorf("bind the browser to the session: %w", err)
 		}
-		return true, tx.Commit(ctx)
+		return true, commit(ctx, tx, "browser confirmation")
 	}
 	if _, err := q.DeletePushSubscriptionByID(ctx, cur.ID); err != nil {
 		return false, fmt.Errorf("drop another person's browser: %w", err)
 	}
-	return false, tx.Commit(ctx)
+	return false, commit(ctx, tx, "browser confirmation")
 }
 
 // Remove implements Store.
