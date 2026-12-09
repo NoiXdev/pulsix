@@ -263,7 +263,7 @@ type genZoneSource struct{ q *gen.Queries }
 func (s genZoneSource) ZonesBySlug(ctx context.Context, slug string) ([]zoneRow, error) {
 	rows, err := s.q.GetZonesBySlug(ctx, slug)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get zones by organization slug: %w", err)
 	}
 	out := make([]zoneRow, len(rows))
 	for i, r := range rows {
