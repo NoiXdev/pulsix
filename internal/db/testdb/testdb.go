@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	neturl "net/url"
@@ -36,11 +37,13 @@ var (
 
 func start() {
 	ctx := context.Background()
+	guardID := newGuardID()
 	var c *postgres.PostgresContainer
 	err := startWithRetry(func() error {
 		var runErr error
 		c, runErr = postgres.Run(ctx, "timescale/timescaledb:2.30.0-pg18",
 			postgres.WithDatabase("pulsix"), postgres.WithUsername("pulsix"), postgres.WithPassword("pulsix"),
+			testcontainers.WithLabels(map[string]string{guardLabel: guardID}),
 			testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(90*time.Second)))
 		return runErr
 	}, time.Sleep, log.Printf)
@@ -61,6 +64,13 @@ func start() {
 		return fmt.Sprintf("%s, exit code %d", st.Status, st.ExitCode), st.Running
 	}, portWait, portPoll)
 	if errC != nil {
+		return
+	}
+	// Make sure a reaper removes the container once the binary ends, also
+	// when testcontainers' own handshake met a reaper shutting down (backlog
+	// 3.170). Without one, the container goes now rather than never.
+	if errC = guardContainer(ctx, c.SessionID(), guardID); errC != nil {
+		errC = errors.Join(errC, testcontainers.TerminateContainer(c))
 		return
 	}
 
