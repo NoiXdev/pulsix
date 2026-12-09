@@ -36,7 +36,7 @@ func (s *Service) openLink(ctx context.Context, token string) (OpenLink, error) 
 	if err != nil {
 		return OpenLink{}, err
 	}
-	l, err := s.store.OpenLink(ctx, id)
+	l, err := s.store.OpenLink(ctx, id, s.now())
 	if errors.Is(err, ErrNotFound) {
 		return OpenLink{}, ErrRefused
 	}
@@ -121,7 +121,7 @@ func (s *Service) pairing(ctx context.Context, code string) (Pairing, error) {
 	if err != nil {
 		return Pairing{}, err
 	}
-	p, err := s.store.PreviewPairing(ctx, hash)
+	p, err := s.store.PreviewPairing(ctx, hash, s.now())
 	if errors.Is(err, ErrNotFound) {
 		return Pairing{}, ErrRefused
 	}
@@ -147,10 +147,11 @@ func (s *Service) Exchange(ctx context.Context, code string) (out Exchanged, org
 		return Exchanged{}, uuid.Nil, uuid.Nil, err
 	}
 	hash, _ := codeHash(code) // checked by pairing
-	expires := s.now().Add(TokenTTL)
+	now := s.now()
+	expires := now.Add(TokenTTL)
 	var token string
 	err = s.store.InTx(ctx, p.OrgID, func(ctx context.Context) error {
-		used, err := s.store.ConsumePairing(ctx, p.OrgID, hash)
+		used, err := s.store.ConsumePairing(ctx, p.OrgID, hash, now)
 		if errors.Is(err, ErrNotFound) {
 			return ErrRefused
 		}

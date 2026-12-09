@@ -1,7 +1,9 @@
 -- Rollout links, pairing codes and the devices a link enrolled (backlog
 -- 3.137b, migration 00154). A link is "open" while it is not revoked, not
--- expired by the database's clock and below its device limit; every public
--- path asks the database for that judgement, never the manager's clock.
+-- expired and below its device limit; every public path asks the database
+-- for that judgement, as of the manager's time (now): the expiries are
+-- written from the manager's clock, so they are checked against it, never
+-- against the database's now() (backlog 2.165).
 
 -- name: CreateRolloutLink :one
 INSERT INTO rollout_links (id, org_id, name, display_name, zone_id, tags, needs_approval, allow_probing, max_devices, expires_at, created_by)
@@ -32,7 +34,7 @@ WHERE l.org_id = sqlc.arg(org_id) AND l.id = sqlc.arg(id);
 -- The public page's read, org-unscoped (the link id is the token's public
 -- half, its MAC already checked): no row unless the link is open.
 SELECT id, org_id, display_name, allow_probing FROM rollout_links
-WHERE id = sqlc.arg(id) AND revoked_at IS NULL AND expires_at > now() AND devices_enrolled < max_devices;
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz AND devices_enrolled < max_devices;
 
 -- name: RevokeRolloutLink :one
 UPDATE rollout_links SET revoked_at = now(), revoked_by = sqlc.narg(revoked_by)
@@ -49,8 +51,8 @@ DELETE FROM rollout_pairings WHERE org_id = sqlc.arg(org_id) AND link_id = sqlc.
 
 -- name: LockRolloutLink :one
 -- The claim's read of the link it enrols through, locked until the claim
--- commits, with the database's judgement of whether it is open.
-SELECT sqlc.embed(l), (l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices)::boolean AS open
+-- commits, with the database's judgement of whether it is open at now.
+SELECT sqlc.embed(l), (l.revoked_at IS NULL AND l.expires_at > sqlc.arg(now)::timestamptz AND l.devices_enrolled < l.max_devices)::boolean AS open
 FROM rollout_links l
 WHERE l.org_id = sqlc.arg(org_id) AND l.id = sqlc.arg(id)
 FOR UPDATE;
@@ -60,7 +62,7 @@ FOR UPDATE;
 -- revoked, expired or full.
 UPDATE rollout_links SET devices_enrolled = devices_enrolled + 1
 WHERE org_id = sqlc.arg(org_id) AND id = sqlc.arg(id)
-  AND revoked_at IS NULL AND expires_at > now() AND devices_enrolled < max_devices;
+  AND revoked_at IS NULL AND expires_at > sqlc.arg(now)::timestamptz AND devices_enrolled < max_devices;
 
 -- name: CreateRolloutPairing :exec
 INSERT INTO rollout_pairings (id, org_id, link_id, code_hash, expires_at)
@@ -78,8 +80,8 @@ WHERE org_id = sqlc.arg(org_id) AND link_id = sqlc.arg(link_id) AND expires_at <
 SELECT p.org_id, p.link_id, p.expires_at, l.display_name, l.allow_probing
 FROM rollout_pairings p
 JOIN rollout_links l ON l.org_id = p.org_id AND l.id = p.link_id
-WHERE p.code_hash = sqlc.arg(code_hash) AND p.used_at IS NULL AND p.expires_at > now()
-  AND l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices;
+WHERE p.code_hash = sqlc.arg(code_hash) AND p.used_at IS NULL AND p.expires_at > sqlc.arg(now)::timestamptz
+  AND l.revoked_at IS NULL AND l.expires_at > sqlc.arg(now)::timestamptz AND l.devices_enrolled < l.max_devices;
 
 -- name: ConsumeRolloutPairing :one
 -- The exchange's use of a code, in the organization the preview named: the
@@ -89,8 +91,8 @@ UPDATE rollout_pairings p SET used_at = now()
 FROM rollout_links l
 WHERE l.org_id = p.org_id AND l.id = p.link_id
   AND p.org_id = sqlc.arg(org_id) AND p.code_hash = sqlc.arg(code_hash)
-  AND p.used_at IS NULL AND p.expires_at > now()
-  AND l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices
+  AND p.used_at IS NULL AND p.expires_at > sqlc.arg(now)::timestamptz
+  AND l.revoked_at IS NULL AND l.expires_at > sqlc.arg(now)::timestamptz AND l.devices_enrolled < l.max_devices
 RETURNING p.link_id, l.zone_id, l.display_name, l.allow_probing;
 
 -- name: InsertRolloutDevice :exec

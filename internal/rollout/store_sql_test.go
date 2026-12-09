@@ -248,13 +248,15 @@ func TestSQLPairingCodeSingleUseConcurrent(t *testing.T) {
 func TestSQLPairingCodeExpires(t *testing.T) {
 	w := newWorld(t, "pairexp")
 	l := w.link(t)
-	// A code minted by a clock eleven minutes behind is already past its
-	// ten minutes by the database's clock.
-	w.setClockTo(time.Now().Add(-11 * time.Minute))
+	// A code minted eleven minutes ago is past its ten minutes on the
+	// manager's clock, which judges it (backlog 2.165).
+	minted := time.Now()
+	w.setClockTo(minted)
 	c, err := w.svc.StartPairing(bg, w.svc.LinkToken(l.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.setClockTo(minted.Add(11 * time.Minute))
 	if _, err := w.svc.Preview(bg, c.Code); !errors.Is(err, rollout.ErrRefused) {
 		t.Fatalf("expired preview = %v", err)
 	}
@@ -278,7 +280,8 @@ func TestSQLDeadLinksRefuseAlike(t *testing.T) {
 		t.Fatal(err)
 	}
 	expired := w.link(t)
-	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_links SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID); err != nil {
+	// Expired before the manager's clock (frozen when the world was built).
+	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_links SET expires_at = $2 WHERE id = $1`, expired.ID, time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	for name, tok := range map[string]string{
@@ -546,7 +549,8 @@ func TestSQLExchangeRefusesALiveCodeOfADeadLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_links SET expires_at = now() - interval '1 second' WHERE id = $1`, expired.ID); err != nil {
+	// Expired before the manager's clock (frozen when the world was built).
+	if _, err := w.d.Pool().Exec(bg, `UPDATE rollout_links SET expires_at = $2 WHERE id = $1`, expired.ID, time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	for name, code := range map[string]string{"full": fullCode.Code, "expired": expCode.Code} {

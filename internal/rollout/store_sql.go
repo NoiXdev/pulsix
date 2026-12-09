@@ -122,8 +122,8 @@ func (s *SQLStore) DeleteLinkLeftovers(ctx context.Context, orgID, id uuid.UUID)
 }
 
 // OpenLink implements Store.
-func (s *SQLStore) OpenLink(ctx context.Context, id uuid.UUID) (OpenLink, error) {
-	r, err := s.q.GetOpenRolloutLink(ctx, id)
+func (s *SQLStore) OpenLink(ctx context.Context, id uuid.UUID, now time.Time) (OpenLink, error) {
+	r, err := s.q.GetOpenRolloutLink(ctx, gen.GetOpenRolloutLinkParams{ID: id, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OpenLink{}, ErrNotFound
 	}
@@ -147,8 +147,8 @@ func (s *SQLStore) CreatePairing(ctx context.Context, orgID, linkID, id uuid.UUI
 }
 
 // PreviewPairing implements Store.
-func (s *SQLStore) PreviewPairing(ctx context.Context, hash []byte) (Pairing, error) {
-	r, err := s.q.PreviewRolloutPairing(ctx, hash)
+func (s *SQLStore) PreviewPairing(ctx context.Context, hash []byte, now time.Time) (Pairing, error) {
+	r, err := s.q.PreviewRolloutPairing(ctx, gen.PreviewRolloutPairingParams{CodeHash: hash, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Pairing{}, ErrNotFound
 	}
@@ -159,8 +159,8 @@ func (s *SQLStore) PreviewPairing(ctx context.Context, hash []byte) (Pairing, er
 }
 
 // ConsumePairing implements Store.
-func (s *SQLStore) ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []byte) (Pairing, error) {
-	r, err := s.q.ConsumeRolloutPairing(ctx, gen.ConsumeRolloutPairingParams{OrgID: orgID, CodeHash: hash})
+func (s *SQLStore) ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []byte, now time.Time) (Pairing, error) {
+	r, err := s.q.ConsumeRolloutPairing(ctx, gen.ConsumeRolloutPairingParams{OrgID: orgID, CodeHash: hash, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Pairing{}, ErrNotFound
 	}
@@ -171,8 +171,8 @@ func (s *SQLStore) ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []b
 }
 
 // LockLink implements Store.
-func (s *SQLStore) LockLink(ctx context.Context, orgID, id uuid.UUID) (Link, bool, error) {
-	r, err := s.q.LockRolloutLink(ctx, gen.LockRolloutLinkParams{OrgID: orgID, ID: id})
+func (s *SQLStore) LockLink(ctx context.Context, orgID, id uuid.UUID, now time.Time) (Link, bool, error) {
+	r, err := s.q.LockRolloutLink(ctx, gen.LockRolloutLinkParams{OrgID: orgID, ID: id, Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Link{}, false, ErrNotFound
 	}
@@ -184,8 +184,8 @@ func (s *SQLStore) LockLink(ctx context.Context, orgID, id uuid.UUID) (Link, boo
 }
 
 // ConsumeSlot implements Store.
-func (s *SQLStore) ConsumeSlot(ctx context.Context, orgID, id uuid.UUID) (bool, error) {
-	n, err := s.q.ConsumeRolloutLinkSlot(ctx, gen.ConsumeRolloutLinkSlotParams{OrgID: orgID, ID: id})
+func (s *SQLStore) ConsumeSlot(ctx context.Context, orgID, id uuid.UUID, now time.Time) (bool, error) {
+	n, err := s.q.ConsumeRolloutLinkSlot(ctx, gen.ConsumeRolloutLinkSlotParams{OrgID: orgID, ID: id, Now: now})
 	if err != nil {
 		return false, fmt.Errorf("consume device slot: %w", err)
 	}

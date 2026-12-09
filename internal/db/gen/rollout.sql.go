@@ -35,18 +35,19 @@ func (q *Queries) ApproveRolloutDevice(ctx context.Context, arg ApproveRolloutDe
 const consumeRolloutLinkSlot = `-- name: ConsumeRolloutLinkSlot :execrows
 UPDATE rollout_links SET devices_enrolled = devices_enrolled + 1
 WHERE org_id = $1 AND id = $2
-  AND revoked_at IS NULL AND expires_at > now() AND devices_enrolled < max_devices
+  AND revoked_at IS NULL AND expires_at > $3::timestamptz AND devices_enrolled < max_devices
 `
 
 type ConsumeRolloutLinkSlotParams struct {
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
+	Now   time.Time `json:"now"`
 }
 
 // One device slot, taken by a conditional UPDATE: 0 rows means the link is
 // revoked, expired or full.
 func (q *Queries) ConsumeRolloutLinkSlot(ctx context.Context, arg ConsumeRolloutLinkSlotParams) (int64, error) {
-	result, err := q.db.Exec(ctx, consumeRolloutLinkSlot, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, consumeRolloutLinkSlot, arg.OrgID, arg.ID, arg.Now)
 	if err != nil {
 		return 0, err
 	}
@@ -58,14 +59,15 @@ UPDATE rollout_pairings p SET used_at = now()
 FROM rollout_links l
 WHERE l.org_id = p.org_id AND l.id = p.link_id
   AND p.org_id = $1 AND p.code_hash = $2
-  AND p.used_at IS NULL AND p.expires_at > now()
-  AND l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices
+  AND p.used_at IS NULL AND p.expires_at > $3::timestamptz
+  AND l.revoked_at IS NULL AND l.expires_at > $3::timestamptz AND l.devices_enrolled < l.max_devices
 RETURNING p.link_id, l.zone_id, l.display_name, l.allow_probing
 `
 
 type ConsumeRolloutPairingParams struct {
 	OrgID    uuid.UUID `json:"org_id"`
 	CodeHash []byte    `json:"code_hash"`
+	Now      time.Time `json:"now"`
 }
 
 type ConsumeRolloutPairingRow struct {
@@ -79,7 +81,7 @@ type ConsumeRolloutPairingRow struct {
 // conditional UPDATE is what makes the code single-use under concurrent
 // exchanges.
 func (q *Queries) ConsumeRolloutPairing(ctx context.Context, arg ConsumeRolloutPairingParams) (ConsumeRolloutPairingRow, error) {
-	row := q.db.QueryRow(ctx, consumeRolloutPairing, arg.OrgID, arg.CodeHash)
+	row := q.db.QueryRow(ctx, consumeRolloutPairing, arg.OrgID, arg.CodeHash, arg.Now)
 	var i ConsumeRolloutPairingRow
 	err := row.Scan(
 		&i.LinkID,
@@ -114,8 +116,10 @@ type CreateRolloutLinkParams struct {
 
 // Rollout links, pairing codes and the devices a link enrolled (backlog
 // 3.137b, migration 00154). A link is "open" while it is not revoked, not
-// expired by the database's clock and below its device limit; every public
-// path asks the database for that judgement, never the manager's clock.
+// expired and below its device limit; every public path asks the database
+// for that judgement, as of the manager's time (now): the expiries are
+// written from the manager's clock, so they are checked against it, never
+// against the database's now() (backlog 2.165).
 func (q *Queries) CreateRolloutLink(ctx context.Context, arg CreateRolloutLinkParams) (RolloutLink, error) {
 	row := q.db.QueryRow(ctx, createRolloutLink,
 		arg.ID,
@@ -230,8 +234,13 @@ func (q *Queries) DeleteStaleRolloutPairings(ctx context.Context, arg DeleteStal
 
 const getOpenRolloutLink = `-- name: GetOpenRolloutLink :one
 SELECT id, org_id, display_name, allow_probing FROM rollout_links
-WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() AND devices_enrolled < max_devices
+WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2::timestamptz AND devices_enrolled < max_devices
 `
+
+type GetOpenRolloutLinkParams struct {
+	ID  uuid.UUID `json:"id"`
+	Now time.Time `json:"now"`
+}
 
 type GetOpenRolloutLinkRow struct {
 	ID           uuid.UUID `json:"id"`
@@ -242,8 +251,8 @@ type GetOpenRolloutLinkRow struct {
 
 // The public page's read, org-unscoped (the link id is the token's public
 // half, its MAC already checked): no row unless the link is open.
-func (q *Queries) GetOpenRolloutLink(ctx context.Context, id uuid.UUID) (GetOpenRolloutLinkRow, error) {
-	row := q.db.QueryRow(ctx, getOpenRolloutLink, id)
+func (q *Queries) GetOpenRolloutLink(ctx context.Context, arg GetOpenRolloutLinkParams) (GetOpenRolloutLinkRow, error) {
+	row := q.db.QueryRow(ctx, getOpenRolloutLink, arg.ID, arg.Now)
 	var i GetOpenRolloutLinkRow
 	err := row.Scan(
 		&i.ID,
@@ -484,13 +493,14 @@ func (q *Queries) ListWaitingRolloutDevices(ctx context.Context, orgID uuid.UUID
 }
 
 const lockRolloutLink = `-- name: LockRolloutLink :one
-SELECT l.id, l.org_id, l.name, l.display_name, l.zone_id, l.tags, l.needs_approval, l.allow_probing, l.max_devices, l.devices_enrolled, l.expires_at, l.revoked_at, l.revoked_by, l.created_by, l.created_at, (l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices)::boolean AS open
+SELECT l.id, l.org_id, l.name, l.display_name, l.zone_id, l.tags, l.needs_approval, l.allow_probing, l.max_devices, l.devices_enrolled, l.expires_at, l.revoked_at, l.revoked_by, l.created_by, l.created_at, (l.revoked_at IS NULL AND l.expires_at > $1::timestamptz AND l.devices_enrolled < l.max_devices)::boolean AS open
 FROM rollout_links l
-WHERE l.org_id = $1 AND l.id = $2
+WHERE l.org_id = $2 AND l.id = $3
 FOR UPDATE
 `
 
 type LockRolloutLinkParams struct {
+	Now   time.Time `json:"now"`
 	OrgID uuid.UUID `json:"org_id"`
 	ID    uuid.UUID `json:"id"`
 }
@@ -501,9 +511,9 @@ type LockRolloutLinkRow struct {
 }
 
 // The claim's read of the link it enrols through, locked until the claim
-// commits, with the database's judgement of whether it is open.
+// commits, with the database's judgement of whether it is open at now.
 func (q *Queries) LockRolloutLink(ctx context.Context, arg LockRolloutLinkParams) (LockRolloutLinkRow, error) {
-	row := q.db.QueryRow(ctx, lockRolloutLink, arg.OrgID, arg.ID)
+	row := q.db.QueryRow(ctx, lockRolloutLink, arg.Now, arg.OrgID, arg.ID)
 	var i LockRolloutLinkRow
 	err := row.Scan(
 		&i.RolloutLink.ID,
@@ -557,9 +567,14 @@ const previewRolloutPairing = `-- name: PreviewRolloutPairing :one
 SELECT p.org_id, p.link_id, p.expires_at, l.display_name, l.allow_probing
 FROM rollout_pairings p
 JOIN rollout_links l ON l.org_id = p.org_id AND l.id = p.link_id
-WHERE p.code_hash = $1 AND p.used_at IS NULL AND p.expires_at > now()
-  AND l.revoked_at IS NULL AND l.expires_at > now() AND l.devices_enrolled < l.max_devices
+WHERE p.code_hash = $1 AND p.used_at IS NULL AND p.expires_at > $2::timestamptz
+  AND l.revoked_at IS NULL AND l.expires_at > $2::timestamptz AND l.devices_enrolled < l.max_devices
 `
+
+type PreviewRolloutPairingParams struct {
+	CodeHash []byte    `json:"code_hash"`
+	Now      time.Time `json:"now"`
+}
 
 type PreviewRolloutPairingRow struct {
 	OrgID        uuid.UUID `json:"org_id"`
@@ -571,8 +586,8 @@ type PreviewRolloutPairingRow struct {
 
 // An unused, unexpired code of an open link, org-unscoped (the code is the
 // credential). Nothing is consumed.
-func (q *Queries) PreviewRolloutPairing(ctx context.Context, codeHash []byte) (PreviewRolloutPairingRow, error) {
-	row := q.db.QueryRow(ctx, previewRolloutPairing, codeHash)
+func (q *Queries) PreviewRolloutPairing(ctx context.Context, arg PreviewRolloutPairingParams) (PreviewRolloutPairingRow, error) {
+	row := q.db.QueryRow(ctx, previewRolloutPairing, arg.CodeHash, arg.Now)
 	var i PreviewRolloutPairingRow
 	err := row.Scan(
 		&i.OrgID,

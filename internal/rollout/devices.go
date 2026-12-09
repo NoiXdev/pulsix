@@ -32,7 +32,8 @@ const maxDeviceName = 58
 // name another claim took meanwhile is ErrNameTaken. Every failure rolls
 // the claim back, so nothing is consumed.
 func (s *Service) EnrolDevice(ctx context.Context, orgID, linkID uuid.UUID, presented string) (Device, error) {
-	l, open, err := s.store.LockLink(ctx, orgID, linkID)
+	now := s.now()
+	l, open, err := s.store.LockLink(ctx, orgID, linkID, now)
 	if errors.Is(err, ErrNotFound) {
 		return Device{}, ErrRefused
 	}
@@ -42,7 +43,7 @@ func (s *Service) EnrolDevice(ctx context.Context, orgID, linkID uuid.UUID, pres
 	if !open {
 		return Device{}, ErrRefused
 	}
-	ok, err := s.store.ConsumeSlot(ctx, orgID, linkID)
+	ok, err := s.store.ConsumeSlot(ctx, orgID, linkID, now)
 	if err != nil {
 		return Device{}, fmt.Errorf("take a device slot: %w", err)
 	}

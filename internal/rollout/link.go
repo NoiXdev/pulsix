@@ -220,26 +220,26 @@ type Store interface {
 	// DeleteLinkLeftovers deletes the link's unused enrolment tokens and
 	// all its pairing codes.
 	DeleteLinkLeftovers(ctx context.Context, orgID, id uuid.UUID) error
-	// OpenLink is the link if it is open by the database's clock,
-	// org-unscoped; ErrNotFound otherwise.
-	OpenLink(ctx context.Context, id uuid.UUID) (OpenLink, error)
+	// OpenLink is the link if it is open at now (the manager's time,
+	// backlog 2.165), org-unscoped; ErrNotFound otherwise.
+	OpenLink(ctx context.Context, id uuid.UUID, now time.Time) (OpenLink, error)
 
 	// CreatePairing stores a code's hash for the link and clears the
 	// link's codes stale for a day.
 	CreatePairing(ctx context.Context, orgID, linkID, id uuid.UUID, hash []byte, expiresAt time.Time) error
-	// PreviewPairing is an unused, unexpired code of an open link,
-	// org-unscoped; ErrNotFound otherwise.
-	PreviewPairing(ctx context.Context, hash []byte) (Pairing, error)
+	// PreviewPairing is an unused code of a link, both unexpired and the
+	// link open at now, org-unscoped; ErrNotFound otherwise.
+	PreviewPairing(ctx context.Context, hash []byte, now time.Time) (Pairing, error)
 	// ConsumePairing uses the code in orgID if it is still unused,
-	// unexpired and its link open; ErrNotFound otherwise.
-	ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []byte) (Pairing, error)
+	// unexpired and its link open at now; ErrNotFound otherwise.
+	ConsumePairing(ctx context.Context, orgID uuid.UUID, hash []byte, now time.Time) (Pairing, error)
 
 	// LockLink reads the link for update with the database's judgement of
-	// whether it is open.
-	LockLink(ctx context.Context, orgID, id uuid.UUID) (l Link, open bool, err error)
+	// whether it is open at now.
+	LockLink(ctx context.Context, orgID, id uuid.UUID, now time.Time) (l Link, open bool, err error)
 	// ConsumeSlot takes one device slot; false when the link is revoked,
-	// expired or full.
-	ConsumeSlot(ctx context.Context, orgID, id uuid.UUID) (bool, error)
+	// expired at now or full.
+	ConsumeSlot(ctx context.Context, orgID, id uuid.UUID, now time.Time) (bool, error)
 	// HostNamesWithPrefix lists the host names equal to name or starting
 	// with name-.
 	HostNamesWithPrefix(ctx context.Context, orgID uuid.UUID, name string) ([]string, error)

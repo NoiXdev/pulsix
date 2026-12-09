@@ -23,8 +23,8 @@ func TestSQLStoreUnknownRows(t *testing.T) {
 	s := rollout.NewSQLStore(w.d)
 	unknown := uuid.New()
 	for name, err := range map[string]error{
-		"consume pairing": func() error { _, err := s.ConsumePairing(w.ctx, w.org, []byte("no such code")); return err }(),
-		"lock link":       func() error { _, _, err := s.LockLink(w.ctx, w.org, unknown); return err }(),
+		"consume pairing": func() error { _, err := s.ConsumePairing(w.ctx, w.org, []byte("no such code"), time.Now()); return err }(),
+		"lock link":       func() error { _, _, err := s.LockLink(w.ctx, w.org, unknown, time.Now()); return err }(),
 		"approve":         s.Approve(w.ctx, w.org, unknown, &w.user),
 	} {
 		if !errors.Is(err, rollout.ErrNotFound) {
@@ -57,15 +57,15 @@ func TestSQLStoreSurfacesDatabaseFailures(t *testing.T) {
 		{"get link", func() error { _, err := s.GetLink(ended, w.org, id); return err }, "get rollout link: "},
 		{"revoke link", func() error { _, err := s.RevokeLink(ended, w.org, id, &w.user); return err }, "revoke rollout link: "},
 		{"delete leftovers", func() error { return s.DeleteLinkLeftovers(ended, w.org, id) }, "delete the link's unused tokens: "},
-		{"open link", func() error { _, err := s.OpenLink(ended, id); return err }, "open rollout link: "},
+		{"open link", func() error { _, err := s.OpenLink(ended, id, time.Now()); return err }, "open rollout link: "},
 		{"create pairing", func() error { return s.CreatePairing(ended, w.org, id, uuid.New(), []byte("h"), time.Now()) }, "begin org-scoped transaction: "},
-		{"preview pairing", func() error { _, err := s.PreviewPairing(ended, []byte("h")); return err }, "preview pairing code: "},
-		{"consume pairing", func() error { _, err := s.ConsumePairing(ended, w.org, []byte("h")); return err }, "consume pairing code: "},
-		{"lock link", func() error { _, _, err := s.LockLink(ended, w.org, id); return err }, "lock rollout link: "},
+		{"preview pairing", func() error { _, err := s.PreviewPairing(ended, []byte("h"), time.Now()); return err }, "preview pairing code: "},
+		{"consume pairing", func() error { _, err := s.ConsumePairing(ended, w.org, []byte("h"), time.Now()); return err }, "consume pairing code: "},
+		{"lock link", func() error { _, _, err := s.LockLink(ended, w.org, id, time.Now()); return err }, "lock rollout link: "},
 		{"list waiting", func() error { _, err := s.ListWaiting(ended, w.org); return err }, "list waiting devices: "},
 		{"lock waiting", func() error { _, err := s.LockWaiting(ended, w.org, id); return err }, "lock the waiting device: "},
 		{"approve", func() error { return s.Approve(ended, w.org, id, &w.user) }, "approve device: "},
-		{"consume slot", func() error { _, err := s.ConsumeSlot(ended, w.org, id); return err }, "consume device slot: "},
+		{"consume slot", func() error { _, err := s.ConsumeSlot(ended, w.org, id, time.Now()); return err }, "consume device slot: "},
 		{"host names", func() error { _, err := s.HostNamesWithPrefix(ended, w.org, "x"); return err }, "list host names: "},
 		{"insert device", func() error { return s.InsertDevice(ended, w.org, id, id, true) }, "insert device: "},
 		{"is waiting", func() error { _, err := s.IsWaiting(ended, w.org, id); return err }, "read waiting device: "},
