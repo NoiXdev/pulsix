@@ -34,11 +34,13 @@ func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{d: d, q: gen.New(d)} }
 // violation (organizations.slug here).
 const uniqueViolationCode = "23505"
 
-func mapErr(err error) error {
+// mapErr turns a missing row into ErrNotFound and wraps any other driver
+// error with op, what the statement did.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func isUniqueViolation(err error) bool {
@@ -52,7 +54,7 @@ func (s *SQLStore) CreateOrg(ctx context.Context, o Org) error {
 		if isUniqueViolation(err) {
 			return ErrSlugTaken
 		}
-		return err
+		return fmt.Errorf("create organization: %w", err)
 	}
 	return nil
 }
@@ -60,7 +62,7 @@ func (s *SQLStore) CreateOrg(ctx context.Context, o Org) error {
 func (s *SQLStore) GetOrgBySlug(ctx context.Context, slug string) (Org, error) {
 	row, err := s.q.GetOrganizationBySlug(ctx, slug)
 	if err != nil {
-		return Org{}, mapErr(err)
+		return Org{}, mapErr("get organization by slug", err)
 	}
 	return toOrg(row), nil
 }
@@ -68,14 +70,17 @@ func (s *SQLStore) GetOrgBySlug(ctx context.Context, slug string) (Org, error) {
 func (s *SQLStore) GetOrgByID(ctx context.Context, id uuid.UUID) (Org, error) {
 	row, err := s.q.GetOrganizationByID(ctx, id)
 	if err != nil {
-		return Org{}, mapErr(err)
+		return Org{}, mapErr("get organization by id", err)
 	}
 	return toOrg(row), nil
 }
 
 func (s *SQLStore) UpdateOrg(ctx context.Context, o Org) error {
 	_, err := s.q.UpdateOrganization(ctx, gen.UpdateOrganizationParams{ID: o.ID, Name: o.Name})
-	return mapErr(err)
+	if err != nil {
+		return mapErr("update organization", err)
+	}
+	return nil
 }
 
 func toOrg(r gen.Organization) Org {
@@ -85,7 +90,7 @@ func toOrg(r gen.Organization) Org {
 func (s *SQLStore) ListOrgsForUser(ctx context.Context, userID uuid.UUID) ([]OrgMembership, error) {
 	rows, err := s.q.ListMembershipsForUser(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list memberships of user: %w", err)
 	}
 	out := make([]OrgMembership, len(rows))
 	for i, r := range rows {
@@ -100,7 +105,7 @@ func (s *SQLStore) ListOrgsForUser(ctx context.Context, userID uuid.UUID) ([]Org
 func (s *SQLStore) ListAllOrgs(ctx context.Context, actor uuid.UUID) ([]OrgOverview, error) {
 	rows, err := s.q.ListOrganizationOverviews(ctx, actor)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list organization overviews: %w", err)
 	}
 	out := make([]OrgOverview, len(rows))
 	for i, r := range rows {
@@ -112,13 +117,16 @@ func (s *SQLStore) ListAllOrgs(ctx context.Context, actor uuid.UUID) ([]OrgOverv
 func (s *SQLStore) GetMembership(ctx context.Context, orgID, userID uuid.UUID) (Role, error) {
 	row, err := s.q.GetMembership(ctx, gen.GetMembershipParams{OrgID: orgID, UserID: userID})
 	if err != nil {
-		return "", mapErr(err)
+		return "", mapErr("get membership", err)
 	}
 	return Role(row.Role), nil
 }
 
 func (s *SQLStore) AddMembership(ctx context.Context, orgID, userID uuid.UUID, role Role) error {
-	return s.q.AddMembership(ctx, gen.AddMembershipParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
+	if err := s.q.AddMembership(ctx, gen.AddMembershipParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)}); err != nil {
+		return fmt.Errorf("add membership: %w", err)
+	}
+	return nil
 }
 
 // UpdateMembershipRole returns ErrNotFound when no row was affected — either
@@ -136,7 +144,7 @@ func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.
 	err = s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
 		n, err := s.q.UpdateMembershipRole(ctx, gen.UpdateMembershipRoleParams{OrgID: orgID, UserID: userID, Role: gen.OrgRole(role)})
 		if err != nil {
-			return err
+			return fmt.Errorf("update membership role: %w", err)
 		}
 		if n == 0 {
 			return ErrNotFound
@@ -172,7 +180,7 @@ func (s *SQLStore) UpdateMembershipRole(ctx context.Context, orgID, userID uuid.
 func (s *SQLStore) DeleteMembership(ctx context.Context, orgID, userID uuid.UUID) error {
 	n, err := s.q.DeleteMembership(ctx, gen.DeleteMembershipParams{OrgID: orgID, UserID: userID})
 	if err != nil {
-		return err
+		return fmt.Errorf("delete membership: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -182,13 +190,16 @@ func (s *SQLStore) DeleteMembership(ctx context.Context, orgID, userID uuid.UUID
 
 func (s *SQLStore) CountOwners(ctx context.Context, orgID uuid.UUID) (int, error) {
 	n, err := s.q.CountOwners(ctx, orgID)
-	return int(n), err
+	if err != nil {
+		return 0, fmt.Errorf("count owners: %w", err)
+	}
+	return int(n), nil
 }
 
 func (s *SQLStore) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, error) {
 	rows, err := s.q.ListMembers(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list members: %w", err)
 	}
 	out := make([]Member, len(rows))
 	for i, r := range rows {
@@ -204,18 +215,24 @@ func (s *SQLStore) ListMembers(ctx context.Context, orgID uuid.UUID) ([]Member, 
 func (s *SQLStore) GetUserByEmail(ctx context.Context, email string) (User, error) {
 	row, err := s.q.GetUserByEmail(ctx, email)
 	if err != nil {
-		return User{}, mapErr(err)
+		return User{}, mapErr("get user by email", err)
 	}
 	return User{ID: row.ID, Email: row.Email, DisplayName: row.DisplayName, PasswordHash: row.PasswordHash}, nil
 }
 
 func (s *SQLStore) CreateUser(ctx context.Context, u User) error {
 	_, err := s.q.CreateUser(ctx, gen.CreateUserParams{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, PasswordHash: u.PasswordHash})
-	return err
+	if err != nil {
+		return fmt.Errorf("create user: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) SetUserPasswordAndName(ctx context.Context, id uuid.UUID, hash, name string) error {
-	return s.q.SetUserPasswordAndName(ctx, gen.SetUserPasswordAndNameParams{ID: id, PasswordHash: &hash, DisplayName: name})
+	if err := s.q.SetUserPasswordAndName(ctx, gen.SetUserPasswordAndNameParams{ID: id, PasswordHash: &hash, DisplayName: name}); err != nil {
+		return fmt.Errorf("set user password and name: %w", err)
+	}
+	return nil
 }
 
 // DisableUser returns ErrNotFound for an unknown id and ErrLastInstanceAdmin
@@ -230,11 +247,11 @@ func (s *SQLStore) DisableUser(ctx context.Context, id uuid.UUID, at time.Time) 
 		return wasActive, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return false, err
+		return false, fmt.Errorf("disable user: %w", err)
 	}
 	u, err := s.q.GetUserByID(ctx, id)
 	if err != nil {
-		return false, mapErr(err)
+		return false, mapErr("get user by id", err)
 	}
 	if u.DisabledAt.Valid {
 		return false, nil
@@ -243,7 +260,10 @@ func (s *SQLStore) DisableUser(ctx context.Context, id uuid.UUID, at time.Time) 
 }
 
 func (s *SQLStore) RevokeSessionsForUser(ctx context.Context, id uuid.UUID) error {
-	return s.q.RevokeSessionsForUser(ctx, id)
+	if err := s.q.RevokeSessionsForUser(ctx, id); err != nil {
+		return fmt.Errorf("revoke sessions of user: %w", err)
+	}
+	return nil
 }
 
 // RevokeTokensForUser revokes the user's organization tokens and their
@@ -252,7 +272,7 @@ func (s *SQLStore) RevokeSessionsForUser(ctx context.Context, id uuid.UUID) erro
 // revoking is the second line, and a failure is returned either way.
 func (s *SQLStore) RevokeTokensForUser(ctx context.Context, id uuid.UUID) error {
 	if err := s.q.RevokeTokensForUser(ctx, id); err != nil {
-		return err
+		return fmt.Errorf("revoke organization tokens: %w", err)
 	}
 	if err := s.q.RevokePersonalTokensForUser(ctx, id); err != nil {
 		return fmt.Errorf("revoke personal tokens: %w", err)
@@ -261,20 +281,27 @@ func (s *SQLStore) RevokeTokensForUser(ctx context.Context, id uuid.UUID) error 
 }
 
 func (s *SQLStore) InsertInvite(ctx context.Context, inv Invite, tokenHash []byte) error {
-	return s.q.InsertInvite(ctx, gen.InsertInviteParams{
+	err := s.q.InsertInvite(ctx, gen.InsertInviteParams{
 		ID: inv.ID, OrgID: inv.OrgID, Email: inv.Email, Role: gen.OrgRole(inv.Role),
 		TokenHash: tokenHash, InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt,
 	})
+	if err != nil {
+		return fmt.Errorf("insert invite: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) DeleteInvite(ctx context.Context, orgID, id uuid.UUID) error {
-	return s.q.DeleteInvite(ctx, gen.DeleteInviteParams{ID: id, OrgID: orgID})
+	if err := s.q.DeleteInvite(ctx, gen.DeleteInviteParams{ID: id, OrgID: orgID}); err != nil {
+		return fmt.Errorf("delete invite: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLStore) PeekInvite(ctx context.Context, tokenHash []byte, now time.Time) (Invite, error) {
 	row, err := s.q.PeekInvite(ctx, gen.PeekInviteParams{TokenHash: tokenHash, Now: now, IssuerRoles: inviteIssuerRoles()})
 	if err != nil {
-		return Invite{}, mapErr(err)
+		return Invite{}, mapErr("peek invite", err)
 	}
 	return Invite{
 		ID: row.ID, OrgID: row.OrgID, Email: row.Email, Role: Role(row.Role),
@@ -285,7 +312,7 @@ func (s *SQLStore) PeekInvite(ctx context.Context, tokenHash []byte, now time.Ti
 func (s *SQLStore) TakeInvite(ctx context.Context, tokenHash []byte, now time.Time) (Invite, error) {
 	row, err := s.q.TakeInvite(ctx, gen.TakeInviteParams{TokenHash: tokenHash, Now: now, IssuerRoles: inviteIssuerRoles()})
 	if err != nil {
-		return Invite{}, mapErr(err)
+		return Invite{}, mapErr("take invite", err)
 	}
 	return Invite{
 		ID: row.ID, OrgID: row.OrgID, Email: row.Email, Role: Role(row.Role),
@@ -298,7 +325,7 @@ func (s *SQLStore) ListPendingInvites(ctx context.Context, orgID uuid.UUID, expi
 		OrgID: orgID, ExpiresAfter: expiresAfter, IssuerRoles: inviteIssuerRoles(),
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list pending invites: %w", err)
 	}
 	out := make([]PendingInvite, len(rows))
 	for i, r := range rows {
@@ -313,7 +340,7 @@ func (s *SQLStore) ListPendingInvites(ctx context.Context, orgID uuid.UUID, expi
 func (s *SQLStore) RevokeInvite(ctx context.Context, orgID, id uuid.UUID) error {
 	n, err := s.q.RevokeInvite(ctx, gen.RevokeInviteParams{ID: id, OrgID: orgID})
 	if err != nil {
-		return err
+		return fmt.Errorf("revoke invite: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -326,7 +353,7 @@ func (s *SQLStore) RotateInvite(ctx context.Context, orgID, id uuid.UUID, next I
 		ID: id, OrgID: orgID, TokenHash: next.TokenHash, ExpiresAt: next.ExpiresAt, InvitedBy: next.InvitedBy,
 	})
 	if err != nil {
-		return Invite{}, InviteRotation{}, mapErr(err)
+		return Invite{}, InviteRotation{}, mapErr("rotate invite", err)
 	}
 	inv := Invite{
 		ID: row.ID, OrgID: row.OrgID, Email: row.Email, Role: Role(row.Role),
@@ -336,10 +363,14 @@ func (s *SQLStore) RotateInvite(ctx context.Context, orgID, id uuid.UUID, next I
 }
 
 func (s *SQLStore) RestoreInvite(ctx context.Context, orgID, id uuid.UUID, current []byte, prev InviteRotation) error {
-	return s.q.RestoreInvite(ctx, gen.RestoreInviteParams{
+	err := s.q.RestoreInvite(ctx, gen.RestoreInviteParams{
 		ID: id, OrgID: orgID, CurrentTokenHash: current,
 		PrevTokenHash: prev.TokenHash, PrevExpiresAt: prev.ExpiresAt, PrevInvitedBy: prev.InvitedBy,
 	})
+	if err != nil {
+		return fmt.Errorf("restore invite: %w", err)
+	}
+	return nil
 }
 
 // inviteIssuerRoles are the roles an invitation's issuer must still hold

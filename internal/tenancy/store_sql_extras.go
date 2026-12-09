@@ -52,7 +52,7 @@ func (s *SQLStore) UpdateExtraPermissions(ctx context.Context, orgID, userID uui
 	err := s.d.WithWriteTx(ctx, orgID, func(ctx context.Context) error {
 		role, err := s.q.LockMembershipRole(ctx, gen.LockMembershipRoleParams{OrgID: orgID, UserID: userID})
 		if err != nil {
-			return mapErr(err)
+			return mapErr("lock membership role", err)
 		}
 		held, err := s.ListExtraPermissions(ctx, orgID, userID)
 		if err != nil {
