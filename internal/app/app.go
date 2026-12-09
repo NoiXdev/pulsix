@@ -846,7 +846,7 @@ func Build(ctx context.Context, cfg config.Config, opts ...Option) (*App, error)
 		Commits: reposSvc, SyncJobs: jobsSvc, RepoSyncs: reposSvc,
 		InventorySecrets: inventorySvc, PlaybookVars: playbooksSvc, Agents: agentsSvc, Schedules: schedulesSvc, Triggers: triggersSvc,
 		KeptOverrides: jobsSvc,
-		ChangeReviews: runrequests.NewSQLStore(appDB),
+		ChangeReviews: runrequests.NewSQLStore(appDB), Now: time.Now,
 	})
 	runRequestsSvc := runrequests.NewService(runrequests.NewSQLStore(appDB), runRequestResolver, runRequestResolver, runRequestResolver,
 		runRequestResolver, runRequestResolver, time.Now, func() uuid.UUID { return uuid.Must(uuid.NewV7()) })

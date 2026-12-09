@@ -556,7 +556,7 @@ func newRunRequests(d *db.DB, deps api.Deps, now func() time.Time, counter ...*a
 		Commits: deps.Repos, SyncJobs: deps.Jobs, RepoSyncs: deps.Repos,
 		InventorySecrets: deps.Inventory, PlaybookVars: deps.Playbooks, Agents: deps.Agents, Schedules: deps.Schedules, Triggers: deps.Triggers,
 		KeptOverrides: deps.Jobs,
-		ChangeReviews: runrequests.NewSQLStore(d),
+		ChangeReviews: runrequests.NewSQLStore(d), Now: now,
 	})
 	var pictures runrequests.Pictures = res
 	if len(counter) > 0 {
