@@ -72,7 +72,7 @@ func (s *SQLStore) ReplaceKeys(ctx context.Context, old, public, sealed []byte) 
 // commit commits tx, naming what it was for when the commit fails.
 func commit(ctx context.Context, tx pgx.Tx, what string) error {
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit the %s: %w", what, err)
+		return fmt.Errorf("commit %s: %w", what, err)
 	}
 	return nil
 }

@@ -38,7 +38,7 @@ func TestStoreCommitFailuresAreNamed(t *testing.T) {
 		name, want string
 		setup      func(f fixture) func() error
 	}{
-		{"replace keys", "commit the replacement of the key pair: ", func(f fixture) func() error {
+		{"replace keys", "commit replacement of the key pair: ", func(f fixture) func() error {
 			if _, err := f.d.Pool().Exec(ctx, `DELETE FROM push_installation`); err != nil {
 				t.Fatal(err)
 			}
@@ -50,25 +50,25 @@ func TestStoreCommitFailuresAreNamed(t *testing.T) {
 				return err
 			}
 		}},
-		{"register a new browser", "commit the browser registration: ", func(f fixture) func() error {
+		{"register a new browser", "commit browser registration: ", func(f fixture) func() error {
 			user, session := f.person(t)
 			return func() error { return f.store.Register(ctx, user, session, reg(user), uuid.Must(uuid.NewV7())) }
 		}},
-		{"register again", "commit the browser registration: ", func(f fixture) func() error {
+		{"register again", "commit browser registration: ", func(f fixture) func() error {
 			user, session := f.person(t)
 			if err := f.store.Register(ctx, user, session, reg(user), uuid.Must(uuid.NewV7())); err != nil {
 				t.Fatal(err)
 			}
 			return func() error { return f.store.Register(ctx, user, session, reg(user), uuid.Must(uuid.NewV7())) }
 		}},
-		{"confirm its own browser", "commit the browser confirmation: ", func(f fixture) func() error {
+		{"confirm its own browser", "commit browser confirmation: ", func(f fixture) func() error {
 			user, session := f.person(t)
 			if err := f.store.Register(ctx, user, session, reg(user), uuid.Must(uuid.NewV7())); err != nil {
 				t.Fatal(err)
 			}
 			return func() error { _, err := f.store.Confirm(ctx, user, session, reg(user)); return err }
 		}},
-		{"confirm another person's browser", "commit the browser confirmation: ", func(f fixture) func() error {
+		{"confirm another person's browser", "commit browser confirmation: ", func(f fixture) func() error {
 			owner, ownerSession := f.person(t)
 			other, otherSession := f.person(t)
 			e := same
