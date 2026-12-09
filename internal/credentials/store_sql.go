@@ -3,6 +3,7 @@ package credentials
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -28,7 +29,7 @@ func (s *SQLStore) Create(ctx context.Context, c Credential, sealed []byte) (Cre
 		if db.IsUniqueViolation(err) {
 			return Credential{}, ErrNameTaken
 		}
-		return Credential{}, err
+		return Credential{}, fmt.Errorf("create credential: %w", err)
 	}
 	return toCredential(row), nil
 }
@@ -41,7 +42,7 @@ func (s *SQLStore) Create(ctx context.Context, c Credential, sealed []byte) (Cre
 func (s *SQLStore) Get(ctx context.Context, orgID, id uuid.UUID) (Credential, error) {
 	row, err := s.q.GetCredential(ctx, gen.GetCredentialParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return Credential{}, mapErr(err)
+		return Credential{}, mapErr("get credential", err)
 	}
 	return toCredentialMeta(row), nil
 }
@@ -51,7 +52,7 @@ func (s *SQLStore) Get(ctx context.Context, orgID, id uuid.UUID) (Credential, er
 func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID) ([]Credential, error) {
 	rows, err := s.q.ListCredentials(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list credentials: %w", err)
 	}
 	out := make([]Credential, len(rows))
 	for i, r := range rows {
@@ -69,7 +70,7 @@ func (s *SQLStore) Update(ctx context.Context, c Credential, sealed []byte) (Cre
 		if db.IsUniqueViolation(err) {
 			return Credential{}, ErrNameTaken
 		}
-		return Credential{}, mapErr(err)
+		return Credential{}, mapErr("update credential", err)
 	}
 	return toCredential(row), nil
 }
@@ -80,7 +81,7 @@ func (s *SQLStore) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 		if db.IsForeignKeyViolation(err) {
 			return ErrInUse
 		}
-		return err
+		return fmt.Errorf("delete credential: %w", err)
 	}
 	if n == 0 {
 		return ErrNotFound
@@ -91,7 +92,7 @@ func (s *SQLStore) Delete(ctx context.Context, orgID, id uuid.UUID) error {
 func (s *SQLStore) Usage(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]Usage, error) {
 	rows, err := s.q.ListCredentialUsage(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list credential usage: %w", err)
 	}
 	out := make(map[uuid.UUID]Usage, len(rows))
 	for _, r := range rows {
@@ -106,16 +107,18 @@ func (s *SQLStore) Usage(ctx context.Context, orgID uuid.UUID) (map[uuid.UUID]Us
 func (s *SQLStore) LoadSecret(ctx context.Context, orgID, id uuid.UUID) (Kind, []byte, error) {
 	row, err := s.q.GetCredentialSecret(ctx, gen.GetCredentialSecretParams{OrgID: orgID, ID: id})
 	if err != nil {
-		return "", nil, mapErr(err)
+		return "", nil, mapErr("load credential secret", err)
 	}
 	return Kind(row.Kind), row.Secret, nil
 }
 
-func mapErr(err error) error {
+// mapErr turns a missing row into ErrNotFound and wraps any other driver
+// error with op, what the statement did.
+func mapErr(op string, err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 func toCredential(r gen.Credential) Credential {

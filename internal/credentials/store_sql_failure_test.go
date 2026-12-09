@@ -3,6 +3,7 @@ package credentials_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,8 +15,9 @@ import (
 )
 
 // TestSQLStoreHandsBackDatabaseFailures: every store call hands a database
-// failure back as it is, never as a not-found, a name clash or an empty
-// answer; a rename onto another credential's name is ErrNameTaken.
+// failure back wrapped with what it did, never as a not-found, a name clash
+// or an empty answer; a rename onto another credential's name is
+// ErrNameTaken.
 func TestSQLStoreHandsBackDatabaseFailures(t *testing.T) {
 	d := testdb.Open(t)
 	store := credentials.NewSQLStore(d)
@@ -24,16 +26,21 @@ func TestSQLStoreHandsBackDatabaseFailures(t *testing.T) {
 	dead, cancel := context.WithCancel(scoped)
 	cancel()
 	c := credentials.Credential{ID: uuid.Must(uuid.NewV7()), OrgID: org, Name: "deploy", Kind: credentials.KindSSHPassword, Username: "ansible"}
-	for name, call := range map[string]func() error{
-		"Create":     func() error { _, err := store.Create(dead, c, []byte("sealed")); return err },
-		"List":       func() error { _, err := store.List(dead, org); return err },
-		"Delete":     func() error { return store.Delete(dead, org, c.ID) },
-		"Usage":      func() error { _, err := store.Usage(dead, org); return err },
-		"LoadSecret": func() error { _, _, err := store.LoadSecret(dead, org, c.ID); return err },
+	for name, tc := range map[string]struct {
+		want string // the store's wrap prefix
+		call func() error
+	}{
+		"Create":     {"create credential: ", func() error { _, err := store.Create(dead, c, []byte("sealed")); return err }},
+		"Get":        {"get credential: ", func() error { _, err := store.Get(dead, org, c.ID); return err }},
+		"List":       {"list credentials: ", func() error { _, err := store.List(dead, org); return err }},
+		"Update":     {"update credential: ", func() error { _, err := store.Update(dead, c, []byte("sealed")); return err }},
+		"Delete":     {"delete credential: ", func() error { return store.Delete(dead, org, c.ID) }},
+		"Usage":      {"list credential usage: ", func() error { _, err := store.Usage(dead, org); return err }},
+		"LoadSecret": {"load credential secret: ", func() error { _, _, err := store.LoadSecret(dead, org, c.ID); return err }},
 	} {
-		err := call()
-		if !errors.Is(err, context.Canceled) || errors.Is(err, credentials.ErrNotFound) || errors.Is(err, credentials.ErrNameTaken) {
-			t.Errorf("%s = %v, want the database failure itself", name, err)
+		err := tc.call()
+		if !errors.Is(err, context.Canceled) || errors.Is(err, credentials.ErrNotFound) || errors.Is(err, credentials.ErrNameTaken) || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("%s = %v, want the database failure behind %q", name, err, tc.want)
 		}
 	}
 
