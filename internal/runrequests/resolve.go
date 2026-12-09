@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/noixdev/pulsix/internal/clock"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/inventory/schema"
 	"github.com/noixdev/pulsix/internal/jobs"
@@ -24,8 +25,14 @@ import (
 // domain services, so the manager and the API tests wire the same code.
 type Resolver struct{ src Sources }
 
-// NewResolver wires the resolver.
-func NewResolver(src Sources) *Resolver { return &Resolver{src: src} }
+// NewResolver wires the resolver. A clock (Sources.Now) that returns the
+// zero time panics when read (clock.Checked).
+func NewResolver(src Sources) *Resolver {
+	if src.Now != nil {
+		src.Now = clock.Checked("runrequests", src.Now)
+	}
+	return &Resolver{src: src}
+}
 
 // now is the manager's time (Sources.Now, time.Now without one).
 func (r *Resolver) now() time.Time {

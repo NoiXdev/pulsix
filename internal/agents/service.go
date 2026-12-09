@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/noixdev/pulsix/internal/ca"
+	"github.com/noixdev/pulsix/internal/clock"
 	"github.com/noixdev/pulsix/internal/enrolltoken"
 	"github.com/noixdev/pulsix/internal/hosts"
 	"github.com/noixdev/pulsix/internal/restoremark"
@@ -410,7 +411,11 @@ func (s *Service) SetRollout(r RolloutEnroller) { s.rollout = r }
 func WithCA(p CAPinner) Option { return func(s *Service) { s.ca = p } }
 
 // WithClock injects the clock (tests).
-func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+// A nil clock, or one that returns the zero time, panics (clock.Checked).
+func WithClock(now func() time.Time) Option {
+	now = clock.Checked("agents", now)
+	return func(s *Service) { s.now = now }
+}
 
 // WithLogger sets the logger the service writes its log lines to, in place
 // of slog.Default(); nil keeps the default.

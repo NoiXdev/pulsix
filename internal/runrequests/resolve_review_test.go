@@ -304,3 +304,26 @@ func TestPictureAsksOpenChangeReviewsAtTheManagerTime(t *testing.T) {
 		})
 	}
 }
+
+// TestResolverIsLoudAboutAZeroClock: Sources.Now judges which change
+// reviews are open, so a clock that returns the zero time panics instead
+// of listing every expired review (backlog 2.165 fix round 1).
+func TestResolverIsLoudAboutAZeroClock(t *testing.T) {
+	ctx := context.Background()
+	var asked time.Time
+	w := newScheduleWorld()
+	res := runrequests.NewResolver(runrequests.Sources{
+		Templates: w.tmpls, Playbooks: w.pbs, Repos: w.repos, Jobs: w.jobs, Hosts: w.hosts, SSH: w.ssh,
+		Credentials: w.creds, Vars: w.inv, VarsKey: w.key, Settings: w.settings, FollowUpRuns: w.rows, Overrides: w.ovr,
+		Commits: w.commits, SyncJobs: w.syncs, RepoSyncs: w.repoSyncs, InventorySecrets: w.invSecrets, PlaybookVars: w.pbVars,
+		Agents: w.agents, Schedules: w.scheds, ChangeReviews: clockedChangeReviews{&asked}, Now: func() time.Time { return time.Time{} },
+	})
+	target := w.sched
+	defer func() {
+		if r := recover(); r != "runrequests: the clock returned the zero time" {
+			t.Fatalf("a picture with a zero clock: panic %v", r)
+		}
+	}()
+	_, _ = res.Picture(ctx, id(), runrequests.Request{ID: id(), Kind: runrequests.KindSchedule, TemplateID: w.s, TargetID: &target,
+		Schedule: &runrequests.ScheduleChange{Action: runrequests.ScheduleResume}})
+}

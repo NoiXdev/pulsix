@@ -28,6 +28,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/noixdev/pulsix/internal/clock"
 )
 
 // Sentinel errors the transports map.
@@ -191,7 +193,11 @@ type Service struct {
 type Option func(*Service)
 
 // WithClock injects the clock.
-func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+// A nil clock, or one that returns the zero time, panics (clock.Checked).
+func WithClock(now func() time.Time) Option {
+	now = clock.Checked("rollout", now)
+	return func(s *Service) { s.now = now }
+}
 
 // WithRand injects the entropy source for ids and codes.
 func WithRand(r io.Reader) Option { return func(s *Service) { s.rand = r } }

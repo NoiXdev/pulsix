@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/noixdev/pulsix/internal/clock"
 	"github.com/noixdev/pulsix/internal/db"
 	"github.com/noixdev/pulsix/internal/notify"
 	"github.com/noixdev/pulsix/internal/notifyprefs"
@@ -128,6 +129,7 @@ func NewNotifier(store NoticeStore, requests Requests, outbox Outbox, rotations 
 	if now == nil {
 		now = time.Now
 	}
+	now = clock.Checked("requestnotify", now)
 	if log == nil {
 		log = slog.Default()
 	}
