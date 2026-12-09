@@ -27,7 +27,7 @@ func NewSQLStore(d *db.DB) *SQLStore { return &SQLStore{q: gen.New(d)} }
 func (s *SQLStore) ForUser(ctx context.Context, user uuid.UUID) ([]Rule, error) {
 	rows, err := s.q.ListPersonalNotifyPrefsForUser(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list notification settings of person: %w", err)
 	}
 	out := make([]Rule, len(rows))
 	for i, r := range rows {
@@ -61,7 +61,7 @@ func toRule(layer string, org, user, group pgtype.UUID, event, kind string, enab
 func (s *SQLStore) Memberships(ctx context.Context, user uuid.UUID) ([]Membership, error) {
 	rows, err := s.q.ListPersonalNotifyMemberships(ctx, user)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list notification memberships: %w", err)
 	}
 	out := make([]Membership, len(rows))
 	for i, r := range rows {
@@ -82,7 +82,7 @@ func permissions(in []string) []tenancy.Permission {
 func (s *SQLStore) Groups(ctx context.Context, orgIDs []uuid.UUID) ([]Group, error) {
 	rows, err := s.q.ListPersonalNotifyGroups(ctx, orgIDs)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list notification groups: %w", err)
 	}
 	out := make([]Group, len(rows))
 	for i, r := range rows {
@@ -98,25 +98,33 @@ func (s *SQLStore) Group(ctx context.Context, org, id uuid.UUID) (Group, error) 
 		return Group{}, ErrNotFound
 	}
 	if err != nil {
-		return Group{}, err
+		return Group{}, fmt.Errorf("get notification group: %w", err)
 	}
 	return Group{ID: r.ID, OrgID: r.OrgID, Name: r.Name, Priority: int(r.Priority)}, nil
 }
 
 // Put implements Store.
 func (s *SQLStore) Put(ctx context.Context, r Rule) error {
-	return s.q.UpsertPersonalNotifyPref(ctx, gen.UpsertPersonalNotifyPrefParams{
+	err := s.q.UpsertPersonalNotifyPref(ctx, gen.UpsertPersonalNotifyPrefParams{
 		Layer: string(r.Layer), OrgID: db.NullUUIDUnlessNil(r.OrgID), UserID: db.NullUUIDUnlessNil(r.UserID),
 		GroupID: db.NullUUIDUnlessNil(r.GroupID), Event: string(r.Cell.Event), Kind: string(r.Cell.Kind), Enabled: r.Enabled,
 	})
+	if err != nil {
+		return fmt.Errorf("save notification setting: %w", err)
+	}
+	return nil
 }
 
 // Delete implements Store.
 func (s *SQLStore) Delete(ctx context.Context, layer Layer, org, user, group uuid.UUID, c Cell) error {
-	return s.q.DeletePersonalNotifyPref(ctx, gen.DeletePersonalNotifyPrefParams{
+	err := s.q.DeletePersonalNotifyPref(ctx, gen.DeletePersonalNotifyPrefParams{
 		Layer: string(layer), OrgID: db.NullUUIDUnlessNil(org), UserID: db.NullUUIDUnlessNil(user),
 		GroupID: db.NullUUIDUnlessNil(group), Event: string(c.Event), Kind: string(c.Kind),
 	})
+	if err != nil {
+		return fmt.Errorf("delete notification setting: %w", err)
+	}
+	return nil
 }
 
 // SeedInstallation implements Store: one statement per cell, each a no-op
@@ -141,7 +149,7 @@ func (s *SQLStore) SeedInstallation(ctx context.Context, rules []Rule) error {
 func (s *SQLStore) Defaults(ctx context.Context, org uuid.UUID) ([]Rule, error) {
 	rows, err := s.q.ListPersonalNotifyDefaults(ctx, org)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list notification defaults: %w", err)
 	}
 	out := make([]Rule, len(rows))
 	for i, r := range rows {
