@@ -49,7 +49,7 @@ func (s *SQLStore) InsertToken(ctx context.Context, t auth.PersonalToken, secret
 		ID: t.ID, UserID: t.UserID, Name: t.Name, SecretHash: secretHash, ExpiresAt: exp,
 		CreatedAt: t.CreatedAt, Kind: string(t.Kind), Areas: t.Areas,
 	}); err != nil {
-		return auth.PersonalToken{}, err
+		return auth.PersonalToken{}, fmt.Errorf("insert personal token: %w", err)
 	}
 	return t, nil
 }
@@ -68,7 +68,10 @@ func (s *SQLStore) InsertGrant(ctx context.Context, tokenID, userID, orgID uuid.
 	if db.IsForeignKeyViolation(err) && db.ConstraintName(err) == grantMembershipFK {
 		return ErrNotMember
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("insert personal token grant: %w", err)
+	}
+	return nil
 }
 
 // Cap returns the grant's role and whether it is blocked — its own block,
@@ -81,7 +84,7 @@ func (s *SQLStore) Cap(ctx context.Context, tokenID, orgID uuid.UUID) (tenancy.R
 		return "", false, ErrNotFound
 	}
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("get personal token grant: %w", err)
 	}
 	return tenancy.Role(row.Role), row.Blocked, nil
 }
@@ -96,7 +99,11 @@ func (s *SQLStore) Allowed(ctx context.Context, orgID uuid.UUID) (bool, error) {
 	if err := refuseForeignScope(ctx, orgID); err != nil {
 		return false, fmt.Errorf("read personal token switch: %w", err)
 	}
-	return s.q.PersonalTokensAllowed(ctx, orgID)
+	on, err := s.q.PersonalTokensAllowed(ctx, orgID)
+	if err != nil {
+		return false, fmt.Errorf("read personal tokens allowed: %w", err)
+	}
+	return on, nil
 }
 
 // errForeignScope is the refusal to read across organizations under one
@@ -105,13 +112,19 @@ var errForeignScope = errors.New("organization scope mismatch")
 
 // SetAllowed turns the organization's switch on or off.
 func (s *SQLStore) SetAllowed(ctx context.Context, orgID uuid.UUID, on bool) error {
-	return s.q.SetPersonalTokensAllowed(ctx, gen.SetPersonalTokensAllowedParams{OrgID: orgID, PersonalTokensAllowed: on})
+	if err := s.q.SetPersonalTokensAllowed(ctx, gen.SetPersonalTokensAllowedParams{OrgID: orgID, PersonalTokensAllowed: on}); err != nil {
+		return fmt.Errorf("set personal token switch: %w", err)
+	}
+	return nil
 }
 
 // TouchGrant stamps the database's own now(), at most once a minute; a
 // throttled touch is success.
 func (s *SQLStore) TouchGrant(ctx context.Context, tokenID, orgID uuid.UUID) error {
-	return s.q.TouchPersonalTokenGrant(ctx, gen.TouchPersonalTokenGrantParams{TokenID: tokenID, OrgID: orgID})
+	if err := s.q.TouchPersonalTokenGrant(ctx, gen.TouchPersonalTokenGrantParams{TokenID: tokenID, OrgID: orgID}); err != nil {
+		return fmt.Errorf("touch personal token grant: %w", err)
+	}
+	return nil
 }
 
 // BlockGrant is an organization admin's sticky revocation of one grant of
@@ -126,7 +139,7 @@ func (s *SQLStore) BlockGrant(ctx context.Context, tokenID, orgID, by uuid.UUID)
 		return OrgEntry{}, ErrNotFound
 	}
 	if err != nil {
-		return OrgEntry{}, err
+		return OrgEntry{}, fmt.Errorf("block personal token grant: %w", err)
 	}
 	return orgEntry(r.TokenID, r.Name, r.Kind, r.UserID, r.DisplayName, r.Email, r.Role, r.Blocked, r.TokenRevoked, r.OwnerBlocked,
 		r.LastUsedAt, r.CreatedAt, r.ExpiresAt), nil

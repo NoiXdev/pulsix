@@ -32,7 +32,10 @@ func (s *SQLStore) CountTokens(ctx context.Context, userID uuid.UUID) (int, erro
 		return 0, fmt.Errorf("lock personal token owner: %w", err)
 	}
 	n, err := s.q.CountPersonalTokens(ctx, userID)
-	return int(n), err
+	if err != nil {
+		return 0, fmt.Errorf("count personal tokens: %w", err)
+	}
+	return int(n), nil
 }
 
 func personalToken(id, userID uuid.UUID, name, kind string, areas []string, exp, last pgtype.Timestamptz, created time.Time) auth.PersonalToken {
@@ -50,7 +53,7 @@ func (s *SQLStore) Token(ctx context.Context, userID, id uuid.UUID) (auth.Person
 		return auth.PersonalToken{}, ErrNotFound
 	}
 	if err != nil {
-		return auth.PersonalToken{}, err
+		return auth.PersonalToken{}, fmt.Errorf("get personal token: %w", err)
 	}
 	return personalToken(r.ID, r.UserID, r.Name, r.Kind, r.Areas, r.ExpiresAt, r.LastUsedAt, r.CreatedAt), nil
 }
@@ -59,7 +62,7 @@ func (s *SQLStore) Token(ctx context.Context, userID, id uuid.UUID) (auth.Person
 func (s *SQLStore) Tokens(ctx context.Context, userID uuid.UUID) ([]auth.PersonalToken, error) {
 	rows, err := s.q.ListPersonalTokens(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal tokens: %w", err)
 	}
 	out := make([]auth.PersonalToken, len(rows))
 	for i, r := range rows {
@@ -72,7 +75,7 @@ func (s *SQLStore) Tokens(ctx context.Context, userID uuid.UUID) ([]auth.Persona
 func (s *SQLStore) UserGrants(ctx context.Context, userID uuid.UUID) ([]StoredGrant, error) {
 	rows, err := s.q.ListPersonalTokenGrantsForUser(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal token grants of user: %w", err)
 	}
 	out := make([]StoredGrant, len(rows))
 	for i, r := range rows {
@@ -86,7 +89,7 @@ func (s *SQLStore) UserGrants(ctx context.Context, userID uuid.UUID) ([]StoredGr
 func (s *SQLStore) TokenGrants(ctx context.Context, tokenID uuid.UUID) ([]StoredGrant, error) {
 	rows, err := s.q.ListPersonalTokenGrantsForToken(ctx, tokenID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal token grants of token: %w", err)
 	}
 	out := make([]StoredGrant, len(rows))
 	for i, r := range rows {
@@ -110,38 +113,40 @@ func (s *SQLStore) UpdateToken(ctx context.Context, t auth.PersonalToken) (auth.
 		return auth.PersonalToken{}, ErrNotFound
 	}
 	if err != nil {
-		return auth.PersonalToken{}, err
+		return auth.PersonalToken{}, fmt.Errorf("update personal token: %w", err)
 	}
 	return personalToken(r.ID, r.UserID, r.Name, r.Kind, r.Areas, r.ExpiresAt, r.LastUsedAt, r.CreatedAt), nil
 }
 
 // rowsOrNotFound turns an :execrows result into ErrNotFound when nothing
-// matched.
-func rowsOrNotFound(n int64, err error) error {
-	if err != nil {
-		return err
+// matched, and wraps a driver error with op, what the statement did.
+func rowsOrNotFound(op string) func(n int64, err error) error {
+	return func(n int64, err error) error {
+		if err != nil {
+			return fmt.Errorf("%s: %w", op, err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return nil
 	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }
 
 // SetGrantRole changes an unblocked grant's cap.
 func (s *SQLStore) SetGrantRole(ctx context.Context, tokenID, orgID uuid.UUID, role tenancy.Role) error {
-	return rowsOrNotFound(s.q.SetPersonalTokenGrantRole(ctx, gen.SetPersonalTokenGrantRoleParams{
+	return rowsOrNotFound("set personal token grant role")(s.q.SetPersonalTokenGrantRole(ctx, gen.SetPersonalTokenGrantRoleParams{
 		TokenID: tokenID, OrgID: orgID, Role: gen.OrgRole(role),
 	}))
 }
 
 // DeleteGrant removes an unblocked grant.
 func (s *SQLStore) DeleteGrant(ctx context.Context, tokenID, orgID uuid.UUID) error {
-	return rowsOrNotFound(s.q.DeletePersonalTokenGrant(ctx, gen.DeletePersonalTokenGrantParams{TokenID: tokenID, OrgID: orgID}))
+	return rowsOrNotFound("delete personal token grant")(s.q.DeletePersonalTokenGrant(ctx, gen.DeletePersonalTokenGrantParams{TokenID: tokenID, OrgID: orgID}))
 }
 
 // RevokeToken revokes userID's token id with the database's own clock.
 func (s *SQLStore) RevokeToken(ctx context.Context, userID, id uuid.UUID) error {
-	return rowsOrNotFound(s.q.RevokePersonalToken(ctx, gen.RevokePersonalTokenParams{ID: id, UserID: userID}))
+	return rowsOrNotFound("revoke personal token")(s.q.RevokePersonalToken(ctx, gen.RevokePersonalTokenParams{ID: id, UserID: userID}))
 }
 
 // LiveGrants counts tokenID's unblocked grants. It reads across
@@ -153,7 +158,7 @@ func (s *SQLStore) LiveGrants(ctx context.Context, tokenID uuid.UUID) (uuid.UUID
 	}
 	r, err := s.q.CountLivePersonalTokenGrants(ctx, tokenID)
 	if err != nil {
-		return uuid.Nil, 0, err
+		return uuid.Nil, 0, fmt.Errorf("count live personal token grants: %w", err)
 	}
 	if r.N != 1 {
 		return uuid.Nil, int(r.N), nil
@@ -173,7 +178,7 @@ func orgEntry(tokenID uuid.UUID, name, kind string, owner uuid.UUID, ownerName, 
 func (s *SQLStore) OrgEntries(ctx context.Context, orgID uuid.UUID) ([]OrgEntry, error) {
 	rows, err := s.q.ListPersonalTokenGrantsForOrg(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list personal token grants of organization: %w", err)
 	}
 	out := make([]OrgEntry, len(rows))
 	for i, r := range rows {
@@ -189,7 +194,7 @@ func (s *SQLStore) OrgEntry(ctx context.Context, orgID, tokenID uuid.UUID) (OrgE
 		return OrgEntry{}, ErrNotFound
 	}
 	if err != nil {
-		return OrgEntry{}, err
+		return OrgEntry{}, fmt.Errorf("get personal token grant of organization: %w", err)
 	}
 	return orgEntry(r.TokenID, r.Name, r.Kind, r.UserID, r.DisplayName, r.Email, r.Role, r.Blocked, r.TokenRevoked, r.OwnerBlocked, r.LastUsedAt, r.CreatedAt, r.ExpiresAt), nil
 }
@@ -201,11 +206,15 @@ func (s *SQLStore) OrgBlocked(ctx context.Context, userID, orgID uuid.UUID) (boo
 	if err := refuseForeignScope(ctx, orgID); err != nil {
 		return false, fmt.Errorf("read personal token block: %w", err)
 	}
-	return s.q.PersonalTokenOrgBlocked(ctx, gen.PersonalTokenOrgBlockedParams{UserID: userID, OrgID: orgID})
+	blocked, err := s.q.PersonalTokenOrgBlocked(ctx, gen.PersonalTokenOrgBlockedParams{UserID: userID, OrgID: orgID})
+	if err != nil {
+		return false, fmt.Errorf("read personal token owner block: %w", err)
+	}
+	return blocked, nil
 }
 
 // UnblockOwner deletes every blocked grant of userID in orgID; ErrNotFound
 // when there is none.
 func (s *SQLStore) UnblockOwner(ctx context.Context, orgID, userID uuid.UUID) error {
-	return rowsOrNotFound(s.q.UnblockPersonalTokenOwner(ctx, gen.UnblockPersonalTokenOwnerParams{OrgID: orgID, UserID: userID}))
+	return rowsOrNotFound("unblock personal token owner")(s.q.UnblockPersonalTokenOwner(ctx, gen.UnblockPersonalTokenOwnerParams{OrgID: orgID, UserID: userID}))
 }
