@@ -43,6 +43,9 @@ type rotationStoreWiring struct {
 	hostsSvc *hosts.Service
 	org      uuid.UUID
 	scoped   context.Context
+	// clock is the queue's clock: the failure sweeps advance it past a
+	// requeue's backoff (backlog 2.164).
+	clock *offsetClock
 }
 
 func newRotationStoreWiring(t *testing.T, slug string) rotationStoreWiring {
@@ -64,7 +67,8 @@ func newRotationStoreWiringOn(t *testing.T, d *db.DB, slug string) rotationStore
 	invSvc := inventory.NewService(invStore, hostsSvc, sshSvc, box)
 	renderer := inventory.NewRenderer(invStore, hostsSvc, sshSvc, credsSvc, box)
 	lookup := app.NewTemplateLookup(templates.NewSQLStore(d), playbooks.NewSQLStore(d), box)
-	queue := jobs.NewSQLQueue(d, box, renderer, credsSvc, lookup, sshSvc, time.Now, rand.Reader)
+	clock := &offsetClock{}
+	queue := jobs.NewSQLQueue(d, box, renderer, credsSvc, lookup, sshSvc, clock.Now, rand.Reader)
 	resolver := jobs.NewScopeResolver(invSvc, invSvc, hostsSvc)
 	svc := jobs.NewService(jobs.NewSQLStore(d), queue, lookup, resolver, hostsSvc, hostsSvc, box, time.Now, rand.Reader)
 	credsSvc.SetRotationEnqueuer(svc)
@@ -81,7 +85,7 @@ func newRotationStoreWiringOn(t *testing.T, d *db.DB, slug string) rotationStore
 	}
 	return rotationStoreWiring{
 		d: d, svc: svc, queue: queue, credsSvc: credsSvc, sshSvc: sshSvc, hostsSvc: hostsSvc,
-		org: org, scoped: db.WithOrgScope(ctx, org),
+		org: org, scoped: db.WithOrgScope(ctx, org), clock: clock,
 	}
 }
 

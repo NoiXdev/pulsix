@@ -46,6 +46,7 @@ func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 			}
 			// A claim whose payload build met the failure requeues its job
 			// and answers nil; the queue is empty only after two nil claims.
+			// A nil claim moves the clock past any backoff (backlog 2.164).
 			idle := 0
 			for range 30 {
 				c, err := f.w.queue.Claim(ctx, f.w.org, []uuid.UUID{zone}, "v1")
@@ -56,6 +57,7 @@ func TestRotationSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 					if idle++; idle == 2 {
 						return nil
 					}
+					f.w.clock.advance(jobs.MaxRequeueDelay)
 					continue
 				}
 				idle = 0
@@ -134,6 +136,7 @@ func TestRunsSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 					if idle++; idle == 2 {
 						break
 					}
+					f.w.clock.advance(jobs.MaxRequeueDelay)
 					continue
 				}
 				idle = 0
@@ -170,7 +173,8 @@ func TestRunsSurviveADatabaseFailureAtEveryStep(t *testing.T) {
 // assertEveryJobSucceeded fails the test when a job of org did not
 // succeed after a run whose failure was passed over: the run claimed and
 // finished everything, and a claim whose build met the failure requeued
-// its job instead of failing it (backlog 2.160).
+// its job instead of failing it (backlog 2.160), and the clock passed
+// its backoff (backlog 2.164).
 func assertEveryJobSucceeded(t *testing.T, d *db.DB, org uuid.UUID, step int, failed string) {
 	t.Helper()
 	var other []string

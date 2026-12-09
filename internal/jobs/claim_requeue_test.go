@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -40,6 +41,10 @@ func TestIsStoreFailure(t *testing.T) {
 		"a serialization failure":       {wrap(&pgconn.PgError{Code: "40001"}), true},
 		"too many connections":          {wrap(&pgconn.PgError{Code: "53300"}), true},
 		"an I/O error":                  {wrap(&pgconn.PgError{Code: "58030"}), true},
+		"a read-only transaction":       {wrap(&pgconn.PgError{Code: "25006"}), true},
+		"a lock not available":          {wrap(&pgconn.PgError{Code: "55P03"}), true},
+		"an active transaction":         {wrap(&pgconn.PgError{Code: "25001"}), false},
+		"an object in use":              {wrap(&pgconn.PgError{Code: "55006"}), false},
 		"a constraint":                  {wrap(&pgconn.PgError{Code: "23505"}), false},
 		"a permission":                  {wrap(&pgconn.PgError{Code: "42501"}), false},
 		"a short code":                  {wrap(&pgconn.PgError{Code: "5"}), false},
@@ -81,6 +86,21 @@ func TestRunOverridesThatDoNotDecodeAreNoStoreFailure(t *testing.T) {
 		}
 		if isStoreFailure(err) {
 			t.Fatalf("runOverrides(%q) = %v counts as a database failure", plain, err)
+		}
+	}
+}
+
+// TestRequeueDelay: the wait before a requeued job can be claimed again
+// doubles from 30 s with each claim that met a database failure and stops
+// growing at 5 min (backlog 2.164, plan R1).
+func TestRequeueDelay(t *testing.T) {
+	for attempt, want := range map[int]time.Duration{
+		-1: 30 * time.Second, 0: 30 * time.Second,
+		1: 30 * time.Second, 2: time.Minute, 3: 2 * time.Minute, 4: 4 * time.Minute,
+		5: 5 * time.Minute, 6: 5 * time.Minute, 40: 5 * time.Minute, 1 << 30: 5 * time.Minute,
+	} {
+		if got := requeueDelay(attempt); got != want {
+			t.Errorf("requeueDelay(%d) = %s, want %s", attempt, got, want)
 		}
 	}
 }

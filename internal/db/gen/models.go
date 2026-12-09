@@ -667,6 +667,7 @@ type Job struct {
 	OverridesKeptUntil      pgtype.Timestamptz `json:"overrides_kept_until"`
 	OverridesKeptCap        pgtype.Timestamptz `json:"overrides_kept_cap"`
 	OverridesSourceRef      pgtype.UUID        `json:"overrides_source_ref"`
+	NotBefore               pgtype.Timestamptz `json:"not_before"`
 }
 
 type JobEvent struct {

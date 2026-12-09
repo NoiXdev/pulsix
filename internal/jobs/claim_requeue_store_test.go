@@ -53,22 +53,59 @@ func (r *flakyRenderer) Snapshot(ctx context.Context, org uuid.UUID, scope rende
 // errStoreFailure is a database failure as a port reports it: wrapped.
 var errStoreFailure = fmt.Errorf("read hosts: %w", &pgconn.PgError{Severity: "FATAL", Code: "57P01", Message: "terminating connection due to administrator command"})
 
+// offsetClock is the manager's clock in the claim tests: the wall clock
+// moved by an offset the test sets and advances, so a requeue's backoff
+// (backlog 2.164) passes without waiting and the manager's time can differ
+// from the database's.
+type offsetClock struct {
+	mu     sync.Mutex
+	offset time.Duration
+}
+
+func (c *offsetClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Add(c.offset)
+}
+
+func (c *offsetClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.offset += d
+}
+
 // claimRequeueFixture is one organization with a zone and a queue whose
-// renderer is r.
+// renderer is r, on the manager clock clock.
 type claimRequeueFixture struct {
 	d     *db.DB
 	org   uuid.UUID
 	zone  uuid.UUID
 	queue *jobs.SQLQueue
 	store *jobs.SQLStore
+	clock *offsetClock
 }
 
 func newClaimRequeueFixture(t *testing.T, d *db.DB, slug string, r jobs.SnapshotSource) claimRequeueFixture {
 	t.Helper()
 	org := seedOrg(t, gen.New(d.Pool()), slug)
-	queue := jobs.NewSQLQueue(d, fakeSealer{}, r, emptySources{}, emptySources{}, emptySources{}, time.Now, rand.Reader)
+	clock := &offsetClock{}
+	queue := jobs.NewSQLQueue(d, fakeSealer{}, r, emptySources{}, emptySources{}, emptySources{}, clock.Now, rand.Reader)
 	queue.SetKeyPins(emptyPins{})
-	return claimRequeueFixture{d: d, org: org, zone: seedZone(t, d, org), queue: queue, store: jobs.NewSQLStore(d)}
+	return claimRequeueFixture{d: d, org: org, zone: seedZone(t, d, org), queue: queue, store: jobs.NewSQLStore(d), clock: clock}
+}
+
+// notBefore is the job's requeue backoff (jobs.not_before); ok is false
+// for none.
+func (f claimRequeueFixture) notBefore(t *testing.T, id uuid.UUID) (at time.Time, ok bool) {
+	t.Helper()
+	var v *time.Time
+	if err := f.d.Pool().QueryRow(context.Background(), `SELECT not_before FROM jobs WHERE id = $1`, id).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	if v == nil {
+		return time.Time{}, false
+	}
+	return *v, true
 }
 
 // enqueue stores one queued job of kind with payload.
@@ -134,6 +171,7 @@ func TestClaimRequeuesAJobWhoseBuildMetAStoreFailure(t *testing.T) {
 		t.Fatalf("requeued row = %+v, want %+v", got, want)
 	}
 
+	f.clock.advance(jobs.RequeueDelay(1))
 	c, err = f.claim(t, ctx)
 	if err != nil || c == nil || c.Job.GetId() != j.ID.String() {
 		t.Fatalf("second Claim = %v, %v; want job %s", c, err, j.ID)
@@ -143,6 +181,77 @@ func TestClaimRequeuesAJobWhoseBuildMetAStoreFailure(t *testing.T) {
 	}
 	if err := f.queue.Finish(ctx, j.ID, jobs.StatusSucceeded, map[string]any{}, ""); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestClaimRequeueWaitsOutItsBackoff: a job requeued after a database
+// failure at claim is not claimed again before its backoff has passed on
+// the manager's clock — 30 s after the first failed claim, 60 s after the
+// second (backlog 2.164) — and the claim that takes it clears the backoff.
+// The manager's clock runs an hour behind or ahead of the database's: the
+// database's own clock would let the job through at once (behind) or hold
+// it for an hour (ahead).
+func TestClaimRequeueWaitsOutItsBackoff(t *testing.T) {
+	d := testdb.Open(t)
+	for name, skew := range map[string]time.Duration{"behind": -time.Hour, "ahead": time.Hour} {
+		t.Run("the manager clock "+name, func(t *testing.T) {
+			r := &flakyRenderer{fails: 2, err: errStoreFailure}
+			f := newClaimRequeueFixture(t, d, "jobs-claim-backoff-"+name, r)
+			f.clock.advance(skew)
+			j := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
+
+			for attempt, delay := range []time.Duration{30 * time.Second, time.Minute} {
+				attempt++
+				before := f.clock.Now()
+				if c, err := f.claim(t, ctx); err != nil || c != nil {
+					t.Fatalf("claim %d = %v, %v; want an empty answer", attempt, c, err)
+				}
+				after := f.clock.Now()
+				at, ok := f.notBefore(t, j.ID)
+				if !ok || at.Before(before.Add(delay).Add(-time.Millisecond)) || at.After(after.Add(delay).Add(time.Millisecond)) {
+					t.Fatalf("after claim %d not_before = %v (set %v), want %s after the claim's %v", attempt, at, ok, delay, before)
+				}
+				// Short of the backoff: the job is not claimed, not even
+				// counted as an attempt.
+				f.clock.advance(delay - 5*time.Second)
+				if c, err := f.claim(t, ctx); err != nil || c != nil {
+					t.Fatalf("a claim %s into the %s backoff = %v, %v; want an empty queue", delay-5*time.Second, delay, c, err)
+				}
+				if got := f.row(t, j.ID); got.status != "queued" || got.attempts != attempt {
+					t.Fatalf("row during the backoff = %+v, want queued after %d attempts", got, attempt)
+				}
+				f.clock.advance(5 * time.Second)
+			}
+			c, err := f.claim(t, ctx)
+			if err != nil || c == nil || c.Job.GetId() != j.ID.String() {
+				t.Fatalf("the claim after the backoff = %v, %v; want job %s", c, err, j.ID)
+			}
+			if _, ok := f.notBefore(t, j.ID); ok {
+				t.Fatal("the claim kept the backoff on the claimed job")
+			}
+			if got := f.row(t, j.ID); got.status != "running" || got.attempts != 3 {
+				t.Fatalf("claimed row = %+v, want running on attempt 3", got)
+			}
+			if n := r.calls.Load(); n != 3 {
+				t.Fatalf("rendered %d times, want 3", n)
+			}
+		})
+	}
+}
+
+// TestClaimPassesOverABackedOffJob: a job waiting out its backoff does not
+// hold up the queue behind it — the claim takes the next claimable job.
+func TestClaimPassesOverABackedOffJob(t *testing.T) {
+	r := &flakyRenderer{fails: 1, err: errStoreFailure}
+	f := newClaimRequeueFixture(t, testdb.Open(t), "jobs-claim-backoff-next", r)
+	first := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
+	if c, err := f.claim(t, ctx); err != nil || c != nil {
+		t.Fatalf("Claim = %v, %v; want an empty answer", c, err)
+	}
+	second := f.enqueue(t, jobs.KindAdhoc, json.RawMessage(`{"module":"shell","args":"uptime"}`))
+	c, err := f.claim(t, ctx)
+	if err != nil || c == nil || c.Job.GetId() != second.ID.String() {
+		t.Fatalf("Claim = %v, %v; want the job behind the backed-off %s", c, err, first.ID)
 	}
 }
 
@@ -160,6 +269,7 @@ func TestClaimFailsAJobWhoseBuildKeepsMeetingAStoreFailure(t *testing.T) {
 		if c, err := f.claim(t, ctx); err != nil || c != nil {
 			t.Fatalf("Claim %d = %v, %v; want an empty answer", i, c, err)
 		}
+		f.clock.advance(jobs.RequeueDelay(i))
 	}
 	got := f.row(t, j.ID)
 	if got.status != "error" || got.attempts != 2 || got.finishedNull || !got.payloadNull {
@@ -399,6 +509,7 @@ func TestSyncClaimSurvivesADatabaseFailureAtEveryStep(t *testing.T) {
 			if got.status != "queued" || !got.claimedNull || got.attempts != 1 || got.errText != "" {
 				t.Errorf("step %d (%.80s) answered empty and left %+v, want it requeued", step, failer.FailedSQL(), got)
 			}
+			f.clock.advance(jobs.RequeueDelay(1))
 			if c, err := f.claim(t, ctx); err != nil || c == nil {
 				t.Errorf("step %d: the claim after the requeue = %v, %v", step, c, err)
 			}

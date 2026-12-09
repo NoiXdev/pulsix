@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -27,6 +28,28 @@ var errClaimCallEnded = errors.New("the claim's call ended before the claim was 
 // the call that made it.
 func callEnded(ctx context.Context, job Job, step string, cause error) error {
 	return fmt.Errorf("job %s (%s: %v): %w: %w", job.ID, step, cause, errClaimCallEnded, ctx.Err())
+}
+
+// The backoff of a requeue after a database failure at claim (backlog
+// 2.164): the requeued job is claimable again only once requeueDelay has
+// passed on the manager's clock. It doubles from firstRequeueDelay with
+// each claim that met a failure and stops at maxRequeueDelay: 30 s, 1 min,
+// 2 min, 4 min, then 5 min. With the default three attempts a job waits
+// 30 s and then 60 s, so a database outage of about a minute and a half
+// after the first failed claim still ends with the job built.
+const (
+	firstRequeueDelay = 30 * time.Second
+	maxRequeueDelay   = 5 * time.Minute
+)
+
+// requeueDelay is the backoff after the claim on attempt (1 for the
+// first claim) met a database failure.
+func requeueDelay(attempt int) time.Duration {
+	delay := firstRequeueDelay
+	for i := 1; i < attempt && delay < maxRequeueDelay; i++ {
+		delay *= 2
+	}
+	return min(delay, maxRequeueDelay)
 }
 
 // SetMaxAttempts sets how often a job may be claimed (PULSIX_JOB_MAX_ATTEMPTS,
@@ -54,7 +77,8 @@ func (q *SQLQueue) attemptLimit() int {
 //
 // Otherwise a database failure (isStoreFailure) requeues the job while it
 // has attempts left, keeping its sealed payload and running no sink: it is
-// not a terminal transition, and the next claim builds it again. On the
+// not a terminal transition, and a claim builds it again once its backoff
+// (requeueDelay, backlog 2.164) has passed. On the
 // last attempt it fails the job, saying it gave up. Any other cause fails
 // the job at once with the cause (failJob).
 func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, cause error) error {
@@ -74,13 +98,16 @@ func (q *SQLQueue) settleUnbuilt(ctx context.Context, job Job, step string, caus
 		}
 		return nil
 	}
-	requeued, err := q.requeueUnbuilt(ctx, job)
+	delay := requeueDelay(job.Attempts)
+	notBefore := q.now().Add(delay)
+	requeued, err := q.requeueUnbuilt(ctx, job, notBefore)
 	if err != nil {
 		return fmt.Errorf("requeue job %s (%s: %v): %w", job.ID, step, cause, err)
 	}
 	if requeued {
-		slog.WarnContext(ctx, "a database failure stopped a claim; the job is queued again",
-			"job", job.ID, "org", job.OrgID, "attempt", job.Attempts, "step", step, "err", cause)
+		slog.WarnContext(ctx, "a database failure stopped a claim; the job is queued again after a backoff",
+			"job", job.ID, "org", job.OrgID, "attempt", job.Attempts, "step", step, "err", cause,
+			"retry_in", delay, "not_before", notBefore)
 	}
 	return nil
 }
@@ -97,13 +124,15 @@ func claimedTimes(n int) string {
 
 // requeueUnbuilt gives job back to the queue in one transaction bound to
 // its organization, together with the revocation of a run's enrollment
-// tokens (as the reaper's requeue does; the next claim mints its own).
+// tokens (as the reaper's requeue does; the next claim mints its own). No
+// claim takes it before notBefore on the claiming manager's clock.
 // false: the job is no longer on this claim, and whoever moved it owns it.
-func (q *SQLQueue) requeueUnbuilt(ctx context.Context, job Job) (bool, error) {
+func (q *SQLQueue) requeueUnbuilt(ctx context.Context, job Job, notBefore time.Time) (bool, error) {
 	requeued := false
 	err := q.db.WithWriteTx(ctx, job.OrgID, func(ctx context.Context) error {
 		n, err := gen.New(q.db).RequeueUnbuiltJob(ctx, gen.RequeueUnbuiltJobParams{
 			ID: job.ID, Attempts: int32(job.Attempts), //nolint:gosec // a small claim count
+			NotBefore: notBefore,
 		})
 		if err != nil {
 			return err
@@ -129,7 +158,7 @@ func (q *SQLQueue) requeueUnbuilt(ctx context.Context, job Job) (bool, error) {
 // isStoreFailure reports whether err comes from a database failure a later
 // claim may not meet again: a timeout or cancellation, a lost, closed or
 // refused connection (an end of input only inside a driver error), or a
-// server error of a transient class (transientSQLState).
+// server error of a transient class or code (transientSQLState).
 // Anything else — a missing row, a permanent refusal, a payload that cannot
 // be built — is not: the safe answer for an error it does not recognise is
 // false, which fails the job as before.
@@ -170,10 +199,17 @@ func isStoreFailure(err error) bool {
 // a retry can pass: 08 connection exception, 40 transaction rollback
 // (serialization failure, deadlock), 53 insufficient resources, 57
 // operator intervention (admin shutdown, query cancelled, cannot connect
-// now) and 58 system error.
+// now) and 58 system error; and two codes of otherwise permanent classes
+// (backlog 2.164): 25006 read-only transaction (a node demoted by a
+// failover still answering) and 55P03 lock not available (a lock or
+// statement timeout under load).
 func transientSQLState(code string) bool {
 	if len(code) < 2 {
 		return false
+	}
+	switch code {
+	case "25006", "55P03":
+		return true
 	}
 	switch code[:2] {
 	case "08", "40", "53", "57", "58":

@@ -98,12 +98,13 @@ func (q *Queries) CancelQueuedDependents(ctx context.Context, arg CancelQueuedDe
 
 const claimJob = `-- name: ClaimJob :one
 UPDATE jobs SET status = 'running', worker_id = $1::uuid, claimed_at = now(), started_at = now(),
-    attempts = attempts + 1, cancel_stops_play = $2::boolean
+    attempts = attempts + 1, cancel_stops_play = $2::boolean, not_before = NULL
 WHERE id = (
   SELECT j.id FROM jobs AS j
   WHERE j.status = 'queued' AND j.org_id = $3::uuid AND j.zone_id = ANY($4::uuid[])
     AND (NOT j.check_mode OR $5::boolean)
     AND (j.pinned_commit IS NULL OR $6::boolean)
+    AND (j.not_before IS NULL OR j.not_before <= $7::timestamptz)
     -- A dependent job waits until its dependency SUCCEEDED (any other end
     -- cancels it in the dependency's terminal transition).
     AND (j.depends_on IS NULL OR EXISTS (
@@ -113,7 +114,7 @@ WHERE id = (
   FOR UPDATE SKIP LOCKED
   LIMIT 1
 )
-RETURNING id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref
+RETURNING id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref, not_before
 `
 
 type ClaimJobParams struct {
@@ -123,6 +124,7 @@ type ClaimJobParams struct {
 	ZoneIds              []uuid.UUID `json:"zone_ids"`
 	SupportsCheckMode    bool        `json:"supports_check_mode"`
 	SupportsPinnedCommit bool        `json:"supports_pinned_commit"`
+	Now                  time.Time   `json:"now"`
 }
 
 // THE org-unscoped claim (plan Global Constraints): runs on the raw pool,
@@ -147,6 +149,10 @@ type ClaimJobParams struct {
 // a capable worker, and the jobs behind it are still claimed.
 // supports_pinned_commit is the same for a run pinned to a commit
 // (migration 00123): an older worker would run the branch tip instead.
+// not_before is a requeue's backoff (backlog 2.164, migration 00170),
+// compared with the claiming manager's own time (now), never the
+// database's: the requeue wrote it from the manager's clock. The claim
+// clears it, so it only ever means a pending backoff.
 func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error) {
 	row := q.db.QueryRow(ctx, claimJob,
 		arg.WorkerID,
@@ -155,6 +161,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 		arg.ZoneIds,
 		arg.SupportsCheckMode,
 		arg.SupportsPinnedCommit,
+		arg.Now,
 	)
 	var i Job
 	err := row.Scan(
@@ -194,6 +201,7 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (Job, error)
 		&i.OverridesKeptUntil,
 		&i.OverridesKeptCap,
 		&i.OverridesSourceRef,
+		&i.NotBefore,
 	)
 	return i, err
 }
@@ -375,13 +383,13 @@ WITH j AS (
                     depends_on, rotation_credential_id, trigger_ref, hosts_excluded, check_mode, dry_run, pinned_commit, pinned_repo_id,
                     enroll_host_ids, keep_overrides, overrides_kept_cap, overrides_source_ref)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
-  RETURNING id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref
+  RETURNING id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref, not_before
 ), linked AS (
   INSERT INTO job_hosts (org_id, job_id, host_id, created_at)
   SELECT j.org_id, j.id, h.id, j.created_at
   FROM j, (SELECT id FROM hosts WHERE org_id = $2 AND id = ANY ($6::uuid[]) FOR KEY SHARE) AS h
 )
-SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref FROM j
+SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref, not_before FROM j
 `
 
 type CreateJobParams struct {
@@ -447,6 +455,7 @@ type CreateJobRow struct {
 	OverridesKeptUntil      pgtype.Timestamptz `json:"overrides_kept_until"`
 	OverridesKeptCap        pgtype.Timestamptz `json:"overrides_kept_cap"`
 	OverridesSourceRef      pgtype.UUID        `json:"overrides_source_ref"`
+	NotBefore               pgtype.Timestamptz `json:"not_before"`
 }
 
 // Every insert path of a job goes through this one statement, which also
@@ -527,6 +536,7 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (CreateJob
 		&i.OverridesKeptUntil,
 		&i.OverridesKeptCap,
 		&i.OverridesSourceRef,
+		&i.NotBefore,
 	)
 	return i, err
 }
@@ -605,7 +615,7 @@ func (q *Queries) FailExhaustedStaleJob(ctx context.Context, arg FailExhaustedSt
 }
 
 const getJob = `-- name: GetJob :one
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, u.display_name AS actor_name, w.name AS worker_name,
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before, u.display_name AS actor_name, w.name AS worker_name,
        jt.name AS template_name,
        (SELECT count(*) FROM agent_enrollments AS e
         WHERE e.org_id = j.org_id AND e.job_id = j.id AND e.used_at IS NOT NULL)::integer AS enroll_tokens_used
@@ -658,6 +668,7 @@ type GetJobRow struct {
 	OverridesKeptUntil      pgtype.Timestamptz `json:"overrides_kept_until"`
 	OverridesKeptCap        pgtype.Timestamptz `json:"overrides_kept_cap"`
 	OverridesSourceRef      pgtype.UUID        `json:"overrides_source_ref"`
+	NotBefore               pgtype.Timestamptz `json:"not_before"`
 	ActorName               *string            `json:"actor_name"`
 	WorkerName              *string            `json:"worker_name"`
 	TemplateName            *string            `json:"template_name"`
@@ -714,6 +725,7 @@ func (q *Queries) GetJob(ctx context.Context, arg GetJobParams) (GetJobRow, erro
 		&i.OverridesKeptUntil,
 		&i.OverridesKeptCap,
 		&i.OverridesSourceRef,
+		&i.NotBefore,
 		&i.ActorName,
 		&i.WorkerName,
 		&i.TemplateName,
@@ -939,7 +951,7 @@ func (q *Queries) ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref FROM jobs
+SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref, not_before FROM jobs
 WHERE jobs.org_id = $1
   AND ($2::uuid IS NULL OR zone_id = $2::uuid)
   AND ($3::text IS NULL OR status = $3::text)
@@ -1044,6 +1056,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 			&i.OverridesKeptUntil,
 			&i.OverridesKeptCap,
 			&i.OverridesSourceRef,
+			&i.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1056,7 +1069,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 }
 
 const listJobsForHost = `-- name: ListJobsForHost :many
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before
 FROM job_hosts jh
 JOIN jobs j ON j.org_id = jh.org_id AND j.id = jh.job_id
 WHERE jh.org_id = $1
@@ -1171,6 +1184,7 @@ func (q *Queries) ListJobsForHost(ctx context.Context, arg ListJobsForHostParams
 			&i.Job.OverridesKeptUntil,
 			&i.Job.OverridesKeptCap,
 			&i.Job.OverridesSourceRef,
+			&i.Job.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1183,7 +1197,7 @@ func (q *Queries) ListJobsForHost(ctx context.Context, arg ListJobsForHostParams
 }
 
 const listJobsForHostPage = `-- name: ListJobsForHostPage :many
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before
 FROM job_hosts jh
 JOIN jobs j ON j.org_id = jh.org_id AND j.id = jh.job_id
 WHERE jh.org_id = $1
@@ -1284,6 +1298,7 @@ func (q *Queries) ListJobsForHostPage(ctx context.Context, arg ListJobsForHostPa
 			&i.Job.OverridesKeptUntil,
 			&i.Job.OverridesKeptCap,
 			&i.Job.OverridesSourceRef,
+			&i.Job.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1296,7 +1311,7 @@ func (q *Queries) ListJobsForHostPage(ctx context.Context, arg ListJobsForHostPa
 }
 
 const listJobsForHostPageSorted = `-- name: ListJobsForHostPageSorted :many
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before
 FROM job_hosts jh
 JOIN jobs j ON j.org_id = jh.org_id AND j.id = jh.job_id
 CROSS JOIN LATERAL (SELECT CASE j.status WHEN 'queued' THEN 0 WHEN 'claimed' THEN 1 WHEN 'running' THEN 2
@@ -1411,6 +1426,7 @@ func (q *Queries) ListJobsForHostPageSorted(ctx context.Context, arg ListJobsFor
 			&i.Job.OverridesKeptUntil,
 			&i.Job.OverridesKeptCap,
 			&i.Job.OverridesSourceRef,
+			&i.Job.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1423,7 +1439,7 @@ func (q *Queries) ListJobsForHostPageSorted(ctx context.Context, arg ListJobsFor
 }
 
 const listJobsPage = `-- name: ListJobsPage :many
-SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref FROM jobs
+SELECT id, org_id, zone_id, kind, template_id, host_ids, status, worker_id, claimed_at, started_at, finished_at, stats, error, run_group_id, trigger, actor_id, payload, created_at, attempts, depends_on, rotation_credential_id, trigger_ref, run_group_reported, resolved_vault_identities, hosts_excluded, cancel_stops_play, check_mode, dry_run, pinned_commit, pinned_repo_id, enroll_host_ids, enroll_tokens_minted, keep_overrides, overrides_kept_until, overrides_kept_cap, overrides_source_ref, not_before FROM jobs
 WHERE jobs.org_id = $1
   AND ($2::uuid IS NULL OR zone_id = $2::uuid)
   AND ($3::text IS NULL OR status = $3::text)
@@ -1517,6 +1533,7 @@ func (q *Queries) ListJobsPage(ctx context.Context, arg ListJobsPageParams) ([]J
 			&i.OverridesKeptUntil,
 			&i.OverridesKeptCap,
 			&i.OverridesSourceRef,
+			&i.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1529,7 +1546,7 @@ func (q *Queries) ListJobsPage(ctx context.Context, arg ListJobsPageParams) ([]J
 }
 
 const listJobsPageSorted = `-- name: ListJobsPageSorted :many
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref FROM jobs j
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before FROM jobs j
 CROSS JOIN LATERAL (SELECT CASE j.status WHEN 'queued' THEN 0 WHEN 'claimed' THEN 1 WHEN 'running' THEN 2
   WHEN 'cancelling' THEN 3 WHEN 'succeeded' THEN 4 WHEN 'failed' THEN 5 WHEN 'cancelled' THEN 6 ELSE 7 END AS rank) r
 WHERE j.org_id = $1
@@ -1638,6 +1655,7 @@ func (q *Queries) ListJobsPageSorted(ctx context.Context, arg ListJobsPageSorted
 			&i.OverridesKeptUntil,
 			&i.OverridesKeptCap,
 			&i.OverridesSourceRef,
+			&i.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -1650,7 +1668,7 @@ func (q *Queries) ListJobsPageSorted(ctx context.Context, arg ListJobsPageSorted
 }
 
 const listLiveJobs = `-- name: ListLiveJobs :many
-SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref FROM jobs j
+SELECT j.id, j.org_id, j.zone_id, j.kind, j.template_id, j.host_ids, j.status, j.worker_id, j.claimed_at, j.started_at, j.finished_at, j.stats, j.error, j.run_group_id, j.trigger, j.actor_id, j.payload, j.created_at, j.attempts, j.depends_on, j.rotation_credential_id, j.trigger_ref, j.run_group_reported, j.resolved_vault_identities, j.hosts_excluded, j.cancel_stops_play, j.check_mode, j.dry_run, j.pinned_commit, j.pinned_repo_id, j.enroll_host_ids, j.enroll_tokens_minted, j.keep_overrides, j.overrides_kept_until, j.overrides_kept_cap, j.overrides_source_ref, j.not_before FROM jobs j
 CROSS JOIN LATERAL (SELECT CASE j.status WHEN 'queued' THEN 0 WHEN 'claimed' THEN 1 WHEN 'running' THEN 2
   WHEN 'cancelling' THEN 3 WHEN 'succeeded' THEN 4 WHEN 'failed' THEN 5 WHEN 'cancelled' THEN 6 ELSE 7 END AS rank) r
 WHERE j.org_id = $1
@@ -1777,6 +1795,7 @@ func (q *Queries) ListLiveJobs(ctx context.Context, arg ListLiveJobsParams) ([]J
 			&i.OverridesKeptUntil,
 			&i.OverridesKeptCap,
 			&i.OverridesSourceRef,
+			&i.NotBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -2094,13 +2113,15 @@ func (q *Queries) RequeueStaleJob(ctx context.Context, arg RequeueStaleJobParams
 }
 
 const requeueUnbuiltJob = `-- name: RequeueUnbuiltJob :execrows
-UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL
-WHERE id = $1 AND status = 'running' AND attempts = $2::integer
+UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL,
+    not_before = $1::timestamptz
+WHERE id = $2 AND status = 'running' AND attempts = $3::integer
 `
 
 type RequeueUnbuiltJobParams struct {
-	ID       uuid.UUID `json:"id"`
-	Attempts int32     `json:"attempts"`
+	NotBefore time.Time `json:"not_before"`
+	ID        uuid.UUID `json:"id"`
+	Attempts  int32     `json:"attempts"`
 }
 
 // Backlog 2.160: a claim whose payload build met a database failure gives
@@ -2108,9 +2129,10 @@ type RequeueUnbuiltJobParams struct {
 // claim stays counted in attempts, the sealed payload and error stay. Only
 // the claim that failed: the job must still be running on that claim's
 // attempt; a job a cancel, a revocation or the reaper moved meanwhile is
-// left to them (0 rows).
+// left to them (0 rows). not_before is the backoff before the next claim
+// may take it (backlog 2.164): the manager's time plus the delay.
 func (q *Queries) RequeueUnbuiltJob(ctx context.Context, arg RequeueUnbuiltJobParams) (int64, error) {
-	result, err := q.db.Exec(ctx, requeueUnbuiltJob, arg.ID, arg.Attempts)
+	result, err := q.db.Exec(ctx, requeueUnbuiltJob, arg.NotBefore, arg.ID, arg.Attempts)
 	if err != nil {
 		return 0, err
 	}

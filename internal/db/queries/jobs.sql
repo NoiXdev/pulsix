@@ -404,13 +404,18 @@ SELECT EXISTS (SELECT 1 FROM workers WHERE id = sqlc.arg(id) AND status = 'activ
 -- a capable worker, and the jobs behind it are still claimed.
 -- supports_pinned_commit is the same for a run pinned to a commit
 -- (migration 00123): an older worker would run the branch tip instead.
+-- not_before is a requeue's backoff (backlog 2.164, migration 00170),
+-- compared with the claiming manager's own time (now), never the
+-- database's: the requeue wrote it from the manager's clock. The claim
+-- clears it, so it only ever means a pending backoff.
 UPDATE jobs SET status = 'running', worker_id = sqlc.narg(worker_id)::uuid, claimed_at = now(), started_at = now(),
-    attempts = attempts + 1, cancel_stops_play = sqlc.narg(cancel_stops_play)::boolean
+    attempts = attempts + 1, cancel_stops_play = sqlc.narg(cancel_stops_play)::boolean, not_before = NULL
 WHERE id = (
   SELECT j.id FROM jobs AS j
   WHERE j.status = 'queued' AND j.org_id = sqlc.arg(org_id)::uuid AND j.zone_id = ANY(sqlc.arg(zone_ids)::uuid[])
     AND (NOT j.check_mode OR sqlc.arg(supports_check_mode)::boolean)
     AND (j.pinned_commit IS NULL OR sqlc.arg(supports_pinned_commit)::boolean)
+    AND (j.not_before IS NULL OR j.not_before <= sqlc.arg(now)::timestamptz)
     -- A dependent job waits until its dependency SUCCEEDED (any other end
     -- cancels it in the dependency's terminal transition).
     AND (j.depends_on IS NULL OR EXISTS (
@@ -461,8 +466,10 @@ WHERE id = @id AND status IN ('claimed', 'running') AND claimed_at < @stale_befo
 -- claim stays counted in attempts, the sealed payload and error stay. Only
 -- the claim that failed: the job must still be running on that claim's
 -- attempt; a job a cancel, a revocation or the reaper moved meanwhile is
--- left to them (0 rows).
-UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL
+-- left to them (0 rows). not_before is the backoff before the next claim
+-- may take it (backlog 2.164): the manager's time plus the delay.
+UPDATE jobs SET status = 'queued', worker_id = NULL, claimed_at = NULL, started_at = NULL, cancel_stops_play = NULL,
+    not_before = @not_before::timestamptz
 WHERE id = @id AND status = 'running' AND attempts = @attempts::integer;
 
 -- name: ListExhaustedStaleJobs :many

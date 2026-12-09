@@ -257,7 +257,8 @@ func NewSQLQueue(d *db.DB, box Sealer, renderer SnapshotSource, creds Credential
 // fails the job with the reason instead of shipping a partial one, and the
 // claim reports an empty queue — the worker polls again and gets the next
 // job. A build that met a database failure instead gives the job back to
-// the queue while it has attempts left (settleUnbuilt, backlog 2.160).
+// the queue while it has attempts left (settleUnbuilt, backlog 2.160),
+// claimable again after a backoff (backlog 2.164).
 //
 // An in-process claim never takes a check-mode or pinned job: nobody
 // behind it has said it honours the check flag or checks out a commit.
@@ -313,9 +314,13 @@ func (q *SQLQueue) claim(ctx context.Context, workerID pgtype.UUID, orgID uuid.U
 			return nil, nil
 		}
 	}
+	// Now is the manager's clock: a job requeued with a backoff (backlog
+	// 2.164) is claimable once it has passed, measured on the clock that
+	// wrote it.
 	row, err := gen.New(tx).ClaimJob(ctx, gen.ClaimJobParams{
 		WorkerID: workerID, CancelStopsPlay: cancelStopsPlay, OrgID: orgID, ZoneIds: zones,
 		SupportsCheckMode: caps.SupportsCheckMode, SupportsPinnedCommit: caps.SupportsPinnedCommit,
+		Now: q.now(),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
