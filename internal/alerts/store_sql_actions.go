@@ -60,6 +60,15 @@ func (s *SQLStore) writeAlertAction(ctx context.Context, fn func(q *gen.Queries)
 	return nil
 }
 
+// insertActorEvent writes one person's action on an alert to its event log,
+// naming the event when the write fails.
+func insertActorEvent(ctx context.Context, q *gen.Queries, p gen.InsertAlertActorEventParams) error {
+	if err := q.InsertAlertActorEvent(ctx, p); err != nil {
+		return fmt.Errorf("record %s event: %w", p.Kind, err)
+	}
+	return nil
+}
+
 // closedOrMissing explains a zero-row update for the two statements whose
 // WHERE carries `closed_at IS NULL` — AcknowledgeAlert and SnoozeAlert
 // (backlog 4.31). For those two, no row matched means either that the
@@ -99,7 +108,7 @@ func (s *SQLStore) Acknowledge(ctx context.Context, orgID, id, actor uuid.UUID, 
 		if n == 0 {
 			return closedOrMissing(ctx, q, orgID, id)
 		}
-		return q.InsertAlertActorEvent(ctx, gen.InsertAlertActorEventParams{
+		return insertActorEvent(ctx, q, gen.InsertAlertActorEventParams{
 			OrgID: orgID, AlertID: id, At: at, Kind: eventAcknowledged, ActorID: db.NullUUID(&actor),
 		})
 	})
@@ -135,7 +144,7 @@ func (s *SQLStore) Snooze(ctx context.Context, orgID, id, actor uuid.UUID, until
 		if n == 0 {
 			return closedOrMissing(ctx, q, orgID, id)
 		}
-		return q.InsertAlertActorEvent(ctx, gen.InsertAlertActorEventParams{
+		return insertActorEvent(ctx, q, gen.InsertAlertActorEventParams{
 			OrgID: orgID, AlertID: id, At: at, Kind: eventSnoozed, ActorID: db.NullUUID(&actor),
 		})
 	})
@@ -151,7 +160,7 @@ func (s *SQLStore) Unsnooze(ctx context.Context, orgID, id, actor uuid.UUID, at 
 		if n == 0 {
 			return ErrNotFound
 		}
-		return q.InsertAlertActorEvent(ctx, gen.InsertAlertActorEventParams{
+		return insertActorEvent(ctx, q, gen.InsertAlertActorEventParams{
 			OrgID: orgID, AlertID: id, At: at, Kind: eventUnsnoozed, ActorID: db.NullUUID(&actor),
 		})
 	})
