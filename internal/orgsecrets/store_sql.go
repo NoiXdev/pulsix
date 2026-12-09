@@ -29,7 +29,7 @@ func (s *SQLStore) Upsert(ctx context.Context, orgID uuid.UUID, name string, sea
 		OrgID: orgID, Name: name, FieldsSealed: sealed, FieldNames: fieldNames, At: at,
 	})
 	if err != nil {
-		return Stored{}, false, err
+		return Stored{}, false, fmt.Errorf("upsert organization secret: %w", err)
 	}
 	return Stored{Name: r.Name, FieldNames: r.FieldNames, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, r.Inserted, nil
 }
@@ -43,7 +43,7 @@ func (s *SQLStore) Insert(ctx context.Context, orgID uuid.UUID, name string, sea
 		return Stored{}, false, nil
 	}
 	if err != nil {
-		return Stored{}, false, err
+		return Stored{}, false, fmt.Errorf("insert organization secret: %w", err)
 	}
 	return Stored{Name: r.Name, FieldNames: r.FieldNames, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, true, nil
 }
@@ -52,7 +52,7 @@ func (s *SQLStore) Insert(ctx context.Context, orgID uuid.UUID, name string, sea
 func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID) ([]Stored, error) {
 	rows, err := s.q.ListOrgSecrets(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list organization secrets: %w", err)
 	}
 	out := make([]Stored, len(rows))
 	for i, r := range rows {
@@ -63,7 +63,11 @@ func (s *SQLStore) List(ctx context.Context, orgID uuid.UUID) ([]Stored, error) 
 
 // Exists implements Store.
 func (s *SQLStore) Exists(ctx context.Context, orgID uuid.UUID, name string) (bool, error) {
-	return s.q.OrgSecretExists(ctx, gen.OrgSecretExistsParams{OrgID: orgID, Name: name})
+	exists, err := s.q.OrgSecretExists(ctx, gen.OrgSecretExistsParams{OrgID: orgID, Name: name})
+	if err != nil {
+		return false, fmt.Errorf("check organization secret: %w", err)
+	}
+	return exists, nil
 }
 
 // Sealed implements Store.
@@ -82,7 +86,7 @@ func (s *SQLStore) Sealed(ctx context.Context, orgID uuid.UUID, name string) ([]
 func (s *SQLStore) Delete(ctx context.Context, orgID uuid.UUID, name string) (bool, error) {
 	n, err := s.q.DeleteOrgSecret(ctx, gen.DeleteOrgSecretParams{OrgID: orgID, Name: name})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("delete organization secret: %w", err)
 	}
 	return n > 0, nil
 }
