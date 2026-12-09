@@ -35,7 +35,10 @@ func withTx(ctx context.Context, d *db.DB, fn func(ctx context.Context, q *gen.Q
 	if err := fn(ctx, gen.New(tx)); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
 }
 
 // propagate calls op once for each of items, in order, stopping at the
