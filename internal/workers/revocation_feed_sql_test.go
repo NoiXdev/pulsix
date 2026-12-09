@@ -2,9 +2,11 @@ package workers_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math/big"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +131,19 @@ func TestRevocationSessionNotActive(t *testing.T) {
 	slices.SortFunc(want, compareIDs)
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("NotActive = %v, want %v", got, want)
+	}
+}
+
+// TestRevocationSessionNotActiveWrapsFailures: a database failure of the
+// not-active lookup comes back wrapped with what it did.
+func TestRevocationSessionNotActiveWrapsFailures(t *testing.T) {
+	d := testdb.Open(t)
+	sess := listen(t, workers.NewSQLRevocationFeed(d.Pool(), nil))
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err := sess.NotActive(dead, []uuid.UUID{uuid.New()})
+	if !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "list workers not active: ") {
+		t.Fatalf("NotActive on a cancelled context = %v, want context.Canceled behind %q", err, "list workers not active: ")
 	}
 }
 

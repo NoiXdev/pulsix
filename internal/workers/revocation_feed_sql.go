@@ -82,7 +82,11 @@ func (s *sqlRevocationSession) Next(ctx context.Context, wait time.Duration) (uu
 
 // NotActive runs ListWorkersNotActive on the session's own connection.
 func (s *sqlRevocationSession) NotActive(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
-	return gen.New(s.conn).ListWorkersNotActive(ctx, ids)
+	notActive, err := gen.New(s.conn).ListWorkersNotActive(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list workers not active: %w", err)
+	}
+	return notActive, nil
 }
 
 // Close closes the connection rather than returning it to the pool: it is
