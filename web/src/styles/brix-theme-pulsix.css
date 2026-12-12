@@ -1,0 +1,246 @@
+/* ---------------------------------------------------------------------------
+   pulsix — the Pulsix theme for the Brix token contract.
+
+   Dark is Pulsix's own look and comes first: ink #0E1117, surface #161B26,
+   cyan #00E5FF for actions and selection, the monitoring states green, amber
+   and red. Light is ink on paper (#F6F4EF): white sheets on the paper, the deep
+   cyan the light logo uses for actions, and the state colours darkened until
+   they read as text on the paper.
+
+   Every role in the contract is bound in both modes. The dark rule carries two
+   selectors because the mode class and `data-brix-theme` normally sit on the
+   same element (the document root), while a preview can put the theme on a
+   subtree under a dark page.
+
+   The optional info roles (`--info`, `--info-foreground`, `--info-on-wash`) are
+   left unbound on purpose, so info draws in the primary cyan: Pulsix has no
+   monitoring state called info, cyan already means "Pulsix is telling you
+   something" (active, running, selected), and a fifth state hue would compete
+   with ok, warn, crit, unknown and the maintenance violet. Pulsix's test holds
+   the primary 0.09 ΔEok apart from success in normal vision in both modes, a
+   distance the contract only records for a theme that leaves info unbound.
+
+   Pulsix-only roles, beside the contract: `--unknown` and `--maintenance` with
+   their on-wash inks. They feed Brix `Badge` and `Timeline` as custom tones
+   (`{ wash: '--unknown', ink: '--unknown-on-wash' }`). Maintenance is not a
+   monitoring state; its violet is reserved for maintenance windows. Pulsix's
+   own test measures these pairs, because the contract check cannot.
+   --------------------------------------------------------------------------- */
+
+[data-brix-theme='pulsix'] {
+    /* Paper and ink. The page is the brand paper; cards, popovers and the nav
+       are white sheets on it, so the structure of dark mode (a lifted surface on
+       the page) carries over without inverting it. The greys lean warm to sit
+       with the paper; the ink stays the brand's cool near-black. */
+    --background: #f6f4ef;
+    --foreground: #0e1117;
+    --card: #ffffff;
+    --card-foreground: #0e1117;
+    --popover: #ffffff;
+    --popover-foreground: #0e1117;
+    --muted: #efece5;
+    --muted-foreground: #585e6b;
+    --secondary: #efece5;
+    --secondary-foreground: #1a1f2b;
+    --accent: #e7f2f3;
+    --accent-foreground: #0e1117;
+    --border: #e2ded4;
+    --input: #cdc7ba;
+
+    /* The brand ramp, one ramp for both modes: code picks the rung per mode
+       (`text-brand dark:text-brand-light`). --brand is the light logo's cyan,
+       --brand-light the dark logo's; --brand-dark and --brand-deep extend them
+       down to where the readable rungs are. The alternate ramp is a cobalt
+       blue: it draws the avatar gradient's far stop, rating stars, the
+       calendar's today ring and the Badge tone Brix calls `orange`. Orange was
+       tried and dropped, because it sat beside the warn ochre (0.07 ΔEok, under
+       0.04 with a colour-vision deficiency); violet belongs to maintenance. */
+    --brand: #009cb2;
+    --brand-light: #00e5ff;
+    --brand-dark: #00687f;
+    --brand-deep: #00363f;
+    --brand-alt: #2f62c8;
+    --brand-alt-light: #7ba7f7;
+    --brand-alt-dark: #1e4a99;
+    --brand-ink: #4a505c;
+
+    /* Actions. The light logo's #009cb2 is 3.0:1 on the paper, too light for a
+       label, so buttons and links take the deep rung under white; the logo cyan
+       keeps the focus ring, the nav bar and the section dots. */
+    --primary: var(--brand-dark);
+    --primary-foreground: #ffffff;
+    --ring: #008a9e;
+    --primary-on-wash: var(--brand-dark);
+
+    /* Monitoring states, darkened for the paper: crit red, warn ochre (kept
+       yellow rather than orange), ok green. The green leans yellow-green rather
+       than the dark mode's emerald, which on the paper sat 0.08 ΔEok from the
+       deep cyan of the buttons. Each fill reads at 3:1 as a mark and its ink at
+       4.5:1 as text. */
+    --destructive: #b42318;
+    --destructive-on-wash: #a11f15;
+    --warning: #a16207;
+    --warning-foreground: #ffffff;
+    --warning-on-wash: #7a4a05;
+    --success: #15803d;
+    --success-foreground: #ffffff;
+    --success-on-wash: #166534;
+
+    /* Progress bands (high >= 70, mid >= 30, low below). */
+    --progress-high: #00687f;
+    --progress-mid: #a16207;
+    --progress-low: #b42318;
+
+    --radius: 0.5rem;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-heading: var(--font-sans);
+
+    /* Pulsix's categorical hues (cyan, orange, violet, magenta, blue), each at
+       its own lightness so the five stay 0.09 ΔEok apart under every vision the
+       contract simulates, and at 3:1 on a white card. --chart-* repeat them. */
+    --chart-1: #0f8393;
+    --chart-2: #ce631f;
+    --chart-3: #8e6fd8;
+    --chart-4: #95255c;
+    --chart-5: #04489d;
+
+    --series-1: #0f8393;
+    --series-2: #ce631f;
+    --series-3: #8e6fd8;
+    --series-4: #95255c;
+    --series-5: #04489d;
+
+    /* Code is an ink surface in both modes, as the brand's banner is. One syntax
+       set for both: JSON keys (keyword) in the brand cyan, strings green, numbers
+       orange, as Pulsix's viewers drew them. --code-selection is the cyan at 40%,
+       written out because the check reads declared values. */
+    --syntax-tag: oklch(0.7 0.15 278);
+    --syntax-attribute: oklch(0.82 0.16 76);
+    --syntax-string: #a5d6a7;
+    --syntax-keyword: #00e5ff;
+    --syntax-number: #f08a4b;
+    --syntax-comment: oklch(0.62 0.025 60);
+    --syntax-meta: oklch(0.75 0.04 320);
+    --syntax-invalid: oklch(0.66 0.27 344);
+    --code-surface: #0e1117;
+    --code-foreground: #f2f4f8;
+    --code-selection: #00e5ff66;
+
+    --sidebar: #ffffff;
+    --sidebar-foreground: #0e1117;
+    --sidebar-primary: #00687f;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #e7f2f3;
+    --sidebar-accent-foreground: #0e1117;
+    --sidebar-border: #e2ded4;
+    --sidebar-ring: #008a9e;
+
+    --accent-base: var(--brand);
+    --accent-tint: #e6f3f5;
+
+    /* Pulsix-only tones (not contract roles). */
+    --unknown: #6b7280;
+    --unknown-on-wash: #474d59;
+    --maintenance: #7c3aed;
+    --maintenance-on-wash: #5b21b6;
+}
+
+.dark [data-brix-theme='pulsix'],
+[data-brix-theme='pulsix'].dark {
+    /* Pulsix as it is: ink page, surface cards. The muted grey is lifted from
+       the brand's #6b7280 (4.1:1 on the ink) to read as text at 4.5:1 and more
+       on every ground it meets. */
+    --background: #0e1117;
+    --foreground: #f2f4f8;
+    --card: #161b26;
+    --card-foreground: #f2f4f8;
+    --popover: #161b26;
+    --popover-foreground: #f2f4f8;
+    --muted: #1c2232;
+    --muted-foreground: #8e96a5;
+    --secondary: #1c2232;
+    --secondary-foreground: #f2f4f8;
+    --accent: #1e2638;
+    --accent-foreground: #f2f4f8;
+    --border: #1e2336;
+    --input: #2a3147;
+
+    /* The ramp is restated, not inherited: the light rule matches this same
+       element. Only --brand-ink changes, because it is ink and not a hue. */
+    --brand: #009cb2;
+    --brand-light: #00e5ff;
+    --brand-dark: #00687f;
+    --brand-deep: #00363f;
+    --brand-alt: #2f62c8;
+    --brand-alt-light: #7ba7f7;
+    --brand-alt-dark: #1e4a99;
+    --brand-ink: #b3bac6;
+
+    /* Cyan on ink, the brand's own pairing, with ink as the label on a cyan
+       button (the app icon's ink mark on cyan). */
+    --primary: var(--brand-light);
+    --primary-foreground: #0e1117;
+    --ring: var(--brand-light);
+    --primary-on-wash: var(--brand-light);
+
+    --destructive: #f87171;
+    --destructive-on-wash: #f87171;
+    --warning: #fbbf24;
+    --warning-foreground: #0e1117;
+    --warning-on-wash: #fbbf24;
+    --success: #34d399;
+    --success-foreground: #0e1117;
+    --success-on-wash: #34d399;
+
+    --progress-high: #00e5ff;
+    --progress-mid: #fbbf24;
+    --progress-low: #f87171;
+
+    --radius: 0.5rem;
+    --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    --font-heading: var(--font-sans);
+
+    /* Pulsix's five line hues (backlog 3.164) re-spaced in lightness: the old
+       set was one lightness band and fell to 0.01 ΔEok between violet and blue
+       under protanopia. --chart-* repeat them. */
+    --chart-1: #1bbfd6;
+    --chart-2: #feaa7e;
+    --chart-3: #9d7fe9;
+    --chart-4: #c45285;
+    --chart-5: #c0d9fe;
+
+    --series-1: #1bbfd6;
+    --series-2: #feaa7e;
+    --series-3: #9d7fe9;
+    --series-4: #c45285;
+    --series-5: #c0d9fe;
+
+    --syntax-tag: oklch(0.7 0.15 278);
+    --syntax-attribute: oklch(0.82 0.16 76);
+    --syntax-string: #a5d6a7;
+    --syntax-keyword: #00e5ff;
+    --syntax-number: #f08a4b;
+    --syntax-comment: oklch(0.62 0.025 60);
+    --syntax-meta: oklch(0.75 0.04 320);
+    --syntax-invalid: oklch(0.66 0.27 344);
+    --code-surface: #0e1117;
+    --code-foreground: #f2f4f8;
+    --code-selection: #00e5ff66;
+
+    --sidebar: #161b26;
+    --sidebar-foreground: #f2f4f8;
+    --sidebar-primary: #00e5ff;
+    --sidebar-primary-foreground: #0e1117;
+    --sidebar-accent: #1e2638;
+    --sidebar-accent-foreground: #f2f4f8;
+    --sidebar-border: #1e2336;
+    --sidebar-ring: #00e5ff;
+
+    --accent-base: var(--brand-light);
+    --accent-tint: #0f2d36;
+
+    --unknown: #6b7280;
+    --unknown-on-wash: #a3aab6;
+    --maintenance: #a78bfa;
+    --maintenance-on-wash: #a78bfa;
+}
