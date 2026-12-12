@@ -149,7 +149,10 @@
 [data-brix-theme='pulsix'].dark {
     /* Pulsix as it is: ink page, surface cards. The muted grey is lifted from
        the brand's #6b7280 (4.1:1 on the ink) to read as text at 4.5:1 and more
-       on every ground it meets. */
+       on every ground it meets. tokens.css has no muted, accent or input
+       grounds, so --muted, --accent, --input and --sidebar-accent are steps
+       up from the surface (#161b26), lighter each time, so a hover, a
+       selected nav row and a field's edge stay apart from a card. */
     --background: #0e1117;
     --foreground: #f2f4f8;
     --card: #161b26;

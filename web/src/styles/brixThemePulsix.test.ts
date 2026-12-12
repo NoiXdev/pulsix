@@ -75,7 +75,10 @@ describe('the pulsix Brix theme', () => {
   it.each(DARK)('keeps the Pulsix brand colours in dark mode (%s)', (selector) => {
     const brand = declarations(read('tokens.css'), ':root');
     const dark = declarations(read(THEME), selector);
-    const same = (role: string, token: string) => expect(dark[role]?.toLowerCase(), role).toBe(brand[token]?.toLowerCase());
+    const same = (role: string, token: string) => {
+      expect(brand[token], token).toBeDefined();
+      expect(dark[role]?.toLowerCase(), role).toBe(brand[token]!.toLowerCase());
+    };
     same('--background', '--px-ink');
     same('--foreground', '--px-text');
     same('--card', '--px-surface');
