@@ -30,7 +30,7 @@
 #   - python:3.13-slim — Debian trixie slim, multi-arch index digest
 
 # ---- Stage 1: build the Go worker binary ----------------------------------
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 # gcc + musl-dev build the setuid helper below. They exist in the BUILD
 # stage only: a compiler in the run stage would be a tool for whatever a
