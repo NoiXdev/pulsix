@@ -60,7 +60,7 @@ jobs:
       # golangci-lint v2.15.0 (built with go1.27; the repo's .golangci.yml
       # is `version: "2"`): an explicit version instead of `latest`, so a
       # new linter release cannot turn main red on its own.
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         # Not v2.13.2: that build cannot read Go 1.27's export data ("export
         # data version 5 is greater than maximum supported version 4"). v2.15.0
         # rather than v2.14.0 since backlog 2.110: its errcheck also checks
@@ -195,7 +195,7 @@ jobs:
         run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/...
         env:
           PULSIX_TEST_REQUIRE_GCC: "1"
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.15.0
           args: ./internal/agent/... ./cmd/agent/...
@@ -253,7 +253,7 @@ jobs:
       # with the real codesign runs only on a Mac (backlog 3.48).
       - name: Agent unit tests
         run: go test -race -timeout 900s ./internal/agent/... ./cmd/agent/... ./internal/agentdist/machosig/...
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.15.0
           args: ./internal/agent/... ./cmd/agent/...
@@ -399,7 +399,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.4" }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
       - run: npm ci
       - run: npm run lint
@@ -452,7 +452,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version: "1.27.4" }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
@@ -590,7 +590,7 @@ jobs:
   #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
   #     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
   #       with: { go-version: "1.27.4" }
-  #     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+  #     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
   #       with: { node-version: "26", cache: "npm", cache-dependency-path: web/package-lock.json }
   #     - run: npm ci
   #     - run: npx playwright install --with-deps chromium
